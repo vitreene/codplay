@@ -61,13 +61,26 @@ recette complète capsule + zones. Contrats vérifiés : [intégration V2](../sp
      gardé puis indisponible puis rendu disponible, redistribution, borne verrouillée
      déplacée) ; Safari (copie de test) : « Tangente » (0 / 1,9 / 5 s) déposée dans
      une grille de fenêtre [−0,3 ; 5,3 s] → KF intermédiaire à 1 828 ms, case 1:3.
-   - **Ouvert — item à trajectoire déposé dans une grille** : après le dépôt de
-     « Tangente » (segments `path`, rotation sur la tangente), le Builder la place en
-     case 1:3, mais le canvas la montre à son ancienne place et taille (style
-     `!important` de `motion-style-layer.ts`, runtime) ; cause non établie. Toutes
-     ses poses sont dans la même case : ses trajectoires n’ont plus d’extrémités
-     distinctes. À décider : un dépôt dans une capsule qui place ses enfants
-     retire-t-il les trajectoires et la rotation sur la tangente ?
+   - **Bloquant — défaut du runtime CodPlay, correction du cœur à autoriser.**
+     `codplay.instances.create` lève « Geometry capture requires an initialized
+     runtime player. » dès qu’une action `move` avec transition démarre à 0 ms,
+     avec ou sans chemin ; la même action à 1 ms passe. Reproduit par la seule API
+     publique de CodPlay (SceneDoc minimale : une racine, un item, un `move`), aucune
+     spec ne l’interdit. Dans l’éditeur, la racine y échappe d’ordinaire parce
+     qu’elle ne fusionne jamais ses enfants (B-12) : leur premier segment part à la
+     fin du pré-roll ; un enfant de capsule né avec elle est fusionné au début de sa
+     fenêtre, soit l’instant 0 du runtime pour une capsule née à 0 (fréquent depuis
+     B-8). La racine échoue aussi avec un pré-roll nul. La scène de test ne se lance
+     plus. Preuves : [note des bornes](./notes/2026-11-25-bornes-intro-outro-note.md#7-retour-dimplémentation-de-b-8-et-b-9-30-nov).
+     À décider : autorisation et plan de la correction du cœur.
+   - **Spec CodPlay (séparée du défaut)** : selon l’utilisateur, `move` sert à
+     calculer les positions de départ et d’arrivée (assignation, démontage,
+     changement de parent, trajectoire accompagnant un changement discret de zone) ;
+     sans changement discret, une trajectoire devrait passer par une animation de
+     transform from/to. La spec certifiée ne porte le chemin que par
+     `move.transition` : capacité nouvelle à spécifier.
+   - **À décider** : un dépôt dans une capsule qui place ses enfants retire-t-il les
+     trajectoires et la rotation sur la tangente (toutes les poses dans une case) ?
    - **Sortie vers la racine — décidée, non appliquée** (utilisateur, 30 nov.) :
      l’item reste en place à l’écran ; on recopie sa géométrie et sa position, celle de
      la capsule comprise (rotation et échelle aussi). Aujourd’hui il n’a plus de
