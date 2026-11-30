@@ -4,6 +4,8 @@ import { LearningDocument } from '../document/learning-document'
 import { learningDocumentService } from '../document/learning-document-service'
 import { learningReaderProjectionService } from '../profile/reading/learning-reader-projection-service'
 import type { ProjectTestState } from '../reading/learning-test-state-types'
+import type { EvaluationResultBranch } from '../evaluation/learning-evaluation-config'
+import type { PreviewAccessMode } from '../reading/learning-scenario-types'
 import { LearningPlayer } from '../reading/learning-player'
 
 /** Describes the Learning content passed to its shared Sighty/CodPlay player. */
@@ -13,6 +15,8 @@ export interface LearningPreviewPlayerOptions {
   readonly mediaSources: Readonly<Record<MediaId, string>>
   readonly sceneCache?: PageSceneCache
   readonly testState?: ProjectTestState
+  readonly previewAccessMode?: PreviewAccessMode
+  readonly previewEvaluationResultBranch?: EvaluationResultBranch
   readonly onTestStateChange?: (state: ProjectTestState) => void
   readonly onPageChange?: (pageId: PageId) => void
 }
@@ -53,6 +57,8 @@ export class LearningPreviewService {
       document: props.documentModel,
       startPageId: props.selectedPageId ?? undefined,
       testState: props.testState,
+      previewAccessMode: props.previewAccessMode,
+      previewEvaluationResultBranch: props.previewEvaluationResultBranch,
       onTestStateChange: props.onTestStateChange,
       onPageChange: props.onPageChange,
       mediaSources: props.mediaSources,

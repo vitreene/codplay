@@ -23,13 +23,15 @@ export class LearningProgressionService {
     pageId: string,
     context: Readonly<Record<string, unknown>>,
     questionBdcByPage: Readonly<Record<string, string>>,
+    includeReadingConstraints = true,
   ): boolean {
     if (context.profileEnabled === false) return true
-    return learningProfileService.pageVisibilityAllowsAccess(
+    if (!learningProfileService.pageVisibilityAllowsAccess(
       document,
       pageId,
       learningTestStateService.readProfileValues(context.profileValues),
-    ) && this.chapterReadingRequirementMet(document, pageId, context, questionBdcByPage)
+    )) return false
+    return !includeReadingConstraints || this.chapterReadingRequirementMet(document, pageId, context, questionBdcByPage)
   }
 
   /** Validates the current profile form payload before Sighty admits its destination. */
@@ -105,12 +107,14 @@ export class LearningProgressionService {
     runtime: ElceRuntimeData,
     pageId: string,
     context: Readonly<Record<string, unknown>>,
+    includeReadingConstraints = true,
   ): boolean {
     if (context.profileEnabled === false) return true
     const visibility = runtime.profile.pageVisibility[pageId] ?? []
     const profileValues = learningTestStateService.readProfileValues(context.profileValues)
     const properties = new Map(runtime.profile.properties.map((property) => [property.id, property]))
     if (!visibility.every((constraint) => learningProfileService.profileVisibilityMatches(constraint.conditions, properties, profileValues))) return false
+    if (!includeReadingConstraints) return true
     const page = runtime.pages[pageId]
     if (page?.chapterId === null || page?.chapterId === undefined) return true
     const chapter = runtime.chapters[page.chapterId]

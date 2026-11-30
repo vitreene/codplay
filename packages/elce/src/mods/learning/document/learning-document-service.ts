@@ -183,6 +183,10 @@ export class LearningDocumentService {
       bdcId,
       bdcType: BDC_TYPE.EVALUATION_RESULT,
       presetId: DEFAULT_PRESET_ID.EVALUATION_RESULT,
+      initialResultCardBdcIds: {
+        success: createStableId('bdc-card'),
+        failure: createStableId('bdc-card'),
+      },
       placement: { kind: BDC_LOCATION.PAGE, pageId, index },
     }
   }

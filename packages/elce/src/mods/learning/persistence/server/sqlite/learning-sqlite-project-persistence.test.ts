@@ -1176,12 +1176,19 @@ function createRelationalFixture(): LearningDocument {
     presetId: DEFAULT_PRESET_ID.EVALUATION_RESULT,
     placement: { kind: BDC_LOCATION.PAGE, pageId: 'page-quiz' },
   })
+  const resultContent = document.bdcs.find((bdc) => bdc.id === 'bdc-result')!.evaluationResult!
   document = applyDocumentCommand(document, {
     type: 'bdc.evaluation-result.update',
     bdcId: 'bdc-result',
     evaluationResult: {
-      success: { message: 'Bravo', action: EVALUATION_RESULT_ACTION.REPLAY },
-      failure: { message: 'À reprendre', action: EVALUATION_RESULT_ACTION.RETRY },
+      success: {
+        ...resultContent.success,
+        action: { type: EVALUATION_RESULT_ACTION.REPLAY, label: 'Relire les réponses' },
+      },
+      failure: {
+        ...resultContent.failure,
+        action: { type: EVALUATION_RESULT_ACTION.RETRY, label: 'Recommencer l’évaluation' },
+      },
     },
   })
   document = applyDocumentCommand(document, {

@@ -219,6 +219,15 @@ d’instances n’est nécessaire.
    puis conserve la sélection pour garder le formulaire ouvert. L’onglet de
    création garde le catalogue des insertions séparé. La sélection d’un autre
    contenu ferme l’édition de l’étiquette.
+9. **Variables du Résultat d’Évaluation — accepté, application en cours.** Dans
+   les seuls messages des deux cartes Réussite et Échec, proposer `score`,
+   `correctCount`, `questionCount`, `passed` et `attempt` depuis le panneau
+   « Variables ». Le score s’affiche en pourcentage localisé avec au plus une
+   décimale ; les nombres suivent la locale ; `passed` affiche « Réussi » ou
+   « Échoué ». Les valeurs proviennent de l’état courant d’`EvaluationMachine`
+   et sont projetées dans les atomes de la seule carte montée par les actions
+   `tag` existantes. La migration v16 → v17 promeut les tokens de résultat
+   uniquement dans ces messages. Ne pas écrire les valeurs dans le document.
 
 ### Raccord retenu pour les liens dans les champs simples
 
@@ -321,7 +330,9 @@ dans ce champ afin de préserver une seule action interactive.
    point d’insertion, promotion paresseuse et commandes Message.
 3. Étendre la projection lecteur aux propriétés de profil, dates locales et
    liens ; matérialiser les segments inline dans les builders Elcé sans HTML
-   provenant d’une chaîne auteur.
+   provenant d’une chaîne auteur. Pour les variables de résultat, conserver
+   l’atome jusqu’à l’arrivée de la branche, puis appliquer la valeur reçue par
+   l’action `tag` du circuit événementiel existant.
 4. Relier les liens aux gardes de page existantes et garder la synchronisation
    immédiate de la preview.
 5. Valider migration, édition, rendu Carte/Section/autres cibles, navigation,
@@ -333,6 +344,9 @@ dans ce champ afin de préserver une seule action interactive.
 - Les mêmes références s’affichent comme étiquettes dans les champs ordinaires
   et Section, puis comme valeurs ou liens dans la preview, sans mutation des
   données auteur.
+- Les cinq variables du Résultat sont insérables uniquement dans les messages
+  de ses branches ; elles affichent les valeurs de l’`EvaluationMachine` de la
+  tentative qui vient de se terminer, sans modifier le document auteur.
 - Le groupe « Liens vers les pages » présente une liste déroulante de
   destinations et un seul bouton d’insertion, activé après sélection ; aucun
   bouton individuel n’est rendu par page.

@@ -19,7 +19,10 @@ import type { CardContent, CardTextField } from '../domain/card-types'
 import type { ResourceBdc } from '../../../document/resource-document-types'
 import type { BdcId } from '../../../../core/document/content-document-types'
 import type { ElceCardEditorActions } from './card-facade-types'
-import type { ResourceTextFieldFeature } from '../../../../core/authoring/resource-text-field-feature'
+import type {
+  ResourceTextFieldFeature,
+  ResourceTextFieldOptions,
+} from '../../../../core/authoring/resource-text-field-feature'
 import { cardLayoutAcceptsFile, cardLayoutAcceptsMedia, cardToolbarClassName, parseCardMediaReference } from './card-editor-rules'
 import { renderLucideIcon } from '../../../../core/authoring/lucide-static-icon'
 import { countAuthoredTextCharacters } from '../../../../core/document/rich-text-utils'
@@ -29,6 +32,44 @@ import { ListService } from '../../../list/domain/list-service'
 import type { ListContent } from '../../../list/domain/list-types'
 
 const listService = new ListService()
+type CardTextFieldActions = Pick<ElceCardEditorActions, 'setCardText' | 'insertListBdc' | 'updateListBdc'>
+
+export interface RemixShortTextCardFieldsOptions {
+  readonly bdcId: BdcId
+  readonly card: CardContent
+  readonly idPrefix: string
+  readonly textFieldAttributes?: Readonly<Record<string, string>>
+  readonly textFieldFeature?: ResourceTextFieldFeature
+  readonly listBdcContents?: Readonly<Record<string, ListContent>>
+  readonly onChangeText: (
+    field: Exclude<CardTextField, 'caption'>,
+    value: CardContent[Exclude<CardTextField, 'caption'>],
+  ) => void
+  readonly renderMessageField?: (options: ResourceTextFieldOptions) => RemixNode
+}
+
+/** Renders the shared five text fields of a Short Text Card. */
+export function renderRemixShortTextCardFields(options: RemixShortTextCardFieldsOptions): RemixNode {
+  const actions: CardTextFieldActions = {
+    setCardText: (_bdcId, field, value) => {
+      if (field === 'caption') return
+      options.onChangeText(field, value)
+    },
+  }
+  return renderCardTextFields(
+    options.bdcId,
+    options.card,
+    actions,
+    options.idPrefix,
+    options.textFieldAttributes,
+    options.textFieldFeature,
+    false,
+    undefined,
+    options.listBdcContents,
+    false,
+    options.renderMessageField,
+  )
+}
 
 export interface RemixCardEditorFieldsProps {
   readonly bdc: ResourceBdc
@@ -396,7 +437,7 @@ function renderShortTextFields(
 function renderCardTextFields(
   bdcId: BdcId,
   card: CardContent,
-  actions: ElceCardEditorActions,
+  actions: CardTextFieldActions,
   idPrefix: string,
   textFieldAttributes: RemixCardEditorFieldsProps['textFieldAttributes'],
   textFieldFeature: ResourceTextFieldFeature | undefined,
@@ -404,6 +445,7 @@ function renderCardTextFields(
   inlineListEditor?: RemixNode,
   listBdcContents?: RemixCardEditorFieldsProps['listBdcContents'],
   allowListBdc = true,
+  renderMessageField?: (options: ResourceTextFieldOptions) => RemixNode,
 ): RemixNode {
   const fields: readonly Readonly<{ field: CardTextField; label: string }>[] = [
     { field: 'overline', label: 'Surtitre' },
@@ -417,9 +459,8 @@ function renderCardTextFields(
     id={`${idPrefix}-text-fields-${bdcId}`}
     className="elce-carousel-text-fields"
   >
-    {[
-      ...fields.flatMap(({ field, label }) => [
-        renderCardTextField(
+    {fields.flatMap(({ field, label }) => {
+      const cardTextField = renderCardTextField(
           bdcId,
           field,
           label,
@@ -431,15 +472,21 @@ function renderCardTextFields(
           textFieldAttributes,
           listBdcContents,
           allowListBdc,
-        ),
+          field === 'message' ? renderMessageField : undefined,
+        )
+      return [
+        field === 'message' && !includeCaption ? <div
+          id={`${idPrefix}-message-field-${bdcId}`}
+          className="elce-card-message-field"
+        >
+          {cardTextField}
+          <small id={`${idPrefix}-message-count-${bdcId}`}>
+            {`${countAuthoredTextCharacters(card.message)} / ${CAROUSEL_CONFIG.textShortMessageMaxLength}`}
+          </small>
+        </div> : cardTextField,
         ...(field === 'message' && inlineListEditor !== undefined ? [inlineListEditor] : []),
-      ]),
-      !includeCaption ? <small
-        id={`${idPrefix}-message-count-${bdcId}`}
-      >
-        {`${countAuthoredTextCharacters(card.message)} / ${CAROUSEL_CONFIG.textShortMessageMaxLength}`}
-      </small> : null,
-    ]}
+      ]
+    })}
   </div>
 }
 
@@ -449,19 +496,20 @@ function renderCardTextField(
   field: CardTextField,
   label: string,
   value: CardContent[CardTextField],
-  actions: ElceCardEditorActions,
+  actions: CardTextFieldActions,
   idPrefix: string,
   feature: ResourceTextFieldFeature | undefined,
   multiline: boolean,
   textFieldAttributes: RemixCardEditorFieldsProps['textFieldAttributes'],
   listBdcContents?: RemixCardEditorFieldsProps['listBdcContents'],
   allowListBdc = true,
+  renderField?: (options: ResourceTextFieldOptions) => RemixNode,
 ): RemixNode {
   const id = `${idPrefix}-${field}-${bdcId}`
   const maxLength = field === 'message' ? CAROUSEL_CONFIG.textShortMessageMaxLength : undefined
   const update = (next: import('../../../document/rich-text-types').ElceTextValue): void => actions.setCardText(bdcId, field, next)
   if (feature !== undefined) {
-    return feature.render({
+    const options: ResourceTextFieldOptions = {
       id,
       value,
       ariaLabel: label,
@@ -483,7 +531,8 @@ function renderCardTextField(
       } : {}),
       maxLength,
       onChange: update,
-    })
+    }
+    return renderField?.(options) ?? feature.render(options)
   }
   const plainValue = typeof value === 'string' ? value : ''
   return multiline

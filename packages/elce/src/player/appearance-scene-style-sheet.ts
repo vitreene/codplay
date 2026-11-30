@@ -101,7 +101,7 @@ function generatedAppearanceStyleSheet(
   const rules = targets.flatMap((target) => {
     const resolved = resolveAppearance(document.data, target)
     const role = appearanceSurfaceRoleForTarget(document.data, target, (bdc) => {
-      if (bdc.type === BDC_TYPE.EVALUATION_RESULT) return 'evaluation-result'
+      if (bdc.type === BDC_TYPE.EVALUATION_RESULT) return 'card-text-short'
       return undefined
     })
     const contrastBackground = resolveAppearanceContrastContext(document.data, target).color

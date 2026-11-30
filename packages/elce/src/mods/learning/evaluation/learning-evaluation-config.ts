@@ -2,6 +2,22 @@ export const EVALUATION_RESULT_BDC_TYPE = 'evaluation-result' as const
 
 export const EVALUATION_RESULT_PRESET_ID = 'evaluation-result-basic' as const
 
+export const EVALUATION_RESULT_VARIABLE = {
+  SCORE: 'score',
+  CORRECT_COUNT: 'correctCount',
+  QUESTION_COUNT: 'questionCount',
+  PASSED: 'passed',
+  ATTEMPT: 'attempt',
+} as const
+
+export const EVALUATION_RESULT_VARIABLE_LABELS = {
+  [EVALUATION_RESULT_VARIABLE.SCORE]: 'Score',
+  [EVALUATION_RESULT_VARIABLE.CORRECT_COUNT]: 'Réponses correctes',
+  [EVALUATION_RESULT_VARIABLE.QUESTION_COUNT]: 'Nombre de questions',
+  [EVALUATION_RESULT_VARIABLE.PASSED]: 'Résultat',
+  [EVALUATION_RESULT_VARIABLE.ATTEMPT]: 'Tentative',
+} as const
+
 export const EVALUATION_RESULT_BRANCH = {
   SUCCESS: 'success',
   FAILURE: 'failure',
@@ -50,3 +66,9 @@ export const DEFAULT_EVALUATION_SETTINGS = {
 export type EvaluationRetryScope = typeof EVALUATION_RETRY_SCOPE[keyof typeof EVALUATION_RETRY_SCOPE]
 export type EvaluationResultAction = typeof EVALUATION_RESULT_ACTION[keyof typeof EVALUATION_RESULT_ACTION]
 export type EvaluationResultBranch = typeof EVALUATION_RESULT_BRANCH[keyof typeof EVALUATION_RESULT_BRANCH]
+export type EvaluationResultVariable = typeof EVALUATION_RESULT_VARIABLE[keyof typeof EVALUATION_RESULT_VARIABLE]
+
+/** Checks an untrusted inline-text attribute against the supported result variables. */
+export function isEvaluationResultVariable(value: unknown): value is EvaluationResultVariable {
+  return Object.values(EVALUATION_RESULT_VARIABLE).includes(value as EvaluationResultVariable)
+}

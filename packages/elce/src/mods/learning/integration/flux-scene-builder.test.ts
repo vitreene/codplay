@@ -518,26 +518,40 @@ describe('Elcé Flux scene builder', () => {
     const emptyBuild = buildFluxSceneForTest(emptyPage, withResult.bdcs, {
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         withResult,
-        createLearningSceneBuilders().presetBuilder,
+        createLearningSceneBuilders().cardBdcSceneBuilder,
       ),
     })
     const emptySuccessStory = emptyBuild.sceneDoc.stories[`${pageCommand.pageId}-bdc-result-1-success`]
     const emptyFailureStory = emptyBuild.sceneDoc.stories[`${pageCommand.pageId}-bdc-result-1-failure`]
     expect(emptySuccessStory?.persos.some((perso) => perso.id.endsWith('-message'))).toBe(false)
     expect(emptyFailureStory?.persos.some((perso) => perso.id.endsWith('-message'))).toBe(false)
-    const configured = applyDocumentCommand(withResult, {
+    const defaultResult = withResult.bdcs.find((bdc) => bdc.id === 'bdc-result-1')!.evaluationResult!
+    const configuredResult = applyDocumentCommand(withResult, {
       type: 'bdc.evaluation-result.update',
       bdcId: 'bdc-result-1',
       evaluationResult: {
-        success: { message: 'Bravo !', action: EVALUATION_RESULT_ACTION.REPLAY },
-        failure: { message: 'À reprendre.', action: EVALUATION_RESULT_ACTION.RETRY },
+        success: {
+          ...defaultResult.success,
+          action: { type: EVALUATION_RESULT_ACTION.REPLAY, label: 'Relire les réponses' },
+        },
+        failure: {
+          ...defaultResult.failure,
+          action: { type: EVALUATION_RESULT_ACTION.RETRY, label: 'Recommencer l’évaluation' },
+        },
       },
     })
+    const configured = [
+      { cardBdcId: defaultResult.success.cardBdcId, message: 'Bravo !' },
+      { cardBdcId: defaultResult.failure.cardBdcId, message: 'À reprendre.' },
+    ].reduce((document, { cardBdcId, message }) => {
+      const card = document.bdcs.find((bdc) => bdc.id === cardBdcId)!.card!
+      return applyDocumentCommand(document, { type: 'bdc.card.update', bdcId: cardBdcId, card: { ...card, message } })
+    }, configuredResult)
     const page = configured.pages.find((candidate) => candidate.id === pageCommand.pageId)!
     const build = buildFluxSceneForTest(page, configured.bdcs, {
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         configured,
-        createLearningSceneBuilders().presetBuilder,
+        createLearningSceneBuilders().cardBdcSceneBuilder,
       ),
     })
     const successStory = build.sceneDoc.stories[`${page.id}-bdc-result-1-success`]
@@ -551,8 +565,10 @@ describe('Elcé Flux scene builder', () => {
     const articleMarkup = articleInitial !== undefined && 'markup' in articleInitial ? String(articleInitial.markup) : ''
     const mountPartId = `${page.id}:bdc-result-1:evaluation-result`
     const mountMarker = `<!-- data-part="${mountPartId}" -->`
-    const successAction = successPersos.find((perso) => perso.id === 'bdc-result-1-success-action')
-    const failureAction = failurePersos.find((perso) => perso.id === 'bdc-result-1-failure-action')
+    const successCardId = defaultResult.success.cardBdcId
+    const failureCardId = defaultResult.failure.cardBdcId
+    const successAction = successPersos.find((perso) => perso.id.endsWith('-action'))
+    const failureAction = failurePersos.find((perso) => perso.id.endsWith('-action'))
     const codplay = new CodPlay({
       pauseOnDocumentHidden: false,
       engine: {
@@ -562,39 +578,43 @@ describe('Elcé Flux scene builder', () => {
 
     expect(successPersos.map((perso) => perso.id)).toEqual([
       'bdc-result-1-success-result-card',
-      'bdc-result-1-success-message',
-      'bdc-result-1-success-action',
+      `${page.id}:${successCardId}-card-${successCardId}-overline`,
+      `${page.id}:${successCardId}-card-${successCardId}-message`,
+      `${page.id}-bdc-result-1-card-${successCardId}-action`,
     ])
     expect(failurePersos.map((perso) => perso.id)).toEqual([
       'bdc-result-1-failure-result-card',
-      'bdc-result-1-failure-message',
-      'bdc-result-1-failure-action',
+      `${page.id}:${failureCardId}-card-${failureCardId}-overline`,
+      `${page.id}:${failureCardId}-card-${failureCardId}-message`,
+      `${page.id}-bdc-result-1-card-${failureCardId}-action`,
     ])
     expect(successLayout?.initial).toMatchObject({
       move: '@off',
-      markup: expect.stringContaining('elce-evaluation-result__branch--success'),
+      markup: expect.stringContaining('elce-evaluation-result--success'),
     })
     expect(successLayout?.actions).toEqual({
       [ELCE_EVENTS.EVALUATION_RESULT_SUCCESS]: { move: { target: mountPartId } },
+      [ELCE_EVENTS.EVALUATION_RESULT_FAILURE]: { move: '@off' },
     })
     expect(failureLayout?.initial).toMatchObject({
       move: '@off',
-      markup: expect.stringContaining('elce-evaluation-result__branch--failure'),
+      markup: expect.stringContaining('elce-evaluation-result--failure'),
     })
     expect(failureLayout?.actions).toEqual({
+      [ELCE_EVENTS.EVALUATION_RESULT_SUCCESS]: { move: '@off' },
       [ELCE_EVENTS.EVALUATION_RESULT_FAILURE]: { move: { target: mountPartId } },
     })
     expect(articleMarkup.split(mountMarker)).toHaveLength(2)
     expect(articleMarkup).not.toContain('elce-card--evaluation-result')
     expect(successAction?.emit?.click).toMatchObject({
       event: {
-        name: ELCE_EVENTS.EVALUATION_RESULT_ACTION,
+        name: ELCE_EVENTS.EVALUATION_RESULT_REPLAY,
         data: { branch: EVALUATION_RESULT_BRANCH.SUCCESS, action: EVALUATION_RESULT_ACTION.REPLAY },
       },
     })
     expect(failureAction?.emit?.click).toMatchObject({
       event: {
-        name: ELCE_EVENTS.EVALUATION_RESULT_ACTION,
+        name: ELCE_EVENTS.EVALUATION_RESULT_RETRY,
         data: { branch: EVALUATION_RESULT_BRANCH.FAILURE, action: EVALUATION_RESULT_ACTION.RETRY },
       },
     })

@@ -5,8 +5,16 @@ import { isRichTextDocument, parseInlineTextTokens } from '../inline-text/learni
 import { migrateLegacyCarouselCueDurations } from '../../../resources/bdcs/carousel/domain/carousel-service'
 import type { LegacyCarouselContent } from '../../../resources/bdcs/carousel/domain/carousel-service'
 import { scenarioPageIdsInOrder } from '../organization/learning-scenario-tree'
+import { CARD_BDC_TYPE, CARD_PRESET_ID } from '../../../resources/bdcs/card/card-config'
+import { ElceCardService } from '../../../resources/bdcs/card/domain/card-service'
+import type { CardContent } from '../../../resources/bdcs/card/domain/card-types'
+import {
+  EVALUATION_RESULT_BRANCH,
+  EVALUATION_RESULT_CONFIG,
+} from '../evaluation/learning-evaluation-config'
+import type { EvaluationResultBranch } from '../evaluation/learning-evaluation-config'
 
-export const ELCE_DOCUMENT_VERSION = 16 as const
+export const ELCE_DOCUMENT_VERSION = 18 as const
 
 /** Owns the serializable Learning document value and its versioned codec. */
 export class LearningDocument {
@@ -53,7 +61,7 @@ export class LearningDocument {
   public static fromJSON(value: unknown): LearningDocument {
     if (!isRecord(value) || (value.version !== 7 && value.version !== 8 && value.version !== 9 && value.version !== 10
       && value.version !== 11 && value.version !== 12 && value.version !== 13 && value.version !== 14
-      && value.version !== 15 && value.version !== ELCE_DOCUMENT_VERSION)) {
+      && value.version !== 15 && value.version !== 16 && value.version !== 17 && value.version !== ELCE_DOCUMENT_VERSION)) {
       const version = isRecord(value) ? value.version : undefined
       throw new Error(`Version de document Elcé non supportée : ${String(version)}`)
     }
@@ -70,9 +78,15 @@ export class LearningDocument {
     const v15Data = v14Data.version === 14
       ? migrateV14Document(v14Data)
       : v14Data as unknown as LearningDocumentData
-    const data = v15Data.version === 15
+    const v16Data = v15Data.version === 15
       ? migrateV15Document(v15Data as Record<string, unknown>)
-      : v15Data as unknown as LearningDocumentData
+      : v15Data as Record<string, unknown>
+    const v17Data = v16Data.version === 16
+      ? migrateV16Document(v16Data)
+      : v16Data
+    const data = v17Data.version === 17
+      ? migrateV17Document(v17Data)
+      : v17Data as unknown as LearningDocumentData
     return new LearningDocument(normalizeQuestionAnswerLabels(data))
   }
 }
@@ -166,9 +180,129 @@ function migrateV14Document(value: Record<string, unknown>): Record<string, unkn
   }
 }
 
-/** Adds the standalone List BDC payload slot to the current document shape. */
-function migrateV15Document(value: Record<string, unknown>): LearningDocumentData {
-  return { ...value, version: ELCE_DOCUMENT_VERSION } as unknown as LearningDocumentData
+/** Adds the standalone List BDC payload slot to the v16 document shape. */
+function migrateV15Document(value: Record<string, unknown>): Record<string, unknown> {
+  return { ...value, version: 16 }
+}
+
+/** Promotes result-variable tokens only inside Evaluation Result messages. */
+function migrateV16Document(value: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...value,
+    version: 17,
+    bdcs: mapRecords(value.bdcs, (bdc) => {
+      if (!isRecord(bdc.evaluationResult)) return bdc
+      return {
+        ...bdc,
+        evaluationResult: {
+          ...bdc.evaluationResult,
+          success: migrateEvaluationResultMessage(bdc.evaluationResult.success),
+          failure: migrateEvaluationResultMessage(bdc.evaluationResult.failure),
+        },
+      }
+    }),
+  }
+}
+
+/** Promotes supported result tokens from one legacy branch message. */
+function migrateEvaluationResultMessage(value: unknown): unknown {
+  if (!isRecord(value) || typeof value.message !== 'string') return value
+  return {
+    ...value,
+    message: parseInlineTextTokens(value.message, { allowEvaluationResultVariables: true }) ?? value.message,
+  }
+}
+
+/** Converts v17 result messages into real Short Text Card children. */
+function migrateV17Document(value: Record<string, unknown>): LearningDocumentData {
+  const legacyBdcs = Array.isArray(value.bdcs) ? value.bdcs : []
+  const usedBdcIds = new Set(legacyBdcs.flatMap((bdc) =>
+    isRecord(bdc) && typeof bdc.id === 'string' ? [bdc.id] : []))
+  const cardService = new ElceCardService()
+  const bdcs = legacyBdcs.flatMap((item) => {
+    if (!isRecord(item)) return [item]
+    const bdc = item
+    if (bdc.type !== 'evaluation-result' || !isRecord(bdc.evaluationResult)) return [bdc]
+    const legacyResult = bdc.evaluationResult
+    const branches = Object.values(EVALUATION_RESULT_BRANCH).map((branch) => {
+      const legacy = legacyResult[branch]
+      const cardBdcId = migratedResultCardId(bdc.id, branch, usedBdcIds)
+      const legacyCard = isRecord(legacy) && isRecord(legacy.card) ? legacy.card : {}
+      const legacyAction = isRecord(legacy) ? legacy.action : null
+      const actionType = typeof legacyAction === 'string'
+        ? legacyAction
+        : isRecord(legacyAction) && typeof legacyAction.type === 'string' ? legacyAction.type : null
+      const actionOption = actionType === null
+        ? undefined
+        : EVALUATION_RESULT_CONFIG[branch].actions.find((option) => option.value === actionType)
+      const actionLabel = isRecord(legacyAction) && typeof legacyAction.label === 'string'
+        ? legacyAction.label
+        : actionOption?.label ?? (actionType === null ? '' : actionType)
+      const message = isRecord(legacy) && legacy.message !== undefined
+        ? legacy.message
+        : legacyCard.message
+      const card = {
+        ...cardService.createDefault(),
+        overline: migratedCardText(legacyCard.overline, EVALUATION_RESULT_CONFIG[branch].label),
+        title: migratedCardText(legacyCard.title, ''),
+        description: migratedCardText(legacyCard.description, ''),
+        message: migratedCardText(message, ''),
+        note: migratedCardText(legacyCard.note, ''),
+      }
+      const child: LearningBdc = {
+        id: cardBdcId,
+        type: CARD_BDC_TYPE,
+        presetId: CARD_PRESET_ID.TEXT_SHORT,
+        pageId: null,
+        parentBdcId: typeof bdc.id === 'string' ? bdc.id : null,
+        section: null,
+        question: null,
+        evaluationResult: null,
+        carousel: null,
+        card,
+      }
+      return {
+        branch,
+        child,
+        content: {
+          cardBdcId,
+          action: actionType === null ? null : { type: actionType, label: actionLabel },
+        },
+      }
+    })
+    return [
+      {
+        ...bdc,
+        evaluationResult: Object.fromEntries(branches.map(({ branch, content }) => [branch, content])),
+      },
+      ...branches.map(({ child }) => child as unknown as Record<string, unknown>),
+    ]
+  })
+  return { ...value, version: ELCE_DOCUMENT_VERSION, bdcs } as unknown as LearningDocumentData
+}
+
+/** Chooses a stable, unused identifier for one migrated Result Card. */
+function migratedResultCardId(
+  resultBdcId: unknown,
+  branch: EvaluationResultBranch,
+  usedBdcIds: Set<string>,
+): string {
+  const base = `${typeof resultBdcId === 'string' ? resultBdcId : 'result'}-result-${branch}-card`
+  let candidate = base
+  let suffix = 2
+  while (usedBdcIds.has(candidate)) {
+    candidate = `${base}-${suffix}`
+    suffix += 1
+  }
+  usedBdcIds.add(candidate)
+  return candidate
+}
+
+/** Preserves valid legacy Card text and supplies the new field default. */
+function migratedCardText(value: unknown, fallback: string): CardContent['title'] {
+  if (typeof value === 'string' || isRichTextDocument(value)) return value
+  if (value === null || value === undefined) return fallback
+  throw new Error('Texte de Carte invalide dans la migration du BDC Résultat.')
 }
 
 /** Promotes legacy inline text tokens in the authored fields of one BDC. */

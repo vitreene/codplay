@@ -5,7 +5,9 @@ import type { ProfileConstraint, ProfileProperty, ReadingConstraint, SummarySett
 import type { ProjectTestState } from './learning-test-state-types'
 import type { SummaryEntry } from '../organization/reading/learning-summary-scene-builder'
 import type { ScenarioEntry } from '../organization/learning-scenario-entry-types'
-import type { EvaluationResultAction } from '../evaluation/learning-evaluation-config'
+import type { EvaluationResultAction, EvaluationResultBranch } from '../evaluation/learning-evaluation-config'
+
+export type PreviewAccessMode = 'visitor' | 'author'
 
 export type ElceSceneKey =
   | typeof ELCE_SCENARIO.LAYOUT_SCENE
@@ -77,6 +79,8 @@ export type ScenarioBuildOptions = Readonly<{
   readonly testState?: ProjectTestState
   readonly mediaSources?: Readonly<Record<string, string>>
   readonly onTestStateChange?: (state: ProjectTestState) => void | Promise<void>
+  readonly previewAccessMode?: PreviewAccessMode
+  readonly previewEvaluationResultBranch?: EvaluationResultBranch
 }>
 
 export type ScenarioSceneCatalog = Readonly<Record<string, SightySceneSourceValue>>

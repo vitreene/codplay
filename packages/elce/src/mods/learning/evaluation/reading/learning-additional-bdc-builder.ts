@@ -5,8 +5,8 @@ import { buildEvaluationResultBdcScene } from './evaluation-result-bdc-scene-bui
 import { EVALUATION_RESULT_BDC_TYPE } from '../learning-evaluation-config'
 import { CHAPTER_TYPE } from '../../organization/learning-organization-config'
 import type { LearningDocument } from '../../document/learning-document'
-import type { ElceCardPresetBuilder } from '../../../../core/presets/card-preset-builder'
-import type { ResourceInlineTextSceneFeature } from '../../../../resources/document/resource-inline-text-feature'
+import type { ElceCardBdcSceneBuilder } from '../../../../resources/bdcs/card/reading/card-bdc-scene-builder'
+import type { LearningInlineTextSceneFeature } from '../../inline-text/learning-inline-text-scene'
 import { SUMMARY_BDC_TYPE } from '../../../../resources/bdcs/summary/summary-config'
 import { buildSummaryBdcScene } from '../../organization/reading/learning-summary-scene-builder'
 import { appearanceClassNameForBdc } from '../../../../builders/scene-style/appearance-class-names'
@@ -14,9 +14,9 @@ import { appearanceClassNameForBdc } from '../../../../builders/scene-style/appe
 /** Builds the Learning Result contribution for shared page-format builders. */
 export function createLearningAdditionalBdcBuilder(
   document: LearningDocument,
-  presetBuilder: ElceCardPresetBuilder,
+  cardBdcSceneBuilder: ElceCardBdcSceneBuilder,
   appearanceClassNamesByTarget?: AppearanceClassNamesByTarget,
-  inlineTextSceneFeature?: ResourceInlineTextSceneFeature,
+  inlineTextSceneFeature?: LearningInlineTextSceneFeature,
 ): BuildAdditionalBdc {
   return (contentPage, resourceBdc) => {
     const page = document.pages.find((candidate) => candidate.id === contentPage.id)
@@ -45,8 +45,9 @@ export function createLearningAdditionalBdcBuilder(
     return buildEvaluationResultBdcScene(
       page,
       bdc,
-      presetBuilder,
-      appearanceClassNamesByTarget?.[`bdc:${bdc.id}`],
+      document.bdcs,
+      cardBdcSceneBuilder,
+      appearanceClassNamesByTarget,
       inlineTextSceneFeature,
     )
   }

@@ -1,11 +1,21 @@
 import type { SightyActionContext, SightyConditionContext } from '@codplay/sighty'
 import type { SightySceneResetHandler } from '@codplay/sighty'
-import { ELCE_EVENTS, ELCE_SCENARIO, ELCE_SCENARIO_HANDLERS } from './learning-reading-events'
+import {
+  ELCE_EVENTS,
+  ELCE_SCENARIO,
+  ELCE_SCENARIO_HANDLERS,
+  evaluationResultVariableEventName,
+} from './learning-reading-events'
 import { QUESTION_TYPE } from '../../../resources/bdcs/question/question-config'
 import { BDC_TYPE } from '../learning-definition'
 import { CHAPTER_TYPE } from '../organization/learning-organization-config'
-import { EVALUATION_RESULT_ACTION, EVALUATION_RESULT_BRANCH } from '../evaluation/learning-evaluation-config'
-import type { EvaluationMachineState } from '../evaluation/domain/learning-evaluation-machine-types'
+import {
+  EVALUATION_RESULT_ACTION,
+  EVALUATION_RESULT_BRANCH,
+  EVALUATION_RESULT_VARIABLE,
+} from '../evaluation/learning-evaluation-config'
+import type { EvaluationResultVariable } from '../evaluation/learning-evaluation-config'
+import type { EvaluationMachineState, EvaluationResult } from '../evaluation/domain/learning-evaluation-machine-types'
 import { ELCE_SCORM_CHAPTER_CONTEXT_KEY, ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY } from '../../../scorm/scorm-types'
 import type { ElceScormProgressSink, ScormQuestionInteraction } from '../../../scorm/scorm-types'
 import type { QuestionType } from '../../../resources/bdcs/question/domain/question-types'
@@ -30,7 +40,10 @@ export class LearningScenarioActions {
   public actionHandlers() {
     const onTestStateChange = this.options.onTestStateChange
     return {
-      [ELCE_SCENARIO_HANDLERS.REFRESH_PRESENTATION]: refreshPresentationAction,
+      [ELCE_SCENARIO_HANDLERS.REFRESH_PRESENTATION]: this.options.previewAccessMode === 'author'
+        && this.options.previewEvaluationResultBranch !== undefined
+        ? this.createRefreshEvaluationResult(onTestStateChange)
+        : refreshPresentationAction,
       [ELCE_SCENARIO_HANDLERS.OPEN_MENU_DRAWER]: openMenuDrawerAction,
       [ELCE_SCENARIO_HANDLERS.CLOSE_MENU_DRAWER]: closeMenuDrawer,
       [ELCE_SCENARIO_HANDLERS.MARK_PAGE_FINISHED]: onTestStateChange === undefined
@@ -40,6 +53,7 @@ export class LearningScenarioActions {
         ? recordQuestionResultAction
         : this.createRecordQuestionResult(onTestStateChange),
       [ELCE_SCENARIO_HANDLERS.REFRESH_EVALUATION_RESULT]: onTestStateChange === undefined
+        && this.options.previewEvaluationResultBranch === undefined
         ? refreshEvaluationResultAction
         : this.createRefreshEvaluationResult(onTestStateChange),
       [ELCE_SCENARIO_HANDLERS.APPLY_EVALUATION_RESULT_ACTION]: this.createApplyEvaluationResultAction(onTestStateChange),
@@ -56,8 +70,8 @@ export class LearningScenarioActions {
   /** Builds the guards used by the scenario graph. */
   public guardHandlers() {
     return {
-      [ELCE_SCENARIO_HANDLERS.PAGE_ACCESS]: pageAccessGuard,
-      [ELCE_SCENARIO_HANDLERS.PAGE_EXIT]: pageExitGuard,
+      [ELCE_SCENARIO_HANDLERS.PAGE_ACCESS]: (input: SightyConditionContext<ElceSceneKey>) => this.pageAccessGuard(input),
+      [ELCE_SCENARIO_HANDLERS.PAGE_EXIT]: (input: SightyConditionContext<ElceSceneKey>) => this.pageExitGuard(input),
     }
   }
 
@@ -117,10 +131,16 @@ export class LearningScenarioActions {
     // route to its chapter. The launch page stays hidden during that transition.
     if (event?.name === ELCE_EVENTS.RUNTIME_INITIALIZE) return true
     if (scormChapter !== undefined && !scormChapter.subtreePageIds.includes(pageId)) return false
-    if (!learningProgressionService.runtimePageProfileConstraintsAllowAccess(runtime, pageId, context)) return false
+    if (!learningProgressionService.runtimePageProfileConstraintsAllowAccess(
+      runtime,
+      pageId,
+      context,
+      this.options.previewAccessMode !== 'author',
+    )) return false
     const submitsProfile = event?.name === ELCE_EVENTS.PROFILE_SUBMIT
       && learningProgressionService.isValidProfileSubmission(runtime.profile.properties, runtime.profile.fieldPropertyIds, event.data)
     if (learningProfileService.shouldCollectProfile(runtime.profile.fieldPropertyIds, learningTestStateService.testStateFromScenarioContext(context)) && !submitsProfile) return false
+    if (this.options.previewAccessMode === 'author') return true
     if (event?.name?.startsWith(ELCE_EVENTS.PAGE_LINK_PREFIX) === true
       && event.name.slice(ELCE_EVENTS.PAGE_LINK_PREFIX.length) === pageId
       && !runtime.evaluationResultPageIds.includes(pageId)) return true
@@ -149,6 +169,11 @@ export class LearningScenarioActions {
     if (sceneKey === ELCE_SCENARIO.SUMMARY_SCENE) return scormChapter === undefined
     const pageId = pageIdFromSceneKey(sceneKey)
     if (pageId === undefined || pageId === ELCE_SCENARIO.EMPTY_PAGE) return true
+    if (this.options.previewAccessMode === 'author' && scormChapter === undefined
+      && (event?.name === ELCE_EVENTS.NAVIGATION_NEXT
+        || event?.name === ELCE_EVENTS.NAVIGATION_PREVIOUS
+        || event?.name === ELCE_EVENTS.MENU_SUMMARY
+        || event?.name?.startsWith(ELCE_EVENTS.PAGE_LINK_PREFIX) === true)) return true
     if (scormChapter !== undefined) {
       const chapterIndex = scormChapter.subtreePageIds.indexOf(pageId)
       if (chapterIndex < 0) {
@@ -507,7 +532,7 @@ export class LearningScenarioActions {
   }
 
   /** Keeps authoring-preview persistence outside the exported result handler. */
-  private createRefreshEvaluationResult(onTestStateChange: NonNullable<ScenarioBuildOptions['onTestStateChange']>) {
+  private createRefreshEvaluationResult(onTestStateChange?: ScenarioBuildOptions['onTestStateChange']) {
     return (context: SightyActionContext<ElceSceneKey, ElceSlotName>): Promise<void> => this.runRefreshEvaluationResult(context, onTestStateChange)
   }
 
@@ -516,58 +541,78 @@ export class LearningScenarioActions {
     context: SightyActionContext<ElceSceneKey, ElceSlotName>,
     onTestStateChange?: ScenarioBuildOptions['onTestStateChange'],
   ): Promise<void> {
-      const runtime = this.readScenarioRuntimeData(context.data)
-      await this.refreshPresentation(context)
-      const pageId = pageIdFromSceneKey(context.scenarioState.active?.sceneKey)
-      if (pageId === undefined || pageId === ELCE_SCENARIO.EMPTY_PAGE) return
-      if (!this.isPageInScormChapter(runtime, context.context, pageId)) return
-      const page = runtime.pages[pageId]
+    const runtime = this.readScenarioRuntimeData(context.data)
+    await this.refreshPresentation(context)
+    const pageId = pageIdFromSceneKey(context.scenarioState.active?.sceneKey)
+    if (pageId === undefined || pageId === ELCE_SCENARIO.EMPTY_PAGE) return
+    if (!this.isPageInScormChapter(runtime, context.context, pageId)) return
+    const page = runtime.pages[pageId]
     if (page?.chapterId === null || page?.chapterId === undefined) {
       await this.saveScormReaderState(context, pageId)
       return
     }
-      const sourceChapter = runtime.chapters[page.chapterId]
-      const chapter = sourceChapter?.type === CHAPTER_TYPE.EVALUATION ? sourceChapter : undefined
-      const resultBdcId = page.bdcIds.find((bdcId) => runtime.bdcTypes[bdcId] === BDC_TYPE.EVALUATION_RESULT)
+    const sourceChapter = runtime.chapters[page.chapterId]
+    const chapter = sourceChapter?.type === CHAPTER_TYPE.EVALUATION ? sourceChapter : undefined
+    const resultBdcId = page.bdcIds.find((bdcId) => runtime.bdcTypes[bdcId] === BDC_TYPE.EVALUATION_RESULT)
     if (chapter === undefined || resultBdcId === undefined) {
       await this.saveScormReaderState(context, pageId)
       return
     }
 
-      const questionIds = learningEvaluationSessionService.evaluationQuestionPageIds(runtime, chapter)
+    const questionIds = learningEvaluationSessionService.evaluationQuestionPageIds(runtime, chapter)
     if (questionIds.length === 0) {
       await this.saveScormReaderState(context, pageId)
       return
     }
-      const evaluationStates = learningTestStateService.readEvaluationStates(context.context)
-      let state = evaluationStates[chapter.id]
+    const previewBranch = this.options.previewAccessMode === 'author'
+      ? this.options.previewEvaluationResultBranch
+      : undefined
+    if (previewBranch !== undefined) {
+      const sceneKey = `scene-${pageId}` as ElceSceneKey
+      await context.send(sceneKey, {
+        name: previewBranch === EVALUATION_RESULT_BRANCH.SUCCESS
+          ? ELCE_EVENTS.EVALUATION_RESULT_SUCCESS
+          : ELCE_EVENTS.EVALUATION_RESULT_FAILURE,
+      }, { scope: 'scene' })
+      return
+    }
+    const evaluationStates = learningTestStateService.readEvaluationStates(context.context)
+    let state = evaluationStates[chapter.id]
     if (state === undefined || !questionIds.every((questionId) => state?.context.answers[questionId] !== undefined)) {
       await this.saveScormReaderState(context, pageId)
       return
     }
-      const evaluationThresholdOverride = this.readScormProgressSink(context.context)?.getEvaluationThresholdOverride?.()
-      const machine = learningEvaluationSessionService.createEvaluationMachine(chapter, questionIds, evaluationThresholdOverride)
-      state = learningEvaluationSessionService.applyThreshold(state, evaluationThresholdOverride)
-      if (state.value === 'attempting') state = machine.transition(state, { type: 'COMPLETE' })
-      const passed = state.context.result?.passed
-    if (passed === null || passed === undefined) {
+    const evaluationThresholdOverride = this.readScormProgressSink(context.context)?.getEvaluationThresholdOverride?.()
+    const machine = learningEvaluationSessionService.createEvaluationMachine(chapter, questionIds, evaluationThresholdOverride)
+    state = learningEvaluationSessionService.applyThreshold(state, evaluationThresholdOverride)
+    if (state.value === 'attempting') state = machine.transition(state, { type: 'COMPLETE' })
+    const result = state.context.result
+    if (result === null || result.passed === null) {
       await this.saveScormReaderState(context, pageId)
       return
     }
+    const passed = result.passed
     let persistedEvaluationStates = evaluationStates
-      if (state !== evaluationStates[chapter.id]) {
+    if (state !== evaluationStates[chapter.id]) {
       persistedEvaluationStates = { ...evaluationStates, [chapter.id]: state }
       await context.updateContext({ evaluationStates: persistedEvaluationStates })
       onTestStateChange?.(learningTestStateService.testStateFromScenarioContext(context.context, { evaluationStates: persistedEvaluationStates }))
-      }
+    }
     await this.readScormProgressSink(context.context)?.recordEvaluationResult(
       learningTestStateService.testStateFromScenarioContext(context.context, { evaluationStates: persistedEvaluationStates }),
       pageId,
       { chapterId: chapter.id, evaluationState: state },
     )
-      await context.send(`scene-${pageId}` as ElceSceneKey, {
-        name: passed ? ELCE_EVENTS.EVALUATION_RESULT_SUCCESS : ELCE_EVENTS.EVALUATION_RESULT_FAILURE,
-      }, { scope: 'scene' })
+    const branch = passed ? EVALUATION_RESULT_BRANCH.SUCCESS : EVALUATION_RESULT_BRANCH.FAILURE
+    const sceneKey = `scene-${pageId}` as ElceSceneKey
+    await context.send(sceneKey, {
+      name: passed ? ELCE_EVENTS.EVALUATION_RESULT_SUCCESS : ELCE_EVENTS.EVALUATION_RESULT_FAILURE,
+    }, { scope: 'scene' })
+    await Promise.all(evaluationResultVariableValues(result, state.context.attempt).map(([variable, content]) =>
+      context.send(sceneKey, {
+        name: evaluationResultVariableEventName(branch, variable),
+        data: { content },
+      }, { scope: 'scene' })))
   }
 
   /** Saves the current Elcé test state when the host supplied the SCORM adapter. */
@@ -624,7 +669,12 @@ export class LearningScenarioActions {
         data: { selectedAnswerIds: [...answer.selectedAnswerIds], showCorrection: showQuestionCorrection },
       }, { scope: 'story', storyId: `${activePageId}-${questionId}` })
     }
-    const presentation = await learningPresentationService.createPresentation(context.scenarioState, runtime, currentContext)
+    const presentation = await learningPresentationService.createPresentation(
+      context.scenarioState,
+      runtime,
+      currentContext,
+      { allowIncompletePageExit: this.options.previewAccessMode === 'author' },
+    )
     await context.send(ELCE_SCENARIO.TITLE_SCENE, {
       name: ELCE_EVENTS.PRESENTATION_TITLE,
       data: { content: presentation.title },
@@ -791,6 +841,23 @@ export class LearningScenarioActions {
   private isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
   }
+}
+
+const evaluationScoreFormatter = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 })
+const evaluationCountFormatter = new Intl.NumberFormat()
+
+/** Formats the completed result values as localized strings for inline scene tags. */
+function evaluationResultVariableValues(
+  result: EvaluationResult,
+  attempt: number,
+): readonly (readonly [EvaluationResultVariable, string])[] {
+  return [
+    [EVALUATION_RESULT_VARIABLE.SCORE, result.score === null ? '' : evaluationScoreFormatter.format(result.score)],
+    [EVALUATION_RESULT_VARIABLE.CORRECT_COUNT, evaluationCountFormatter.format(result.correctCount)],
+    [EVALUATION_RESULT_VARIABLE.QUESTION_COUNT, evaluationCountFormatter.format(result.questionCount)],
+    [EVALUATION_RESULT_VARIABLE.PASSED, result.passed === true ? 'Réussi' : 'Échoué'],
+    [EVALUATION_RESULT_VARIABLE.ATTEMPT, evaluationCountFormatter.format(attempt)],
+  ]
 }
 
 export const learningScenarioActions = new LearningScenarioActions()

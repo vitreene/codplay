@@ -16,6 +16,12 @@ import { ListSceneBuilder } from '../../../list/reading/list-scene-builder'
 import { ListReferenceService } from '../../../list/domain/list-reference-service'
 import type { ListEntryTriggerMode } from '../../../list/reading/list-scene-builder'
 
+export interface CardBdcSceneActionButton {
+  readonly label: string
+  readonly eventName: string
+  readonly eventData: Readonly<Record<string, unknown>>
+}
+
 export interface CardBdcSceneBuildInput {
   readonly pageId: PageId
   readonly containerBdcId: BdcId
@@ -28,6 +34,8 @@ export interface CardBdcSceneBuildInput {
   readonly exitEventName?: string
   readonly initiallyVisible?: boolean
   readonly appearanceClassNamesByTarget?: AppearanceClassNamesByTarget
+  readonly inlineTextSceneFeature?: ResourceInlineTextSceneFeature
+  readonly actionButton?: CardBdcSceneActionButton
 }
 
 export interface CardBdcSceneBuild {
@@ -61,6 +69,7 @@ export class ElceCardBdcSceneBuilder {
     const rootId = `${pageId}-${containerBdcId}-card-${bdc.id}`
     const partId = `${pageId}:${containerBdcId}:card:${bdc.id}`
     const layout = this.presetBuilder.build(bdc.presetId, rootId, partId)
+    const inlineTextSceneFeature = input.inlineTextSceneFeature ?? this.inlineTextSceneFeature
     const photoMediaRoot = input.photoMediaRoot === true && bdc.presetId === CARD_PRESET_ID.PHOTO
     const contentProjection = photoMediaRoot
       ? { markup: layout.markup, persos: [] as readonly PersoDoc<string>[], straps: {}, listen: [], revealEventimes: [] }
@@ -68,7 +77,7 @@ export class ElceCardBdcSceneBuilder {
         bdc,
         layout,
         `${pageId}:${bdc.id}`,
-        this.inlineTextSceneFeature,
+        inlineTextSceneFeature,
         this.listSceneBuilder,
         input.entryEventName,
         input.entryTriggerMode,
@@ -81,17 +90,53 @@ export class ElceCardBdcSceneBuilder {
       ? `elce-card--image-position-${bdc.card.imagePosition}`
       : ''
     const generatedClassNames = [appearanceClassName, imagePositionClassName].filter(Boolean).join(' ')
+    if (input.actionButton !== undefined && bdc.presetId !== CARD_PRESET_ID.TEXT_SHORT) {
+      throw new Error(`Le bouton d’action de la Carte ${bdc.id} exige le layout Texte court.`)
+    }
+    const actionPartId = `${partId}:action`
+    const contentMarkup = input.actionButton === undefined
+      ? markup
+      : markup.replace('</article>', `<!-- data-part="${actionPartId}" --></article>`)
     return {
-      markup: appendClassToMarkupElement(markup, rootId, generatedClassNames),
+      markup: appendClassToMarkupElement(contentMarkup, rootId, generatedClassNames),
       rootClassName: [layout.rootClassName, generatedClassNames].filter(Boolean).join(' '),
       zonePartIds: layout.zonePartIds,
-      contentPersos: contentProjection.persos,
+      contentPersos: [
+        ...contentProjection.persos,
+        ...(input.actionButton === undefined ? [] : [createCardActionButtonPerso(input, actionPartId)]),
+      ],
       mediaPersos: createCardMediaPersos(input, partId, bdc.card.imageFit),
       straps: contentProjection.straps,
       listen: contentProjection.listen,
       revealEventimes: contentProjection.revealEventimes,
       styleSheet: '',
     }
+  }
+}
+
+/** Renders an optional caller-owned action inside the shared Card layout. */
+function createCardActionButtonPerso(input: CardBdcSceneBuildInput, target: string): PersoDoc<string> {
+  const action = input.actionButton
+  if (action === undefined) throw new Error('Une action de Carte doit être configurée.')
+  return {
+    id: `${input.pageId}-${input.containerBdcId}-card-${input.bdc.id}-action`,
+    type: 'tag',
+    initial: {
+      tag: 'button',
+      content: action.label,
+      attr: { type: 'button' },
+      className: 'elce-inline-link elce-inline-link--button',
+      move: { target },
+    },
+    emit: {
+      click: {
+        event: {
+          name: action.eventName,
+          data: action.eventData,
+          visibility: 'public',
+        },
+      },
+    },
   }
 }
 

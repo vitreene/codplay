@@ -1,5 +1,6 @@
 import { PAGE_FINISHED_EVENT } from '../../../resources/pages/page-completion/page-completion-events'
 import { QUESTION_EVENTS } from '../../../resources/bdcs/question/question-config'
+import type { EvaluationResultBranch, EvaluationResultVariable } from '../evaluation/learning-evaluation-config'
 
 export const ELCE_SCENARIO = {
   ROOT_VIEW: 'main',
@@ -56,6 +57,12 @@ export const ELCE_EVENTS = {
   PRESENTATION_NAVIGATION_STATUS: 'elce:presentation:navigation-status',
   PRESENTATION_MENU_SUMMARY: 'elce:presentation:menu-summary',
 } as const
+
+/** Names the per-variable scene event emitted for a completed Evaluation branch. */
+export function evaluationResultVariableEventName(branch: EvaluationResultBranch, variable: EvaluationResultVariable): string {
+  const branchEvent = branch === 'success' ? ELCE_EVENTS.EVALUATION_RESULT_SUCCESS : ELCE_EVENTS.EVALUATION_RESULT_FAILURE
+  return `${branchEvent}:variable:${variable}`
+}
 
 export const ELCE_SCENARIO_HANDLERS = {
   REFRESH_PRESENTATION: 'action:elce:refresh-presentation',

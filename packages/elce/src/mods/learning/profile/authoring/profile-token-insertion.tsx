@@ -2,6 +2,12 @@ import { on, type RemixNode } from 'remix/component'
 import type { LearningPage } from '../../document/learning-document-types'
 import type { ProfileProperty } from '../domain/learning-profile-types'
 import {
+  EVALUATION_RESULT_VARIABLE,
+  EVALUATION_RESULT_VARIABLE_LABELS,
+  isEvaluationResultVariable,
+} from '../../evaluation/learning-evaluation-config'
+import {
+  createEvaluationResultToken,
   createLocalDateToken,
   createPageLinkToken,
   plainTextFromValue,
@@ -26,6 +32,7 @@ export function renderProfileTokenInsertion(
   selectedLabel: InlineTextLabelSelection | null = null,
 ): RemixNode {
   const pageLinksAllowed = targetAllowsPageLinks(targetId)
+  const resultVariablesAllowed = targetAllowsEvaluationResultVariables(targetId)
   const activeSelection = selectedLabel?.targetId === targetId ? selectedLabel : null
   return <section id={id} className="elce-inline-text-catalog" aria-label="Catalogue d’insertion">
     {activeSelection === null ? null : renderSelectedLabelTabs(id)}
@@ -51,6 +58,24 @@ export function renderProfileTokenInsertion(
           </li>)}
         </ul>
       </div>}
+      {resultVariablesAllowed ? <div id={`${id}-evaluation-result-group`} className="elce-inline-text-catalog__group">
+        <h3 id={`${id}-evaluation-result-title`}>Résultat de l’évaluation</h3>
+        <ul id={`${id}-evaluation-result-list`} className="elce-inline-text-catalog__list">
+          {Object.values(EVALUATION_RESULT_VARIABLE).map((variable) => <li
+            id={`${id}-evaluation-result-row-${variable}`}
+            key={variable}
+          >
+            {renderDraggableLabelButton(
+              `${id}-evaluation-result-${variable}`,
+              EVALUATION_RESULT_VARIABLE_LABELS[variable],
+              `Insérer ${EVALUATION_RESULT_VARIABLE_LABELS[variable].toLocaleLowerCase()}`,
+              { kind: 'evaluation-result', variable },
+              createEvaluationResultToken({ variable }),
+              targetId,
+            )}
+          </li>)}
+        </ul>
+      </div> : null}
       <div id={`${id}-page-group`} className="elce-inline-text-catalog__group">
         <h3 id={`${id}-page-title`}>Liens vers les pages</h3>
         {pageLinksAllowed
@@ -189,7 +214,9 @@ function renderSelectedLabelEditor(
     ? 'Modifier le lien vers la page'
     : selection.label.kind === 'profile'
       ? 'Modifier la variable de profil'
-      : 'Modifier la date'
+      : selection.label.kind === 'local-date'
+        ? 'Modifier la date'
+        : 'Modifier la variable de résultat'
   const update = (label: InlineTextInsertDetail): void => {
     updateInlineTextLabel(targetId, { position: selection.position, expected: selection.label, label })
   }
@@ -235,6 +262,38 @@ function renderSelectedLabelEditor(
     {selection.label.kind === 'local-date'
       ? renderSelectedDateEditor(formId, selection.label, update)
       : null}
+    {selection.label.kind === 'evaluation-result'
+      ? renderSelectedEvaluationResultEditor(formId, selection.label, update)
+      : null}
+  </div>
+}
+
+/** Renders the editable result-variable choice for the selected inline atom. */
+function renderSelectedEvaluationResultEditor(
+  formId: string,
+  selected: Extract<InlineTextInsertDetail, { kind: 'evaluation-result' }>,
+  update: (label: InlineTextInsertDetail) => void,
+): RemixNode {
+  return <div id={`${formId}-evaluation-result-fields`} className="elce-inline-text-catalog__page-controls">
+    <label id={`${formId}-evaluation-result-label`} className="elce-inline-text-catalog__field">
+      <span id={`${formId}-evaluation-result-caption`}>Variable de résultat</span>
+      <select id={`${formId}-evaluation-result-variable`}>
+        {Object.values(EVALUATION_RESULT_VARIABLE).map((variable) => <option
+          id={`${formId}-evaluation-result-option-${variable}`}
+          key={variable}
+          value={variable}
+          selected={variable === selected.variable}
+        >
+          {EVALUATION_RESULT_VARIABLE_LABELS[variable]}
+        </option>)}
+      </select>
+    </label>
+    {renderUpdateLabelButton(formId, () => {
+      const field = document.getElementById(`${formId}-evaluation-result-variable`)
+      if (field instanceof HTMLSelectElement && isEvaluationResultVariable(field.value)) {
+        update({ kind: 'evaluation-result', variable: field.value })
+      }
+    })}
   </div>
 }
 
@@ -497,6 +556,7 @@ function resolveToken(detail: InlineTextInsertDetail, fallbackToken: string): st
     presentation: detail.presentation,
   })
   if (detail.kind === 'local-date') return createLocalDateToken({ kind: detail.dateKind, offsetDays: detail.offsetDays })
+  if (detail.kind === 'evaluation-result') return createEvaluationResultToken({ variable: detail.variable })
   return fallbackToken
 }
 
@@ -505,6 +565,7 @@ function insertInlineText(targetId: string, detail: InlineTextInsertDetail, toke
   const target = document.getElementById(targetId)
   if (!(target instanceof HTMLElement) || target.dataset.elceProfileTokenTarget !== 'true') return
   if (detail.kind === 'page-link' && target.dataset.elceAllowPageLinks === 'false') return
+  if (detail.kind === 'evaluation-result' && target.dataset.elceEvaluationResultTarget !== 'true') return
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
     insertTextToken(target, token)
     return
@@ -530,6 +591,12 @@ function targetAllowsPageLinks(targetId: string): boolean {
   if (typeof document === 'undefined') return true
   const target = document.getElementById(targetId)
   return target?.dataset.elceAllowPageLinks !== 'false'
+}
+
+/** Checks whether the active field accepts Evaluation result variables. */
+function targetAllowsEvaluationResultVariables(targetId: string): boolean {
+  if (typeof document === 'undefined') return false
+  return document.getElementById(targetId)?.dataset.elceEvaluationResultTarget === 'true'
 }
 
 /** Replaces the current native input selection and notifies its field adapter. */

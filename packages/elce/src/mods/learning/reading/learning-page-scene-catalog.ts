@@ -97,7 +97,7 @@ export class LearningPageSceneCatalog {
       page,
       sceneBdcs,
       (bdc) => {
-        if (bdc.type === BDC_TYPE.EVALUATION_RESULT) return 'evaluation-result'
+        if (bdc.type === BDC_TYPE.EVALUATION_RESULT) return 'card-text-short'
         return undefined
       },
     )
@@ -110,7 +110,7 @@ export class LearningPageSceneCatalog {
       ...sceneBuilders,
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         document,
-        sceneBuilders.presetBuilder,
+        sceneBuilders.cardBdcSceneBuilder,
         appearanceClassNamesByTarget,
         sceneBuilders.inlineTextSceneFeature,
       ),

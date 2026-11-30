@@ -75,9 +75,23 @@ export class LearningScenarioBuilder {
       return question === undefined ? [] : [[page.id, question.id]]
     }))
     const testContext = learningTestStateService.scenarioContextFromTestState(testState)
-    const firstPageId = this.resolveAccessibleStartPageId(document, pageIds, preferredPageId, questionBdcByPage, testContext)
+    const includeReadingConstraints = options.previewAccessMode !== 'author'
+    const firstPageId = this.resolveAccessibleStartPageId(
+      document,
+      pageIds,
+      preferredPageId,
+      questionBdcByPage,
+      testContext,
+      includeReadingConstraints,
+    )
     const activeRequestPageId = requestedPageId !== undefined
-      && learningProgressionService.pageProfileConstraintsAllowAccess(document, requestedPageId, testContext, questionBdcByPage)
+      && learningProgressionService.pageProfileConstraintsAllowAccess(
+        document,
+        requestedPageId,
+        testContext,
+        questionBdcByPage,
+        includeReadingConstraints,
+      )
       ? requestedPageId
       : undefined
     const pagePaths = this.createPagePaths(document, pageIds)
@@ -95,8 +109,8 @@ export class LearningScenarioBuilder {
       evaluationResultActions: Object.fromEntries(document.bdcs.flatMap((bdc) => bdc.evaluationResult == null
         ? []
         : [[bdc.id, {
-          success: bdc.evaluationResult.success.action,
-          failure: bdc.evaluationResult.failure.action,
+          success: bdc.evaluationResult.success.action?.type ?? null,
+          failure: bdc.evaluationResult.failure.action?.type ?? null,
         }]])),
     })
     const playerSettings = editorSettingsResolver.resolvePlayer()
@@ -360,9 +374,22 @@ export class LearningScenarioBuilder {
     preferredPageId: string,
     questionBdcByPage: Readonly<Record<string, string>>,
     testContext: Readonly<Record<string, unknown>>,
+    includeReadingConstraints: boolean,
   ): string {
-    if (learningProgressionService.pageProfileConstraintsAllowAccess(document, preferredPageId, testContext, questionBdcByPage)) return preferredPageId
-    return pageIds.find((pageId) => learningProgressionService.pageProfileConstraintsAllowAccess(document, pageId, testContext, questionBdcByPage)) ?? preferredPageId
+    if (learningProgressionService.pageProfileConstraintsAllowAccess(
+      document,
+      preferredPageId,
+      testContext,
+      questionBdcByPage,
+      includeReadingConstraints,
+    )) return preferredPageId
+    return pageIds.find((pageId) => learningProgressionService.pageProfileConstraintsAllowAccess(
+      document,
+      pageId,
+      testContext,
+      questionBdcByPage,
+      includeReadingConstraints,
+    )) ?? preferredPageId
   }
 
   /** Builds the route table shared by menu actions and presentation refreshes. */
@@ -471,14 +498,14 @@ export class LearningScenarioBuilder {
     const go = { path: pagePath(document, firstQuestionPageId) }
     const reset = ['quiz']
     return {
-      ...(resultBdc.evaluationResult.failure.action === EVALUATION_RESULT_ACTION.RETRY ? {
+      ...(resultBdc.evaluationResult.failure.action?.type === EVALUATION_RESULT_ACTION.RETRY ? {
         [ELCE_EVENTS.EVALUATION_RESULT_RETRY]: {
           go,
           reset,
           action: ELCE_SCENARIO_HANDLERS.APPLY_EVALUATION_RESULT_ACTION,
         },
       } : {}),
-      ...(resultBdc.evaluationResult.success.action === EVALUATION_RESULT_ACTION.REPLAY ? {
+      ...(resultBdc.evaluationResult.success.action?.type === EVALUATION_RESULT_ACTION.REPLAY ? {
         [ELCE_EVENTS.EVALUATION_RESULT_REPLAY]: {
           go,
           reset,

@@ -19,6 +19,7 @@ import type { SectionEditorData } from '../../../resources/bdcs/section/authorin
 import { SectionEditorSession } from '../../../resources/bdcs/section/authoring/section-editor-session'
 import { createLearningSectionTextFeature } from '../profile/authoring/learning-section-text-feature'
 import type { ResourceTextFieldFeature } from '../../../core/authoring/resource-text-field-feature'
+import type { LearningTextFieldFeature } from '../inline-text/learning-inline-text-field'
 import { LEARNING_PROFILE_TEXT_FIELD_ATTRIBUTES } from '../profile/authoring/learning-profile-text-field-attributes'
 import { createLearningPresetBuilder } from '../learning-presets'
 import { appearanceClassNameForTarget } from '../../../builders/scene-style/appearance-class-names'
@@ -393,7 +394,7 @@ function renderBdcEditor(
   view: EditorViewModel,
   actions: LearningEditorFacade,
   state: PageEditorRenderState,
-  textFieldFeature: ResourceTextFieldFeature,
+  textFieldFeature: LearningTextFieldFeature,
 ): RemixNode {
   const linkablePages = view.documentModel.scenarioPageIds.flatMap((pageId) => {
     const candidate = view.documentModel.pages.find((entry) => entry.id === pageId)
@@ -432,7 +433,7 @@ function renderBdcEditor(
           const target = { kind: 'bdc', bdcId: anchorBdcId } as const
           return {
             className: appearanceClassNameForTarget(document.data, target, (targetBdc) =>
-              targetBdc.type === BDC_TYPE.EVALUATION_RESULT ? 'evaluation-result' : undefined),
+              targetBdc.type === BDC_TYPE.EVALUATION_RESULT ? 'card-text-short' : undefined),
             styleSheet: createAppearanceTargetStyleSheet(document, target),
           }
         },
@@ -459,15 +460,22 @@ function renderBdcEditor(
         onOpenAppearanceTarget: state.onOpenAppearanceTarget,
       })
     }
-    case BDC_TYPE.EVALUATION_RESULT:
+    case BDC_TYPE.EVALUATION_RESULT: {
       if (bdc.evaluationResult === null || bdc.evaluationResult === undefined) return null
+      const successCard = view.documentModel.bdcs.find((candidate) => candidate.id === bdc.evaluationResult?.success.cardBdcId)
+      const failureCard = view.documentModel.bdcs.find((candidate) => candidate.id === bdc.evaluationResult?.failure.cardBdcId)
+      if (successCard === undefined || failureCard === undefined) return null
+      const cardEditorActions = actions.createCardEditorActions()
       return renderRemixEvaluationResultEditor(
         bdc.id,
         bdc.evaluationResult,
+        { success: successCard, failure: failureCard },
         (evaluationResult) => actions.updateEvaluationResult(bdc.id, evaluationResult),
+        (cardBdcId, field, value) => cardEditorActions.setCardText(cardBdcId, field, value),
         state.onOpenAppearanceTarget,
         textFieldFeature,
       )
+    }
     case BDC_TYPE.SUMMARY:
       return renderSummaryBdcEditor({
         bdcId: bdc.id,

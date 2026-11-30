@@ -90,6 +90,7 @@ function labelNodeType(label: InlineTextInsertDetail): string {
     case 'profile': return 'profileLabel'
     case 'page-link': return 'pageLinkLabel'
     case 'local-date': return 'localDateLabel'
+    case 'evaluation-result': return 'evaluationResultLabel'
   }
 }
 

@@ -83,6 +83,20 @@
   background: white;
 }
 
+.elce-popup-reader__test-setting {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.elce-popup-reader__test-setting select {
+  min-height: 2.5rem;
+  border: 1px solid #687f7d;
+  border-radius: 0.35rem;
+  padding-inline: 0.5rem;
+  color: #263b3a;
+  background: white;
+}
+
 .elce-popup-reader .elce-player-menu-toggle svg,
 .elce-popup-reader .elce-player-menu-close svg {
   block-size: 1cap;

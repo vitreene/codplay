@@ -143,8 +143,9 @@ Demo5 ; le modèle ne convertit pas automatiquement les autres versions.
 ## Panneau auteur
 
 Le panneau Style réutilise les mêmes propriétés sur le projet, les pages et
-les BDC Section, Carte, Carousel, Question, Résultat et Graphe. Le preset
-général n’est affiché qu’au projet. Palette, Fond et Couleur du texte sont
+les BDC Section, Carte, Carousel, Question, Résultat et Graphe. Le Résultat
+utilise le rôle de surface Carte « Texte court », comme une Carte ordinaire.
+Le preset général n’est affiché qu’au projet. Palette, Fond et Couleur du texte sont
 présentés dans le même groupe « Couleurs » ; le contraste est une seule case
 « Contraste auto ». Les libellés d’héritage et de provenance ne sont pas
 affichés. La typographie se choisit par duo ; l’interface n’expose pas de

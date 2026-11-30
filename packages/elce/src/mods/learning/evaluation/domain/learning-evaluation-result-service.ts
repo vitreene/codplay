@@ -8,26 +8,28 @@ import type {
   EvaluationResultBranch,
 } from '../learning-evaluation-config'
 import type { EvaluationResultBranchContent, EvaluationResultContent } from './learning-evaluation-result-types'
-import { isRichTextDocument } from '../../inline-text/learning-inline-text-value'
+import type { BdcId } from '../../../../core/document/content-document-types'
 
-/** Owns the editable messages and button actions for both evaluation outcomes. */
+/** Owns the outcome-card references and optional action for each result branch. */
 export class ElceEvaluationResultService {
-  /** Creates an empty result block that the author can configure. */
-  public createDefault(): EvaluationResultContent {
+  /** Creates an empty result BDC linked to its two Card children. */
+  public createDefault(successCardBdcId: BdcId, failureCardBdcId: BdcId): EvaluationResultContent {
     return {
-      success: { message: '', action: null },
-      failure: { message: '', action: null },
+      success: this.createBranch(successCardBdcId),
+      failure: this.createBranch(failureCardBdcId),
     }
   }
 
-  /** Validates both result branches against their configured action choices. */
+  /** Validates branch Card references and their optional action configuration. */
   public assertValid(content: EvaluationResultContent): void {
     for (const branch of Object.values(EVALUATION_RESULT_BRANCH)) {
       const value = content[branch]
-      if (typeof value.message !== 'string' && !isRichTextDocument(value.message)) {
-        throw new Error(`Le message de la branche ${branch} doit être du texte.`)
+      if (typeof value.cardBdcId !== 'string' || value.cardBdcId.length === 0) {
+        throw new Error(`La Carte de la branche ${branch} doit être référencée.`)
       }
-      this.assertActionAllowed(branch, value.action)
+      if (value.action === null) continue
+      if (typeof value.action.label !== 'string') throw new Error(`Le libellé du bouton ${branch} doit être du texte.`)
+      this.assertActionAllowed(branch, value.action.type)
     }
   }
 
@@ -45,6 +47,18 @@ export class ElceEvaluationResultService {
   /** Returns the author-facing option list for a result branch. */
   public actionsFor(branch: EvaluationResultBranch): readonly Readonly<{ value: EvaluationResultAction; label: string }>[] {
     return EVALUATION_RESULT_CONFIG[branch].actions
+  }
+
+  /** Returns the default button label paired with a configured branch action. */
+  public actionLabelFor(branch: EvaluationResultBranch, action: EvaluationResultAction): string {
+    const option = this.actionsFor(branch).find((candidate) => candidate.value === action)
+    if (option === undefined) throw new Error(`Action inconnue pour la branche ${branch}.`)
+    return option.label
+  }
+
+  /** Creates one branch that references its Card child and starts without an action. */
+  private createBranch(cardBdcId: BdcId): EvaluationResultBranchContent {
+    return { cardBdcId, action: null }
   }
 
   /** Rejects an action that does not match the configured outcome branch. */

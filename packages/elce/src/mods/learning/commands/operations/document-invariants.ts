@@ -75,6 +75,20 @@ export function assertDocumentInvariants(document: LearningDocument, resources: 
       }
     }
   }
+  for (const result of document.bdcs) {
+    if (result.type !== BDC_TYPE.EVALUATION_RESULT || result.evaluationResult == null) continue
+    for (const branch of ['success', 'failure'] as const) {
+      const cardBdcId = result.evaluationResult[branch].cardBdcId
+      const child = bdcById.get(cardBdcId)
+      if (child === undefined) fail(`Carte ${branch} inconnue dans le BDC Résultat ${result.id} : ${cardBdcId}`)
+      if (bdcIds.has(child.id)) fail(`Bdc placé deux fois : ${child.id}`)
+      bdcIds.add(child.id)
+      if (child.type !== BDC_TYPE.CARD || child.parentBdcId !== result.id || child.pageId !== null
+        || child.presetId !== CARD_PRESET_ID.TEXT_SHORT) {
+        fail(`La branche ${branch} du BDC Résultat ${result.id} doit référencer une Carte Texte court enfant.`)
+      }
+    }
+  }
   const listReferences = listReferenceService.referencesIn(document.bdcs)
   if (new Set(listReferences.map((reference) => reference.bdcId)).size !== listReferences.length) {
     fail('Une Liste ne peut être référencée qu’une fois dans un champ texte compatible.')
@@ -254,6 +268,13 @@ export function assertDocumentInvariants(document: LearningDocument, resources: 
           switch (parent?.type) {
             case BDC_TYPE.CAROUSEL:
             case BDC_TYPE.SECTION:
+              break
+            case BDC_TYPE.EVALUATION_RESULT:
+              if (parent.evaluationResult == null
+          || (parent.evaluationResult.success.cardBdcId !== bdc.id && parent.evaluationResult.failure.cardBdcId !== bdc.id)
+                || bdc.presetId !== CARD_PRESET_ID.TEXT_SHORT) {
+                fail(`La Carte ${bdc.id} doit être une Carte Texte court référencée par son BDC Résultat.`)
+              }
               break
             default:
               fail(`Le parent de la Carte ${bdc.id} doit être un Carousel ou une Section.`)

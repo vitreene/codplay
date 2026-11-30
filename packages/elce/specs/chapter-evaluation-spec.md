@@ -57,12 +57,30 @@ commande `chapter.evaluation.settings.update`.
 
 La commande `bdc.evaluation-result.update` enregistre les deux branches et
 leurs actions ; `bdc.evaluation-result.delete` retire le BDC de la page. Le
-builder compile le BDC en deux stories CodPlay, une par issue. Chaque racine
-commence détachée (`move: '@off'`). À l’admission d’une page portant le BDC,
-l’action de route Sighty lit l’état d’Évaluation dans son contexte et envoie à
-la scène l’événement Réussite ou Échec ; la story correspondante déplace sa
-racine vers `mountPartId`, le repère du BDC dans l’article. L’autre story reste
-détachée. Aucune classe `pending` ni règle `display:none` ne choisit la branche.
+builder produit deux cartes indépendantes, au preset Carte « Texte court » :
+une story et un article par issue, chacun avec le titre de branche, son message
+facultatif et son bouton facultatif. Ces éléments sont des enfants directs de
+l’article Carte ; les messages et boutons reprennent les classes partagées de
+Carte. Chaque racine commence détachée (`move: '@off'`). À l’admission d’une
+page portant le BDC, l’action de route Sighty lit l’état d’Évaluation dans son
+contexte et envoie à la scène l’événement Réussite ou Échec ; la story de cette
+issue déplace sa carte vers `mountPartId`, le repère du BDC dans l’article, et
+détache l’autre carte. Cette règle s’applique aussi si une nouvelle tentative
+change l’issue affichée. Aucune classe `pending` ni règle `display:none` ne
+choisit la branche. Sans Question dans le chapitre, Sighty n’envoie aucun
+événement de branche : les deux cartes restent détachées et les autres BDC de
+la page continuent de s’afficher.
+
+Dans l’éditeur, les panneaux des deux issues sont disposés l’un sous l’autre,
+Réussite puis Échec.
+
+Les messages des deux branches acceptent les variables `score`,
+`correctCount`, `questionCount`, `passed` et `attempt`. Le panneau Variables ne
+les propose que lorsque le message Résultat est ciblé. Le score est un
+pourcentage localisé à une décimale au plus, les nombres suivent la locale,
+`passed` s’affiche « Réussi » ou « Échoué ». Sighty envoie les valeurs de la
+tentative terminée aux atomes inline de la carte montée ; les valeurs restent
+hors du document auteur.
 Le contrat portable des tentatives, de la reprise après échec et de la relecture
 après succès est décrit dans la
 [spécification de la machine d’Évaluation](evaluation-machine-spec.md). Les
@@ -72,10 +90,9 @@ courant avant de router vers la première Question et d’appliquer la transitio
 de la machine. La Question masque ses corrections pendant l’Évaluation ; une
 relecture après réussite restaure les sélections avec les corrections visibles.
 
-La story montée contient la section sémantique et le titre de son issue. Un
-paragraphe de message n’est créé que si l’auteur a saisi un message ; un bouton
-n’est créé que si une action est choisie. Les commentaires de montage des
-messages et actions n’ajoutent pas de balises vides.
+Un paragraphe de message n’est créé que si l’auteur a saisi un message ; un
+bouton n’est créé que si une action est choisie. Les commentaires de montage
+des messages et actions n’ajoutent pas de balises vides.
 
 `buildScenario` ajoute une garde au passage entre pages : chaque page doit
 d’abord avoir atteint son repère bas, et une page Question doit aussi avoir

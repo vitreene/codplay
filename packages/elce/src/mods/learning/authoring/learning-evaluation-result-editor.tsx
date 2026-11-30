@@ -12,18 +12,24 @@ import type { AppearanceTarget } from '../../../domain/appearance/appearance-tar
 import { on, type RemixNode } from 'remix/component'
 
 import { renderAppearanceTrigger } from '../../../core/authoring/appearance-trigger'
-import type { ElceTextValue } from '../../../resources/document/rich-text-types'
-import type { ResourceTextFieldFeature } from '../../../core/authoring/resource-text-field-feature'
+import { renderRemixShortTextCardFields } from '../../../resources/bdcs/card/authoring/remix-card-editor-fields'
+import type { CardContent, CardTextField } from '../../../resources/bdcs/card/domain/card-types'
+import type { ResourceBdc } from '../../../resources/document/resource-document-types'
+import type { LearningTextFieldFeature } from '../inline-text/learning-inline-text-field'
 
 const resultService = new ElceEvaluationResultService()
 
-/** Renders and edits both outcomes of one Result BDC in Remix. */
+type ShortTextCardField = Exclude<CardTextField, 'caption'>
+
+/** Renders both Result branches with their real Card BDC editor fields. */
 export function renderRemixEvaluationResultEditor(
   bdcId: string,
   content: EvaluationResultContent,
+  cards: Readonly<Record<EvaluationResultBranch, ResourceBdc>>,
   onChange: (content: EvaluationResultContent) => void,
+  onCardTextChange: (cardBdcId: string, field: ShortTextCardField, value: CardContent[ShortTextCardField]) => void,
   onOpenAppearanceTarget: (target: AppearanceTarget, triggerId: string) => void,
-  textFieldFeature: ResourceTextFieldFeature,
+  textFieldFeature: LearningTextFieldFeature,
 ): RemixNode {
   return <section
     id={`elce-evaluation-result-editor-${bdcId}`}
@@ -35,100 +41,164 @@ export function renderRemixEvaluationResultEditor(
         id={`elce-evaluation-result-heading-${bdcId}`}
         className="elce-evaluation-result-editor__heading"
       >
-        <span
-          id={`elce-evaluation-result-title-${bdcId}`}
-        >
+        <span id={`elce-evaluation-result-title-${bdcId}`}>
           Résultat
         </span>
-        <div
-          id={`elce-evaluation-result-header-actions-${bdcId}`}
-          className="elce-bdc-header-actions"
-        >
-          {renderAppearanceTrigger({
-            id: `elce-evaluation-result-style-${bdcId}`,
-            target: { kind: 'bdc', bdcId },
-            label: 'Ouvrir le style du résultat',
-            onOpen: onOpenAppearanceTarget,
-          })}
-        </div>
       </div>,
-      ...Object.values(EVALUATION_RESULT_BRANCH).map((branch) => renderResultBranch(bdcId, branch, content, onChange, textFieldFeature)),
+      ...Object.values(EVALUATION_RESULT_BRANCH).map((branch) => renderResultBranch(
+        bdcId,
+        branch,
+        content,
+        cards[branch],
+        onChange,
+        onCardTextChange,
+        onOpenAppearanceTarget,
+        textFieldFeature,
+      )),
     ]}
   </section>
 }
 
-/** Renders a result branch and keeps its action list constrained by the service. */
+/** Renders one actual Short Text Card and its Result-owned action settings. */
 function renderResultBranch(
-  bdcId: string,
+  resultBdcId: string,
   branch: EvaluationResultBranch,
   content: EvaluationResultContent,
+  cardBdc: ResourceBdc,
   onChange: (content: EvaluationResultContent) => void,
-  textFieldFeature: ResourceTextFieldFeature,
+  onCardTextChange: (cardBdcId: string, field: ShortTextCardField, value: CardContent[ShortTextCardField]) => void,
+  onOpenAppearanceTarget: (target: AppearanceTarget, triggerId: string) => void,
+  textFieldFeature: LearningTextFieldFeature,
 ): RemixNode {
   const branchConfig = EVALUATION_RESULT_CONFIG[branch]
-  const selectedAction = content[branch].action ?? ''
-  return <fieldset
+  const branchContent = content[branch]
+  if (cardBdc.type !== 'card' || cardBdc.card == null || cardBdc.id !== branchContent.cardBdcId) {
+    throw new Error(`La Carte enfant de la branche ${branch} est absente ou incomplète.`)
+  }
+  return <section
     key={branch}
-    id={`elce-evaluation-result-branch-${bdcId}-${branch}`}
-    className="elce-evaluation-result-editor__branch"
+    id={`elce-evaluation-result-branch-${resultBdcId}-${branch}`}
+    className="elce-card-editor elce-evaluation-result-editor__branch"
+    aria-label={`Carte de ${branchConfig.label.toLocaleLowerCase()}`}
   >
-    <legend
-      id={`elce-evaluation-result-legend-${bdcId}-${branch}`}
+    <header
+      id={`elce-evaluation-result-card-heading-${resultBdcId}-${branch}`}
+      className="elce-card-editor__header"
     >
-      {branchConfig.label}
-    </legend>
-    {textFieldFeature.render({
-      id: `elce-evaluation-result-message-${bdcId}-${branch}`,
-      ariaLabel: branchConfig.messagePlaceholder,
-      placeholder: branchConfig.messagePlaceholder,
-      multiline: true,
-      value: content[branch].message,
-      onChange: (message) => updateMessage(content, branch, message, onChange),
+      <h3
+        id={`elce-evaluation-result-card-title-${resultBdcId}-${branch}`}
+        className="elce-card-editor__title"
+      >
+        {branchConfig.label}
+      </h3>
+      <div
+        id={`elce-evaluation-result-card-header-actions-${resultBdcId}-${branch}`}
+        className="elce-bdc-header-actions"
+      >
+        {renderAppearanceTrigger({
+          id: `elce-evaluation-result-card-style-${cardBdc.id}`,
+          target: { kind: 'bdc', bdcId: cardBdc.id },
+          label: `Ouvrir le style de la carte ${branchConfig.label.toLocaleLowerCase()}`,
+          onOpen: onOpenAppearanceTarget,
+        })}
+      </div>
+    </header>
+    {renderRemixShortTextCardFields({
+      bdcId: cardBdc.id,
+      card: cardBdc.card,
+      idPrefix: `elce-evaluation-result-card-${branch}-${resultBdcId}`,
+      textFieldFeature,
+      onChangeText: (field, value) => onCardTextChange(cardBdc.id, field, value),
+      renderMessageField: (options) => textFieldFeature.renderEvaluationResult(options),
     })}
-    <select
-      id={`elce-evaluation-result-action-${bdcId}-${branch}`}
-      aria-label={`${branchConfig.label} : ${branchConfig.actionLabel}`}
-      mix={on<HTMLSelectElement, 'change'>('change', (event) => updateAction(content, branch, event.currentTarget.value, onChange))}
-    >
-      {[
-        <option
-          id={`elce-evaluation-result-action-option-none-${bdcId}-${branch}`}
-          key="none"
-          value=""
-          selected={selectedAction === ''}
-        >
-          Aucune action
-        </option>,
-        ...resultService.actionsFor(branch).map((action) => <option
-          id={`elce-evaluation-result-action-option-${bdcId}-${branch}-${action.value}`}
-          key={action.value}
-          value={action.value}
-          selected={action.value === selectedAction}
-        >
-          {action.label}
-        </option>),
-      ]}
-    </select>
-  </fieldset>
+    {renderActionSettings(resultBdcId, branch, branchContent.action, content, onChange)}
+  </section>
 }
 
-/** Sends one branch message edit through the established evaluation service. */
-function updateMessage(
-  content: EvaluationResultContent,
+/** Renders branch action type and editable button label as part of its Card. */
+function renderActionSettings(
+  resultBdcId: string,
   branch: EvaluationResultBranch,
-  message: ElceTextValue,
+  action: EvaluationResultContent[EvaluationResultBranch]['action'],
+  content: EvaluationResultContent,
   onChange: (content: EvaluationResultContent) => void,
-): void {
-  onChange(resultService.updateBranch(content, branch, { ...content[branch], message }))
+): RemixNode {
+  const branchConfig = EVALUATION_RESULT_CONFIG[branch]
+  const selectedAction = action?.type ?? ''
+  return <div
+    id={`elce-evaluation-result-action-fields-${resultBdcId}-${branch}`}
+    className="elce-evaluation-result-editor__action"
+  >
+    <label
+      id={`elce-evaluation-result-action-select-label-${resultBdcId}-${branch}`}
+      className="elce-carousel-editor__setting"
+    >
+      <span id={`elce-evaluation-result-action-caption-${resultBdcId}-${branch}`}>
+        {branchConfig.actionLabel}
+      </span>
+      <select
+        id={`elce-evaluation-result-action-${resultBdcId}-${branch}`}
+        aria-label={`${branchConfig.label} : ${branchConfig.actionLabel}`}
+        mix={on<HTMLSelectElement, 'change'>('change', (event) => updateAction(content, branch, event.currentTarget.value, onChange))}
+      >
+        {[
+          <option
+            id={`elce-evaluation-result-action-option-none-${resultBdcId}-${branch}`}
+            key="none"
+            value=""
+            selected={selectedAction === ''}
+          >
+            Aucune action
+          </option>,
+          ...resultService.actionsFor(branch).map((option) => <option
+            id={`elce-evaluation-result-action-option-${resultBdcId}-${branch}-${option.value}`}
+            key={option.value}
+            value={option.value}
+            selected={option.value === selectedAction}
+          >
+            {option.label}
+          </option>),
+        ]}
+      </select>
+    </label>
+    {action === null ? null : <label
+      id={`elce-evaluation-result-action-label-field-${resultBdcId}-${branch}`}
+      className="elce-carousel-editor__setting"
+    >
+      <span id={`elce-evaluation-result-action-label-caption-${resultBdcId}-${branch}`}>
+        Libellé du bouton
+      </span>
+      <input
+        id={`elce-evaluation-result-action-label-${resultBdcId}-${branch}`}
+        aria-label={`${branchConfig.label} : libellé du bouton`}
+        value={action.label}
+        mix={on<HTMLInputElement, 'input'>('input', (event) => updateActionLabel(content, branch, event.currentTarget.value, onChange))}
+      />
+    </label>}
+  </div>
 }
 
-/** Sends one branch action choice through the established evaluation service. */
+/** Stores a selected Result action with its configured default button label. */
 function updateAction(
   content: EvaluationResultContent,
   branch: EvaluationResultBranch,
   value: string,
   onChange: (content: EvaluationResultContent) => void,
 ): void {
-  const action = value === '' ? null : value as EvaluationResultAction
+  const action = value === ''
+    ? null
+    : { type: value as EvaluationResultAction, label: resultService.actionLabelFor(branch, value as EvaluationResultAction) }
   onChange(resultService.updateBranch(content, branch, { ...content[branch], action }))
+}
+
+/** Keeps the selected Result action while changing its visible button label. */
+function updateActionLabel(
+  content: EvaluationResultContent,
+  branch: EvaluationResultBranch,
+  label: string,
+  onChange: (content: EvaluationResultContent) => void,
+): void {
+  const action = content[branch].action
+  if (action === null) return
+  onChange(resultService.updateBranch(content, branch, { ...content[branch], action: { ...action, label } }))
 }

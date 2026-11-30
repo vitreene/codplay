@@ -270,12 +270,19 @@ describe('Elcé Diapo scene builder', () => {
     document = applyDocumentCommand(document, createEvaluationResultBdcCommand(
       'bdc-diapo-result', pageCommand.pageId, 0,
     ))
+    const resultContent = document.bdcs.find((bdc) => bdc.id === 'bdc-diapo-result')!.evaluationResult!
     document = applyDocumentCommand(document, {
       type: 'bdc.evaluation-result.update',
       bdcId: 'bdc-diapo-result',
       evaluationResult: {
-        success: { message: 'Réussite', action: EVALUATION_RESULT_ACTION.REPLAY },
-        failure: { message: 'Échec', action: EVALUATION_RESULT_ACTION.RETRY },
+        success: {
+          ...resultContent.success,
+          action: { type: EVALUATION_RESULT_ACTION.REPLAY, label: 'Relire les réponses' },
+        },
+        failure: {
+          ...resultContent.failure,
+          action: { type: EVALUATION_RESULT_ACTION.RETRY, label: 'Recommencer l’évaluation' },
+        },
       },
     })
     const page = document.pages.find((candidate) => candidate.id === pageCommand.pageId)!
@@ -283,13 +290,13 @@ describe('Elcé Diapo scene builder', () => {
       document.data,
       page,
       document.bdcs,
-      (bdc) => bdc.type === BDC_TYPE.EVALUATION_RESULT ? 'evaluation-result' : undefined,
+      (bdc) => bdc.type === BDC_TYPE.EVALUATION_RESULT ? 'card-text-short' : undefined,
     )
     const build = buildDiapoSceneForTest(page, document.bdcs, {
       appearanceClassNamesByTarget,
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         document,
-        createLearningSceneBuilders().presetBuilder,
+        createLearningSceneBuilders().cardBdcSceneBuilder,
         appearanceClassNamesByTarget,
       ),
     })
@@ -316,16 +323,18 @@ describe('Elcé Diapo scene builder', () => {
     expect(hostMarkup).not.toContain('elce-card--evaluation-result')
     expect(successCard?.initial).toMatchObject({
       move: '@off',
-      markup: expect.stringContaining('elce-evaluation-result__branch--success'),
+      markup: expect.stringContaining('elce-evaluation-result--success'),
     })
     expect(successCard?.actions).toEqual({
       [ELCE_EVENTS.EVALUATION_RESULT_SUCCESS]: { move: { target: resultMountPartId } },
+      [ELCE_EVENTS.EVALUATION_RESULT_FAILURE]: { move: '@off' },
     })
     expect(failureCard?.initial).toMatchObject({
       move: '@off',
-      markup: expect.stringContaining('elce-evaluation-result__branch--failure'),
+      markup: expect.stringContaining('elce-evaluation-result--failure'),
     })
     expect(failureCard?.actions).toEqual({
+      [ELCE_EVENTS.EVALUATION_RESULT_SUCCESS]: { move: '@off' },
       [ELCE_EVENTS.EVALUATION_RESULT_FAILURE]: { move: { target: resultMountPartId } },
     })
     expect(completionMarker?.emit?.observe).toMatchObject({
@@ -345,7 +354,7 @@ describe('Elcé Diapo scene builder', () => {
     expect(() => buildDiapoSceneForTest(invalidPage, invalidDocument.bdcs, {
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         invalidDocument,
-        createLearningSceneBuilders().presetBuilder,
+        createLearningSceneBuilders().cardBdcSceneBuilder,
       ),
     })).toThrow('ne peut être projeté que dans une Diapo d’Évaluation')
   })

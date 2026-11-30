@@ -7,12 +7,14 @@ import { CHAPTER_TYPE, SCENARIO_ENTRY_KIND } from '../../../organization/learnin
 import {
   DEFAULT_EVALUATION_SETTINGS,
   EVALUATION_RESULT_BRANCH,
+  EVALUATION_RESULT_CONFIG,
 } from '../../../evaluation/learning-evaluation-config'
+import type { EvaluationResultAction, EvaluationResultBranch } from '../../../evaluation/learning-evaluation-config'
 import type { LearningBdc, LearningChapter, LearningDocumentData, LearningPage } from '../../../document/learning-document-types'
 import type { MediaMetadata } from '../../../../../core/document/content-document-types'
 import type { ListContent } from '../../../../../resources/list/domain/list-types'
 import { CONTENT_BLOCKS_SQLITE_SELECT, CONTENT_BLOCK_PLACEMENTS_SQLITE_SELECT, contentBlockFromSqliteRows, prepareContentBlockInsert, prepareContentBlockPlacementInsert } from '../../../../../resources/document/persistence/sqlite/content-block-queries'
-import { decodeSqliteText as decodeSqlText, encodeNullableSqliteText as nullableSerializedText } from '../../../../../resources/document/persistence/sqlite/sqlite-text-values'
+import { decodeSqliteText as decodeSqlText, encodeNullableSqliteText as nullableSerializedText, encodeSqliteText as serializedText } from '../../../../../resources/document/persistence/sqlite/sqlite-text-values'
 import type { SqliteQuery, SqliteRow } from '../../../../../core/persistence/sqlite/sqlite-query-types'
 import {
   sqliteNullableNumber as nullableNumber,
@@ -507,13 +509,25 @@ function resultContentFromRows(id: string, rows: readonly SqlRow[]): LearningBdc
   if (success === undefined || failure === undefined) return null
 
   return {
-    success: {
-      message: decodeSqlText(nullableText(success, 'message') ?? ''),
-      action: nullableText(success, 'action') as NonNullable<LearningBdc['evaluationResult']>['success']['action'],
-    },
-    failure: {
-      message: decodeSqlText(nullableText(failure, 'message') ?? ''),
-      action: nullableText(failure, 'action') as NonNullable<LearningBdc['evaluationResult']>['failure']['action'],
+    success: resultBranchFromRow(success, EVALUATION_RESULT_BRANCH.SUCCESS),
+    failure: resultBranchFromRow(failure, EVALUATION_RESULT_BRANCH.FAILURE),
+  }
+}
+
+/** Reconstructs one branch's Card reference and optional configured action. */
+function resultBranchFromRow(row: SqlRow, branch: EvaluationResultBranch): NonNullable<LearningBdc['evaluationResult']>[EvaluationResultBranch] {
+  const action = nullableText(row, 'action') as EvaluationResultAction | null
+  const actionLabel = nullableText(row, 'action_label')
+  const defaultActionLabel = action === null
+    ? ''
+    : EVALUATION_RESULT_CONFIG[branch].actions.find((option) => option.value === action)?.label ?? action
+  const decodedActionLabel = decodeSqlText(actionLabel ?? defaultActionLabel)
+  if (typeof decodedActionLabel !== 'string') throw new Error(`Le libellé de l’action ${branch} doit être du texte.`)
+  return {
+    cardBdcId: stringValue(row, 'card_content_block_id'),
+    action: action === null ? null : {
+      type: action,
+      label: decodedActionLabel,
     },
   }
 }
@@ -745,9 +759,10 @@ async function insertBdcDetail(database: ProjectDatabase, projectId: string, bdc
       for (const { branch, content } of branches) {
         await queryRows(database, `
           INSERT INTO evaluation_result_branches (
-            project_id, result_content_block_id, branch, message, action
-          ) VALUES (?, ?, ?, ?, ?)
-        `, [projectId, bdc.id, branch, nullableSerializedText(content.message), content.action])
+            project_id, result_content_block_id, branch, message, action, card_content_block_id, action_label
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `, [projectId, bdc.id, branch, null, content.action?.type ?? null, content.cardBdcId,
+          content.action === null ? null : serializedText(content.action.label)])
       }
       return
     }

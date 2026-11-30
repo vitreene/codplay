@@ -1815,7 +1815,7 @@ describe('Elcé player composition', () => {
     await flushCompositionFrames(pendingFrames)
 
     expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page F')
-    expect(stage.querySelector('.elce-card--evaluation-result')).toBeNull()
+    expect(stage.querySelector('.elce-evaluation-result--success, .elce-evaluation-result--failure')).toBeNull()
     expect(pageGButton?.getAttribute('data-locked')).toBe('true')
   })
 
@@ -1874,11 +1874,11 @@ describe('Elcé player composition', () => {
     nextButton?.click()
     await flushCompositionFrames(pendingFrames)
     expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page G')
-    const resultCards = stage.querySelectorAll<HTMLElement>('.elce-card--evaluation-result')
-    const resultCard = resultCards[0]
-    expect(resultCards).toHaveLength(1)
-    expect(resultCard?.querySelector('.elce-evaluation-result__branch--success')).not.toBeNull()
-    expect(resultCard?.querySelector('.elce-evaluation-result__branch--failure')).toBeNull()
+    const resultCard = stage.querySelector<HTMLElement>('.elce-evaluation-result--success')
+    expect(stage.querySelector('.elce-evaluation-result--failure')).toBeNull()
+    expect(resultCard).not.toBeNull()
+    expect(resultCard?.classList.contains('elce-evaluation-result--success')).toBe(true)
+    expect(resultCard?.classList.contains('elce-evaluation-result--failure')).toBe(false)
     expect(resultCard?.closest('.elce-flux-article')).not.toBeNull()
     expect(resultCard?.textContent).toContain('Évaluation réussie.')
   })
@@ -1919,12 +1919,12 @@ describe('Elcé player composition', () => {
     stage.querySelector<HTMLButtonElement>('.elce-player-navigation__button--next')?.click()
     await flushCompositionFrames(pendingFrames)
 
-    const resultCards = stage.querySelectorAll<HTMLElement>('.elce-card--evaluation-result')
-    const resultCard = resultCards[0]
+    const resultCard = stage.querySelector<HTMLElement>('.elce-evaluation-result--failure')
     expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page G')
-    expect(resultCards).toHaveLength(1)
-    expect(resultCard?.querySelector('.elce-evaluation-result__branch--failure')).not.toBeNull()
-    expect(resultCard?.querySelector('.elce-evaluation-result__branch--success')).toBeNull()
+    expect(stage.querySelector('.elce-evaluation-result--success')).toBeNull()
+    expect(resultCard).not.toBeNull()
+    expect(resultCard?.classList.contains('elce-evaluation-result--failure')).toBe(true)
+    expect(resultCard?.classList.contains('elce-evaluation-result--success')).toBe(false)
     expect(resultCard?.closest('.elce-flux-article')).not.toBeNull()
     expect(resultCard?.textContent).toContain('Évaluation à reprendre.')
   })
@@ -1938,14 +1938,28 @@ describe('Elcé player composition', () => {
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
     const fixture = createEvaluationQuestionPages()
-    const documentModel = applyDocumentCommand(fixture.documentModel, {
+    const resultContent = fixture.documentModel.bdcs.find((bdc) => bdc.id === 'bdc-result-g')!.evaluationResult!
+    const configuredResult = applyDocumentCommand(fixture.documentModel, {
       type: 'bdc.evaluation-result.update',
       bdcId: 'bdc-result-g',
       evaluationResult: {
-        success: { message: 'Évaluation réussie.', action: EVALUATION_RESULT_ACTION.REPLAY },
-        failure: { message: 'Évaluation à reprendre.', action: EVALUATION_RESULT_ACTION.RETRY },
+        success: {
+          ...resultContent.success,
+          action: { type: EVALUATION_RESULT_ACTION.REPLAY, label: 'Relire les réponses' },
+        },
+        failure: {
+          ...resultContent.failure,
+          action: { type: EVALUATION_RESULT_ACTION.RETRY, label: 'Recommencer l’évaluation' },
+        },
       },
     })
+    const documentModel = [
+      { cardBdcId: resultContent.success.cardBdcId, message: 'Évaluation réussie.' },
+      { cardBdcId: resultContent.failure.cardBdcId, message: 'Évaluation à reprendre.' },
+    ].reduce((document, { cardBdcId, message }) => {
+      const card = document.bdcs.find((bdc) => bdc.id === cardBdcId)!.card!
+      return applyDocumentCommand(document, { type: 'bdc.card.update', bdcId: cardBdcId, card: { ...card, message } })
+    }, configuredResult)
     const stage = document.createElement('div')
     document.body.append(stage)
     composition = new LearningPlayer({ stage, document: documentModel })
@@ -1979,8 +1993,8 @@ describe('Elcé player composition', () => {
 
     await finishCurrentPage(fixture.pageFId)
     await moveNext()
-    expect(stage.querySelector('.elce-evaluation-result__branch--failure')).not.toBeNull()
-    stage.querySelector<HTMLButtonElement>('.elce-evaluation-result__branch--failure button')?.click()
+    expect(stage.querySelector('.elce-evaluation-result--failure')).not.toBeNull()
+    stage.querySelector<HTMLButtonElement>('.elce-evaluation-result--failure button')?.click()
     await flushCompositionFrames(pendingFrames)
     expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page F')
     expect(Array.from(stage.querySelectorAll<HTMLInputElement>('.elce-card--question input')).every((input) => !input.disabled)).toBe(true)
@@ -1998,8 +2012,8 @@ describe('Elcé player composition', () => {
     expectQuestionCorrectionHidden(stage)
     await finishCurrentPage(fixture.pageFId)
     await moveNext()
-    expect(stage.querySelector('.elce-evaluation-result__branch--success')).not.toBeNull()
-    stage.querySelector<HTMLButtonElement>('.elce-evaluation-result__branch--success button')?.click()
+    expect(stage.querySelector('.elce-evaluation-result--success')).not.toBeNull()
+    stage.querySelector<HTMLButtonElement>('.elce-evaluation-result--success button')?.click()
     await flushCompositionFrames(pendingFrames)
     expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page F')
     expect(stage.querySelector('.elce-question-feedback')?.textContent).toContain('Bonne réponse.')
@@ -3016,14 +3030,14 @@ function createEvaluationQuestionPages(precedingQuestionName?: string) {
     pageG.pageId,
     1,
   ))
-  documentModel = applyDocumentCommand(documentModel, {
-    type: 'bdc.evaluation-result.update',
-    bdcId: 'bdc-result-g',
-    evaluationResult: {
-      success: { message: 'Évaluation réussie.', action: null },
-      failure: { message: 'Évaluation à reprendre.', action: null },
-    },
-  })
+  const resultContent = documentModel.bdcs.find((bdc) => bdc.id === 'bdc-result-g')!.evaluationResult!
+  documentModel = [
+    { cardBdcId: resultContent.success.cardBdcId, message: 'Évaluation réussie.' },
+    { cardBdcId: resultContent.failure.cardBdcId, message: 'Évaluation à reprendre.' },
+  ].reduce((document, { cardBdcId, message }) => {
+    const card = document.bdcs.find((bdc) => bdc.id === cardBdcId)!.card!
+    return applyDocumentCommand(document, { type: 'bdc.card.update', bdcId: cardBdcId, card: { ...card, message } })
+  }, documentModel)
   return {
     documentModel,
     pageFId: pageF.pageId,

@@ -14,11 +14,12 @@ import {
   plainTextFromValue,
   type InlineTextSelection,
 } from './learning-inline-text-value'
-import { createLocalDateLabelExtension, createPageLinkLabelExtension } from './learning-inline-label-extensions'
+import { createEvaluationResultLabelExtension, createLocalDateLabelExtension, createPageLinkLabelExtension } from './learning-inline-label-extensions'
 import { toTiptapContent } from './learning-tiptap-content'
 import { createProfileLabelExtension } from '../profile/authoring/profile-label-extension'
 import { renderLucideIcon } from '../../../core/authoring/lucide-static-icon'
 import type { ResourceTextFieldFeature } from '../../../core/authoring/resource-text-field-feature'
+import type { ResourceTextFieldOptions } from '../../../core/authoring/resource-text-field-feature'
 import { createListBdcReferenceNode } from '../../../resources/list/authoring/list-bdc-extension'
 import { createStableId } from '../../../core/document/stable-id'
 import type { ListContent } from '../../../resources/list/domain/list-types'
@@ -51,6 +52,7 @@ export interface InlineTextFieldOptions {
   readonly profileProperties?: readonly ProfileProperty[]
   readonly pages?: readonly LearningPage[]
   readonly allowPageLinks?: boolean
+  readonly allowEvaluationResultVariables?: boolean
   readonly allowBoldItalic?: boolean
   readonly allowListBdc?: boolean
   readonly onInsertListBdc?: (bdcId: string, message: RichTextDocument) => void
@@ -62,6 +64,10 @@ export interface InlineTextFieldOptions {
   readonly onChange: (value: ElceTextValue) => void
 }
 
+export interface LearningTextFieldFeature extends ResourceTextFieldFeature {
+  renderEvaluationResult(options: ResourceTextFieldOptions): RemixNode
+}
+
 type RichInlineTextFieldOptions = Omit<InlineTextFieldOptions, 'value'> & Readonly<{ value: RichTextDocument }>
 type PlainInlineTextFieldOptions = Omit<InlineTextFieldOptions, 'value'> & Readonly<{ value: string }>
 
@@ -69,10 +75,21 @@ type PlainInlineTextFieldOptions = Omit<InlineTextFieldOptions, 'value'> & Reado
 export function createLearningTextFieldFeature(
   profileProperties: readonly ProfileProperty[] = currentProfileProperties,
   pages: readonly LearningPage[] = currentScenarioPages,
-): ResourceTextFieldFeature {
+): LearningTextFieldFeature {
+  const render = (options: ResourceTextFieldOptions): RemixNode => renderInlineTextField({
+    ...options,
+    profileProperties,
+    pages,
+  })
   return {
     toPlainText: plainTextFromValue,
-    render: (options) => renderInlineTextField({ ...options, profileProperties, pages }),
+    render,
+    renderEvaluationResult: (options) => renderInlineTextField({
+      ...options,
+      profileProperties,
+      pages,
+      allowEvaluationResultVariables: true,
+    }),
   }
 }
 
@@ -105,7 +122,10 @@ function PlainInlineTextField(handle: Handle<PlainInlineTextFieldOptions>) {
   /** Renders pending native text before Remix restores its controlled value. */
   const handleInput = (input: HTMLInputElement | HTMLTextAreaElement): void => {
     const options = handle.props
-    const promoted = parseInlineTextTokens(input.value, { allowPageLinks: options.allowPageLinks !== false })
+    const promoted = parseInlineTextTokens(input.value, {
+      allowPageLinks: options.allowPageLinks !== false,
+      allowEvaluationResultVariables: options.allowEvaluationResultVariables === true,
+    })
     if (promoted === null) {
       const pending = options.deferPlainChanges === true || (options.required === true
         && (input.value !== input.value.trimEnd() || input.value.trim().length === 0))
@@ -150,6 +170,7 @@ function PlainInlineTextField(handle: Handle<PlainInlineTextFieldOptions>) {
       maxLength: options.maxLength,
       'data-elce-profile-token-target': 'true',
       'data-elce-allow-page-links': options.allowPageLinks === false ? 'false' : 'true',
+      'data-elce-evaluation-result-target': options.allowEvaluationResultVariables === true ? 'true' : 'false',
     }
     const field = options.multiline === true
       ? <textarea
@@ -306,6 +327,7 @@ class InlineTextFieldAdapter {
   private readonly allowBoldItalic: boolean
   private readonly maxLength: number | undefined
   private readonly allowPageLinks: boolean
+  private readonly allowEvaluationResultVariables: boolean
   private readonly allowListBdc: boolean
   private readonly onInsertListBdc: InlineTextFieldOptions['onInsertListBdc']
   private readonly onUpdateListBdc: InlineTextFieldOptions['onUpdateListBdc']
@@ -360,6 +382,7 @@ class InlineTextFieldAdapter {
     this.allowBoldItalic = options.allowBoldItalic === true
     this.maxLength = options.maxLength
     this.allowPageLinks = options.allowPageLinks !== false
+    this.allowEvaluationResultVariables = options.allowEvaluationResultVariables === true
     this.allowListBdc = options.allowListBdc === true
     this.onInsertListBdc = options.onInsertListBdc
     this.onUpdateListBdc = options.onUpdateListBdc
@@ -389,6 +412,7 @@ class InlineTextFieldAdapter {
         createProfileLabelExtension(options.profileProperties ?? []),
         createPageLinkLabelExtension(options.pages ?? []),
         createLocalDateLabelExtension(),
+        ...(this.allowEvaluationResultVariables ? [createEvaluationResultLabelExtension()] : []),
         ...(this.allowListBdc ? [createListBdcReferenceNode({
           getListContent: (bdcId) => this.listBdcContents.get(bdcId) ?? null,
           onUpdateList: (bdcId, list) => this.onUpdateListBdc?.(bdcId, list),
@@ -412,6 +436,7 @@ class InlineTextFieldAdapter {
           'data-placeholder': options.placeholder ?? '',
           'data-elce-profile-token-target': 'true',
           'data-elce-allow-page-links': options.allowPageLinks === false ? 'false' : 'true',
+          'data-elce-evaluation-result-target': this.allowEvaluationResultVariables ? 'true' : 'false',
         },
         handleDOMEvents: {
           focus: () => {
@@ -502,9 +527,10 @@ class InlineTextFieldAdapter {
     this.onChange(value)
   }
 
-  /** Inserts the selected profile, page, or date reference as its stable atom. */
+  /** Inserts the selected profile, page, date, or Evaluation reference as its stable atom. */
   private insertLabel(detail: InlineTextInsertDetail, position?: number): void {
     if (detail.kind === 'page-link' && !this.allowPageLinks) return
+    if (detail.kind === 'evaluation-result' && !this.allowEvaluationResultVariables) return
     let node: Readonly<{ type: string; attrs: Record<string, string | number | boolean | null> }>
     switch (detail.kind) {
       case 'profile':
@@ -520,6 +546,9 @@ class InlineTextFieldAdapter {
         break
       case 'local-date':
         node = { type: 'localDateLabel', attrs: { kind: detail.dateKind, offsetDays: detail.offsetDays } }
+        break
+      case 'evaluation-result':
+        node = { type: 'evaluationResultLabel', attrs: { variable: detail.variable } }
         break
     }
     const chain = this.editor.chain().focus()
@@ -597,7 +626,7 @@ function insertDroppedText(input: HTMLInputElement | HTMLTextAreaElement, event:
 
 /** Converts a native token offset to the one-character-per-atom Tiptap cursor. */
 function inlineCaretPosition(value: string, offset: number): number {
-  const prefix = value.slice(0, offset).replace(/\{\{profile:[^{}]+\}\}|\{\{page-link:[^{}]+\}\}|\{\{local-date:(?:today|time|relative:-?\d+)\}\}/g, 'x')
+  const prefix = value.slice(0, offset).replace(/\{\{profile:[^{}]+\}\}|\{\{page-link:[^{}]+\}\}|\{\{local-date:(?:today|time|relative:-?\d+)\}\}|\{\{evaluation-result:(?:score|correctCount|questionCount|passed|attempt)\}\}/g, 'x')
   return prefix.length + 1
 }
 

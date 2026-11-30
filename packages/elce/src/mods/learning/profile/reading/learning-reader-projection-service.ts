@@ -98,6 +98,14 @@ export class LearningReaderProjectionService {
           retainedBdcIds.add(bdcId)
           return projected
         }
+        case BDC_TYPE.EVALUATION_RESULT: {
+          if (bdc.evaluationResult == null) return undefined
+          projectBdc(bdc.evaluationResult.success.cardBdcId)
+          projectBdc(bdc.evaluationResult.failure.cardBdcId)
+          projectedById.set(bdcId, bdc)
+          retainedBdcIds.add(bdcId)
+          return bdc
+        }
         default:
           retainedBdcIds.add(bdcId)
           projectedById.set(bdcId, bdc)
@@ -219,7 +227,6 @@ export class LearningReaderProjectionService {
     const question = bdc.question
     const card = bdc.card
     const graph = bdc.statisticalGraph
-    const result = bdc.evaluationResult
     const section = bdc.section
     return {
       ...bdc,
@@ -256,10 +263,6 @@ export class LearningReaderProjectionService {
         editorialText: this.projectAuthoredText(graph.editorialText, context),
         categories: graph.categories.map((item) => ({ ...item, label: this.projectAuthoredText(item.label, context) })),
         series: graph.series.map((item) => ({ ...item, label: this.projectAuthoredText(item.label, context) })),
-      } }),
-      ...(result == null ? {} : { evaluationResult: {
-        success: { ...result.success, message: this.projectAuthoredText(result.success.message, context) },
-        failure: { ...result.failure, message: this.projectAuthoredText(result.failure.message, context) },
       } }),
     }
   }

@@ -82,6 +82,7 @@ export type LearningDocumentCommand =
       bdcId: BdcId
       bdcType: typeof BDC_TYPE.EVALUATION_RESULT
       presetId: typeof DEFAULT_PRESET_ID.EVALUATION_RESULT
+      initialResultCardBdcIds?: Readonly<{ success: BdcId; failure: BdcId }>
       placement: BdcPlacement
     }>
   | SummaryBdcCommand

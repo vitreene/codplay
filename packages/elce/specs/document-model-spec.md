@@ -2,7 +2,7 @@
 
 ## Statut
 
-**Fixe — structure documentaire v16 et invariants de placement vérifiés. La
+**Fixe — structure documentaire v17 et invariants de placement vérifiés. La
 validation complète des transitions de Révélation par Carte reste en cours dans
 le [plan de synchronisation locale](../plan/2026-10-06-elce-local-first-synchronisation-plan.md).
 Sommaire et profils sont décrits dans la [spécification dédiée](./summary-profile-spec.md).**
@@ -14,7 +14,7 @@ Flux.
 
 ## Modèle
 
-Un `ElceDocument` version 16 contient des tableaux de chapitres, pages, BDC et
+Un `ElceDocument` version 17 contient des tableaux de chapitres, pages, BDC et
 médias, ainsi que `scenarioEntries`, une séquence ordonnée de références de
 type `page` ou `chapter`. Une page autonome est une entrée racine sœur d’une
 entrée de chapitre ; ces deux formes peuvent alterner dans la même séquence.
@@ -59,7 +59,7 @@ catégorie image/vidéo : l’application déduit celle-ci du MIME. Changer de l
 masque éventuellement des valeurs, mais ne les retire pas du BDC. La création
 propose un Carousel avec sa première Carte enfant.
 
-`ElceDocument` v16 conserve `data.summary`, `data.profile`, les Listes autonomes
+`ElceDocument` v17 conserve `data.summary`, `data.profile`, les Listes autonomes
 et les réglages d’apparence facultatifs sur le document, chaque page et chaque
 BDC. Le preset
 général d’apparence est réservé au document ; le modèle enregistre séparément
@@ -67,14 +67,17 @@ les polices de titre et de corps. Les détails et la résolution par propriété
 figurent dans la [spécification d’apparence](./appearance-spec.md).
 `data.summary` et `data.profile` gardent leur structure et leurs invariants
 décrits dans la [spécification Sommaire et profils](./summary-profile-spec.md).
-`ElceDocument.fromJSON()` accepte les versions 7 à 16 et retourne toujours un
-modèle v16. La migration v7 convertit les anciens textes enrichis ; la migration
+`ElceDocument.fromJSON()` accepte les versions 7 à 17 et retourne toujours un
+modèle v17. La migration v7 convertit les anciens textes enrichis ; la migration
 v8 ajoute le réglage facultatif de sortie anticipée ; les versions v9 et v10
 reçoivent les transitions Carte par défaut ; v11 convertit les anciens repères
 Avatar en durées de Carousel ; v12 ajoute la palette de couleurs du projet ;
 v13 convertit les listes de pages des chapitres en entrées de scénario ordonnées ;
 v15 ajoute la case à cocher `card.list` du format historique de Carte ; v16
-ajoute le payload des BDC Liste autonomes sans déplacer ces données historiques.
+ajoute le payload des BDC Liste autonomes sans déplacer ces données historiques ;
+v17 promeut les tokens de variables de résultat uniquement dans les messages des
+branches du BDC Résultat. L’atome `evaluationResultLabel` reste dans le champ
+riche existant et ne crée pas de nouvelle colonne SQLite.
 SQLite conserve le réglage automatique de sortie anticipée comme `NULL`
 et les choix explicites comme `0` ou `1` dans `pages.allow_early_exit`. Les
 autres versions documentaires sont rejetées.
@@ -102,7 +105,7 @@ Les identifiants, métadonnées et vues de placement minimales partagées sont
 dans [`content-document-types.ts`](../src/core/document/content-document-types.ts).
 Les payloads BDC et leur vue de lecture commune sont dans
 [`resource-document-types.ts`](../src/resources/document/resource-document-types.ts).
-Le modèle documentaire v16 complet et ses types appartiennent à Learning dans
+Le modèle documentaire v17 complet et ses types appartiennent à Learning dans
 [`learning-document.ts`](../src/mods/learning/document/learning-document.ts) et
 [`learning-document-types.ts`](../src/mods/learning/document/learning-document-types.ts).
 Le contenu
@@ -120,7 +123,7 @@ Carte, Question, Carousel et Graphe utilisent leurs unions de ressource. Les
 factories de création de BDC correspondantes appartiennent à ces ressources.
 Les factories de page par défaut, chapitre et Résultat sont des méthodes de
 `LearningDocumentService`. Aucune de ces extractions ne change les noms des
-commandes envoyées ni le format documentaire courant v16.
+commandes envoyées ni le format documentaire courant v17.
 
 `LearningDocumentCommandService` est l’unique répartiteur des commandes
 documentaires Learning. Il délègue aux services de page, BDC, ancrage, média et
@@ -159,7 +162,7 @@ il est créé atomiquement avec un BDC Carte enfant au layout initial
 métier.
 
 `LearningDocument.toJSON()` fournit la valeur structurée enregistrable en
-version 16. Le payload des Listes est stocké dans la table SQLite `list_bdcs`,
+version 17. Le payload des Listes est stocké dans la table SQLite `list_bdcs`,
 liée au BDC commun par son identifiant. Il porte la transition d’apparition
 partagée des items, avec `fade` par défaut ; les références valides sont celles
 du registre Révélation Elcé, comme le déclarent

@@ -103,6 +103,10 @@ Le rendu est fourni par le champ texte partagé dans
 [`learning-inline-text-field.tsx`](../src/mods/learning/inline-text/learning-inline-text-field.tsx)
 et ses styles d’éditeur dans
 [`app-layout.css`](../src/app/layout/app-layout.css).
+Pour les layouts Texte court et Texte avec image, le compteur de 250 caractères
+du Message est rendu dans son champ, immédiatement après le textarea ou
+l’éditeur de texte. Les Cartes enfants du BDC Résultat réutilisent ce même
+éditeur et ce même placement.
 
 L’auteur peut ajouter, supprimer et réordonner les vues Carte et Graphe
 statistique dans la même séquence. Les cinq layouts et leurs champs restent

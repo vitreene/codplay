@@ -31,7 +31,6 @@ export type AppearanceSurfaceRole =
   | 'card-photo'
   | 'carousel'
   | 'question'
-  | 'evaluation-result'
   | 'summary'
   | 'graph'
   | 'avatar'

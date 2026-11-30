@@ -1,5 +1,7 @@
 import type { AuthorStrapCollection, PersoDoc, SceneListenRule } from 'codplay/scene/types'
-import { ELCE_EVENTS } from '../reading/learning-reading-events'
+import { ELCE_EVENTS, evaluationResultVariableEventName } from '../reading/learning-reading-events'
+import { isEvaluationResultVariable } from '../evaluation/learning-evaluation-config'
+import type { EvaluationResultBranch, EvaluationResultVariable } from '../evaluation/learning-evaluation-config'
 import type { RichTextDocument, RichTextNode } from '../../../core/document/rich-text-types'
 import type { ResourceBdc } from '../../../resources/document/resource-document-types'
 import { ListSceneBuilder } from '../../../resources/list/reading/list-scene-builder'
@@ -15,13 +17,28 @@ import {
 
 export interface InlineTextSceneParts extends ResourceInlineTextSceneParts {}
 
+export interface LearningInlineTextSceneFeature extends ResourceInlineTextSceneFeature {
+  buildEvaluationResultMessage(
+    document: RichTextDocument,
+    idPrefix: string,
+    branch: EvaluationResultBranch,
+  ): InlineTextSceneParts
+}
+
 const listSceneBuilder: ListSceneBuilder = new ListSceneBuilder()
 
 /** Creates the Learning renderer supplied to generic resource scene builders. */
-export function createLearningInlineTextSceneFeature(bdcs: readonly ResourceBdc[] = []): ResourceInlineTextSceneFeature {
+export function createLearningInlineTextSceneFeature(bdcs: readonly ResourceBdc[] = []): LearningInlineTextSceneFeature {
   const listById = new Map(bdcs.flatMap((bdc) => bdc.type === 'list' && bdc.list != null ? [[bdc.id, bdc.list] as const] : []))
   return {
     build: (document, idPrefix, options) => createInlineTextSceneParts(document, idPrefix, options, listById),
+    buildEvaluationResultMessage: (document, idPrefix, branch) => createInlineTextSceneParts(
+      document,
+      idPrefix,
+      undefined,
+      listById,
+      (variable) => evaluationResultVariableEventName(branch, variable),
+    ),
     projectSectionLinks: (markup, nodes, bdcId, options) => createSectionPageLinkProjection(markup, nodes, bdcId, listById, options),
   }
 }
@@ -29,6 +46,7 @@ export function createLearningInlineTextSceneFeature(bdcs: readonly ResourceBdc[
 type InlineSegment =
   | Readonly<{ kind: 'text'; html: string }>
   | Readonly<{ kind: 'link'; pageId: string; label: string; presentation: 'text' | 'button'; marks: readonly string[] }>
+  | Readonly<{ kind: 'evaluation-result'; variable: EvaluationResultVariable; eventName: string }>
   | Readonly<{ kind: 'list'; bdcId: string }>
 
 /** Creates ordered CodPlay markers and safe inline persos for a promoted text value. */
@@ -37,8 +55,9 @@ export function createInlineTextSceneParts(
   idPrefix: string,
   options?: ResourceInlineTextSceneBuildOptions,
   listById: ReadonlyMap<string, ListContent> = new Map(),
+  resultVariableEventName?: (variable: EvaluationResultVariable) => string,
 ): InlineTextSceneParts {
-  const segments = inlineSegments(document.content)
+  const segments = inlineSegments(document.content, resultVariableEventName)
   const listBuilds = segments.flatMap((segment, index) => {
     if (segment.kind !== 'list') return []
     const list = listById.get(segment.bdcId)
@@ -57,6 +76,12 @@ export function createInlineTextSceneParts(
     const id = `${idPrefix}-segment-${index}`
     const move = { target: `${idPrefix}:${index}` }
     if (segment.kind === 'list') return []
+    if (segment.kind === 'evaluation-result') return [{
+      id,
+      type: 'tag',
+      initial: { tag: 'span', content: '', move },
+      actions: { [segment.eventName]: { content: true } },
+    } satisfies PersoDoc<string>]
     if (segment.kind === 'text') {
       return segment.html.length === 0 ? [] : [{
         id,
@@ -112,13 +137,16 @@ export function wrapInlineTextSceneParts(
 }
 
 /** Encodes supported marks and stable page links as ordered player segments. */
-function inlineSegments(nodes: readonly RichTextNode[]): readonly InlineSegment[] {
+function inlineSegments(
+  nodes: readonly RichTextNode[],
+  resultVariableEventName?: (variable: EvaluationResultVariable) => string,
+): readonly InlineSegment[] {
   const output: InlineSegment[] = []
   let hasBlock = false
   for (const node of nodes) {
     if (node.type === 'paragraph' || node.type === 'heading') {
       if (hasBlock && output.at(-1)?.kind !== 'list') appendText(output, '<br>', [])
-      output.push(...inlineSegments(node.content ?? []))
+      output.push(...inlineSegments(node.content ?? [], resultVariableEventName))
       hasBlock = true
       continue
     }
@@ -144,6 +172,13 @@ function inlineSegments(nodes: readonly RichTextNode[]): readonly InlineSegment[
       })
       continue
     }
+    if (node.type === 'evaluationResultLabel') {
+      const variable = node.attrs?.variable
+      if (resultVariableEventName !== undefined && isEvaluationResultVariable(variable)) {
+        output.push({ kind: 'evaluation-result', variable, eventName: resultVariableEventName(variable) })
+      }
+      continue
+    }
     if (node.type === 'text') {
       appendText(output, escapeHtml(node.text ?? ''), (node.marks ?? []).map((mark) => mark.type))
       continue
@@ -153,7 +188,7 @@ function inlineSegments(nodes: readonly RichTextNode[]): readonly InlineSegment[
       continue
     }
     if (node.content !== undefined) {
-      output.push(...inlineSegments(node.content))
+      output.push(...inlineSegments(node.content, resultVariableEventName))
     }
   }
   return output

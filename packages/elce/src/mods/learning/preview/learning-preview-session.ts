@@ -9,6 +9,8 @@ import { ElceProjectApiError, LearningTestStateApiClient } from '../persistence/
 import { ProjectHttpTransport } from '../../../core/persistence/project-api/project-http-transport'
 import type { LearningDocument } from '../document/learning-document'
 import type { ProjectTestState } from '../reading/learning-test-state-types'
+import type { EvaluationResultBranch } from '../evaluation/learning-evaluation-config'
+import type { PreviewAccessMode } from '../reading/learning-scenario-types'
 import { learningTestStateService } from '../reading/learning-test-state-service'
 import { LearningTestStateSession } from './learning-test-state-session'
 import { learningPreviewService } from './learning-preview-service'
@@ -29,6 +31,8 @@ export interface LearningPreviewSessionView {
   readonly testStateNotice: string | null
   readonly testControlsOpen: boolean
   readonly isNetworkPreview: boolean
+  readonly previewAccessMode: PreviewAccessMode
+  readonly previewEvaluationResultBranch: EvaluationResultBranch | null
 }
 
 export interface LearningPreviewSessionOptions {
@@ -63,6 +67,8 @@ export class LearningPreviewSession {
   private synchronizeAgain = false
   private testStateNotice: string | null = null
   private testControlsOpen = false
+  private previewAccessMode: PreviewAccessMode = 'visitor'
+  private previewEvaluationResultBranch: EvaluationResultBranch | null = null
   private testStateRevision: number | null = null
   private requestId = 0
   private pendingRequest: PendingRequest | null
@@ -95,6 +101,8 @@ export class LearningPreviewSession {
       testStateNotice: this.testStateNotice,
       testControlsOpen: this.testControlsOpen,
       isNetworkPreview: this.projectId !== null,
+      previewAccessMode: this.previewAccessMode,
+      previewEvaluationResultBranch: this.previewEvaluationResultBranch,
     }
   }
 
@@ -205,6 +213,8 @@ export class LearningPreviewSession {
       selectedPageId,
       mediaSources: snapshot.mediaSources,
       testState: snapshot.testState,
+      previewAccessMode: this.previewAccessMode,
+      ...(this.previewEvaluationResultBranch === null ? {} : { previewEvaluationResultBranch: this.previewEvaluationResultBranch }),
       onTestStateChange: (state) => { void this.updateConsultationState(state) },
       onPageChange: (pageId) => this.handlePageChange(pageId),
       sceneCache: this.sceneCache,
@@ -250,6 +260,7 @@ export class LearningPreviewSession {
   /** Clears page completion, Question answers, and Evaluation attempts only. */
   public resetTestProgress(): void {
     if (this.snapshot === null) return
+    this.previewEvaluationResultBranch = null
     const state = {
       ...this.snapshot.testState,
       finishedPageIds: [],
@@ -272,6 +283,34 @@ export class LearningPreviewSession {
   public toggleTestControls(): void {
     this.testControlsOpen = !this.testControlsOpen
     this.notify()
+  }
+
+  /** Switches between visitor navigation rules and direct access for author review. */
+  public setPreviewAccessMode(mode: PreviewAccessMode): void {
+    if (this.previewAccessMode === mode) return
+    this.previewAccessMode = mode
+    if (mode === 'visitor') this.previewEvaluationResultBranch = null
+    const current = this.snapshot
+    if (current === null) {
+      this.notify()
+      return
+    }
+    const selectedPageId = this.composition?.getCurrentPageId?.() ?? current.selectedPageId
+    void this.presentSnapshot(current, selectedPageId)
+  }
+
+  /** Selects a temporary Result branch for the author preview without changing test progress. */
+  public setPreviewEvaluationResultBranch(branch: EvaluationResultBranch | null): void {
+    if (this.previewAccessMode !== 'author' && branch !== null) return
+    if (this.previewEvaluationResultBranch === branch) return
+    this.previewEvaluationResultBranch = branch
+    const current = this.snapshot
+    if (current === null) {
+      this.notify()
+      return
+    }
+    const selectedPageId = this.composition?.getCurrentPageId?.() ?? current.selectedPageId
+    void this.presentSnapshot(current, selectedPageId)
   }
 
   /** Closes the message bridge and releases the player, Blob URLs, and scene cache. */
