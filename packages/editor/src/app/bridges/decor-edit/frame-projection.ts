@@ -9,6 +9,7 @@ import {
   itemPreviewTransform,
 } from '../../../item-presentation/item-preview'
 import { applyFrameDelta } from './frame-delta'
+import { deltaRelativeToParent, frameThroughTransform, type ParentTransform } from './parent-transform'
 import type { Target } from './decor-target'
 import type { DecorPatch, OffsetPatch, SelectionFrameValue } from '../../../decor-editor/types'
 import { modificationsFromDecorPatch, modificationsToDecorPatch } from '../../../decor-editor/modified-properties'
@@ -100,6 +101,7 @@ export function previewStyle(
   rootWidthPx: number | null,
   framedTarget: Pick<Target, 'itemType'> | null,
   presented: Pick<CodPlayPresentationItem, 'pose' | 'representation'> | undefined,
+  parent: ParentTransform | null = null,
 ): Record<string, unknown> {
   const style: Record<string, unknown> = {
     ...(patch.style ?? {}),
@@ -117,7 +119,8 @@ export function previewStyle(
     'transform-origin': `${(contentFrame.rotationOrigin?.fx ?? 0.5) * 100}% ${(contentFrame.rotationOrigin?.fy ?? 0.5) * 100}%`,
   })
   if (presented === undefined || framedTarget.itemType === 'capsule') return style
-  const transform = itemPreviewTransform(presented, contentFrame)
+  // The frame is authored relative to the parent; the preview matrix is measured in the scene.
+  const transform = itemPreviewTransform(presented, parent === null ? contentFrame : frameThroughTransform(contentFrame, parent))
   if (transform === undefined) return style
   style[ITEM_PREVIEW_TRANSFORM_PROPERTY] = transform
   style[ITEM_PREVIEW_WIDTH_PROPERTY] = `${contentFrame.width}px`
@@ -139,6 +142,8 @@ export function resolveGestureCandidate(input: Readonly<{
   tangentMotion: boolean
   sourceRepresentation: boolean
   zoneOffsetGesture: boolean
+  /** Transform of the parent of a contained item; null at the scene root. */
+  parent: ParentTransform | null
   insets: FrameBorderInsetsPx
   /** Display projection of an authored frame on the tangent path (path moves only). */
   displayForAuthor: (frame: SelectionFrameValue) => SelectionFrameValue
@@ -148,32 +153,36 @@ export function resolveGestureCandidate(input: Readonly<{
   const tangentRotation = tangentMotion && delta.kind === 'rotate'
   const editsAuthorSource = sourceRepresentation && !input.zoneOffsetGesture && !tangentMotion
   const rotationDelta = normalizeAngleDegrees((rawDisplayCandidate.rotate ?? 0) - (displayedBase.rotate ?? 0))
-  const authorFrame = tangentRotation
-    ? frameWithRotationAtPathAnchor(
-      authoredBase,
-      normalizeAngleDegrees(authoredBaseRotate + rotationDelta),
-      motionPathAnchorForFrame(authoredBase, insets),
-      insets,
-    )
-    : editsAuthorSource
-      ? {
-        ...authoredBase,
-        x: authoredBase.x + (rawDisplayCandidate.x - displayedBase.x),
-        y: authoredBase.y + (rawDisplayCandidate.y - displayedBase.y),
-        ...(delta.kind === 'resize' ? {
-          width: authoredBase.width + (rawDisplayCandidate.width - displayedBase.width),
-          height: authoredBase.height + (rawDisplayCandidate.height - displayedBase.height),
-        } : {}),
-        ...(delta.kind === 'rotate' ? {
-          rotate: normalizeAngleDegrees(Math.round(authoredBaseRotate + rotationDelta)),
-        } : {}),
-        ...(delta.kind === 'pivot' ? { rotationOrigin: rawDisplayCandidate.rotationOrigin } : {}),
-      }
-      : delta.kind === 'move' && sourceRepresentation
-        ? applyFrameDelta(authoredBase, delta)
-        : tangentMotion
-          ? authorFrameForGesture(rawDisplayCandidate, authoredBaseRotate, insets)
-          : rawDisplayCandidate
+  // A contained item is authored in its parent's coordinates: the gesture is applied there.
+  const containedIn = input.zoneOffsetGesture || tangentMotion ? null : input.parent
+  const authorFrame = containedIn !== null
+    ? applyFrameDelta(authoredBase, deltaRelativeToParent(delta, containedIn, authoredBase))
+    : tangentRotation
+      ? frameWithRotationAtPathAnchor(
+        authoredBase,
+        normalizeAngleDegrees(authoredBaseRotate + rotationDelta),
+        motionPathAnchorForFrame(authoredBase, insets),
+        insets,
+      )
+      : editsAuthorSource
+        ? {
+          ...authoredBase,
+          x: authoredBase.x + (rawDisplayCandidate.x - displayedBase.x),
+          y: authoredBase.y + (rawDisplayCandidate.y - displayedBase.y),
+          ...(delta.kind === 'resize' ? {
+            width: authoredBase.width + (rawDisplayCandidate.width - displayedBase.width),
+            height: authoredBase.height + (rawDisplayCandidate.height - displayedBase.height),
+          } : {}),
+          ...(delta.kind === 'rotate' ? {
+            rotate: normalizeAngleDegrees(Math.round(authoredBaseRotate + rotationDelta)),
+          } : {}),
+          ...(delta.kind === 'pivot' ? { rotationOrigin: rawDisplayCandidate.rotationOrigin } : {}),
+        }
+        : delta.kind === 'move' && sourceRepresentation
+          ? applyFrameDelta(authoredBase, delta)
+          : tangentMotion
+            ? authorFrameForGesture(rawDisplayCandidate, authoredBaseRotate, insets)
+            : rawDisplayCandidate
   const displayFrame = tangentRotation
     ? rotateSelectionFrameAffine(
       displayedBase,
@@ -189,7 +198,7 @@ export function resolveGestureCandidate(input: Readonly<{
     : tangentMotion && delta.kind === 'move'
       ? input.displayForAuthor(authorFrame)
       : rawDisplayCandidate
-  const patchBaseFrame = editsAuthorSource || delta.kind === 'move' || tangentRotation
+  const patchBaseFrame = containedIn !== null || editsAuthorSource || delta.kind === 'move' || tangentRotation
     ? authoredBase
     : tangentMotion ? authorFrameForGesture(displayedBase, authoredBaseRotate, insets) : displayedBase
   return { authorFrame, displayFrame, patchBaseFrame }

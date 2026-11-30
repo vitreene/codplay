@@ -8,8 +8,9 @@ import { ROOT_PLACEMENT_GRID, rootPlacementModeForScene } from '../../commands/r
 import type { EditorPlayerPresentationFrame } from '../../commands/editor-player-command-facade'
 import type { controllerMachine } from '../../controller/controller-machine'
 import type { AuthoringMode, Selection } from '../../controller/types'
+import { editsItems } from '../../controller/authoring-mode'
 import type { EditorActionsFacade } from '../../facades/editor-actions-facade'
-import { runtimeItemId } from '../presentation-reading'
+import { composeRenderedItem, runtimeItemId } from '../presentation-reading'
 
 /** Binding of the shared Zone Editor overlay to the selected capsule (or the scene root) zone surface. */
 
@@ -115,8 +116,10 @@ export class ZoneSurfaceBinding {
     const grid = context.scene === null ? null : capsuleGridForScene(context.scene, capsuleId)
     const finePlacementGrid = grid?.rows === ROOT_PLACEMENT_GRID['fine-grid'].rows
       && grid.cols === ROOT_PLACEMENT_GRID['fine-grid'].cols
-    const blockMovePreview = context.authoringMode === 'block' && this.blockMoveGestureActive
-    const gridDropTarget = blockMovePreview && finePlacementGrid
+    const blockMovePreview = editsItems(context.authoringMode) && this.blockMoveGestureActive
+    // A capsule's cells are implicit zones: the move shows its grid as targets, with its declared
+    // zones; the fine root grid shows only its tracks.
+    const gridDropTarget = blockMovePreview && (finePlacementGrid || capsuleId !== null)
     const playbackActive = this.ports.isPlaybackActive()
     const visible = !playbackActive
       && context.scene !== null
@@ -126,10 +129,10 @@ export class ZoneSurfaceBinding {
     const showGrid = visible && (gridDropTarget
       || (!blockMovePreview && (context.zonesVisible || context.authoringMode === 'zone' || capsuleGridEditing)))
     this.zoneEditor?.setPartVisibility('grid', showGrid)
-    this.zoneEditor?.setPartVisibility('zones', visible && !gridDropTarget)
-    this.zoneEditor?.setPartVisibility('labels', visible && !gridDropTarget)
+    this.zoneEditor?.setPartVisibility('zones', visible && !(blockMovePreview && finePlacementGrid))
+    this.zoneEditor?.setPartVisibility('labels', visible && !(blockMovePreview && finePlacementGrid))
     if (this.zoneEditorRoot !== null) {
-      this.zoneEditorRoot.inert = context.authoringMode === 'block' || playbackActive || this.ports.isCreating()
+      this.zoneEditorRoot.inert = context.authoringMode === 'block' || blockMovePreview || playbackActive || this.ports.isCreating()
     }
   }
 
@@ -156,6 +159,11 @@ export class ZoneSurfaceBinding {
     return this.zoneEditor?.getZoneIdsAtPoint(clientX, clientY) ?? []
   }
 
+  /** Grid cell (an implicit zone) under one viewport point; null without an overlay or outside it. */
+  cellAtPoint(clientX: number, clientY: number): { row: number; col: number } | null {
+    return this.zoneEditor?.getCellAtPoint(clientX, clientY) ?? null
+  }
+
   /** Reports whether a Zone Editor is mounted. */
   isMounted(): boolean {
     return this.zoneEditor !== null
@@ -175,7 +183,10 @@ export class ZoneSurfaceBinding {
       if (width <= 0 || height <= 0) return null
       return { origin: { x: 0, y: 0 }, matrix: { a: 1, b: 0, c: 0, d: 1 }, localWidth: width, localHeight: height }
     }
-    return this.ports.presentation()?.items.find((item) => item.itemId === runtimeItemId(capsuleId))?.pose ?? null
+    // The player publishes the capsules it moves; any other one is composed from its rendered frame.
+    return this.ports.presentation()?.items.find((item) => item.itemId === runtimeItemId(capsuleId))?.pose
+      ?? composeRenderedItem(this.host, capsuleId)?.pose
+      ?? null
   }
 
   /** Stored surface matching the capsule's current aspect. */

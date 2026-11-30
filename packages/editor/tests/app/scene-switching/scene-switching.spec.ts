@@ -8,6 +8,9 @@ import { resolve } from 'node:path'
 import { createSqliteDatabase } from 'remix/data-table/sqlite'
 import { loadMigrations } from 'remix/data-table/migrations/node'
 import { controllerMachine } from '../../../src/app/controller/controller-machine'
+import { createScenePlayerBridge } from '../../../src/app/bridges/scene-player-bridge'
+import { EditorCoordinationBridge } from '../../../src/app/bridges/editor-coordination-bridge'
+import { EditorPlayerCommandFacade } from '../../../src/app/commands/editor-player-command-facade'
 import { EditorActionsFacade } from '../../../src/app/facades/editor-actions-facade'
 import { EditorMenuRegion } from '../../../src/app/layout/editor-menu-region'
 import { EditorScenePersistence } from '../../../src/app/persistence/editor-scene-persistence'
@@ -91,6 +94,25 @@ describe('scene catalogue switching', () => {
       scene: actor.getSnapshot().context.scene,
       history: actions.getHistoryState(),
     })
+  }
+
+  /** Mounts the real player circuit on the loaded scene and starts playback. */
+  async function startPlayback() {
+    const coordination = new EditorCoordinationBridge(actor, new EditorPlayerCommandFacade())
+    const host = document.createElement('div')
+    document.body.append(host)
+    const player = createScenePlayerBridge(host, actor, coordination)
+    await expect.poll(() => coordination.transport.getState()?.status).toBeDefined()
+    coordination.transport.play()
+    await expect.poll(() => coordination.transport.getState()?.status).toBe('playing')
+    return {
+      coordination,
+      destroy: () => {
+        player.destroy()
+        coordination.destroy()
+        host.remove()
+      },
+    }
   }
 
   /** Sends the selector's actual change event through its mounted Remix handler. */
@@ -202,5 +224,65 @@ describe('scene catalogue switching', () => {
       return view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')?.disabled
     }).toBe(false)
     expect(await repository.findActiveSceneId()).toBe('alpha')
+  })
+
+  it('pauses a running playback before saving and loading the chosen scene', async () => {
+    const playback = await startPlayback()
+    const statusAtLoad: unknown[] = []
+    interceptRequest = async (request) => {
+      if (request.url.endsWith('/api/scenes/alpha')) {
+        statusAtLoad.push(playback.coordination.transport.getState()?.status, actor.getSnapshot().value)
+      }
+    }
+
+    try {
+      chooseScene('alpha')
+      await expect.poll(() => actor.getSnapshot().context.currentSceneId).toBe('alpha')
+      await expect.poll(() => actor.getSnapshot().value).toBe('idle')
+
+      expect(statusAtLoad).toEqual([expect.not.stringMatching(/^playing$/), { switchingScene: 'preparing' }])
+      expect(await repository.findActiveSceneId()).toBe('alpha')
+    } finally {
+      playback.destroy()
+    }
+  })
+
+  it('stays paused on the current scene when a change requested during playback cannot save', async () => {
+    await repository.saveScene(sceneFixture('beta', 'Beta elsewhere'), 0)
+    actions.runCommand({ name: 'setDecor', args: { decorId: 'root', patch: { style: { color: 'gold' } } } })
+    await persistence.flush()
+    const playback = await startPlayback()
+
+    try {
+      chooseScene('alpha')
+      await expect.poll(() => actor.getSnapshot().value).toBe('idle')
+
+      expect(playback.coordination.transport.getState()?.status).not.toBe('playing')
+      expect(actor.getSnapshot().context.currentSceneId).toBe('beta')
+      expect(requests).not.toContain('GET /api/scenes/alpha')
+    } finally {
+      playback.destroy()
+    }
+  })
+
+  it('pauses a running playback before deleting the current scene and loading its replacement', async () => {
+    const playback = await startPlayback()
+    const statusAtDeletion: unknown[] = []
+    interceptRequest = async (request) => {
+      if (request.method === 'DELETE') statusAtDeletion.push(playback.coordination.transport.getState()?.status)
+    }
+
+    try {
+      view.root.flush()
+      view.container.querySelector<HTMLButtonElement>('#editor-delete-scene')!.click()
+      await expect.poll(() => actor.getSnapshot().context.currentSceneId).toBe('alpha')
+      await expect.poll(() => actor.getSnapshot().value).toBe('idle')
+
+      expect(statusAtDeletion).toEqual([expect.not.stringMatching(/^playing$/)])
+      expect(await repository.findScene('beta')).toBeNull()
+      expect(await repository.findActiveSceneId()).toBe('alpha')
+    } finally {
+      playback.destroy()
+    }
   })
 })

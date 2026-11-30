@@ -234,12 +234,13 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     const item = documentScene.items[0]!
     documentScene.decors.first!.offset = { ...documentScene.decors.first!.offset, rotate: 33 }
     if (maskedId === 'capsule') {
+      // A list capsule does not place its children in its grid: the item keeps its trajectory.
       documentScene.decors.parent = { id: 'parent', offset: { width: 100, height: 100 } }
       documentScene.items.push({
         id: 'capsule', type: 'capsule', parentId: null, order: 'a', visible: true,
         contentId: null, initialDecorId: 'parent', keyframes: [],
         capsule: {
-          kind: 'grille', grid: { rows: 1, cols: 1 },
+          kind: 'liste', grid: { rows: 1, cols: 1 },
           distribution: { mode: 'stagger', staggerInMs: 0, staggerOutMs: 0 },
         },
       })
@@ -302,6 +303,54 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     expect(visibleItem()).toBeNull()
     expect(frame.style.display).toBe('none')
     expect(path.style.display).toBe('none')
+  })
+
+  it('gives a child of a grid capsule the repositioning control, with or without Block mode, not the free frame', async () => {
+    actor = createActor(controllerMachine)
+    actor.start()
+    actions = new EditorActionsFacade(actor)
+    const documentScene = tangentScene()
+    documentScene.decors.parent = { id: 'parent', offset: { width: 100, height: 100 } }
+    documentScene.items.push({
+      id: 'capsule', type: 'capsule', parentId: null, order: 'a', visible: true,
+      contentId: null, initialDecorId: 'parent', keyframes: [],
+      capsule: { kind: 'grille', grid: { rows: 1, cols: 2 }, distribution: { mode: 'stagger', staggerInMs: 0, staggerOutMs: 0 } },
+    })
+    documentScene.items[0]!.parentId = 'capsule'
+    actions.loadScene(documentScene)
+    coordination = new EditorCoordinationBridge(actor, new EditorPlayerCommandFacade())
+    const sceneRoot = document.createElement('div')
+    sceneRoot.style.width = '800px'
+    Object.defineProperty(sceneRoot, 'getBoundingClientRect', {
+      value: () => ({ width: 800, height: 450, top: 0, left: 0, right: 800, bottom: 450 }),
+    })
+    const panel = document.createElement('div')
+    document.body.append(sceneRoot, panel)
+    sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
+    decorBridge = createDecorEditorBridge(panel, actor, coordination, new EditorActionsFacade(actor))
+    await waitTurns(24)
+    actions.selectItem(['item'], 'first-kf')
+    actor.send({ type: 'SEEK', timelineMs: 0 })
+    await waitTurns(24)
+    const control = sceneRoot.querySelector<HTMLElement>('#editor-block-move-control')!
+    const frame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
+    // The capsule's definition applies to the item, whatever the authoring mode.
+    expect(actor.getSnapshot().context.authoringMode).toBeNull()
+    expect(control.style.display).not.toBe('none')
+    expect(frame.style.display).toBe('none')
+
+    actor.send({ type: 'SET_AUTHORING_MODE', mode: 'block' })
+    actions.selectItem(['item'], 'first-kf')
+    await waitTurns(24)
+    expect(control.style.display).not.toBe('none')
+    expect(control.style.width).not.toBe('')
+    expect(frame.style.display).toBe('none')
+
+    // Décalage hands the item to the free frame, which writes a relative offset.
+    actions.toggleOffsetGesture()
+    await waitTurns(24)
+    expect(control.style.display).toBe('none')
+    expect(frame.style.display).not.toBe('none')
   })
 
   it('uses the live item transform axis for the Selection Frame pivot', async () => {
@@ -1355,6 +1404,90 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     const committedItemNode = sceneRoot.querySelector<HTMLElement>('[data-editor-visual-for="item"]')
     expect(committedItemNode?.style.getPropertyValue('border-width')).not.toBe('')
     expect(committedItemNode?.style.getPropertyValue('border-style')).toBe('solid')
+  })
+
+  it('removes the authored background color when the palette returns it to inheritance', async () => {
+    originalResizeObserver = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      observe(): void {}
+      disconnect(): void {}
+    } as unknown as typeof ResizeObserver
+
+    actor = createActor(controllerMachine)
+    actor.start()
+    actor.send({ type: 'SCENE_LOADED', scene: scene() })
+    coordination = new EditorCoordinationBridge(actor, new EditorPlayerCommandFacade())
+    const sceneRoot = document.createElement('div')
+    Object.defineProperty(sceneRoot, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ width: 800, height: 450, top: 0, left: 0, right: 800, bottom: 450 }),
+    })
+    const decorPanel = document.createElement('div')
+    document.body.append(sceneRoot, decorPanel)
+    sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
+    decorBridge = createDecorEditorBridge(decorPanel, actor, coordination, new EditorActionsFacade(actor))
+    await waitTurns()
+
+    actor.send({ type: 'SELECT_ITEM', itemIds: ['item'] })
+    actor.send({ type: 'SEEK', timelineMs: 0 })
+    await waitTurns()
+    const inherit = decorPanel.querySelector<HTMLButtonElement>('[data-decor-property-path="style.background-color"] .dedit-strip-btn')
+    expect(inherit?.classList.contains('dedit-strip-btn--hidden')).toBe(false)
+    inherit!.click()
+    await waitTurns(24)
+
+    const committed = actor.getSnapshot().context.scene!
+    expect(committed.decors.first?.style).toEqual({})
+    expect(() => assertJsonCompatible({ scene: committed })).not.toThrow()
+  })
+
+  it('shows a first background color on the swatch while the picker is open, then writes it at the end of the gesture', async () => {
+    originalResizeObserver = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      observe(): void {}
+      disconnect(): void {}
+    } as unknown as typeof ResizeObserver
+
+    // A block has no default background: it starts transparent.
+    const transparentScene = scene() as EditorScene
+    transparentScene.items[0] = { ...transparentScene.items[0]!, type: 'bloc', contentId: null }
+    transparentScene.decors.first = { id: 'first', offset: transparentScene.decors.first!.offset }
+    transparentScene.decors.last = { id: 'last', offset: transparentScene.decors.last!.offset }
+    actor = createActor(controllerMachine)
+    actor.start()
+    actor.send({ type: 'SCENE_LOADED', scene: transparentScene })
+    coordination = new EditorCoordinationBridge(actor, new EditorPlayerCommandFacade())
+    const sceneRoot = document.createElement('div')
+    Object.defineProperty(sceneRoot, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ width: 800, height: 450, top: 0, left: 0, right: 800, bottom: 450 }),
+    })
+    const decorPanel = document.createElement('div')
+    document.body.append(sceneRoot, decorPanel)
+    sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
+    decorBridge = createDecorEditorBridge(decorPanel, actor, coordination, new EditorActionsFacade(actor))
+    await waitTurns()
+
+    actor.send({ type: 'SELECT_ITEM', itemIds: ['item'] })
+    actor.send({ type: 'SEEK', timelineMs: 0 })
+    await waitTurns()
+    const picker = decorPanel.querySelector<HTMLInputElement>('[data-decor-property-path="style.background-color"] input[type="color"]')!
+    expect(picker.dataset.colorState).toBe('unset')
+
+    // The native picker keeps the focus and emits `input` for each color the author tries.
+    picker.focus()
+    picker.value = '#ff8800'
+    picker.dispatchEvent(new Event('input', { bubbles: true }))
+    await waitTurns(24)
+    const liveItem = sceneRoot.querySelector<HTMLElement>('[data-editor-visual-for="item"]')!
+    expect(liveItem.style.getPropertyValue('background-color')).not.toBe('')
+    expect(picker.dataset.colorState).toBe('set')
+    expect(picker.value).toBe('#ff8800')
+
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitTurns(24)
+    expect(actor.getSnapshot().context.scene!.decors.first?.style?.['background-color'])
+      .toBe(liveItem.style.getPropertyValue('background-color'))
   })
 
   it('fait suivre le CS au seek intermédiaire malgré le dernier KF sélectionné', async () => {

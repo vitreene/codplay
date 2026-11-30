@@ -2,7 +2,8 @@ import type { EditorScene, RootPlacementMode } from '../../commands/types'
 import type { ControllerContext } from '../../controller/types'
 import { canSetRootPlacementMode, rootPlacementModeForScene } from '../../commands/root-placement-commands'
 import { resolveTarget } from '../../bridges/decor-edit/decor-target'
-import { itemUsesZonePlacement } from '../../bridges/decor-edit/decor-patches'
+import { itemPlacedByCapsule } from '../../bridges/decor-edit/decor-patches'
+import { editsItems } from '../../controller/authoring-mode'
 
 /**
  * Display rules of the Decor inspector region: which panel shows, which tools are available and
@@ -39,20 +40,20 @@ export function defaultInspectorPanel(target: string | null): InspectorPanel {
 }
 
 /**
- * Zone/Block toolbar. `locked` is true during playback or item creation. The offset tool exists only
- * in block mode, for an item whose geometry follows a zone at the author time.
+ * Zone/Block toolbar. `locked` is true during playback or item creation. The offset tool exists, out
+ * of Zone mode, for an item its capsule places at the author time.
  */
 export function authoringToolsState(context: ControllerContext, locked: boolean, authorTimeMs: number) {
   const { scene, selection } = context
   const target = scene === null ? null : resolveTarget(scene, selection, authorTimeMs)
   const item = target === null ? undefined : scene?.items.find((candidate) => candidate.id === target.itemId)
   const usesZone = scene !== null && item !== undefined
-    && itemUsesZonePlacement(scene, item, authorTimeMs, target?.keyframeId)
+    && itemPlacedByCapsule(scene, item, authorTimeMs, target?.keyframeId)
   return {
     visible: scene !== null,
     disabled: locked,
     mode: context.authoringMode,
-    offsetTool: context.authoringMode === 'block' && usesZone ? { pressed: context.editGesture === 'offset' } : null,
+    offsetTool: editsItems(context.authoringMode) && usesZone ? { pressed: context.editGesture === 'offset' } : null,
     zonesHiddenInBlockMode: context.authoringMode === 'block' ? context.hideZonesInBlockMode : null,
   }
 }

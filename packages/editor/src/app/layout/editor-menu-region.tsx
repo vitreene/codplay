@@ -28,18 +28,6 @@ const defaultItemGeometry = {
 /** Renders the compact authoring actions without the removed integration fixtures. */
 export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
   const { controller, actions, persistence, getAuthorTimeMs } = handle.props
-  let switchingScene = false
-
-  /** Serializes catalogue changes through the existing document and persistence owners. */
-  const selectScene = (sceneId: string): void => {
-    if (switchingScene || sceneId.length === 0) return
-    switchingScene = true
-    void handle.update()
-    void actions.selectScene(sceneId, persistence).finally(() => {
-      switchingScene = false
-      void handle.update()
-    })
-  }
 
   return () => {
     const { scene, history } = handle.props
@@ -51,22 +39,26 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
       ? undefined
       : scene.zones[controllerSnapshot.context.selectedZoneId]
     const selectedRootZone = selectedZone?.capsuleId === null ? selectedZone : undefined
-    const isCreating = controllerSnapshot.value === 'creating'
-    const isPlaying = controllerSnapshot.value === 'playing'
+    const isCreating = controllerSnapshot.matches('creating')
+    const isPlaying = controllerSnapshot.matches('playing')
+    const switchingScene = controllerSnapshot.context.sceneSwitch !== null
     const canCreate = scene !== null
       && placementMode !== null
       && !isPlaying
       && !isCreating
+      && !switchingScene
     const canCreateText = canCreate && (placementMode === 'transform' || selectedRootZone !== undefined)
     const createItemDisabledReason = scene === null
       ? 'Charger une scène pour créer'
       : placementMode === null
         ? 'Définir la grille racine pour créer'
-        : isPlaying
-          ? 'Arrêter la lecture pour créer'
-          : isCreating
-            ? 'Terminer ou annuler la création en cours'
-          : null
+        : switchingScene
+          ? 'Changement de scène en cours'
+          : isPlaying
+            ? 'Arrêter la lecture pour créer'
+            : isCreating
+              ? 'Terminer ou annuler la création en cours'
+              : null
     const createTextDisabledReason = createItemDisabledReason
       ?? (placementMode === 'fine-grid' && selectedRootZone === undefined
         ? 'Sélectionner une zone racine pour créer un texte'
@@ -79,7 +71,7 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
       && persistenceStatus.kind !== 'error'
 
     const createItem = (type: 'bloc' | 'text'): void => {
-      if (scene === null || placementMode === null || isPlaying || isCreating) return
+      if (scene === null || placementMode === null || !canCreate) return
       if (type === 'bloc') {
         actions.beginItemCreation('bloc', placementMode)
         return
@@ -92,15 +84,13 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
     }
 
     const createCapsule = (): void => {
-      if (scene === null || placementMode === null || isPlaying || isCreating) return
+      if (placementMode === null || !canCreate) return
       actions.beginItemCreation('capsule', placementMode)
     }
 
     const deleteScene = (): void => {
       if (!canDeleteScene || scene === null) return
-      void persistence.deleteScene(scene.id).then((replacement) => {
-        if (replacement !== null) actions.loadScene(replacement)
-      })
+      actions.deleteScene(scene.id, persistence)
     }
 
     return <div id={handle.id} className="app-demo-content">
@@ -113,7 +103,9 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
             className="editor-menu-select"
             value={scene?.id ?? ''}
             disabled={scenes.length === 0 || switchingScene || (scene !== null && persistence.isDeletingScene(scene.id))}
-            mix={on('change', (event) => selectScene(event.currentTarget.value))}
+            mix={on('change', (event) => {
+              if (event.currentTarget.value !== '') actions.selectScene(event.currentTarget.value, persistence)
+            })}
           >
             <option id="editor-scene-option-none" value="" disabled selected={scene === null}>Aucune scène</option>
             {scenes.map((savedScene) => <option

@@ -29,6 +29,19 @@ export interface EditorSceneMeta {
   title: string
 }
 
+// ─── Changement de scène ────────────────────────────────────────────────────
+
+/** Asynchronous steps of one catalogue change, supplied by the facade that owns persistence. */
+export type SceneSwitch = Readonly<{
+  /** Saves pending writes, then returns the target document, or null to keep the current one. */
+  prepare: () => Promise<EditorScene | null>
+  /** Resolves once the loaded document is stored as the active one. */
+  activate: () => Promise<void>
+}>
+
+/** Player command that stops a playback and hands its time back to the author. */
+export type PlaybackHandoffCommand = 'pause' | 'rewind'
+
 // ─── Contexte ───────────────────────────────────────────────────────────────
 
 export interface ControllerContext {
@@ -52,6 +65,8 @@ export interface ControllerContext {
   creatingPlacementMode: RootPlacementMode | null
   /** Refused document command that stopped the editor; null while the editor runs. */
   failure: CommandFailure | null
+  /** Catalogue change in progress, from the author's request to the activation; null otherwise. */
+  sceneSwitch: SceneSwitch | null
 }
 
 /** What the failure display tells the author about the command that stopped the editor. */
@@ -141,14 +156,22 @@ export type ControllerEvent =
    */
   | { type: 'TELCO_ACTION_REQUEST' }
   /**
-   * Émis juste avant tout `telco.pause()` — geste explicite (clic Play/Pause) ou pause automatique
-   * en fin de scène (`sequence-editor/mount.ts::syncFromTelco`). Fait sortir l'état `playing`
-   * (voir la spécification d'intégration Editor V2) — entrée ET sortie au niveau du GESTE
-   * éditeur, jamais du statut brut du transport. `SEEK` (déjà un event racine) sert de second signal de sortie,
-   * géré directement dans l'état `playing` — couvre Stop (`onStopClick` → seek 0) et le scrub
-   * pendant la lecture.
+   * Intention de pause — geste explicite (clic Play/Pause) ou pause automatique en fin de scène.
+   * En lecture, le contrôleur passe en `playing.pausing` et demande l'arrêt du player
+   * (`playbackHandoffRequested`) ; il ne quitte `playing` qu'à `PLAYBACK_HANDED_OFF`. Entrée ET
+   * sortie au niveau du GESTE éditeur, jamais du statut brut du transport. `SEEK` (déjà un event
+   * racine) est l'autre sortie — Stop (`onStopClick` → seek 0) et scrub pendant la lecture.
    */
-  | { type: 'TELCO_PAUSE_REQUEST'; timelineMs?: number }
+  | { type: 'TELCO_PAUSE_REQUEST' }
+  /** Intention de retour au début ; même passage de main que la pause. */
+  | { type: 'TELCO_REWIND_REQUEST' }
+  /**
+   * Le player est arrêté et l'auteur a adopté son temps. `timelineMs` est absent quand aucune
+   * instance n'était liée : il n'y avait alors rien à arrêter.
+   */
+  | { type: 'PLAYBACK_HANDED_OFF'; timelineMs?: number }
+  /** Changement de scène demandé par la façade : met la lecture en pause, puis remplace le document. */
+  | { type: 'SCENE_SWITCH_REQUEST'; sceneSwitch: SceneSwitch }
   /**
    * Abandon de phase (Échap) — envoyé par le pont `decorEditor` quand une édition en attente
    * (`pendingCommands`) est jetée sans commit (voir la spécification d'intégration Editor V2).
@@ -186,4 +209,6 @@ export type ControllerEmitted =
    * Play/Seek.
    */
   | { type: 'playbackActiveChanged'; active: boolean }
+  /** La coordination arrête le player et répond par `PLAYBACK_HANDED_OFF`. */
+  | { type: 'playbackHandoffRequested'; command: PlaybackHandoffCommand }
   | { type: 'creationModeChanged'; mode: { itemType: ItemType; placementMode: RootPlacementMode } | null }

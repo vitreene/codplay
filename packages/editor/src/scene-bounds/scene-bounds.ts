@@ -3,6 +3,7 @@ import type { BoundInput, BoundTransitionInput, BoundsNodeInput, CapsuleBoundsOu
 import { resolveKeyframeChannel } from '../app/commands/types'
 import type { CapsuleDef, EditorScene, Item, Keyframe, Transition } from '../app/commands/types'
 import { isSameAuthorTime } from '../app/config/author-time'
+import { timingCapsuleType } from '../capsule-editor/capsule-kinds'
 
 /** Root capsule kind when the scene does not author one: a full-surface card. */
 export const ROOT_CAPSULE_DEFAULT_KIND = 'card'
@@ -41,7 +42,7 @@ function resolveBounds(scene: EditorScene): CapsuleBoundsOutput {
     durationMs: scene.meta.durationMs,
     order: scene.meta.capsuleOrder,
     root: {
-      kind: root?.kind ?? ROOT_CAPSULE_DEFAULT_KIND,
+      kind: timingCapsuleType(root?.kind ?? ROOT_CAPSULE_DEFAULT_KIND),
       distribution: root?.distribution ?? ROOT_CAPSULE_DEFAULT_DISTRIBUTION,
       defaultTransitionIn: root?.defaultTransitionIn,
       defaultTransitionOut: root?.defaultTransitionOut,
@@ -81,23 +82,89 @@ export function syncLinkedBoundTimes(scene: EditorScene): EditorScene {
 }
 
 /**
- * Maps one parent group to bound inputs. The intro is the pose KF marked `autoBound: 'intro'`, else
- * the first pose KF; the outro is the one marked `'outro'`, else the last pose KF when distinct. A
- * marked KF is a linked bound, any other bound KF a locked one.
+ * Follows the bounds resolved after one command (B-9, B-15). Writes the linked bounds' instants
+ * (`syncLinkedBoundTimes`), then moves the other keyframes of every item whose window the
+ * resolution recomputed (entry into a capsule, redistribution): each keeps its relative position in
+ * the window, compressed or widened. A keyframe tied to a marker keeps its instant. A window changed
+ * by the author moving a locked bound moves nothing else. `before` is the scene before the command.
  */
+export function followResolvedBounds(before: EditorScene, after: EditorScene): EditorScene {
+  const synced = syncLinkedBoundTimes(after)
+  const previous = resolveSceneBounds(before).nodes
+  const current = resolveSceneBounds(synced).nodes
+  let changed = false
+  const items = synced.items.map((item) => {
+    const from = previous.get(item.id)
+    const to = current.get(item.id)
+    if (from === undefined || to === undefined) return item
+    const introMoved = !isSameAuthorTime(from.intro.timeMs, to.intro.timeMs)
+    const outroMoved = !isSameAuthorTime(from.outro.timeMs, to.outro.timeMs)
+    if (!introMoved && !outroMoved) return item
+    if ((introMoved && to.intro.origin === 'locked') || (outroMoved && to.outro.origin === 'locked')) return item
+    const { intro, outro } = boundKeyframesOf(item)
+    const fromSpan = from.outro.timeMs - from.intro.timeMs
+    const scale = fromSpan > 0 ? (to.outro.timeMs - to.intro.timeMs) / fromSpan : 1
+    const follows = (keyframe: Keyframe) => keyframe.id !== intro?.id && keyframe.id !== outro?.id && keyframe.markerId === undefined
+    if (!item.keyframes.some(follows)) return item
+    changed = true
+    const keyframes = item.keyframes
+      .map((keyframe) => follows(keyframe) ? { ...keyframe, timeMs: to.intro.timeMs + (keyframe.timeMs - from.intro.timeMs) * scale } : keyframe)
+      .sort((left, right) => left.timeMs - right.timeMs)
+    return { ...item, keyframes }
+  })
+  return changed ? { ...synced, items } : synced
+}
+
+/**
+ * Reports whether a keyframe lies inside its item's resolved window, bounds included. A keyframe
+ * outside is unavailable (B-9): kept in the document, ignored by the Builder, flagged by the
+ * timeline, available again once back inside. Bound keyframes always are.
+ */
+export function isKeyframeAvailable(scene: EditorScene, item: Item, keyframe: Keyframe): boolean {
+  const node = resolveSceneBounds(scene).nodes.get(item.id)
+  if (node === undefined) return true
+  const { intro, outro } = boundKeyframesOf(item)
+  if (keyframe.id === intro?.id || keyframe.id === outro?.id) return true
+  return (keyframe.timeMs >= node.intro.timeMs || isSameAuthorTime(keyframe.timeMs, node.intro.timeMs))
+    && (keyframe.timeMs <= node.outro.timeMs || isSameAuthorTime(keyframe.timeMs, node.outro.timeMs))
+}
+
+/** The scene whose items keep only their available keyframes: what the Builder compiles (B-9). */
+export function withAvailableKeyframes(scene: EditorScene): EditorScene {
+  const items = scene.items.map((item) => {
+    const available = item.keyframes.filter((keyframe) => isKeyframeAvailable(scene, item, keyframe))
+    return available.length === item.keyframes.length ? item : { ...item, keyframes: available }
+  })
+  return items.every((item, index) => item === scene.items[index]) ? scene : { ...scene, items }
+}
+
+/**
+ * Bound keyframes of one item. The intro is the pose KF marked `autoBound: 'intro'`, else the first
+ * pose KF not marked `'outro'`; the outro is the one marked `'outro'`, else the last pose KF not
+ * marked `'intro'`, when distinct. A marked KF is a linked bound whatever the order of the `timeMs`
+ * (only a projection), any other bound KF a locked one.
+ */
+export function boundKeyframesOf(item: Item): Readonly<{ intro?: Keyframe; outro?: Keyframe }> {
+  const keyframes = item.keyframes
+    .filter((keyframe) => resolveKeyframeChannel(keyframe) === 'pose')
+    .sort((left, right) => left.timeMs - right.timeMs)
+  const intro = keyframes.find((keyframe) => keyframe.autoBound === 'intro')
+    ?? keyframes.find((keyframe) => keyframe.autoBound !== 'outro')
+  const outro = keyframes.find((keyframe) => keyframe.autoBound === 'outro')
+    ?? keyframes.filter((keyframe) => keyframe.autoBound !== 'intro').at(-1)
+  return { intro, outro: outro === intro ? undefined : outro }
+}
+
+/** Maps one parent group to bound inputs (`boundKeyframesOf`). */
 function boundsNodesOf(items: readonly Item[], parentId: string | null): BoundsNodeInput[] {
   return childrenOf(items, parentId).map((item) => {
-    const keyframes = item.keyframes
-      .filter((keyframe) => resolveKeyframeChannel(keyframe) === 'pose')
-      .sort((left, right) => left.timeMs - right.timeMs)
-    const first = keyframes.find((keyframe) => keyframe.autoBound === 'intro') ?? keyframes[0]
-    const last = keyframes.find((keyframe) => keyframe.autoBound === 'outro') ?? (keyframes.length > 1 ? keyframes.at(-1) : undefined)
+    const { intro, outro } = boundKeyframesOf(item)
     return {
       id: item.id,
-      intro: first === undefined ? undefined : boundOf(first, first.transitionIn),
-      outro: last === undefined || last === first ? undefined : boundOf(last, last.transitionOut),
+      intro: intro === undefined ? undefined : boundOf(intro, intro.transitionIn),
+      outro: outro === undefined ? undefined : boundOf(outro, outro.transitionOut),
       capsule: item.type !== 'capsule' || item.capsule === undefined ? undefined : {
-        kind: item.capsule.kind,
+        kind: timingCapsuleType(item.capsule.kind),
         distribution: item.capsule.distribution,
         defaultTransitionIn: item.capsule.defaultTransitionIn,
         defaultTransitionOut: item.capsule.defaultTransitionOut,

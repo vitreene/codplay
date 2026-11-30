@@ -363,11 +363,16 @@ export function createScenePlayerBridge(
     }
   }
 
+  /** True while the author's Play is still wanted: a pause or rewind underway withdraws it. */
+  function playbackRequested(): boolean {
+    return machine.getSnapshot().matches({ playing: 'running' })
+  }
+
   /** Starts one stable instance from the pose already maintained by the canonical player. */
   async function startPlayback(scene: EditorScene, requestRevision: number): Promise<void> {
     if (
       requestRevision !== playbackRequestRevision
-      || machine.getSnapshot().value !== 'playing'
+      || !playbackRequested()
       || machine.getSnapshot().context.scene !== scene
       || activeScene !== scene
       || activeInstance === null
@@ -380,7 +385,7 @@ export function createScenePlayerBridge(
     await waitForPendingSeek(activeInstance)
     if (
       requestRevision !== playbackRequestRevision
-      || machine.getSnapshot().value !== 'playing'
+      || !playbackRequested()
       || machine.getSnapshot().context.scene !== scene
       || activeScene !== scene
       || activeInstance === null
@@ -395,7 +400,7 @@ export function createScenePlayerBridge(
       const seekResult = await coordination.execute({ type: 'seek', timelineMs: authorTimeMs })
       if (
         requestRevision !== playbackRequestRevision
-        || machine.getSnapshot().value !== 'playing'
+        || !playbackRequested()
         || machine.getSnapshot().context.scene !== scene
         || activeScene !== scene
         || activeInstance === null
@@ -405,7 +410,7 @@ export function createScenePlayerBridge(
     const playResult = await coordination.execute({ type: 'play' })
     if (
       requestRevision !== playbackRequestRevision
-      || machine.getSnapshot().value !== 'playing'
+      || !playbackRequested()
       || machine.getSnapshot().context.scene !== scene
       || activeScene !== scene
       || activeInstance === null
@@ -457,7 +462,7 @@ export function createScenePlayerBridge(
   const unsubscribeCommitted = machine.on('sceneCommitted', ({ scene }) => {
     if (scene === activeScene) return
     const rebuildPromise = scheduleRebuild(scene)
-    if (machine.getSnapshot().value === 'playing') queuePlaybackAfterRebuild(scene, rebuildPromise)
+    if (playbackRequested()) queuePlaybackAfterRebuild(scene, rebuildPromise)
   })
   const unsubscribeLoaded = machine.on('sceneLoaded', ({ scene }) => {
     if (activeScene?.id !== scene.id) closeScene()

@@ -7,7 +7,8 @@
 
 import type { CapsuleDef, Content, Decor, EditorScene, Item, ItemType, OffsetData } from './types'
 import { createId } from './ids'
-import { decorReferences } from './item-decor/decor-sharing'
+import { releaseForeignZones } from './item-decor/release-foreign-zones'
+import { enterParent } from './capsule-entry/capsule-entry'
 import { nextOrderKey, OrderKeyHardBoundaryError, orderKeyBetween, rebalanceOrderKeys } from './order-key'
 import { DEFAULT_DECOR_PRESET } from './default-decor-presets'
 import { hasExplicitPlacementGeometry, missingZoneFillStyle } from './offset-placement'
@@ -49,6 +50,10 @@ export function createItem(
       : {}),
   }
   const order = nextOrderKey(childrenOf(scene, parentId).map((i) => i.order))
+  const introTimeMs = args.introTimeMs === undefined ? undefined : Math.max(0, Math.min(args.introTimeMs, scene.meta.durationMs))
+  // The outro owns an empty decor: it inherits the intro's state, and an edit of the intro (the
+  // initial decor) keeps applying to the whole item instead of being copied onto the outro.
+  const outroDecorId = createId('decor')
 
   const item: Item = {
     id: itemId,
@@ -58,21 +63,24 @@ export function createItem(
     visible: true,
     contentId: null,
     initialDecorId: decorId,
-    // The item is born at `introTimeMs`: its intro is a pose keyframe sharing the initial decor, and its
-    // outro keeps its automatic placement (computed by the parent capsule).
-    keyframes: args.introTimeMs === undefined ? [] : [{
-      id: createId('kf'),
-      timeMs: Math.max(0, Math.min(args.introTimeMs, scene.meta.durationMs)),
-      decorId,
-      channel: 'pose',
-    }],
+    // The item is born with its two bounds at `introTimeMs`: the intro, locked at that time on the
+    // initial decor, and the outro, linked (placed by the parent capsule). The outro's `timeMs` is
+    // only its projection, written by the command facade after this command (`syncLinkedBoundTimes`).
+    keyframes: introTimeMs === undefined ? [] : [
+      { id: createId('kf'), timeMs: introTimeMs, decorId, channel: 'pose' },
+      { id: createId('kf'), timeMs: introTimeMs, decorId: outroDecorId, channel: 'pose', autoBound: 'outro' },
+    ],
   }
 
   return {
     scene: {
       ...scene,
       items: [...scene.items, item],
-      decors: { ...scene.decors, [decorId]: decor },
+      decors: {
+        ...scene.decors,
+        [decorId]: decor,
+        ...(introTimeMs === undefined ? {} : { [outroDecorId]: { id: outroDecorId } }),
+      },
     },
     itemId,
   }
@@ -128,8 +136,16 @@ export function assignContent(scene: EditorScene, args: { itemId: string; conten
   }
 }
 
-/** Changes an item's parent and sibling order, rejecting cycles in the hierarchy. */
+/** Changes an item's parent and sibling order, rejecting cycles; a new parent sets its time and place (B-8). */
 export function attachItem(
+  scene: EditorScene,
+  args: { itemId: string; parentId: string | null; order?: string; beforeItemId?: string; afterItemId?: string },
+): EditorScene {
+  return enterParent(scene, releaseForeignZones(placeItem(scene, args), args.itemId), args.itemId)
+}
+
+/** Sets the parent of one item and its order among the destination siblings. */
+function placeItem(
   scene: EditorScene,
   args: { itemId: string; parentId: string | null; order?: string; beforeItemId?: string; afterItemId?: string },
 ): EditorScene {
@@ -223,7 +239,7 @@ export function createCapsule(
   return { scene: withCapsule, itemId: created.itemId }
 }
 
-/** Updates a capsule definition and applies the editor's temporary grid-change fallback in one document command. */
+/** Updates a capsule definition; a grid change keeps its declared zones inside the new grid. */
 export function setCapsuleDef(scene: EditorScene, args: { itemId: string; patch: Partial<CapsuleDef> }): EditorScene {
   const item = requireItem(scene, args.itemId)
   if (!item.capsule) throw new Error(`setCapsuleDef: item '${args.itemId}' has no CapsuleDef (not a capsule?)`)
@@ -264,48 +280,9 @@ export function setCapsuleDef(scene: EditorScene, args: { itemId: string; patch:
     }
   }
 
-  const orderedChildren = nextScene.items
-    .filter((child) => child.parentId === args.itemId)
-    .sort((left, right) => left.order < right.order ? -1 : left.order > right.order ? 1 : left.id.localeCompare(right.id))
-  const reflowed = orderedChildren.reduce<{ items: Item[]; decors: EditorScene['decors'] }>((current, child, index) => {
-    if (capsuleZones.length === 0) return { ...current, items: [...current.items, child] }
-    const zone = capsuleZones[Math.min(index, capsuleZones.length - 1)]!
-    const decor = current.decors[child.initialDecorId]
-    if (decor === undefined) return { ...current, items: [...current.items, child] }
-    const zoneFillStyle = hasExplicitPlacementGeometry(decor.offset)
-      ? {}
-      : missingZoneFillStyle(decor.style, decor.custom)
-    const decorWithZone = {
-      ...decor,
-      zoneId: zone.id,
-      ...(Object.keys(zoneFillStyle).length === 0 ? {} : { style: { ...decor.style, ...zoneFillStyle } }),
-    }
-    if (initialDecorIsShared(nextScene, child)) {
-      const decorId = createId('decor')
-      return {
-        items: [...current.items, { ...child, initialDecorId: decorId }],
-        decors: { ...current.decors, [decorId]: { ...decorWithZone, id: decorId } },
-      }
-    }
-    return {
-      items: [...current.items, child],
-      decors: { ...current.decors, [decor.id]: decorWithZone },
-    }
-  }, { items: [], decors: { ...nextScene.decors } })
-  const reflowedItems = new Map(reflowed.items.map((item) => [item.id, item]))
-
-  return {
-    ...nextScene,
-    items: nextScene.items.map((item) => reflowedItems.get(item.id) ?? item),
-    zones,
-    decors: reflowed.decors,
-  }
-}
-
-/** Reports whether a base decor is also used outside one item's initial state. */
-function initialDecorIsShared(scene: EditorScene, item: Item): boolean {
-  return decorReferences(scene, item.initialDecorId)
-    .some((reference) => reference.kind !== 'initial' || reference.itemId !== item.id)
+  // Children keep their placement: by rank, or the zone or cell they reference (a cell is kept
+  // inside the grid when it is read, `capsule-placement.ts`).
+  return { ...nextScene, zones }
 }
 
 /** Removes an item and its descendants while preserving decor/content references still owned by the remaining scene. */

@@ -18,7 +18,8 @@ export function patchToDecorArgs(patch: DecorPatch): Partial<Omit<Decor, 'id'>> 
   if (patch.custom !== undefined) { args.custom = patch.custom; touched = true }
   if (patch.path !== undefined) { args.path = patch.path; touched = true }
   if (patch.zoneId !== undefined) { args.zoneId = patch.zoneId; touched = true }
-  const knownProperties = new Set(['style', 'classes', 'offset', 'custom', 'path', 'orientToPath', 'zoneId'])
+  if (patch.cell !== undefined) { args.cell = patch.cell; touched = true }
+  const knownProperties = new Set(['style', 'classes', 'offset', 'custom', 'path', 'orientToPath', 'zoneId', 'cell'])
   const argsRecord = args as Record<string, unknown>
   for (const [property, value] of Object.entries(patch)) {
     if (knownProperties.has(property)) continue
@@ -91,10 +92,10 @@ export function buildDecorCommands(scene: EditorScene, target: Target, patch: De
   return commands
 }
 
-/** Adds missing zone-fill CSS to the same Decor patch that owns the placement change. */
+/** Adds missing zone-fill CSS to the same Decor patch that owns the placement change (zone or cell). */
 export function materializeZoneFillStyle(base: DecorPatch, patch: DecorPatch): DecorPatch {
   const effective = mergePatch(base, patch)
-  if (effective.zoneId == null || hasExplicitPlacementGeometry(effective.offset)) return patch
+  if ((effective.zoneId == null && effective.cell == null) || hasExplicitPlacementGeometry(effective.offset)) return patch
   const additions = missingZoneFillStyle(effective.style, effective.custom)
   return Object.keys(additions).length === 0 ? patch : mergePatch(patch, { style: additions })
 }

@@ -23,8 +23,10 @@ describe('EditorActionsFacade — item creation', () => {
     const item = scene!.items[0]!
     expect(scene!.items).toHaveLength(1)
     expect(item.type).toBe('text')
-    // The item is born at the playhead: its intro is a keyframe at that time, sharing the initial decor.
-    expect(item.keyframes.map((keyframe) => [keyframe.timeMs, keyframe.decorId === item.initialDecorId])).toEqual([[2000, true]])
+    // The item is born at the playhead with its two bounds: the intro at that time, sharing the initial
+    // decor, and the outro linked, placed by the root at the end of the scene.
+    expect(item.keyframes.map((keyframe) => [keyframe.timeMs, keyframe.decorId === item.initialDecorId, keyframe.autoBound]))
+      .toEqual([[2000, true, undefined], [scene!.meta.durationMs, false, 'outro']])
     expect(scene!.contents[item.contentId!]?.text).toBe('Nouveau texte')
     expect(selection.itemIds).toEqual([item.id])
 

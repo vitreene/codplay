@@ -420,7 +420,7 @@ describe('V2 editor position seek integration', () => {
 
       timelineRoot.querySelector<HTMLButtonElement>('button[title="Play / Pause"]')?.click()
       await waitTurns(32)
-      expect(actor.getSnapshot().value).toBe('playing')
+      expect(actor.getSnapshot().value).toEqual({ playing: 'running' })
       now = 100
       ;[...frames.values()][0]?.()
       await waitTurns(32)
@@ -626,7 +626,7 @@ describe('V2 editor position seek integration', () => {
 
       timelineRoot.querySelector<HTMLButtonElement>('button[title="Play / Pause"]')?.click()
       await waitTurns(48)
-      expect(actor.getSnapshot().value).toBe('playing')
+      expect(actor.getSnapshot().value).toEqual({ playing: 'running' })
       now = 100
       ;[...frames.values()][0]?.()
       await waitTurns(32)
@@ -677,7 +677,7 @@ describe('V2 editor position seek integration', () => {
 
     coordination.transport.play()
     await waitTurns(24)
-    expect(actor.getSnapshot().value).toBe('playing')
+    expect(actor.getSnapshot().value).toEqual({ playing: 'running' })
     expect(root.querySelector<HTMLElement>('[data-item-id="story-main:item"]')).toBe(committedNode)
   })
 
@@ -748,7 +748,7 @@ describe('V2 editor position seek integration', () => {
     expect(root.querySelector<HTMLElement>('[data-item-id="story-main:item"]')).not.toBeNull()
     coordination.transport.play()
     await waitTurns(24)
-    expect(actor.getSnapshot().value).toBe('playing')
+    expect(actor.getSnapshot().value).toEqual({ playing: 'running' })
     expect(coordination.transport.getState()?.status).toBe('playing')
   })
 
@@ -829,7 +829,7 @@ describe('V2 editor position seek integration', () => {
       coordination.transport.play()
       await waitTurns(24)
       expect(actor.getSnapshot().context.scene?.items[0]?.keyframes).toHaveLength(3)
-      expect(actor.getSnapshot().value).toBe('playing')
+      expect(actor.getSnapshot().value).toEqual({ playing: 'running' })
 
       coordination.transport.rewind()
       await waitTurns(24)
@@ -837,7 +837,7 @@ describe('V2 editor position seek integration', () => {
 
       coordination.transport.play()
       await waitTurns(24)
-      expect(actor.getSnapshot().value).toBe('playing')
+      expect(actor.getSnapshot().value).toEqual({ playing: 'running' })
       now = 100
       ;[...frames.values()][0]?.()
       await waitTurns(24)
@@ -920,7 +920,7 @@ describe('V2 editor position seek integration', () => {
       timelineRoot.querySelector<HTMLButtonElement>('button[title="Stop"]')?.click()
       timelineRoot.querySelector<HTMLButtonElement>('button[title="Play / Pause"]')?.click()
       await waitTurns(24)
-      expect(actor.getSnapshot().value).toBe('playing')
+      expect(actor.getSnapshot().value).toEqual({ playing: 'running' })
       expect(coordination.transport.getState()?.status).toBe('playing')
       const initialTransform = getComputedStyle(sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!).transform
 
@@ -1035,7 +1035,7 @@ describe('V2 editor position seek integration', () => {
       timelineRoot.querySelector<HTMLButtonElement>('button[title="Stop"]')?.click()
       timelineRoot.querySelector<HTMLButtonElement>('button[title="Play / Pause"]')?.click()
       await waitTurns(24)
-      expect(actor.getSnapshot().value).toBe('playing')
+      expect(actor.getSnapshot().value).toEqual({ playing: 'running' })
       expect(coordination.transport.getState()?.status).toBe('playing')
     } finally {
       Date.now = originalNow
@@ -1149,7 +1149,7 @@ describe('V2 editor position seek integration', () => {
       timelineRoot.querySelector<HTMLButtonElement>('button[title="Stop"]')?.click()
       timelineRoot.querySelector<HTMLButtonElement>('button[title="Play / Pause"]')?.click()
       await waitTurns(32)
-      expect(actor.getSnapshot().value).toBe('playing')
+      expect(actor.getSnapshot().value).toEqual({ playing: 'running' })
       expect(coordination.transport.getState()?.status).toBe('playing')
       const initialTransform = getComputedStyle(sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item-a"]')!).transform
       // The insertion is intentionally before the destination, so advancing beyond its author
@@ -1219,7 +1219,7 @@ describe('V2 editor position seek integration', () => {
       timelineRoot.querySelector<HTMLButtonElement>('button[title="Stop"]')?.click()
       timelineRoot.querySelector<HTMLButtonElement>('button[title="Play / Pause"]')?.click()
       await waitTurns(200)
-      expect(actor.getSnapshot().value).toBe('playing')
+      expect(actor.getSnapshot().value).toEqual({ playing: 'running' })
       expect(coordination.transport.getState()?.status).toBe('playing')
       now = 100
       ;[...frames.values()][0]?.()

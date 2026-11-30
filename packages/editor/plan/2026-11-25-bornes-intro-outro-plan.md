@@ -87,7 +87,9 @@ la timeline.
    tous les lecteurs d’une borne liée existent. Commencer par un test qui fait bouger
    une capsule sans réécrire les instants liés. Recenser les lecteurs de `timeMs` qui
    peuvent tomber sur un KF lié (au moins : tri des KF de pose, cibles et seeks du pont
-   Décor, sélection au temps de la tête de lecture, segments du Builder) et les faire
+   Décor, sélection au temps de la tête de lecture, segments du Builder, intro du
+   copy-on-write `introKeyframe`, bornes dessinées par `track-row` et
+   `timelineBoundaryKeyframes` ; tous fautifs quand une outro liée précède l’intro) et les faire
    passer par la résolution ; puis retirer `syncLinkedBoundTimes` de la façade de
    commandes, la projection n’ayant lieu qu’à l’entrée du Builder et à l’export. À
    décider alors : `timeMs` d’un KF lié conservé comme indication ou supprimé.

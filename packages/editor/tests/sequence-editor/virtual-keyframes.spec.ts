@@ -159,7 +159,7 @@ describe('sequence-editor — bornes virtuelles de la capsule racine', () => {
     expect(batches).toHaveLength(0)
   })
 
-  it('place la tête et sélectionne l’item au clic sur une borne virtuelle, sans écrire', () => {
+  it('place la tête et sélectionne l’item au clic sur une borne virtuelle, sans écrire', async () => {
     controller = new SequenceEditorController(sceneWithRootSingleKeyframe())
     const batches: unknown[] = []
     const selections: string[][] = []
@@ -172,6 +172,8 @@ describe('sequence-editor — bornes virtuelles de la capsule racine', () => {
     const virtual = container.querySelector<SVGGElement>('[data-kf-id="vkf-item-1-outro"]')!
     virtual.dispatchEvent(pointerEvent('pointerdown', 406))
     window.dispatchEvent(pointerEvent('pointerup', 406))
+    // The click takes effect once delivered, in the next task.
+    await new Promise<void>((resolve) => setTimeout(resolve))
 
     const context = controller.getSnapshot().context
     expect(context.playheadMs).toBe(5000)

@@ -1,6 +1,8 @@
-import type { CodPlaySnapshot } from 'codplay'
+import type { CodPlayPresentationItem, CodPlaySnapshot } from 'codplay'
+import { captureHtmlPose, createHtmlPoseCaptureContext } from 'codplay/runtime/motion/html-pose'
 import { EDITOR_V2_STORY_ID } from '../../builder-v2/types'
 import type { EditorPlayerPresentationFrame } from '../commands/editor-player-command-facade'
+import type { ParentTransform } from './decor-edit/parent-transform'
 import { isSameAuthorTime } from '../config/author-time'
 
 /**
@@ -29,6 +31,51 @@ export function presentedItemAt(
 ): EditorPlayerPresentationFrame['items'][number] | null {
   if (presentation === null || !isSameAuthorTime(presentation.timeMs, timeMs)) return null
   return presentation.items.find((candidate) => candidate.itemId === runtimeItemId(itemId)) ?? null
+}
+
+/** Rendered motion frame of one document item under the scene host. */
+export function itemFrameNode(host: HTMLElement, itemId: string): HTMLElement | null {
+  return [...host.querySelectorAll<HTMLElement>('[data-item-id]')]
+    .find((candidate) => candidate.getAttribute('data-item-id') === runtimeItemId(itemId)) ?? null
+}
+
+/**
+ * Entry of an item the player does not publish — it publishes only the items it moves. The rendered
+ * frame is composed through its ancestors (a capsule and its cell included) with CodPlay's affine
+ * capture, in scene host coordinates. Such an item sits in its own node, placed by its authored
+ * geometry: a `source` representation. Null without a rendered layout box.
+ */
+export function composeRenderedItem(host: HTMLElement, itemId: string): CodPlayPresentationItem | null {
+  const node = itemFrameNode(host, itemId)
+  if (node === null) return null
+  const context = createHtmlPoseCaptureContext(host)
+  const root = captureHtmlPose(host, context)
+  const { origin, matrix, localWidth, localHeight } = captureHtmlPose(node, context)
+  const x = origin.x - root.origin.x
+  const y = origin.y - root.origin.y
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !(localWidth > 0) || !(localHeight > 0)) return null
+  return {
+    itemId: runtimeItemId(itemId),
+    representation: 'source',
+    progress: 1,
+    pose: { origin: { x, y }, matrix: { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d }, localWidth, localHeight },
+  }
+}
+
+/**
+ * Transform from the coordinates a rendered item is authored in to scene host coordinates: its
+ * parent's axes, from the layout origin of the item box. Its own transforms are not part of it.
+ */
+export function captureParentTransform(host: HTMLElement, itemId: string): ParentTransform | null {
+  const node = itemFrameNode(host, itemId)
+  if (node === null) return null
+  const context = createHtmlPoseCaptureContext(host)
+  const root = captureHtmlPose(host, context)
+  const { parentMatrix, layoutOrigin } = captureHtmlPose(node, context)
+  const e = layoutOrigin!.x - root.origin.x
+  const f = layoutOrigin!.y - root.origin.y
+  if (!Number.isFinite(e) || !Number.isFinite(f)) return null
+  return { a: parentMatrix.a, b: parentMatrix.b, c: parentMatrix.c, d: parentMatrix.d, e, f }
 }
 
 /** State of one document item in a V2 snapshot. */

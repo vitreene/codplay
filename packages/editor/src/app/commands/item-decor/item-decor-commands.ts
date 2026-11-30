@@ -5,17 +5,18 @@ import { decorReferences, reassignDecorReferences, type DecorReference } from '.
 /** Decor fields written by one edit; nested records merge with the authored values they extend. */
 export type DecorFields = Partial<Omit<Decor, 'id'>>
 
-/** Merges one sparse edit into authored decor fields: records merge, every other value replaces. */
+/**
+ * Merges one sparse edit into authored decor fields: records merge, every other value replaces, and
+ * an `undefined` value (a property the author returned to inheritance) removes the authored one.
+ */
 function mergeDecorFields(base: DecorFields, patch: DecorFields): DecorFields {
-  return Object.fromEntries([
-    ...Object.entries(base),
-    ...Object.entries(patch).map(([key, value]) => {
-      const previous = base[key]
-      return isRecord(value) && isRecord(previous)
-        ? [key, mergeDecorFields(previous as DecorFields, value as DecorFields)]
-        : [key, value]
-    }),
-  ])
+  const merged: Record<string, unknown> = { ...base }
+  for (const [key, value] of Object.entries(patch)) {
+    const previous = base[key]
+    if (value === undefined) delete merged[key]
+    else merged[key] = isRecord(value) && isRecord(previous) ? mergeDecorFields(previous as DecorFields, value as DecorFields) : value
+  }
+  return merged as DecorFields
 }
 
 /** Identifies plain nested records, the only values merged field by field. */
@@ -62,7 +63,7 @@ export function setItemDecor(
       : reference.keyframeId === keyframe?.id || (writesInitial && reference.keyframeId === intro?.id))
   const others = decorReferences(scene, decorId).filter((reference) => !isEdited(reference))
   const { id: _id, ...fields } = decor
-  const edited = { ...decor, ...mergeDecorFields(fields, args.patch), id: decorId }
+  const edited = { ...mergeDecorFields(fields, args.patch), id: decorId }
 
   if (others.length === 0) return { ...scene, decors: { ...scene.decors, [decorId]: edited } }
   if (writesInitial) {

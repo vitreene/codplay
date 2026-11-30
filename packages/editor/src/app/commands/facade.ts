@@ -15,7 +15,7 @@ import * as sequenceEditor from '../../sequence-editor/commands'
 import type { Command } from '../controller/types'
 import type { EditorScene } from './types'
 import { editorScenesEqual } from './scene-equality'
-import { syncLinkedBoundTimes } from '../../scene-bounds/scene-bounds'
+import { followResolvedBounds } from '../../scene-bounds/scene-bounds'
 
 /**
  * Exécute une commande nommée sur le document. Commandes qui produisent aussi un id
@@ -45,12 +45,13 @@ export class CommandError extends Error {
 
 /**
  * Comme `runCommand`, mais renvoie aussi ce que la commande produit en plus du document (id créé…).
- * Chaque commande se termine par la projection en ms des bornes liées (`syncLinkedBoundTimes`) : leur
- * instant suit la distribution dans le même commit, donc dans la même étape d'historique.
+ * Chaque commande se termine par le suivi des bornes résolues (`followResolvedBounds`) : projection en
+ * ms des bornes liées, puis recalage des KF intermédiaires d'une fenêtre recalculée (B-9), dans le
+ * même commit, donc dans la même étape d'historique.
  */
 export function runCommandWithResult(scene: EditorScene, command: Command): { scene: EditorScene; [key: string]: unknown } {
   const result = executeCommand(scene, command)
-  return { ...result, scene: syncLinkedBoundTimes(result.scene) }
+  return { ...result, scene: followResolvedBounds(scene, result.scene) }
 }
 
 /** Dispatches one named command to its owner. */

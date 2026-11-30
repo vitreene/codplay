@@ -9,14 +9,16 @@ import type {
   AutoCapsuleChildInput,
   AutoCapsuleChildPlacementInput,
   AutoCapsuleEventInput,
-  AutoCapsuleType,
 } from '@codplay/capsule-automation'
 import type { CapsuleBoundsOutput, ResolvedNodeBounds } from '@codplay/capsule-automation'
 import type { Move, PersoDoc, SceneDoc } from 'codplay'
 import { parseEase, prepareSvgPath } from 'ace'
 import { resolveKeyframeChannel } from '../app/commands/types'
-import { childrenOf, resolveSceneBounds, ROOT_CAPSULE_DEFAULT_KIND } from '../scene-bounds/scene-bounds'
-import type { CapsuleDef, EditorScene, Item, Keyframe, Zone } from '../app/commands/types'
+import { childrenOf, resolveSceneBounds, ROOT_CAPSULE_DEFAULT_KIND, withAvailableKeyframes } from '../scene-bounds/scene-bounds'
+import type { CapsuleDef, CapsuleKind, EditorScene, Item, Keyframe, Zone } from '../app/commands/types'
+import { layoutCapsuleType, timingCapsuleType } from '../capsule-editor/capsule-kinds'
+import { effectiveCapsuleGrid } from '../capsule-editor/capsule-grid'
+import { capsulePlacesItem, clampCellToCapsuleGrid, placementReferenceAt } from '../capsule-editor/capsule-placement'
 import { hasExplicitPlacementGeometry } from '../app/commands/offset-placement'
 import { isItemVisible } from '../app/commands/item-visibility/item-visibility'
 import { resolveKeyframeTransition, resolveSegmentMotionPath, resolveSegmentTiming } from './keyframe-transition'
@@ -65,7 +67,8 @@ export function buildSceneDocV2(
   styleDefaultsByItem: ReadonlyMap<string, StyleDefaultCapture> = new Map(),
   projection?: MotionProjection,
 ): BuildSceneV2Result {
-  const compilationScene = { ...scene, items: itemsForCompilation(scene.items) }
+  // Unavailable keyframes (outside their item's window, B-9) stay in the document, not in the build.
+  const compilationScene = withAvailableKeyframes({ ...scene, items: itemsForCompilation(scene.items) })
   const diagnostics = validateSceneInput(compilationScene)
   if (diagnostics.some((diagnostic) => diagnostic.level === 'error')) {
     return failure(diagnostics)
@@ -83,12 +86,11 @@ export function buildSceneDocV2(
   if (diagnostics.some((diagnostic) => diagnostic.level === 'error')) return failure(diagnostics)
   const preRollMs = bounds.preRollMs
 
-  const rootZones = zonesForCapsule(compilationScene, null)
   const rootResolution = resolveCapsule(rootItems, rootCapsuleType, bounds, diagnostics, {
     sceneRoot: true,
     grid: rootCapsule?.grid,
-    targetPlacements: resolveZoneTargetPlacements(rootZones),
-    transitionDefaults: resolveAutoCapsuleDefaults(rootCapsuleType, {
+    targetPlacements: targetPlacementsOf(placementTargetsForCapsule(compilationScene, null)),
+    transitionDefaults: resolveAutoCapsuleDefaults(timingCapsuleType(rootCapsuleType), {
       introTransitionRef: rootCapsule?.defaultTransitionIn,
       outroTransitionRef: rootCapsule?.defaultTransitionOut,
     }),
@@ -113,15 +115,13 @@ export function buildSceneDocV2(
 
   while (worklist.length > 0) {
     const current = worklist.shift()!
-    const zones = zonesForCapsule(compilationScene, current.capsuleId)
-    persos.push(...zones.flatMap((zone) => {
-      const targetId = zoneTargetPersoId(zone.id)
-      const childArtifact = current.resolution.childArtifactById.get(targetId)
+    persos.push(...placementTargetsForCapsule(compilationScene, current.capsuleId).flatMap((target) => {
+      const childArtifact = current.resolution.childArtifactById.get(target.id)
       if (childArtifact === undefined) {
-        diagnostics.push(error('EDITOR_V2_ZONE_TARGET_UNRESOLVED', `No capsule artifact was produced for zone '${zone.id}'.`, { zoneId: zone.id, capsuleId: current.capsuleId }))
+        diagnostics.push(error('EDITOR_V2_ZONE_TARGET_UNRESOLVED', `No capsule artifact was produced for target '${target.id}'.`, { targetId: target.id, capsuleId: current.capsuleId }))
         return []
       }
-      return [buildZoneTargetPerso(zone, current.parentPersoId, childArtifact)]
+      return [buildPlacementTargetPerso(target, current.parentPersoId, childArtifact)]
     }))
     for (const [stackOrder, item] of current.items.entries()) {
       stackRules.add(`.editor-stack-${stackOrder}{z-index:${stackOrder}}`)
@@ -257,8 +257,10 @@ function validateItemInput(
     diagnostics.push(error('EDITOR_V2_PARENT_NOT_CAPSULE', `Item '${item.id}' cannot be placed under non-capsule parent '${item.parentId}'.`, { itemId: item.id, parentId: item.parentId }))
   }
 
+  // A linked bound's time is the resolved instant (B-15); an entry fused with its capsule's window
+  // may start in the pre-roll, so only an authored time must be non-negative.
   const keyframes = sortKeyframes(item)
-  if (keyframes.some((keyframe) => !Number.isFinite(keyframe.timeMs) || keyframe.timeMs < 0)) {
+  if (keyframes.some((keyframe) => !Number.isFinite(keyframe.timeMs) || (keyframe.autoBound === undefined && keyframe.timeMs < 0))) {
     diagnostics.push(error('EDITOR_V2_KEYFRAME_TIME_INVALID', 'Keyframe times must be finite non-negative numbers.', { itemId: item.id }))
   }
   for (const keyframe of keyframes) {
@@ -336,11 +338,19 @@ function validateItemInput(
       diagnostics.push(error('EDITOR_V2_ZONE_PARENT_MISMATCH', `Zone '${zone.id}' does not belong to the capsule that contains item '${item.id}'.`, { itemId: item.id, zoneId: zone.id, parentId: item.parentId, zoneParentId: zone.capsuleId }))
     }
   }
+  for (const decor of [...new Set(decorIds)].map((decorId) => scene.decors[decorId])) {
+    if (decor?.cell == null || capsulePlacesItem(scene, item)) continue
+    diagnostics.push(error(
+      'EDITOR_V2_CELL_PARENT_INVALID',
+      `Item '${item.id}' references a grid cell, but its parent does not define implicit zones.`,
+      { itemId: item.id, decorId: decor.id, parentId: item.parentId },
+    ))
+  }
   for (const keyframe of item.keyframes) {
     const decor = scene.decors[keyframe.decorId]
     if (resolveKeyframeChannel(keyframe) === 'decor'
       && decor !== undefined
-      && Object.prototype.hasOwnProperty.call(decor, 'zoneId')) {
+      && (Object.hasOwn(decor, 'zoneId') || Object.hasOwn(decor, 'cell'))) {
       diagnostics.push(error(
         'EDITOR_V2_ZONE_KEYFRAME_CHANNEL_INVALID',
         `Zone assignment for item '${item.id}' must be placed on a pose keyframe.`,
@@ -402,12 +412,39 @@ function zonesForCapsule(scene: EditorScene, capsuleId: string | null): Zone[] {
   return Object.values(scene.zones).filter((zone) => zone.capsuleId === capsuleId)
 }
 
-/** Resolves each declared zone through Capsule Automation's existing child-placement input. */
-function resolveZoneTargetPlacements(zones: readonly Zone[]): ReadonlyMap<string, AutoCapsuleChildPlacementInput> {
-  return new Map(zones.map((zone) => {
+/** Invisible structural target of a declared zone or of an implicit zone (one cell) of a capsule. */
+type PlacementTarget = Readonly<{
+  id: string
+  name: string
+  placement: AutoCapsuleChildPlacementInput
+  attr: Record<string, string>
+}>
+
+/**
+ * Placement targets of one capsule level: its declared zones, then the cells (implicit zones) its
+ * children reference, kept inside the current grid. Only a referenced cell gets a target.
+ */
+function placementTargetsForCapsule(scene: EditorScene, capsuleId: string | null): PlacementTarget[] {
+  const zones = zonesForCapsule(scene, capsuleId).map((zone): PlacementTarget => {
     const { row, col, rowSpan, colSpan } = zone.surfaces.landscape
-    return [zoneTargetPersoId(zone.id), { row, col, rowSpan, colSpan }]
-  }))
+    return { id: zoneTargetPersoId(zone.id), name: zone.name, placement: { row, col, rowSpan, colSpan }, attr: { 'data-editor-zone-target': zone.id } }
+  })
+  if (capsuleId === null) return zones
+  const cells = new Map(childrenOf(scene.items, capsuleId).flatMap((child) => [child.initialDecorId, ...child.keyframes.map((keyframe) => keyframe.decorId)])
+    .flatMap((decorId) => {
+      const cell = scene.decors[decorId]?.cell
+      if (cell == null) return []
+      const { row, col } = clampCellToCapsuleGrid(scene, capsuleId, cell)
+      const id = cellTargetPersoId(capsuleId, row, col)
+      const target: PlacementTarget = { id, name: `${row}:${col}`, placement: { row, col, rowSpan: 1, colSpan: 1 }, attr: { 'data-editor-cell-target': `${row}:${col}` } }
+      return [[id, target] as const]
+    }))
+  return [...zones, ...cells.values()]
+}
+
+/** Grid placements of one level's targets, handed to Capsule Automation with the level's items. */
+function targetPlacementsOf(targets: readonly PlacementTarget[]): ReadonlyMap<string, AutoCapsuleChildPlacementInput> {
+  return new Map(targets.map((target) => [target.id, target.placement]))
 }
 
 /** Gives each editor zone a stable V2 structural target without adding it to the authored item tree. */
@@ -415,38 +452,34 @@ function zoneTargetPersoId(zoneId: string): string {
   return `editor-zone-target:${zoneId}`
 }
 
-/** Resolves a pose keyframe's zone by folding explicit assignments over the initial decor. */
-function resolveZoneIdAtPoseKeyframe(scene: EditorScene, item: Item, keyframe: Keyframe): string | null {
-  const poseKeyframes = sortPoseKeyframes(item)
-  const targetIndex = poseKeyframes.findIndex((candidate) => candidate.id === keyframe.id)
-  const initialDecor = scene.decors[item.initialDecorId]
-  let zoneId = initialDecor?.zoneId ?? null
-  for (const poseKeyframe of poseKeyframes.slice(0, targetIndex + 1)) {
-    const decor = scene.decors[poseKeyframe.decorId]
-    if (decor !== undefined && Object.prototype.hasOwnProperty.call(decor, 'zoneId')) {
-      zoneId = decor.zoneId ?? null
-    }
-  }
-  return zoneId
+/** Stable V2 structural target of one cell of a capsule's grid. */
+function cellTargetPersoId(capsuleId: string, row: number, col: number): string {
+  return `editor-cell-target:${capsuleId}:${row}:${col}`
 }
 
-/** Resolves the target zone represented by the item's initial pose in the Builder projection. */
-function resolveInitialZoneId(scene: EditorScene, item: Item, firstPoseKeyframe: Keyframe | undefined): string | null {
-  if (firstPoseKeyframe !== undefined) return resolvePlacementZoneIdAtPoseKeyframe(scene, item, firstPoseKeyframe)
-  const zoneId = scene.decors[item.initialDecorId]?.zoneId ?? null
-  return hasExplicitPlacementGeometry(resolveInitialOffset(scene, item)) ? null : zoneId
+/** Target perso placing an item at one pose (`null`: its capsule itself, which places it by rank). */
+function placementTargetId(scene: EditorScene, item: Item, keyframeId: string | null): string | null {
+  const reference = placementReferenceAt(scene, item, keyframeId)
+  if (reference.kind === 'zone') return zoneTargetPersoId(reference.zoneId)
+  if (reference.kind === 'cell' && item.parentId !== null) return cellTargetPersoId(item.parentId, reference.row, reference.col)
+  return null
+}
+
+/** Resolves the target represented by the item's initial pose in the Builder projection. */
+function resolveInitialPlacementTarget(scene: EditorScene, item: Item, firstPoseKeyframe: Keyframe | undefined): string | null {
+  if (firstPoseKeyframe !== undefined) return resolvePlacementTargetAtPoseKeyframe(scene, item, firstPoseKeyframe)
+  return hasExplicitPlacementGeometry(resolveInitialOffset(scene, item)) ? null : placementTargetId(scene, item, null)
 }
 
 /** Lets explicit x/y/width/height geometry own placement while retaining the zone reference. */
-function resolvePlacementZoneIdAtPoseKeyframe(scene: EditorScene, item: Item, keyframe: Keyframe): string | null {
+function resolvePlacementTargetAtPoseKeyframe(scene: EditorScene, item: Item, keyframe: Keyframe): string | null {
   if (hasExplicitPlacementGeometry(resolveKeyframeOffset(scene, item, keyframe))) return null
-  return resolveZoneIdAtPoseKeyframe(scene, item, keyframe)
+  return placementTargetId(scene, item, keyframe.id)
 }
 
-/** Keeps an item in its capsule unless its decor assigns it to one of that capsule's zones. */
-function resolveMoveTarget(parentPersoId: string, zoneId: string | null): string {
-  if (zoneId === null) return parentPersoId
-  return zoneTargetPersoId(zoneId)
+/** Keeps an item in its capsule unless its decor assigns it to a declared or implicit zone. */
+function resolveMoveTarget(parentPersoId: string, targetId: string | null): string {
+  return targetId ?? parentPersoId
 }
 
 /** Builds zone-reassignment Move actions for capsule items using CodPlay's existing target motion. */
@@ -459,16 +492,16 @@ function buildZoneMoveActions(
 ): DecorAction[] {
   return poseKeyframes.slice(1).flatMap((destination, index) => {
     const source = poseKeyframes[index]!
-    const sourceZoneId = resolvePlacementZoneIdAtPoseKeyframe(scene, item, source)
-    const destinationZoneId = resolvePlacementZoneIdAtPoseKeyframe(scene, item, destination)
-    if (sourceZoneId === destinationZoneId) return []
+    const sourceTargetId = resolvePlacementTargetAtPoseKeyframe(scene, item, source)
+    const destinationTargetId = resolvePlacementTargetAtPoseKeyframe(scene, item, destination)
+    if (sourceTargetId === destinationTargetId) return []
 
     const { durationMs, ease, startAtMs } = resolveKeyframeTransition(source, destination)
     const actionName = `${item.id}-zone-kf-${destination.id}`
     return [{
       name: actionName,
       move: {
-        target: resolveMoveTarget(parentPersoId, destinationZoneId),
+        target: resolveMoveTarget(parentPersoId, destinationTargetId),
         transition: { duration: durationMs, ease },
       },
       startAt: startAtMs + preRollMs,
@@ -496,20 +529,20 @@ function buildRootPerso(scene: EditorScene, generatedClassName: string): PersoDo
 }
 
 /** Builds one invisible structural target whose grid area is owned by Capsule Automation. */
-function buildZoneTargetPerso(
-  zone: Zone,
+function buildPlacementTargetPerso(
+  target: PlacementTarget,
   parentPersoId: string,
   childArtifact: AutoCapsuleChildElementArtifact,
 ): PersoDoc<'list'> {
   return {
-    id: zoneTargetPersoId(zone.id),
-    name: zone.name,
+    id: target.id,
+    name: target.name,
     type: 'list',
     initial: {
       move: { target: parentPersoId },
       tag: 'div',
       ...(childArtifact.className === '' ? {} : { className: childArtifact.className }),
-      attr: { 'data-editor-zone-target': zone.id },
+      attr: target.attr,
     },
     actions: {},
   }
@@ -518,7 +551,7 @@ function buildZoneTargetPerso(
 /** Builds one capsule level from the existing timing, placement and CSS domain services. */
 function resolveCapsule(
   items: Item[],
-  capsuleType: AutoCapsuleType,
+  capsuleType: CapsuleKind,
   bounds: CapsuleBoundsOutput,
   diagnostics: BuilderDiagnostic[],
   options?: Readonly<{
@@ -529,7 +562,9 @@ function resolveCapsule(
   }>,
 ): CapsuleResolution | undefined {
   try {
-    const transitionDefaults = options?.transitionDefaults ?? resolveAutoCapsuleDefaults(capsuleType)
+    const transitionDefaults = options?.transitionDefaults ?? resolveAutoCapsuleDefaults(timingCapsuleType(capsuleType))
+    // A row or a column is laid out as a one-line grid of the author's cells (`capsule-kinds.ts`).
+    const grid = effectiveCapsuleGrid(capsuleType, options?.grid)
     const children: AutoCapsuleChildInput[] = items.map((item, index) => {
       const node = bounds.nodes.get(item.id)
       if (node === undefined) throw new Error(`No bounds were resolved for item '${item.id}'.`)
@@ -550,12 +585,12 @@ function resolveCapsule(
     const autoCapsule = new AutoCapsule({
       capsule: {
         id: 'editor-v2-capsule',
-        type: capsuleType,
+        type: layoutCapsuleType(capsuleType),
         grid: {
-          rows: options?.grid?.rows,
-          cols: options?.grid?.cols,
-          ...(options?.grid?.gap?.row === undefined ? {} : { rowGap: `${options.grid.gap.row}cqw` }),
-          ...(options?.grid?.gap?.col === undefined ? {} : { columnGap: `${options.grid.gap.col}cqw` }),
+          rows: grid.rows,
+          cols: grid.cols,
+          ...(grid.gap?.row === undefined ? {} : { rowGap: `${grid.gap.row}cqw` }),
+          ...(grid.gap?.col === undefined ? {} : { columnGap: `${grid.gap.col}cqw` }),
         },
         sceneRoot: options?.sceneRoot,
         defaults: transitionDefaults,
@@ -649,12 +684,11 @@ function buildNestedCapsulePerso(
   diagnostics: BuilderDiagnostic[],
 ): Readonly<{ perso: PersoDoc<'list'>; eventimes: Array<{ name: string; startAt: number }>; resolution: CapsuleResolution }> | undefined {
   if (item.capsule === undefined) return undefined
-  const nestedZones = zonesForCapsule(scene, item.id)
   const preRollMs = bounds.preRollMs
   const resolution = resolveCapsule(childrenOf(scene.items, item.id), item.capsule.kind, bounds, diagnostics, {
     grid: item.capsule.grid,
-    targetPlacements: resolveZoneTargetPlacements(nestedZones),
-    transitionDefaults: resolveAutoCapsuleDefaults(item.capsule.kind, {
+    targetPlacements: targetPlacementsOf(placementTargetsForCapsule(scene, item.id)),
+    transitionDefaults: resolveAutoCapsuleDefaults(timingCapsuleType(item.capsule.kind), {
       introTransitionRef: item.capsule.defaultTransitionIn,
       outroTransitionRef: item.capsule.defaultTransitionOut,
     }),
@@ -663,7 +697,7 @@ function buildNestedCapsulePerso(
   const transition = resolveTransitionActions(childArtifact)
   const keyframes = sortPoseKeyframes(item)
   const firstKeyframe = keyframes[0]
-  const initialZoneId = resolveInitialZoneId(scene, item, firstKeyframe)
+  const initialTargetId = resolveInitialPlacementTarget(scene, item, firstKeyframe)
   // Like a leaf, the capsule takes its entry transition's start values so it does not show
   // before its intro, together with any child fused to its edge.
   const initialStyle = {
@@ -680,7 +714,7 @@ function buildNestedCapsulePerso(
       name: item.id,
       type: 'list',
       initial: {
-        move: { target: resolveMoveTarget(parentPersoId, initialZoneId) },
+        move: { target: resolveMoveTarget(parentPersoId, initialTargetId) },
         tag: 'div',
         attr: { 'data-item-id': `${EDITOR_V2_STORY_ID}:${item.id}` },
         ...(className === undefined ? {} : { className }),
@@ -717,7 +751,7 @@ function buildLeafPerso(
     return typeof path === 'string' && path.trim() !== ''
   })
   const rotationBaseline = hasMotionTrajectory ? resolveInitialPathRotation(scene, item) : undefined
-  const initialZoneId = resolveInitialZoneId(scene, item, firstKeyframe)
+  const initialTargetId = resolveInitialPlacementTarget(scene, item, firstKeyframe)
   const initialClassName = firstKeyframe === undefined
     ? resolveInitialClassName(scene, item)
     : resolveKeyframeClassName(scene, item, firstKeyframe)
@@ -758,7 +792,7 @@ function buildLeafPerso(
   }
   const eventimes = [...transition.eventimes, ...interpolation.actions.map((action) => ({ name: action.name, startAt: action.startAt }))]
   const common = {
-    move: { target: resolveMoveTarget(parentPersoId, initialZoneId) },
+    move: { target: resolveMoveTarget(parentPersoId, initialTargetId) },
     attr: { 'data-item-id': `${EDITOR_V2_STORY_ID}:${item.id}` },
     editorFrameClassName: [childArtifact.className, stackClassName(stackOrder)].filter(Boolean).join(' '),
     ...(initialClassName === undefined ? {} : { className: initialClassName }),
@@ -837,23 +871,23 @@ function buildInterpolationActions(
     const previous = poseKeyframes[index - 1]
     const canResolveTangentSegment = validMotionPath && !invalidPathKeyframeIds.has(source.id)
       && projection !== undefined
-      && [source, destination].every(keyframe => resolvePlacementZoneIdAtPoseKeyframe(scene, item, keyframe) === null)
+      && [source, destination].every(keyframe => resolvePlacementTargetAtPoseKeyframe(scene, item, keyframe) === null)
     const tangentReferenceAngle = item.rotationMode === 'tangent' && previous !== undefined && canResolveTangentSegment
-      && [previous, source, destination].every(keyframe => resolvePlacementZoneIdAtPoseKeyframe(scene, item, keyframe) === null)
+      && [previous, source, destination].every(keyframe => resolvePlacementTargetAtPoseKeyframe(scene, item, keyframe) === null)
       ? resolveTangentReferenceAngle(scene, item, previous, source, projection, styleDefaults)
       : undefined
     const initialTangentAngle = item.rotationMode === 'tangent' && index === 0 && canResolveTangentSegment
       ? resolveTangentSegmentAngle(scene, item, source, destination, 0, projection, styleDefaults)
       : undefined
     const tangentJoinRotationOffset = item.rotationMode === 'tangent' && previous !== undefined && canResolveTangentSegment
-      && [previous, source, destination].every(keyframe => resolvePlacementZoneIdAtPoseKeyframe(scene, item, keyframe) === null)
+      && [previous, source, destination].every(keyframe => resolvePlacementTargetAtPoseKeyframe(scene, item, keyframe) === null)
       ? resolveTangentJoinRotationOffset(scene, item, previous, source, destination, projection, styleDefaults)
       : undefined
     return {
       source,
       destination,
-      sourceZoneId: resolvePlacementZoneIdAtPoseKeyframe(scene, item, source),
-      destinationZoneId: resolvePlacementZoneIdAtPoseKeyframe(scene, item, destination),
+      sourceTargetId: resolvePlacementTargetAtPoseKeyframe(scene, item, source),
+      destinationTargetId: resolvePlacementTargetAtPoseKeyframe(scene, item, destination),
       fromStyle,
       diff: computeStyleDiff(fromStyle, targetStyle),
       path,
@@ -914,8 +948,8 @@ function buildInterpolationActions(
     source,
     destination,
     previous,
-    sourceZoneId,
-    destinationZoneId,
+    sourceTargetId,
+    destinationTargetId,
     fromStyle,
     diff,
     path,
@@ -930,8 +964,8 @@ function buildInterpolationActions(
       ? tangentReferenceAngle ?? (previous === undefined ? initialReferenceAngle : rotationBaseline)
       : rotationBaseline
     const orientToPath = hasMotionPath && item.rotationMode === 'tangent'
-    const zoneChanged = sourceZoneId !== destinationZoneId
-    if (Object.keys(diff).length === 0 && !hasMotionPath && !zoneChanged) continue
+    const placementChanged = sourceTargetId !== destinationTargetId
+    if (Object.keys(diff).length === 0 && !hasMotionPath && !placementChanged) continue
 
     const { durationMs, ease, startAtMs } = resolveKeyframeTransition(source, destination)
     // Pose clock of the segment: a timed path moves over its whole interval from the source KF.
@@ -943,9 +977,9 @@ function buildInterpolationActions(
       style.interpolated[ITEM_MOTION_REFERENCE_ANGLE] = referenceAngle
     }
     const actionName = `${item.id}-kf-${destination.id}`
-    const move = hasTimedMotionPath || zoneChanged
+    const move = hasTimedMotionPath || placementChanged
       ? {
-        target: resolveMoveTarget(parentPersoId, destinationZoneId),
+        target: resolveMoveTarget(parentPersoId, destinationTargetId),
         transition: hasTimedMotionPath
           ? {
             duration: poseTiming.durationMs,
@@ -961,7 +995,7 @@ function buildInterpolationActions(
           }
           : { duration: durationMs, ease },
       }
-      : followsMotionPath ? { target: resolveMoveTarget(parentPersoId, destinationZoneId) } : undefined
+      : followsMotionPath ? { target: resolveMoveTarget(parentPersoId, destinationTargetId) } : undefined
     if (Object.keys(style.interpolated).length > 0 || move !== undefined) {
       actions.push({
         name: actionName,
@@ -988,7 +1022,7 @@ function resolvePlacementPoseStyle(
   keyframe: Keyframe,
   style: Record<string, unknown>,
 ): Record<string, unknown> {
-  return resolvePlacementZoneIdAtPoseKeyframe(scene, item, keyframe) === null
+  return resolvePlacementTargetAtPoseKeyframe(scene, item, keyframe) === null
     ? style
     : { x: 0, y: 0, ...style }
 }

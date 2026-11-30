@@ -3,7 +3,7 @@
  * fait foi ; `sequence-editor/types.ts` le réexporte, ne le redéclare jamais.
  */
 
-import type { CapsuleKind } from '@codplay/capsule-automation'
+import type { AutoCapsuleType } from '@codplay/capsule-automation'
 
 // ─── Transitions ────────────────────────────────────────────────────────────
 
@@ -53,11 +53,12 @@ export type ItemType = 'bloc' | 'text' | 'image' | 'media' | 'video' | 'capsule'
 export type RootPlacementMode = 'transform' | 'fine-grid'
 
 /**
- * Réexporté depuis `@codplay/scene-factory` — source UNIQUE de vérité pour ce vocabulaire
- * (`capsule-automation/specs/capsule-distribution-spec.md` §3.3). Une redéclaration séparée a déjà divergé une
- * fois dans ce repo (`sequence-editor/types.ts`, commentaire sur `CapsuleKind`) — jamais reproduite.
+ * Types de capsule d'ed2 : ceux de Capsule Automation, plus la colonne. Une rangée et une colonne
+ * sont des lignes de cases que Capsule Automation reçoit comme une `grille` d'une ligne ou d'une
+ * colonne (`capsule-editor/capsule-kinds.ts`, seule correspondance). `sequence-editor/types.ts`
+ * le réexporte, ne le redéclare jamais.
  */
-export type { CapsuleKind }
+export type CapsuleKind = AutoCapsuleType | 'colonne'
 
 export interface CapsuleDef {
   kind: CapsuleKind
@@ -171,6 +172,9 @@ export interface Decor {
   classes?: ClassNameValue
   offset?: OffsetData
   zoneId?: string | null
+  /** Implicit zone: one cell (1-based) of the parent capsule's grid. Excludes `zoneId` (writing one
+   * sets the other to null); with neither, the capsule places the item by rank (`capsule-placement.ts`). */
+  cell?: { row: number; col: number } | null
   /** CSS libre, responsabilité auteur (`decor-editor/types.ts`'s `DecorPatch.custom`, panneau
    * « Custom ») — même traitement qu'`offset` : un champ structuré côté document, résolu en
    * propriétés de style au build (`build-scene.ts::resolveCustomAsStyle`), bien plus simple

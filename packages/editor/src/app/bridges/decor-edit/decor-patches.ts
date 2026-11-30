@@ -11,41 +11,35 @@ import { resolveDecorLayers } from '../../../builder-v2/decor-resolution'
 import { resolveInitialPathRotation } from '../../../motion-editor/item-rotation/item-rotation'
 import { formatLogicalValue, readLogicalLength, readLogicalNumber, readRotationOrigin, snapshotItemState, snapshotItemStyle } from '../presentation-reading'
 import { resolveDecorationKeyframeAlignment, sortPoseKeyframes, type Target } from './decor-target'
+import { capsulePlacesItem, placementReferenceAt } from '../../../capsule-editor/capsule-placement'
 
 /** Decor patches read by the palette and the Selection Frame: authored cascade, presented snapshot and keyframe insertion. */
 
-/** Resolves one pose keyframe's inherited zone assignment. */
-export function resolveZoneIdAtPoseKeyframe(scene: EditorScene, item: Item, keyframeId: string): string | null {
-  const content = item.contentId === null ? undefined : scene.contents[item.contentId]
-  return resolveEffectiveKeyframePatch(scene, item, keyframeId, content).zoneId ?? null
-}
-
-/** Reads whether a pose keyframe follows its zone or explicit authored geometry. */
-export function zonePlacementAtPoseKeyframe(scene: EditorScene, item: Item, keyframeId: string): string | null {
+/**
+ * Reports whether a pose keyframe is placed by its capsule rather than by direct geometry: always
+ * for a child of a capsule whose grid defines implicit zones, else when it references a zone
+ * without explicit x/y/width/height (a zone of the fine root grid).
+ */
+export function placedByCapsuleAtPoseKeyframe(scene: EditorScene, item: Item, keyframeId: string): boolean {
+  if (capsulePlacesItem(scene, item)) return true
   const content = item.contentId === null ? undefined : scene.contents[item.contentId]
   const patch = resolveEffectivePosePatch(scene, item, keyframeId, content)
-  return hasExplicitPlacementGeometry(patch.offset) ? null : patch.zoneId ?? null
+  return !hasExplicitPlacementGeometry(patch.offset) && placementReferenceAt(scene, item, keyframeId).kind === 'zone'
 }
 
-/** Resolves the zone assignment inherited at one pose time from the initial decor and prior poses. */
-export function resolveZoneIdAtTime(scene: EditorScene, item: Item, timelineMs: number): string | null {
-  const keyframe = sortPoseKeyframes(item).filter((candidate) => candidate.timeMs <= timelineMs).at(-1)
-  if (keyframe === undefined) return scene.decors[item.initialDecorId]?.zoneId ?? null
-  return resolveZoneIdAtPoseKeyframe(scene, item, keyframe.id)
-}
-
-/** Identifies a pose time whose placement geometry is owned by a capsule zone target. */
-export function itemUsesZonePlacement(scene: EditorScene, item: Item, timelineMs: number, keyframeId?: string | null): boolean {
+/** Identifies a pose time whose placement is owned by the item's capsule (`placedByCapsuleAtPoseKeyframe`). */
+export function itemPlacedByCapsule(scene: EditorScene, item: Item, timelineMs: number, keyframeId?: string | null): boolean {
+  if (capsulePlacesItem(scene, item)) return true
   const selectedKeyframe = keyframeId === undefined || keyframeId === null
     ? undefined
     : item.keyframes.find((keyframe) => keyframe.id === keyframeId && resolveKeyframeChannel(keyframe) === 'pose')
-  if (selectedKeyframe !== undefined) return zonePlacementAtPoseKeyframe(scene, item, selectedKeyframe.id) !== null
+  if (selectedKeyframe !== undefined) return placedByCapsuleAtPoseKeyframe(scene, item, selectedKeyframe.id)
   const keyframe = sortPoseKeyframes(item).filter((candidate) => candidate.timeMs <= timelineMs).at(-1)
-  if (keyframe !== undefined) return zonePlacementAtPoseKeyframe(scene, item, keyframe.id) !== null
+  if (keyframe !== undefined) return placedByCapsuleAtPoseKeyframe(scene, item, keyframe.id)
   const content = item.contentId === null ? undefined : scene.contents[item.contentId]
   const initialDecor = scene.decors[item.initialDecorId]
   const initialPatch = resolveCurrentPatch(initialDecor ?? { id: item.initialDecorId }, content)
-  return initialPatch.zoneId != null && !hasExplicitPlacementGeometry(initialPatch.offset)
+  return !hasExplicitPlacementGeometry(initialPatch.offset) && placementReferenceAt(scene, item, null).kind === 'zone'
 }
 
 /**

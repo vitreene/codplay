@@ -20,8 +20,8 @@ signale les écarts.
   durée nulle).
 - La capsule racine implicite (`rootCapsule`, comportement `card`) n’est pas un item
   affiché ; sa fenêtre est `[0, durée de la scène]`.
-- Un item naît à la tête de lecture : à la création, l’intro est un KF réel à cet
-  instant, sur le décor initial, et l’outro reste calculée (D-NAISS,
+- Un item naît à la tête de lecture avec ses deux bornes : l’intro, KF verrouillé à
+  cet instant sur le décor initial, et l’outro, KF lié à décor vide (D-NAISS,
   [plan de revue](../2026-11-24-revue-interface-items-plan.md)).
 - Entrer dans une capsule à placement temporel automatique désactive le placement
   temporel propre de l’item (ses bornes deviennent liées) ; une seconde action
@@ -132,7 +132,53 @@ La matérialisation (glisser, double-clic) produit un KF verrouillé ; la décis
 - **Édition des transitions** : le type et les commandes existent
   (`setKeyframeTransitionIn/Out`), sans interface.
 
-## 7. Historique et sources
+## 7. Retour d’implémentation de B-8 et B-9 (30 nov.)
+
+Remarques pour la reprise ; décisions et actions restantes : [plan Capsules et zones](../2026-11-25-capsules-zones-plan.md), action 2.
+
+- **Instant négatif d’une borne liée.** Un enfant lié qui démarre avec une capsule née
+  à 0 s est fusionné au début de la fenêtre de celle-ci, dans le pré-roll : son intro
+  vaut −300 ms (projection exacte, spec de distribution §5 et §6). La validation du
+  Builder refusait tout instant négatif ; elle ne contrôle plus que les instants
+  saisis. Autres lecteurs de `timeMs` non revus : affichage de la timeline (la ligne
+  part du bord gauche), bridage du glisser, matérialisation. Relève de B-15 (étape 4b).
+- **Critère du recalage.** Une fenêtre est « recalculée » quand une borne déplacée par
+  la commande n’est pas verrouillée après elle. Limites : si l’auteur déplace une
+  borne verrouillée pendant que l’autre, liée, bouge aussi, rien n’est recalé ; un KF
+  hors de l’ancienne fenêtre est extrapolé par la même règle linéaire ; une ancienne
+  fenêtre de durée nulle donne une simple translation. Les instants recalés ne sont
+  pas arrondis.
+- **Lien durable.** Seul `markerId` garde l’instant d’un KF. Noms de KF et cues ne
+  sont pas des liens (B-10) : un KF posé sur une cue est recalé comme un autre.
+- **Indisponibilité.** La timeline réutilise `seq-kf--out-of-bounds`, le même signal
+  que « hors des bornes du parent » (action 3, qui lit encore les KF de la capsule et
+  pas sa fenêtre résolue) : les deux cas ne se distinguent pas à l’écran. Seul le
+  Builder retire les KF indisponibles ; la palette et la projection du pont Décor
+  lisent encore tous les KF — divergence possible pour un style porté par un KF
+  indisponible (non vérifié). Sélection et édition d’un KF indisponible non vérifiées.
+- **Données antérieures.** Un item rattaché avant le 30 nov. garde ses bornes
+  verrouillées et sa position directe (bloc orange de la copie de test) ; aucune
+  migration : le sortir puis le redéposer applique la règle.
+- **Item à trajectoire déposé dans une grille.** Builder correct (case 1:3), canvas
+  périmé : ancienne place et taille, imposées en `!important` par
+  `motion-style-layer.ts` (runtime). Toutes les poses sont dans la même case, les
+  segments `path` n’ont plus d’extrémités distinctes. Cause non établie ; ne pas
+  conclure à un défaut du cœur avant d’avoir écarté l’éditeur (segments dégénérés
+  émis par le Builder, rotation sur la tangente).
+- **Sortie vers la racine — piste d’implémentation** (décision au plan). La
+  géométrie présentée se compose par capture affine (`captureHtmlPose`, comme
+  `composeRenderedItem` et `captureParentTransform`, `presentation-reading.ts`), non
+  par un recalcul de la grille à partir du document (gouttières, padding, zones de la
+  racine, rotation de la capsule : circuit parallèle). Le Builder émet un nœud
+  `editor-cell-target:<capsule>:<ligne>:<colonne>` par case référencée : chaque pose
+  qui référence une case peut prendre l’emprise capturée de ce nœud, plus son
+  Décalage. Chemin du dépôt : `TRACK.MOVE` (machine du sequence-editor) émet
+  `commandBatch`, relayé par `sequence-editor/controller.ts` ; la capture doit être
+  faite par un pont qui accède à l’hôte de scène, puis transmise à `attachItem`.
+  Limites : la capsule doit être présentée au moment du dépôt ; une capsule qui se
+  déplace entre ses KF est capturée à l’instant courant.
+
+## 8. Historique et sources
 
 - Specs historiques retirées par le commit `090e87fe` (« nettoyage docs ») :
   `plan/2026-06-11-sequence-editor-grid-spec.md` (§2.2 transitions, §2.3

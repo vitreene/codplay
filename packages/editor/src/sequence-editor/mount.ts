@@ -383,8 +383,10 @@ export function mountSequenceEditor(
       if (ev.pointerId !== pointerId) return
       cleanup()
       if (!moved) {
-        ctrl.selectTrack(vkf.trackId)
-        ctrl.seek(vkf.timeMs)
+        afterClick(() => {
+          ctrl.selectTrack(vkf.trackId)
+          ctrl.seek(vkf.timeMs)
+        })
         return
       }
       const requestedTimeMs = ctrl.pixelToMs(ev.clientX - rect.left)
@@ -405,6 +407,14 @@ export function mountSequenceEditor(
     window.addEventListener('pointercancel', onCancel)
     window.addEventListener('keydown', onKeyDown)
     cancelVirtualKeyframeDrag = cleanup
+  }
+
+  /**
+   * Runs a release effect that redraws the rows once the click is delivered: a row removed during
+   * `pointerup` receives neither `click` nor `dblclick`.
+   */
+  function afterClick(effect: () => void): void {
+    window.setTimeout(effect)
   }
 
   // ── Marker drag ────────────────────────────────────────────────────────────────
@@ -481,7 +491,9 @@ export function mountSequenceEditor(
         // The pointerup position is authoritative when the last pointermove was coalesced by the
         // browser. The release notification is sent only after this final author seek.
         ctrl.seek(ctrl.pixelToMs(ev.clientX - rect.left + timeline.scrollLeft))
-        options.onPlayheadRelease?.(ctrl.getPlayheadMs())
+        // The release redraws the rows: the selection follows the released time.
+        const releasedMs = ctrl.getPlayheadMs()
+        afterClick(() => options.onPlayheadRelease?.(releasedMs))
       }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)

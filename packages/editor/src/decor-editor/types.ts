@@ -66,6 +66,7 @@ export interface DecorPatch {
   classes?: ClassNameValue
   offset?: OffsetPatch
   zoneId?: string | null // identifiant stable ; null = surface de la capsule
+  cell?: { row: number; col: number } | null // zone implicite : une case de la grille de la capsule
   text?: string // contenu textuel (saisie dans dedit)
   textAutoSize?: TextAutoSizePatch // items texte uniquement (spec text-auto-size §5)
   custom?: string // mini-éditeur de code : CSS libre, responsabilité auteur

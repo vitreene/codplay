@@ -1,5 +1,5 @@
 import { createActor, type Actor } from 'xstate'
-import type { CodPlayPresentationPose, CodPlaySnapshot, CodPlaySnapshotPatch } from 'codplay'
+import type { CodPlayPresentationItem, CodPlayPresentationPose, CodPlaySnapshot, CodPlaySnapshotPatch } from 'codplay'
 import { createRotationModifier, createSelectionFrameV2 } from '@codplay/selection-frame/v2'
 import type { SelectionFrameDelta, SelectionFrameV2CreationResult, SelectionFrameV2Handle } from '@codplay/selection-frame/v2'
 import { DecorEditorController } from '../../decor-editor/controller'
@@ -22,6 +22,7 @@ import { createId } from '../commands/ids'
 import { isItemVisible } from '../commands/item-visibility/item-visibility'
 import type { CapsuleDef, EditorScene, Item, ItemType, OffsetData, RootPlacementMode } from '../commands/types'
 import { ROOT_PLACEMENT_GRID, rootPlacementModeForScene } from '../commands/root-placement-commands'
+import { editsItems } from '../controller/authoring-mode'
 import type { Command, Selection } from '../controller/types'
 import type { controllerMachine } from '../controller/controller-machine'
 import type { BridgeHandle } from './types'
@@ -46,12 +47,16 @@ import {
 } from './decor-edit/decor-edit-session-machine'
 import { hasZoneSurface, ZoneSurfaceBinding } from './decor-edit/zone-surface-binding'
 import {
+  captureParentTransform,
+  composeRenderedItem,
+  itemFrameNode,
   presentedItemAt,
   readRotationOrigin,
   runtimeItemId,
   snapshotItemStyle,
 } from './presentation-reading'
 import { isSameAuthorTime } from '../config/author-time'
+import { NEW_CAPSULE_DEFAULT_KIND } from '../config/capsule-defaults'
 import type { BlockMoveControlHandle } from './block-move-control'
 import {
   frameVisualCenter,
@@ -71,15 +76,20 @@ import type { Target } from './decor-edit/decor-target'
 import { inheritedBoundAt } from '../../scene-bounds/scene-bounds'
 import { resolveDecorationKeyframeAlignment, resolveTarget, sortPoseKeyframes, temporaryInsertionTimeMs } from './decor-edit/decor-target'
 import {
-  itemUsesZonePlacement,
+  itemPlacedByCapsule,
   resolveDocumentDecorBase,
   resolveEffectivePosePatch,
   resolveTemporaryOffset,
   resolveTemporaryPatch,
-  resolveZoneIdAtPoseKeyframe,
-  resolveZoneIdAtTime,
 } from './decor-edit/decor-patches'
 import { buildDecorCommands, keyframeCreationAt, materializeZoneFillStyle, patchToDecorArgs } from './decor-edit/decor-commands'
+import {
+  capsulePlacesItem,
+  placementReferenceAt,
+  placementReferenceAtTime,
+  samePlacement,
+  type PlacementReference,
+} from '../../capsule-editor/capsule-placement'
 import {
   authorFrameForGesture,
   frameGesturePatch,
@@ -89,6 +99,7 @@ import {
   readLogicalFrame,
   resolveGestureCandidate,
 } from './decor-edit/frame-projection'
+import { deltaRelativeToParent, frameRelativeToParent, type ParentTransform } from './decor-edit/parent-transform'
 import {
   activeMotionFromSegment,
   buildMotionPathCommands,
@@ -102,7 +113,7 @@ import {
   type GestureMotionContext,
   type MotionProjectionView,
 } from './decor-edit/motion-projection'
-import { zoneOffsetGesturePatch } from './decor-edit/frame-delta'
+import { applyFrameDelta, zoneOffsetGesturePatch } from './decor-edit/frame-delta'
 
 /**
  * Pont `decorEditor` — `specs/editor-v2-integration-spec.md`. `defaults`/`chain`
@@ -111,6 +122,9 @@ import { zoneOffsetGesturePatch } from './decor-edit/frame-delta'
  */
 
 /** Bridge handle owned by the Decor inspector region. */
+/** Target of a repositioning drop: a declared zone or a cell (implicit zone) of the parent capsule. */
+type DropPlacement = Exclude<PlacementReference, Readonly<{ kind: 'auto' }>>
+
 export type DecorEditorBridgeHandle = BridgeHandle & Readonly<{
   /** Panel shown by the inspector region; the capsule settings reveal their zone grid. */
   setInspectorPanel(panel: 'decor' | 'capsule'): void
@@ -409,11 +423,34 @@ export function createDecorEditorBridge(
     return Number.isFinite(width) && width > 0 ? width : null
   }
 
+  /**
+   * Runtime entry of one item: the player publishes the items it moves. A nested item it does not
+   * publish is composed from its rendered frame; at the scene root the authored frame is already
+   * expressed in scene coordinates.
+   */
+  function runtimeEntry(itemId: string): CodPlayPresentationItem | undefined {
+    const published = coordination.presentation.get()?.items.find((entry) => entry.itemId === runtimeItemId(itemId))
+    if (published !== undefined) return published
+    const nested = machine.getSnapshot().context.scene?.items.some((item) => item.id === itemId && item.parentId !== null)
+    return nested === true && sceneHost !== null ? composeRenderedItem(sceneHost, itemId) ?? undefined : undefined
+  }
+
+  /** Runtime entry of one item, only when the player shows the current author time. */
+  function currentEntry(itemId: string): CodPlayPresentationItem | null {
+    const frame = coordination.presentation.get()
+    if (frame?.items.some((entry) => entry.itemId === runtimeItemId(itemId))) {
+      return presentedItemAt(frame, itemId, lastKnownTimelineMs)
+    }
+    const progress = coordination.transport.getProgress()
+    return progress !== null && isSameAuthorTime(progress.timelineMs, lastKnownTimelineMs)
+      ? runtimeEntry(itemId) ?? null
+      : null
+  }
+
   /** Composes one runtime pose with the CSS matrix and axis captured by its transform anchor. */
   function presentedItemPose(itemId: string, pose: CodPlayPresentationPose) {
-    const itemNode = [...(sceneHost?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])]
-      .find((candidate) => candidate.getAttribute('data-item-id') === runtimeItemId(itemId))
-    const transformAnchor = itemNode === undefined
+    const itemNode = sceneHost === null ? null : itemFrameNode(sceneHost, itemId)
+    const transformAnchor = itemNode === null
       ? null
       : itemNode.ownerDocument.getElementById(`${itemNode.id}-transform`)
     if (transformAnchor === null || transformAnchor.parentElement !== itemNode) return { pose }
@@ -431,7 +468,7 @@ export function createDecorEditorBridge(
     rotationOrigin: SelectionFrameValue['rotationOrigin'],
     insets: FrameBorderInsetsPx,
   ): SelectionFrameValue | null {
-    const item = presentedItemAt(coordination.presentation.get(), itemId, lastKnownTimelineMs)
+    const item = currentEntry(itemId)
     if (item === null) return null
     const presented = presentedItemPose(itemId, item.pose)
     const frame = presentationPoseToSelectionFrame(
@@ -471,9 +508,22 @@ export function createDecorEditorBridge(
     }
   }
 
+  /** Transform of the parent of a contained item; null at the scene root, in scene coordinates. */
+  function parentTransform(itemId: string): ParentTransform | null {
+    const contained = machine.getSnapshot().context.scene?.items
+      .some((item) => item.id === itemId && item.parentId !== null)
+    return contained === true && sceneHost !== null ? captureParentTransform(sceneHost, itemId) : null
+  }
+
+  /** True when a gesture edits the authored geometry: a contained item, or one in its own node. */
+  function editsAuthoredGeometry(itemId: string): boolean {
+    return parentTransform(itemId) !== null || runtimeEntry(itemId)?.representation === 'source'
+  }
+
   /** Gesture state read by the motion overlay projection, at the time of the call. */
   function motionView(): MotionProjectionView {
     return {
+      parent: frameTarget === null ? null : parentTransform(frameTarget.itemId),
       authorTimeMs: lastKnownTimelineMs,
       frameTarget,
       displayFrame: displayFramePx,
@@ -529,7 +579,7 @@ export function createDecorEditorBridge(
     itemId: string,
     rotationOrigin: SelectionFrameValue['rotationOrigin'],
   ): SelectionFrameValue | null {
-    const item = presentedItemAt(coordination.presentation.get(), itemId, lastKnownTimelineMs)
+    const item = currentEntry(itemId)
     if (item === null) return null
     // Capsules retain their existing native list layout; only leaf items use content composition.
     if (frameTarget?.itemType === 'capsule') {
@@ -571,7 +621,8 @@ export function createDecorEditorBridge(
       previewFrame === undefined ? displayFramePx : previewFrame,
       sceneRootWidthPx(),
       frameTarget?.itemId === itemId ? frameTarget : null,
-      coordination.presentation.get()?.items.find((item) => item.itemId === runtimeItemId(itemId)),
+      runtimeEntry(itemId),
+      parentTransform(itemId),
     )
     return Object.keys(style).length === 0 ? null : [{
       target: { storyId: EDITOR_V2_STORY_ID, persoId: itemId },
@@ -610,6 +661,22 @@ export function createDecorEditorBridge(
     return first !== undefined && isSameAuthorTime(lastKnownTimelineMs, first.timeMs)
   }
 
+  /** Authored frame a gesture is measured from. */
+  function gestureAuthorBase(target: Target, basePx: SelectionFrameValue, authoredRotate: number): SelectionFrameValue | null {
+    if (authorFramePx === null) return null
+    // An item the player moves inside its parent is edited from the pose it shows, in the parent's
+    // coordinates: on a curve, that pose differs from the interpolated authored position.
+    const parent = parentTransform(target.itemId)
+    if (parent !== null && runtimeEntry(target.itemId)?.representation !== 'source') {
+      return frameRelativeToParent(basePx, parent)
+    }
+    // An item in its own node, or contained in another one, keeps its authored coordinates.
+    if (target.isTemporary && !editsAuthoredGeometry(target.itemId)) {
+      return authorFrameForGesture(basePx, authoredRotate, frameBorderInsetsPx)
+    }
+    return { ...authorFramePx, rotationOrigin: authorFramePx.rotationOrigin === undefined ? undefined : { ...authorFramePx.rotationOrigin } }
+  }
+
   /** Captures the start of a frame gesture: displayed base, edit registry entry, authored rotation and frame. */
   function startGesture(scene: EditorScene | null, target: Target, basePx: SelectionFrameValue, kind: SelectionFrameDelta['kind']): FrameGesture {
     const editState = editRegistry().get(editRegistryKey(target.itemId, lastKnownTimelineMs))
@@ -622,11 +689,7 @@ export function createDecorEditorBridge(
       hasNetDelta: false,
       baseDecorState: editState === undefined ? null : { base: editState.base, modifications: new Map(editState.modifications) },
       baseAuthorRotate,
-      baseAuthorFrame: scene === null || authorFramePx === null
-        ? null
-        : target.isTemporary
-          ? authorFrameForGesture(basePx, baseAuthorRotate, frameBorderInsetsPx)
-          : { ...authorFramePx, rotationOrigin: authorFramePx.rotationOrigin === undefined ? undefined : { ...authorFramePx.rotationOrigin } },
+      baseAuthorFrame: scene === null ? null : gestureAuthorBase(target, basePx, baseAuthorRotate),
     }
     session.send({ type: 'GESTURE_START', gesture: started })
     return started
@@ -643,11 +706,11 @@ export function createDecorEditorBridge(
     if (target === null || base === null || rootWidth === null) return null
     const scene = context.scene
     const item = scene?.items.find((candidate) => candidate.id === target.itemId)
-    const zoneOffsetGesture = context.authoringMode === 'block'
+    const zoneOffsetGesture = editsItems(context.authoringMode)
       && context.editGesture === 'offset'
       && scene !== null
       && item !== undefined
-      && itemUsesZonePlacement(scene, item, lastKnownTimelineMs, target.keyframeId)
+      && itemPlacedByCapsule(scene, item, lastKnownTimelineMs, target.keyframeId)
     if (gestureCancelled()) return gesture()?.basePx ?? displayFramePx
     const currentGesture = gesture() ?? startGesture(scene, target, base, delta.kind)
     const displayedBase = currentGesture.basePx
@@ -662,7 +725,8 @@ export function createDecorEditorBridge(
     session.send({ type: 'GESTURE_DELTA', hasNetDelta })
     const authoredBaseRotate = gesture()?.baseAuthorRotate ?? authorFramePx?.rotate ?? displayedBase.rotate ?? 0
     const tangentMotion = !zoneOffsetGesture && scene !== null && targetUsesTangent(scene, target, gestureContext())
-    const represented = coordination.presentation.get()?.items.find((entry) => entry.itemId === runtimeItemId(target.itemId))
+    const represented = runtimeEntry(target.itemId)
+    const parent = parentTransform(target.itemId)
     const {
       authorFrame: candidateAuthorFrame,
       displayFrame: displayCandidate,
@@ -676,12 +740,13 @@ export function createDecorEditorBridge(
       tangentMotion,
       sourceRepresentation: represented?.representation === 'source',
       zoneOffsetGesture,
+      parent,
       insets: frameBorderInsetsPx,
       displayForAuthor: (frame) => scene === null ? frame : displayFrameForAuthorFrame(scene, target, frame, gestureContext()),
     })
     session.send({ type: 'DECOR_PREVIEW_REQUESTED' })
     const framePatch = zoneOffsetGesture && scene !== null
-      ? zoneOffsetPatchForFrameGesture(delta, displayedBase, candidateAuthorFrame, rootWidth, scene, target)
+      ? zoneOffsetPatchForFrameGesture(delta, displayedBase, candidateAuthorFrame, rootWidth, scene, target, parent)
       : frameGesturePatch(patchBaseFrame, candidateAuthorFrame, rootWidth)
     if (framePatch === null) return base
     controller.applyPatch(framePatch)
@@ -700,14 +765,19 @@ export function createDecorEditorBridge(
     rootWidth: number,
     scene: EditorScene,
     target: Target,
+    parent: ParentTransform | null,
   ): DecorPatch | null {
     const item = scene.items.find((entry) => entry.id === target.itemId)
-    if (item === undefined || !itemUsesZonePlacement(scene, item, lastKnownTimelineMs, target.keyframeId)) return null
+    if (item === undefined || !itemPlacedByCapsule(scene, item, lastKnownTimelineMs, target.keyframeId)) return null
     const baseState = gesture()?.baseDecorState ?? null
     const basePatch = baseState === null
       ? resolveDecorEditBase(scene, target, lastKnownTimelineMs)
       : applyDecorModifications(baseState.base, baseState.modifications)
-    return zoneOffsetGesturePatch(delta, base, candidate, rootWidth, basePatch)
+    if (parent === null) return zoneOffsetGesturePatch(delta, base, candidate, rootWidth, basePatch)
+    // Zone offsets are authored in the capsule's coordinates.
+    const parentBase = frameRelativeToParent(base, parent)
+    const parentDelta = deltaRelativeToParent(delta, parent, parentBase)
+    return zoneOffsetGesturePatch(parentDelta, parentBase, applyFrameDelta(parentBase, parentDelta), rootWidth, basePatch)
   }
 
   /** Commits one path control-point edit without touching the source pose or sequence-editor. */
@@ -746,9 +816,7 @@ export function createDecorEditorBridge(
     const gestureUsesAuthorSource = dropGesture !== null
       && gestureTarget !== null
       && !gestureUsesTangent
-      && coordination.presentation.get()?.items.some(item =>
-        item.itemId === runtimeItemId(gestureTarget.itemId) && item.representation === 'source',
-      ) === true
+      && editsAuthoredGeometry(gestureTarget.itemId)
     const convertDisplayedFrames = gestureUsesTangent
     const gestureAuthorRotate = dropGesture?.baseAuthorRotate
       ?? (beforeFlush.scene !== null && gestureTarget !== null && convertDisplayedFrames
@@ -784,7 +852,8 @@ export function createDecorEditorBridge(
     const insertsPose = sourceTarget.isTemporary
       || (selectedKeyframe !== undefined && resolveKeyframeChannel(selectedKeyframe) === 'decor')
     const originalSegment = insertsPose
-      ? resolveMotionOverlaySegments(scene, item, sourceTarget.keyframeId, rootWidth, null, lastKnownTimelineMs, motionView())
+      // The split is written in authored coordinates, relative to the parent.
+      ? resolveMotionOverlaySegments(scene, item, sourceTarget.keyframeId, rootWidth, null, lastKnownTimelineMs, { ...motionView(), parent: null })
         .segments.find((segment) => segment.active === true)
       : undefined
     const { targetDocumentFrame, splitPatch, splitCommands } = resolveWaypointSplit(
@@ -888,8 +957,12 @@ export function createDecorEditorBridge(
     return activeSegment
   }
 
-  /** Resolves a same-capsule drop target from the Selection Frame centre and shared track hit-test. */
-  function zoneAtFrameCenter(frame: SelectionFrameValue): string | null {
+  /**
+   * Resolves a same-capsule drop target from the Selection Frame centre and the shared track
+   * hit-test: the declared zone under it, else — in a capsule whose grid defines implicit zones —
+   * the cell under it. Overlapping declared zones, without the selected one among them, are ambiguous.
+   */
+  function placementAtFrameCenter(frame: SelectionFrameValue): DropPlacement | null {
     const context = machine.getSnapshot().context
     const host = sceneHost
     if (context.scene === null || host === null || !zones.isMounted()) return null
@@ -901,13 +974,23 @@ export function createDecorEditorBridge(
     const bounds = host.getBoundingClientRect()
     if (width <= 0 || height <= 0 || bounds.width <= 0 || bounds.height <= 0) return null
     const center = frameVisualCenter(frame)
-    const candidateIds = zones.zoneIdsAtPoint(
-      bounds.left + center.x * bounds.width / width,
-      bounds.top + center.y * bounds.height / height,
-    )
-    const sameCapsuleIds = candidateIds.filter((zoneId) => context.scene!.zones[zoneId]?.capsuleId === item.parentId)
-    if (context.selectedZoneId !== null && sameCapsuleIds.includes(context.selectedZoneId)) return context.selectedZoneId
-    return sameCapsuleIds.length === 1 ? sameCapsuleIds[0]! : null
+    const clientX = bounds.left + center.x * bounds.width / width
+    const clientY = bounds.top + center.y * bounds.height / height
+    const sameCapsuleIds = zones.zoneIdsAtPoint(clientX, clientY)
+      .filter((zoneId) => context.scene!.zones[zoneId]?.capsuleId === item.parentId)
+    if (context.selectedZoneId !== null && sameCapsuleIds.includes(context.selectedZoneId)) {
+      return { kind: 'zone', zoneId: context.selectedZoneId }
+    }
+    if (sameCapsuleIds.length === 1) return { kind: 'zone', zoneId: sameCapsuleIds[0]! }
+    if (sameCapsuleIds.length > 1 || !capsulePlacesItem(context.scene, item)) return null
+    const cell = zones.cellAtPoint(clientX, clientY)
+    return cell === null ? null : { kind: 'cell', row: cell.row, col: cell.col }
+  }
+
+  /** Reports whether a drop target belongs to the item's parent capsule. */
+  function placementBelongsToParent(scene: EditorScene, item: Item, placement: DropPlacement): boolean {
+    if (placement.kind === 'cell') return capsulePlacesItem(scene, item)
+    return scene.zones[placement.zoneId]?.capsuleId === item.parentId
   }
 
   /** Restores the decor edit state captured before Selection Frame preview mutations. */
@@ -943,15 +1026,18 @@ export function createDecorEditorBridge(
     abortPhase()
   }
 
-  /** Commits a same-capsule zone reassignment on the pose channel through the document transaction path. */
-  function commitZoneAssignment(zoneId: string, sourceFrame: SelectionFrameValue): boolean {
+  /**
+   * Commits a same-capsule repositioning — to a declared zone or to a cell of the grid — on the pose
+   * channel through the document transaction path. A direct position, if any, is cleared: the item
+   * is placed by its capsule. An item already in a zone keeps its Décalage, relative to the new zone.
+   */
+  function commitPlacementAssignment(placement: DropPlacement, sourceFrame: SelectionFrameValue): boolean {
     const before = machine.getSnapshot().context
     const beforeScene = before.scene
     const beforeTarget = beforeScene === null ? null : resolveTarget(beforeScene, before.selection, lastKnownTimelineMs)
     const beforeItem = beforeScene?.items.find((candidate) => candidate.id === beforeTarget?.itemId)
-    const beforeZone = beforeScene?.zones[zoneId]
     if (beforeScene === null || beforeTarget === null || beforeItem === undefined
-      || beforeZone === undefined || beforeZone.capsuleId !== beforeItem.parentId) {
+      || !placementBelongsToParent(beforeScene, beforeItem, placement)) {
       cancelZoneMovePreview(sourceFrame)
       return false
     }
@@ -959,12 +1045,12 @@ export function createDecorEditorBridge(
     const firstPoseKeyframe = beforeTarget.isTemporary
       ? undefined
       : sortPoseKeyframes(beforeItem)[0]
-    const sourceZoneId = beforeTarget.keyframeId !== null
-      ? resolveZoneIdAtPoseKeyframe(beforeScene, beforeItem, beforeTarget.keyframeId)
+    const sourcePlacement = beforeTarget.keyframeId !== null
+      ? placementReferenceAt(beforeScene, beforeItem, beforeTarget.keyframeId)
       : firstPoseKeyframe === undefined
-        ? resolveZoneIdAtTime(beforeScene, beforeItem, lastKnownTimelineMs)
-        : resolveZoneIdAtPoseKeyframe(beforeScene, beforeItem, firstPoseKeyframe.id)
-    if (sourceZoneId === zoneId) {
+        ? placementReferenceAtTime(beforeScene, beforeItem, lastKnownTimelineMs)
+        : placementReferenceAt(beforeScene, beforeItem, firstPoseKeyframe.id)
+    if (samePlacement(sourcePlacement, placement)) {
       cancelZoneMovePreview(sourceFrame)
       return false
     }
@@ -988,16 +1074,20 @@ export function createDecorEditorBridge(
     }
     const target = resolveTarget(scene, selection, lastKnownTimelineMs)
     const item = scene.items.find((candidate) => candidate.id === target?.itemId)
-    const zone = scene.zones[zoneId]
-    if (target === null || item === undefined || zone === undefined || zone.capsuleId !== item.parentId) {
+    if (target === null || item === undefined || !placementBelongsToParent(scene, item, placement)) {
       cancelZoneMovePreview(sourceFrame, false)
       return false
     }
 
-    const patch = materializeZoneFillStyle(
-      resolveDocumentDecorBase(scene, target, lastKnownTimelineMs),
-      mergePatch(carriedTemporaryPatch, { zoneId }),
-    )
+    const base = resolveDocumentDecorBase(scene, target, lastKnownTimelineMs)
+    const placementPatch: DecorPatch = placement.kind === 'zone'
+      ? { zoneId: placement.zoneId, cell: null }
+      : { cell: { row: placement.row, col: placement.col }, zoneId: null }
+    const patch = materializeZoneFillStyle(base, mergePatch(carriedTemporaryPatch, {
+      ...placementPatch,
+      // A direct position (translate and size) gives way to the zone; rotation and scale are kept.
+      ...(hasExplicitPlacementGeometry(base.offset) ? { offset: clearOffsetPlacementGeometry({}) } : {}),
+    }))
     const commands: Command[] = []
     let createdKeyframeId: string | null = null
     let targetTimeMs = lastKnownTimelineMs
@@ -1031,14 +1121,14 @@ export function createDecorEditorBridge(
     } else {
       const firstPoseKeyframe = sortPoseKeyframes(item)[0]
       if (firstPoseKeyframe === undefined) {
-        commands.push(...buildDecorCommands(scene, target, { zoneId }))
+        commands.push(...buildDecorCommands(scene, target, patch))
       } else {
         commands.push(...buildDecorCommands(scene, {
           ...target,
           keyframeId: firstPoseKeyframe.id,
           writeDecorId: firstPoseKeyframe.decorId,
           isTemporary: false,
-        }, { zoneId }))
+        }, patch))
         targetTimeMs = firstPoseKeyframe.timeMs
       }
     }
@@ -1162,20 +1252,20 @@ export function createDecorEditorBridge(
         const context = machine.getSnapshot().context
         const selectedZoneItem = scene !== null
           && item !== undefined
-          && itemUsesZonePlacement(scene, item, lastKnownTimelineMs, selection.keyframeId)
-        const zoneOffset = context.authoringMode === 'block'
+          && itemPlacedByCapsule(scene, item, lastKnownTimelineMs, selection.keyframeId)
+        const zoneOffset = editsItems(context.authoringMode)
           && context.editGesture === 'offset'
           && selectedZoneItem
         const zoneMove = gesture()?.kind === 'move'
-          && context.authoringMode === 'block'
+          && editsItems(context.authoringMode)
           && context.editGesture !== 'offset'
           && selectedZoneItem
         if (zoneOffset) {
           commitZoneOffsetGesture()
         } else if (zoneMove) {
-          const zoneId = zoneAtFrameCenter(targetFrame)
-          if (zoneId === null) cancelZoneMovePreview(sourceFrame)
-          else commitZoneAssignment(zoneId, sourceFrame)
+          const placement = placementAtFrameCenter(targetFrame)
+          if (placement === null) cancelZoneMovePreview(sourceFrame)
+          else commitPlacementAssignment(placement, sourceFrame)
         } else {
           commitMotionDrop({ sourceFrame, targetFrame })
         }
@@ -1220,7 +1310,7 @@ export function createDecorEditorBridge(
     // target KF because `Decor.path` has no temporary document owner.
     const canDraw = (target.keyframeId !== null || target.isTemporary)
       && !(scene !== null && item !== undefined
-        && itemUsesZonePlacement(scene, item, lastKnownTimelineMs, target.keyframeId))
+        && itemPlacedByCapsule(scene, item, lastKnownTimelineMs, target.keyframeId))
     let motion = activeMotion
     // A motion remains the active projection while the author seeks between its endpoints. When
     // another real KF is selected, however, the active segment must be reconstructed from that
@@ -1365,24 +1455,27 @@ export function createDecorEditorBridge(
     const item = context.scene?.items.find((candidate) => candidate.id === target?.itemId)
     const usesZonePlacement = context.scene !== null
       && item !== undefined
-      && itemUsesZonePlacement(context.scene, item, lastKnownTimelineMs, target?.keyframeId)
+      && itemPlacedByCapsule(context.scene, item, lastKnownTimelineMs, target?.keyframeId)
+    // The item's tools follow its capsule's definition, whatever the mode: an item its capsule
+    // places gets the repositioning control, and the free frame only for Décalage.
     const selectionFrameActive = activeCreationMode() === null
-      && (context.authoringMode === null
-        || (context.authoringMode === 'block' && item !== undefined
-          && (!usesZonePlacement || context.editGesture === 'offset')))
-    const displayedFrame = selectionFrameActive ? displayFramePx ?? frame : null
+      && editsItems(context.authoringMode)
+      && (item === undefined ? context.authoringMode === null : !usesZonePlacement || context.editGesture === 'offset')
+    // The live frame: the gesture preview when one runs, else the item's frame.
+    const liveFrame = displayFramePx ?? frame
+    const displayedFrame = selectionFrameActive ? liveFrame : null
     selectionFrame?.setSuspended(playbackActive())
     selectionFrame?.setValue(displayedFrame)
     if (selectionFrame !== null) selectionFrame.element.style.pointerEvents = selectionFrameActive ? 'auto' : 'none'
 
-    const zoneMoveActive = context.authoringMode === 'block'
+    const zoneMoveActive = editsItems(context.authoringMode)
       && context.editGesture !== 'offset'
       && activeCreationMode() === null
       && !playbackActive()
       && context.scene !== null
       && item !== undefined
       && usesZonePlacement
-    blockMoveControl?.setValue(zoneMoveActive ? displayedFrame : null, zoneMoveActive)
+    blockMoveControl?.setValue(zoneMoveActive ? liveFrame : null, zoneMoveActive)
   }
 
   /** Creates the frame once a scene host exists and binds it to the decor-owned callbacks. */
@@ -1526,7 +1619,7 @@ export function createDecorEditorBridge(
 
     const commands: Command[] = []
     const capsuleDef: CapsuleDef = {
-      kind: scene.rootCapsule?.kind ?? 'card',
+      kind: NEW_CAPSULE_DEFAULT_KIND,
       distribution: scene.rootCapsule?.distribution ?? { mode: 'stagger', staggerInMs: 0, staggerOutMs: 0 },
     }
     const itemId = createId('item')
@@ -1695,7 +1788,7 @@ export function createDecorEditorBridge(
     const rotationOrigin = posePatch.offset?.rotationOrigin
       ?? readRotationOrigin(patch.style?.['transform-origin'])
     const logicalFrame = !visible ? null : logicalFrameFromState
-      ?? (rootWidth !== null && itemUsesZonePlacement(scene, item, lastKnownTimelineMs, target.keyframeId)
+      ?? (rootWidth !== null && itemPlacedByCapsule(scene, item, lastKnownTimelineMs, target.keyframeId)
         ? readPresentedLogicalFrame(target.itemId, rootWidth, rotationOrigin, resolvedBorderInsets)
         : null)
     frameTarget = target

@@ -10,6 +10,7 @@ import type { DecorPatch } from '../../decor-editor/types'
 import type { StyleDefaultCapture } from '../../builder-v2/types'
 import type { EditorScene } from '../commands/types'
 import type { controllerMachine } from '../controller/controller-machine'
+import type { PlaybackHandoffCommand } from '../controller/types'
 import {
   EditorPlayerCommandFacade,
   type EditorPlayerCommandResult,
@@ -96,6 +97,7 @@ export class EditorCoordinationBridge {
   private readonly playbackReconciledListeners = new Set<EditorPlaybackReconciledListener>()
   private readonly machine: Actor<typeof controllerMachine>
   private readonly player: EditorPlayerCommandFacade
+  private readonly stopHandoffSubscription: () => void
 
   /** Creates the bridge between the central controller and the player facade. */
   constructor(
@@ -130,6 +132,10 @@ export class EditorCoordinationBridge {
       clear: (itemId, timeMs) => this.clearDecorPreview(itemId, timeMs),
       clearAll: () => this.clearAllDecorPreviews(),
     }
+    const handoffSubscription = machine.on('playbackHandoffRequested', ({ command }) => {
+      void this.handOffPlayback(command)
+    })
+    this.stopHandoffSubscription = () => handoffSubscription.unsubscribe()
   }
 
   /** Registers the sequence model as the owner of the author playhead. */
@@ -218,35 +224,14 @@ export class EditorCoordinationBridge {
     this.machine.send({ type: 'TELCO_ACTION_REQUEST' })
   }
 
-  /** Requests pause and adopts the resulting player time before leaving the playing state. */
+  /** Sends the author pause intention; the controller decides when playback ends. */
   requestPause(): void {
-    void this.execute({ type: 'pause' }).then((result) => {
-      if (!result.ok) return
-      const timelineMs = this.clampPauseTimeline(result.progress.timelineMs)
-      if (timelineMs === result.progress.timelineMs) {
-        this.finishPause(timelineMs)
-        return
-      }
-      // A virtual capsule outro can extend past author time; use the existing seek once to clamp it.
-      void this.execute({ type: 'seek', timelineMs }).then((seekResult) => {
-        this.finishPause(seekResult.ok ? seekResult.progress.timelineMs : timelineMs)
-      })
-    })
+    this.machine.send({ type: 'TELCO_PAUSE_REQUEST' })
   }
 
-  /** Requests rewind and adopts its resulting time without an intermediate handoff. */
+  /** Sends the author rewind intention through the same handoff as pause. */
   requestRewind(): void {
-    // The command resolves asynchronously. Only a rewind that started while the controller was
-    // already playing may close that playback state; otherwise a quick rewind→Play sequence would
-    // let the stale rewind completion pause the newly requested playback.
-    const shouldExitPlayback = this.machine.getSnapshot().value === 'playing'
-    void this.execute({ type: 'rewind' }).then((result) => {
-      if (!result.ok) return
-      this.reconcilePlaybackTime(result.progress.timelineMs)
-      if (shouldExitPlayback && this.machine.getSnapshot().value === 'playing') {
-        this.machine.send({ type: 'TELCO_PAUSE_REQUEST', timelineMs: result.progress.timelineMs })
-      }
-    })
+    this.machine.send({ type: 'TELCO_REWIND_REQUEST' })
   }
 
   /** Subscribes to the one-shot player-to-author time handoff after pause or rewind. */
@@ -268,6 +253,7 @@ export class EditorCoordinationBridge {
 
   /** Releases bridge subscriptions and the module references it owns. */
   destroy(): void {
+    this.stopHandoffSubscription()
     this.clearAllDecorPreviews()
     this.sequence = null
     this.sceneHost = null
@@ -290,10 +276,19 @@ export class EditorCoordinationBridge {
     return Math.max(0, Math.min(timelineMs, durationMs))
   }
 
-  /** Completes one pause handoff after the runtime and author playhead share one time. */
-  private finishPause(timelineMs: number): void {
+  /** Stops the player for the controller, adopts the resulting time, then reports the handoff. */
+  private async handOffPlayback(command: PlaybackHandoffCommand): Promise<void> {
+    const result = await this.execute({ type: command })
+    if (!result.ok) {
+      // Without a bound player there is nothing to stop; any other failure leaves playback running.
+      if (result.code === 'PLAYER_NOT_BOUND') this.machine.send({ type: 'PLAYBACK_HANDED_OFF' })
+      return
+    }
+    const timelineMs = this.clampPauseTimeline(result.progress.timelineMs)
+    // A virtual capsule outro can extend past author time; use the existing seek once to clamp it.
+    if (timelineMs !== result.progress.timelineMs) await this.execute({ type: 'seek', timelineMs })
     this.reconcilePlaybackTime(timelineMs)
-    this.machine.send({ type: 'TELCO_PAUSE_REQUEST', timelineMs })
+    this.machine.send({ type: 'PLAYBACK_HANDED_OFF', timelineMs })
   }
 
   /** Stores one immutable-by-convention candidate, replacing a previous candidate at the same time. */

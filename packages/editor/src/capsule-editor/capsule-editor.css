@@ -73,8 +73,7 @@
   background-repeat: repeat;
 }
 
-.capsule-editor__stepper,
-.capsule-editor__unit-field {
+.capsule-editor__stepper {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -85,13 +84,9 @@
   text-align: center;
 }
 
-.capsule-editor__unit-field input {
+.capsule-editor__number-field {
   width: 82px;
   text-align: right;
-}
-
-.capsule-editor__unit-field span {
-  color: var(--dedit-text-muted, #9ca3af);
 }
 
 .capsule-editor__stepper button {

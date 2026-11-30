@@ -160,7 +160,7 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
       && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
     if (event.key === 'Escape') {
       if (isEditable) return
-      if (snapshot.value === 'creating') {
+      if (snapshot.matches('creating')) {
         actions.cancelCreation()
         return
       }

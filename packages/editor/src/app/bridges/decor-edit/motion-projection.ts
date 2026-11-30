@@ -25,13 +25,14 @@ import {
 } from '../../../motion-editor/geometry'
 import { isSameAuthorTime } from '../../config/author-time'
 import {
-  itemUsesZonePlacement,
+  itemPlacedByCapsule,
   resolveEffectiveKeyframePatch,
   resolveEffectivePosePatch,
   resolveMotionPath,
-  zonePlacementAtPoseKeyframe,
+  placedByCapsuleAtPoseKeyframe,
 } from './decor-patches'
 import { frameToOffsetPatch, logicalFrameToPx, readLogicalFrame } from './frame-projection'
+import { frameThroughTransform, type ParentTransform } from './parent-transform'
 import { mergePatch } from '../../../decor-editor/merge'
 import type { DecorPatch } from '../../../decor-editor/types'
 
@@ -62,6 +63,8 @@ export type MotionProjectionView = Readonly<{
   displayFrame: SelectionFrameValue | null
   authorFrame: SelectionFrameValue | null
   frameInsets: FrameBorderInsetsPx
+  /** Transform of the parent of a contained item; null at the scene root. */
+  parent: ParentTransform | null
   /** Frame kept authoritative after a commit, until the player presents it. */
   commitCandidate: SelectionFrameValue | null
   /** A gesture runs or a commit awaits presentation: the edited endpoint follows the frame. */
@@ -86,6 +89,11 @@ type MotionEndpointProjection = Readonly<{
   insets: FrameBorderInsetsPx
   authorFrame: SelectionFrameValue
 }>
+
+/** Places one authored frame in scene coordinates, through the parent of a contained item. */
+function frameInScene(frame: SelectionFrameValue, parent: ParentTransform | null): SelectionFrameValue {
+  return parent === null ? frame : frameThroughTransform(frame, parent)
+}
 
 /** Resolves the adjacent pair represented by the current selection or playhead. */
 export function resolveMotionPair(item: Item, selectedKeyframeId: string | null, timelineMs: number): {
@@ -229,7 +237,7 @@ export function resolveMotionOverlaySegments(
   const selectionGeometry = view.displayFrame === null
     ? null
     : resolveMotionGeometryPose(view.displayFrame, view.frameInsets)
-  if (itemUsesZonePlacement(scene, item, timelineMs, selectedKeyframeId)) return { selection: selectionGeometry, segments: [] }
+  if (itemPlacedByCapsule(scene, item, timelineMs, selectedKeyframeId)) return { selection: selectionGeometry, segments: [] }
   const keyframes = sortPoseKeyframes(item)
   const selectedPair = resolveMotionPair(item, selectedKeyframeId, timelineMs)
   const activeSourceId = currentMotion?.sourceKeyframeId ?? selectedPair?.sourceKeyframe.id
@@ -253,9 +261,9 @@ export function resolveMotionOverlaySegments(
       && view.frameTarget.keyframeId === keyframe.id
       && selectedTargetIsAtTimeline
     const insets = view.endpointInsets(scene, item, keyframe.id, rootWidthPx)
-    const authorFrame = isSelectedEndpoint && view.authorFrame !== null
+    const authorFrame = frameInScene(isSelectedEndpoint && view.authorFrame !== null
       ? view.authorFrame
-      : logicalFrameToPx(logicalFrame, rootWidthPx)
+      : logicalFrameToPx(logicalFrame, rootWidthPx), view.parent)
     // Endpoint anchors belong to the document, independently of selection/seek history.
     // Only an active or just-committed author gesture may replace its current endpoint.
     const previewFrame = isSelectedEndpoint && view.frameOwnsEndpoint
@@ -273,8 +281,8 @@ export function resolveMotionOverlaySegments(
   for (let index = 0; index < keyframes.length - 1; index += 1) {
     const sourceKeyframe = keyframes[index]!
     const targetKeyframe = keyframes[index + 1]!
-    if (zonePlacementAtPoseKeyframe(scene, item, sourceKeyframe.id) !== null
-      && zonePlacementAtPoseKeyframe(scene, item, targetKeyframe.id) !== null) continue
+    if (placedByCapsuleAtPoseKeyframe(scene, item, sourceKeyframe.id)
+      && placedByCapsuleAtPoseKeyframe(scene, item, targetKeyframe.id)) continue
     const sourceEndpoint = endpointGeometry.get(sourceKeyframe.id)
     const targetEndpoint = endpointGeometry.get(targetKeyframe.id)
     if (sourceEndpoint === undefined || targetEndpoint === undefined) continue
@@ -364,7 +372,7 @@ export function resolveMotionOverlayGhosts(
   selectionGeometry: MotionGeometryPose | null,
   view: MotionProjectionView,
 ): MotionOverlayGhost[] {
-  if (itemUsesZonePlacement(scene, item, timelineMs, selectedKeyframeId)) return []
+  if (itemPlacedByCapsule(scene, item, timelineMs, selectedKeyframeId)) return []
   const keyframes = sortPoseKeyframes(item)
   const content = item.contentId === null ? undefined : scene.contents[item.contentId]
   const activeSegment = projectedSegments.find((candidate) => candidate.active === true)
@@ -382,7 +390,7 @@ export function resolveMotionOverlayGhosts(
     : [activeSourceIndex, activeTargetIndex].filter((index) => index >= 0)
 
   return keyframes.flatMap((keyframe, index) => {
-    if (zonePlacementAtPoseKeyframe(scene, item, keyframe.id) !== null) return []
+    if (placedByCapsuleAtPoseKeyframe(scene, item, keyframe.id)) return []
     const outgoingSegment = projectedSegments.find((segment) =>
       segment.sourceKeyframeId === keyframe.id && segment.path !== undefined)
     const incomingSegment = projectedSegments.find((segment) => segment.targetKeyframeId === keyframe.id)
@@ -401,7 +409,7 @@ export function resolveMotionOverlayGhosts(
       : undefined
     const geometry = projectedGeometry
       ?? (fallbackFrame === null ? undefined : resolveMotionGeometryPose(
-        logicalFrameToPx(fallbackFrame, rootWidthPx), fallbackInsets!,
+        frameInScene(logicalFrameToPx(fallbackFrame, rootWidthPx), view.parent), fallbackInsets!,
       ))
     if (geometry === undefined) return []
     const atCurrentKeyframe = view.frameTarget?.itemId === item.id

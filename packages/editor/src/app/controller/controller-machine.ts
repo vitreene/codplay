@@ -4,16 +4,18 @@
  * passe par `runCommand`/`transaction` (voie d'écriture unique) ; rien d'autre n'écrit
  * `context.scene`.
  *
- * Les états macro (`idle`/`creating`/`playing`) portent le cycle de geste et de lecture. La cible
- * d'édition Zone/Bloc reste une valeur de contexte possédée par cet acteur ; elle conditionne les
- * transitions de sélection sans remplacer le cycle de vie.
+ * Les états macro (`idle`/`creating`/`playing`/`switchingScene`) portent le cycle de geste, de
+ * lecture et de changement de scène. La cible d'édition Zone/Bloc reste une valeur de contexte
+ * possédée par cet acteur ; elle conditionne les transitions de sélection sans remplacer le cycle
+ * de vie.
  */
 
-import { assign, emit, enqueueActions, setup } from 'xstate'
+import { assign, emit, enqueueActions, fromPromise, raise, setup } from 'xstate'
 import { CommandError, runCommand, transaction } from '../commands/facade'
 import { EMPTY_SELECTION } from './types'
+import { editsItems } from './authoring-mode'
 import type { EditorScene } from '../commands/types'
-import type { CommandFailure, ControllerContext, ControllerEmitted, ControllerEvent, EditPanel, Selection } from './types'
+import type { CommandFailure, ControllerContext, ControllerEmitted, ControllerEvent, EditPanel, SceneSwitch, Selection } from './types'
 
 /**
  * Runs one document mutation at the controller boundary. A refused command becomes the failure
@@ -75,6 +77,10 @@ export const controllerMachine = setup({
     events: ControllerEvent
     emitted: ControllerEmitted
   },
+  actors: {
+    prepareSceneSwitch: fromPromise(({ input }: { input: SceneSwitch }) => input.prepare()),
+    activateScene: fromPromise(({ input }: { input: SceneSwitch }) => input.activate()),
+  },
   actions: {
     /** Les émetteurs de sélection convergent ici, un seul point de vérité. */
     selectItem: assign({
@@ -83,14 +89,15 @@ export const controllerMachine = setup({
         if (event.type !== 'SELECT_ITEM') return EMPTY_SELECTION
         return { itemIds: event.itemIds, keyframeId: event.keyframeId }
       },
-      editGesture: ({ context, event }) => event.type === 'SELECT_ITEM' && context.authoringMode === 'block'
-        ? 'zone'
-        : context.editGesture,
+      // A new selection starts on repositioning: Décalage is chosen again for each item.
+      editGesture: ({ context, event }) => event.type !== 'SELECT_ITEM'
+        ? context.editGesture
+        : context.authoringMode === 'block' ? 'zone' : null,
     }),
     /** Re-derives the keyframe only when an author seek or pause reaches its boundary. */
     normalizeSelectionAtTimeline: assign({
       selection: ({ context, event }) => {
-        if (event.type !== 'SEEK_RELEASED' && event.type !== 'TELCO_PAUSE_REQUEST') return context.selection
+        if (event.type !== 'SEEK_RELEASED' && event.type !== 'PLAYBACK_HANDED_OFF') return context.selection
         if (event.timelineMs === undefined) return context.selection
         return resolveSelectionAtTimeline(context.scene, context.selection, event.timelineMs)
       },
@@ -131,7 +138,7 @@ export const controllerMachine = setup({
 
     setEditGesture: assign({
       editGesture: ({ context, event }) => event.type === 'SET_EDIT_GESTURE'
-        && context.authoringMode === 'block'
+        && editsItems(context.authoringMode)
         ? event.gesture
         : context.editGesture,
     }),
@@ -270,6 +277,16 @@ export const controllerMachine = setup({
     /** Entrée/sortie de l'état `playing` (spécification d'intégration Editor V2). */
     emitPlaybackActive: emit(() => ({ type: 'playbackActiveChanged' as const, active: true })),
     emitPlaybackInactive: emit(() => ({ type: 'playbackActiveChanged' as const, active: false })),
+
+    /** Asks the coordination to stop the player for the pause, rewind or scene change underway. */
+    requestPlaybackHandoff: emit(({ event }) => ({
+      type: 'playbackHandoffRequested' as const,
+      command: event.type === 'TELCO_REWIND_REQUEST' ? 'rewind' as const : 'pause' as const,
+    })),
+    keepSceneSwitch: assign({
+      sceneSwitch: ({ context, event }) => event.type === 'SCENE_SWITCH_REQUEST' ? event.sceneSwitch : context.sceneSwitch,
+    }),
+    clearSceneSwitch: assign({ sceneSwitch: () => null }),
   },
 }).createMachine({
   id: 'controller',
@@ -289,7 +306,7 @@ export const controllerMachine = setup({
     creatingType: null,
     creatingPlacementMode: null,
     failure: null,
-
+    sceneSwitch: null,
   },
   on: {
     /** Ces événements sont valides quel que soit le mode courant — ni la sélection ni les panneaux ne dépendent du mode de geste. */
@@ -324,6 +341,10 @@ export const controllerMachine = setup({
      * dedit tout juste faite est déjà committée avant que `playing` ne désactive dedit.
      */
     TELCO_ACTION_REQUEST: { target: '.playing', actions: 'emitFlushPending' },
+    /** Hors lecture, la commande atteint le player sans changer d'état. */
+    TELCO_PAUSE_REQUEST: { actions: 'requestPlaybackHandoff' },
+    TELCO_REWIND_REQUEST: { actions: 'requestPlaybackHandoff' },
+    SCENE_SWITCH_REQUEST: { target: '.switchingScene', actions: 'keepSceneSwitch' },
     PHASE_ABORT: { actions: 'emitSceneReverted' },
     /** A refused command stops the editor explicitly: the final state is shown by the layout. */
     COMMAND_FAILED: {
@@ -335,6 +356,7 @@ export const controllerMachine = setup({
     /** Terminal: the actor stops processing events until the page is reloaded. */
     failed: { type: 'final' },
     idle: {
+      entry: 'clearSceneSwitch',
       on: {
         CREATE_MODE_ENTER: { target: 'creating', actions: ['enterCreateMode', 'emitCreationModeChanged'] },
       },
@@ -362,11 +384,64 @@ export const controllerMachine = setup({
     playing: {
       entry: 'emitPlaybackActive',
       exit: 'emitPlaybackInactive',
+      initial: 'running',
       on: {
-        // Play does not target a keyframe. Pause is the phase boundary that derives one from the
-        // final author time, when it is close enough; otherwise only the item remains selected.
-        TELCO_PAUSE_REQUEST: { target: 'idle', actions: ['normalizeSelectionAtTimeline', 'emitSceneCommitted'] },
+        TELCO_PAUSE_REQUEST: { target: '.pausing', actions: 'requestPlaybackHandoff' },
+        TELCO_REWIND_REQUEST: { target: '.pausing', actions: 'requestPlaybackHandoff' },
+        /** Le changement de scène met d'abord la lecture en pause. */
+        SCENE_SWITCH_REQUEST: { target: '.pausing', actions: ['keepSceneSwitch', 'requestPlaybackHandoff'] },
         SEEK: { target: 'idle', actions: 'emitSeek' },
+      },
+      states: {
+        running: { entry: 'clearSceneSwitch' },
+        /** La demande d'arrêt est partie ; un Play lancé ici l'emporte sur la réponse à venir. */
+        pausing: {
+          on: {
+            // Play does not target a keyframe. Pause is the phase boundary that derives one from the
+            // final author time, when it is close enough; otherwise only the item remains selected.
+            PLAYBACK_HANDED_OFF: [
+              {
+                guard: ({ context }) => context.sceneSwitch !== null,
+                target: '#controller.switchingScene',
+                actions: ['normalizeSelectionAtTimeline', 'emitSceneCommitted'],
+              },
+              { target: '#controller.idle', actions: ['normalizeSelectionAtTimeline', 'emitSceneCommitted'] },
+            ],
+          },
+        },
+      },
+    },
+    /** La scène est à l'arrêt : enregistrement, chargement, puis activation de la scène choisie. */
+    switchingScene: {
+      initial: 'preparing',
+      /** Play et un second choix de scène attendent la fin de ce parcours. */
+      on: {
+        TELCO_ACTION_REQUEST: {},
+        SCENE_SWITCH_REQUEST: {},
+      },
+      states: {
+        preparing: {
+          invoke: {
+            src: 'prepareSceneSwitch',
+            input: ({ context }) => context.sceneSwitch!,
+            onDone: [
+              { guard: ({ event }) => event.output === null, target: '#controller.idle' },
+              { actions: raise(({ event }) => ({ type: 'SCENE_LOADED' as const, scene: event.output! })) },
+            ],
+            onError: { target: '#controller.idle' },
+          },
+          on: {
+            SCENE_LOADED: { target: 'activating', actions: ['sceneLoaded', 'emitSceneLoaded'] },
+          },
+        },
+        activating: {
+          invoke: {
+            src: 'activateScene',
+            input: ({ context }) => context.sceneSwitch!,
+            onDone: { target: '#controller.idle' },
+            onError: { target: '#controller.idle' },
+          },
+        },
       },
     },
   },

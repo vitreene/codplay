@@ -223,7 +223,9 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
     expect(actor.getSnapshot().context.scene).toEqual(scene())
   })
 
-  it('dérive la sélection KF au relâchement du scrub, sans la dériver pendant le déplacement', () => {
+  it('dérive la sélection KF au relâchement du scrub, sans la dériver pendant le déplacement', async () => {
+    // The release is notified once the click is delivered, in the next task.
+    const released = () => new Promise<void>((resolve) => setTimeout(resolve))
     actor = createActor(controllerMachine)
     actor.start()
     actor.send({ type: 'SCENE_LOADED', scene: scene() })
@@ -253,12 +255,14 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
     ruler.dispatchEvent(pointerEvent('pointerdown', 46))
     expect(actor.getSnapshot().context.selection).toEqual({ itemIds: ['item-1'], keyframeId: 'kf-a' })
     window.dispatchEvent(pointerEvent('pointerup', 46))
+    await released()
     expect(actor.getSnapshot().context.selection).toEqual({ itemIds: ['item-1'] })
 
     actor.send({ type: 'SELECT_ITEM', itemIds: ['item-1'], keyframeId: 'kf-a' })
     // x=83 is 962.5 ms, inside the 50 ms tolerance of kf-b at 1000 ms.
     ruler.dispatchEvent(pointerEvent('pointerdown', 83))
     window.dispatchEvent(pointerEvent('pointerup', 83))
+    await released()
     expect(actor.getSnapshot().context.selection).toEqual({ itemIds: ['item-1'], keyframeId: 'kf-b' })
   })
 })

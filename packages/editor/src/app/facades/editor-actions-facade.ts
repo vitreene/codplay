@@ -31,20 +31,21 @@ export class EditorActionsFacade {
 
   /** Loads a document through the central controller and its existing module bridges. */
   loadScene(scene: EditorScene): void {
-    this.controller.send({ type: 'SCENE_LOADED', scene: applyDefaultZonePlacementStyle(applyDefaultTextFontSize(scene)) })
+    this.controller.send({ type: 'SCENE_LOADED', scene: withSceneDefaults(scene) })
   }
 
-  /** Saves pending author edits before replacing the document and awaiting its SQLite activation. */
-  async selectScene(sceneId: string, persistence: EditorScenePersistence): Promise<void> {
+  /** Replaces the current scene with a saved one, once pending writes have reached SQLite. */
+  selectScene(sceneId: string, persistence: EditorScenePersistence): void {
     if (sceneId === this.controller.getSnapshot().context.currentSceneId) return
-    this.controller.send({ type: 'HISTORY_BOUNDARY' })
-    await persistence.flush()
-    if (persistence.getStatus().kind === 'error') return
+    this.switchScene(persistence, async () => {
+      await persistence.flush()
+      return persistence.getStatus().kind === 'error' ? null : persistence.loadScene(sceneId)
+    })
+  }
 
-    const scene = await persistence.loadScene(sceneId)
-    if (scene === null) return
-    this.loadScene(scene)
-    await persistence.flush()
+  /** Deletes a saved scene and replaces it with the one the database activates instead. */
+  deleteScene(sceneId: string, persistence: EditorScenePersistence): void {
+    this.switchScene(persistence, () => persistence.deleteScene(sceneId))
   }
 
   /** Sends one typed document command through the central facade. */
@@ -193,4 +194,27 @@ export class EditorActionsFacade {
     this.stopSubscriptions.splice(0).forEach((stop) => stop())
     this.history.clear()
   }
+
+  /**
+   * Commits the pending author edit, then hands the change to the controller: it pauses a running
+   * playback, obtains the next document from `nextScene`, loads it and waits for its activation.
+   */
+  private switchScene(persistence: EditorScenePersistence, nextScene: () => Promise<EditorScene | null>): void {
+    this.controller.send({ type: 'HISTORY_BOUNDARY' })
+    this.controller.send({
+      type: 'SCENE_SWITCH_REQUEST',
+      sceneSwitch: {
+        prepare: async () => {
+          const scene = await nextScene()
+          return scene === null ? null : withSceneDefaults(scene)
+        },
+        activate: () => persistence.flush(),
+      },
+    })
+  }
+}
+
+/** Completes a loaded document with the authoring defaults every scene relies on. */
+function withSceneDefaults(scene: EditorScene): EditorScene {
+  return applyDefaultZonePlacementStyle(applyDefaultTextFontSize(scene))
 }

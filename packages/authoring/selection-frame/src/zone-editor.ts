@@ -102,6 +102,8 @@ export type ZoneEditorHandle = {
   getState(): ZoneEditorState
   /** Returns the stable ids of zones containing one viewport point, in model order. */
   getZoneIdsAtPoint(x: number, y: number): string[]
+  /** Returns the grid cell (1-based) under one viewport point, or null outside the surface. */
+  getCellAtPoint(x: number, y: number): { row: number; col: number } | null
   setPartVisibility(part: 'grid' | 'zones' | 'labels', visible: boolean): void
   /** Whether the grid is currently fine enough that per-cell placement should be offered. */
   isCellPlacementAvailable(): boolean
@@ -248,6 +250,17 @@ export function createZoneEditorCore(options: ZoneEditorCoreOptions): ZoneEditor
   }
 
   /** Resolves which fine cell (1-based row/col) a container-local point falls into. */
+  /** Grid cell under one viewport point, or null outside the surface. */
+  function cellAtViewportPoint(x: number, y: number): { row: number; col: number } | null {
+    const pose = options.host.getPose()
+    const local = viewportToContainerLocal(x, y)
+    const tracks = containerTrackGeometry()
+    if (pose === null || local === null || tracks === null
+      || local.x < 0 || local.x >= pose.localWidth
+      || local.y < 0 || local.y >= pose.localHeight) return null
+    return cellAtLocalPoint(local, tracks)
+  }
+
   function cellAtLocalPoint(local: { x: number; y: number }, tracks: GridTrackGeometry): { row: number; col: number } {
     return {
       row: trackIndexAtPx(tracks.rows, tracks.rowGap, local.y),
@@ -937,13 +950,12 @@ export function createZoneEditorCore(options: ZoneEditorCoreOptions): ZoneEditor
     },
 
     getZoneIdsAtPoint(x: number, y: number): string[] {
-      const pose = options.host.getPose()
-      const local = viewportToContainerLocal(x, y)
-      const tracks = containerTrackGeometry()
-      if (pose === null || local === null || tracks === null
-        || local.x < 0 || local.x >= pose.localWidth
-        || local.y < 0 || local.y >= pose.localHeight) return []
-      return zonesContainingCell(cellAtLocalPoint(local, tracks)).map((zone) => zone.id)
+      const cell = cellAtViewportPoint(x, y)
+      return cell === null ? [] : zonesContainingCell(cell).map((zone) => zone.id)
+    },
+
+    getCellAtPoint(x: number, y: number): { row: number; col: number } | null {
+      return cellAtViewportPoint(x, y)
     },
 
     setPartVisibility(part: 'grid' | 'zones' | 'labels', visible: boolean): void {

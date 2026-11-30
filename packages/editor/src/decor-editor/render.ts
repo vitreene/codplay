@@ -285,20 +285,20 @@ function renderColorField(
             ? 'Aucun fond (transparent)'
             : 'Aucune couleur définie dans Decor'
       input.setAttribute('aria-label', input.title)
-      if (input.value.toLowerCase() !== hex.toLowerCase()) input.value = hex
       control.parentElement?.classList.toggle('dedit-field--mixed', state.kind === 'mixed')
+      // The value is never rewritten under the author's picker; its state (set, unset, mixed)
+      // always follows the edit, so a first color shows on the swatch as soon as on the item.
+      if (document.activeElement === input) return
+      if (input.value.toLowerCase() !== hex.toLowerCase()) input.value = hex
     }
 
     // Un patch externe (undo…) peut survenir pendant que ce champ a
-    // encore le focus — la mise à jour est alors différée (guard ci-dessous) mais rien d'autre ne
+    // encore le focus — la valeur est alors différée (guard ci-dessus) mais rien d'autre ne
     // la redéclenche ensuite (perte de focus native ≠ notification machine) : sans ce handler,
     // la valeur reste figée sur l'ancien état jusqu'au prochain événement quelconque.
     input.addEventListener('blur', applyResolvedValue)
 
-    return () => {
-      if (document.activeElement === input) return
-      applyResolvedValue()
-    }
+    return applyResolvedValue
   })
 }
 

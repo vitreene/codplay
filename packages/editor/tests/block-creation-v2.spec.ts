@@ -185,11 +185,13 @@ describe('block creation V2 through Editor commands and player bridge', () => {
       type: 'capsule',
       parentId: null,
       contentId: null,
+      // A new capsule is a grid, whatever the root capsule's kind; it keeps the root distribution.
       capsule: {
-        kind: scene.rootCapsule?.kind,
+        kind: 'grille',
         distribution: scene.rootCapsule?.distribution,
       },
     })
+    expect(capsule.capsule?.grid).toBeUndefined()
     expect(actor.getSnapshot().context.selection.itemIds).toEqual([capsule.id])
     expect(capsuleDefinitionHost.querySelector('#capsule-definition-editor')).not.toBeNull()
 

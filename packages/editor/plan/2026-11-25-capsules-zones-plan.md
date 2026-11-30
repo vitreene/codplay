@@ -27,26 +27,241 @@ recette complète capsule + zones. Contrats vérifiés : [intégration V2](../sp
    un KF hors de la fenêtre de son item est ignoré (indisponible) ; timeline :
    signalé (`seq-kf--out-of-bounds`). Tout lecteur prend l’instant d’une borne dans
    la résolution (B-15).
+   - **B-8 — fait (30 nov.), revue manuelle à faire.** Au changement de parent
+     seulement (un réordonnancement ne change rien), `enterParent`
+     (`commands/capsule-entry/capsule-entry.ts`, appelé par `attachItem`) : entrée dans
+     une capsule → intro et outro liées (décors gardés) ; sortie vers la racine →
+     bornes liées figées à l’instant résolu avant le dépôt, puis verrouillées. Les
+     cases de l’ancien parent sont retirées. Dans une capsule qui place ses enfants :
+     position directe (translate, taille) retirée de tous les décors, rotation et
+     échelle gardées en Décalage ; le décor initial reçoit la case de son rang parmi
+     les enfants visibles, cycle compris, **écrite et acquise** (utilisateur, 30 nov. ;
+     spec Capsule Automation : le placement automatique dépend du seul rang), avec
+     les dimensions qui la remplissent. Une liste garde la position directe. Réécriture
+     des décors en copy-on-write partagée avec la libération des zones
+     (`item-decor/rewrite-item-decors.ts`) ; désignation des KF de bornes partagée avec
+     la résolution (`boundKeyframesOf`, `scene-bounds.ts`). Corrigé au passage : la
+     validation du Builder refusait l’instant négatif d’une borne liée fusionnée au
+     début d’une capsule née à 0 s (fenêtre dans le pré-roll) ; elle ne contrôle plus
+     que les instants saisis (B-15). Preuves : `commands/capsule-entry.spec.ts`
+     (bornes, cases par rang, Builder, SQLite, réordonnancement, sortie, liste) ;
+     Safari (copie de test) : bloc racine déposé sur la ligne d’une grille 2 × 3 →
+     case 1:2 (rang 2), intro liée, rendu dans la case.
+   - **B-9 — fait (30 nov.), revue manuelle à faire.** Après chaque commande, la
+     façade suit les bornes résolues (`followResolvedBounds`, `scene-bounds.ts`) :
+     projection des bornes liées, puis, pour chaque item dont la résolution a déplacé
+     une borne non verrouillée (entrée dans une capsule, redistribution), les autres
+     KF gardent leur position relative dans la fenêtre ; un KF lié à un marqueur
+     (`markerId`, seul lien durable, B-10) garde son instant. Un déplacement par
+     l’auteur d’une borne verrouillée ne recale rien. Un KF hors de la fenêtre résolue
+     de son item est indisponible (`isKeyframeAvailable`) : gardé dans le document,
+     retiré de la scène compilée (`withAvailableKeyframes`, Builder), signalé dans la
+     timeline (`seq-kf--out-of-bounds`), de nouveau disponible quand la fenêtre le
+     couvre. Preuves : `scene-bounds/window-keyframes.spec.ts` (entrée, marqueur
+     gardé puis indisponible puis rendu disponible, redistribution, borne verrouillée
+     déplacée) ; Safari (copie de test) : « Tangente » (0 / 1,9 / 5 s) déposée dans
+     une grille de fenêtre [−0,3 ; 5,3 s] → KF intermédiaire à 1 828 ms, case 1:3.
+   - **Ouvert — item à trajectoire déposé dans une grille** : après le dépôt de
+     « Tangente » (segments `path`, rotation sur la tangente), le Builder la place en
+     case 1:3, mais le canvas la montre à son ancienne place et taille (style
+     `!important` de `motion-style-layer.ts`, runtime) ; cause non établie. Toutes
+     ses poses sont dans la même case : ses trajectoires n’ont plus d’extrémités
+     distinctes. À décider : un dépôt dans une capsule qui place ses enfants
+     retire-t-il les trajectoires et la rotation sur la tangente ?
+   - **Sortie vers la racine — décidée, non appliquée** (utilisateur, 30 nov.) :
+     l’item reste en place à l’écran ; on recopie sa géométrie et sa position, celle de
+     la capsule comprise (rotation et échelle aussi). Aujourd’hui il n’a plus de
+     position directe. Piste et limites : [note des bornes](./notes/2026-11-25-bornes-intro-outro-note.md#7-retour-dimplémentation-de-b-8-et-b-9-30-nov).
+   - **À faire** : création dans une capsule (aucun chemin de création ne vise
+     encore une capsule) ; une commande de capsule pour réorganiser automatiquement
+     les cases (utilisateur, 30 nov., future). Remarques de retour B-8/B-9 :
+     [note des bornes](./notes/2026-11-25-bornes-intro-outro-note.md#7-retour-dimplémentation-de-b-8-et-b-9-30-nov), §7.
 3. **Bornes parentes de la timeline.** `findParentClipBounds` et
    `getParentClipMarkers` (`sequence-editor/utils.ts`) lisent les KF de la capsule
    parente, pas sa fenêtre résolue (B-11) ; une capsule sans KF borne ses enfants à
    `[0, durée]`. Les brancher sur `resolveSceneBounds` (bridage du glisser,
    matérialisation, diamant « hors bornes »).
-4. **D-E2 — placement automatique ou explicite dans une capsule** (repris du plan de
-   revue). `Decor.zoneId` est une référence d’usage : l’item utilise une zone de son
-   parent. Changer de parent libère les références aux zones de l’ancien parent.
-   Après un déplacement dans la timeline, l’item suit le placement logique de la
-   capsule ; une attribution faite par l’auteur le sort du placement automatique.
-   Représentation retenue pour commencer : `zoneId` absent = placement automatique
-   par Capsule Automation ; `zoneId` présent = attribution explicite ; la pleine
-   surface reste le comportement `card` (zone fantôme). Le repli de `setCapsuleDef`
-   cesse d’écrire des `zoneId`. Acceptée ; à réviser à l’usage.
+4. **D-E2 — placement dans la grille de la capsule** (repris du plan de revue ;
+   précisé par l’utilisateur le 29 nov.). Statut : **En cours** — exécution acceptée
+   (29 nov.) et faite, vérifiée par tests et dans Safari ; reste la revue manuelle
+   et les points ouverts ci-dessous.
+
+   **Décision (utilisateur).** Hors placement libre (les deux modes de la racine,
+   B-8), un item contenu est toujours placé par la capsule. Sa grille définit des
+   zones implicites : chaque cellule, y compris celles d’une rangée ou d’une colonne
+   (une capsule liste n’en définit pas).
+   Les zones déclarées sont des zones explicites. Le Décalage (translate, rotate,
+   scale, pivot) s’applique ensuite à la zone ; ce n’est pas une position directe.
+   L’outil principal du CS est le repositionnement de l’item dans la grille. Toute
+   capsule a sa définition dès sa création ; c’est elle qui s’applique à l’item, pas
+   le mode d’édition (utilisateur, 30 nov.) : hors du mode Zone, qui édite les zones,
+   un item placé par sa capsule reçoit le repositionnement et le Décalage, mode Bloc
+   ou non (`editsItems`, `controller/authoring-mode.ts`).
+   Acquis repris : `zoneId` est une référence d’usage, libérée au changement de
+   parent (fait) ; un item sans référence suit le placement automatique (rang) ;
+   `card` garde sa zone fantôme ; le repli de `setCapsuleDef` cesse d’écrire des
+   `zoneId`.
+
+   **Exécution** (faite sauf mention contraire).
+   - **Modèle.** `Decor.cell?: { row, col } | null` désigne une zone implicite (base
+     1, dans la grille effective de la capsule) ; elle exclut `zoneId` (poser l’une
+     écrit l’autre à `null`). Les deux se replient sur les KF de pose comme `zoneId`
+     aujourd’hui. Aucune référence : placement automatique. JSON du décor : pas de
+     migration ; le contrôle d’intégrité de la persistance borne `cell` à la grille.
+     Écarté : coder la cellule dans `zoneId` (ids magiques, contrôle d’intégrité
+     des zones) ; matérialiser une `Zone` par cellule (contredit « implicite »).
+   - **Résolution unique** du placement d’un item à un KF de pose : zone explicite,
+     zone implicite ou automatique. Builder et pont Décor l’appellent ; elle remplace
+     `resolveZoneIdAtPoseKeyframe` et `itemUsesZonePlacement` (un enfant de capsule
+     est toujours « placé par la capsule »).
+   - **Rangée et colonne : nombre de cases fixé par l’auteur** (utilisateur, 29 nov. :
+     plusieurs items peuvent occuper une même zone ; calage automatique par cycle,
+     retour à la première case après la dernière ; repositionnement manuel).
+     Capsule Automation donne aux types `rangee` et `liste` une case par enfant
+     visible : il remplace les lignes et colonnes reçues
+     (`build-grid.ts`, `GRID_MODE.derived` et `list`), donc le cycle n’a jamais lieu.
+     Son type `grille` prend les valeurs reçues et cycle déjà ; les transitions par
+     défaut sont aussi des valeurs reçues ; sa distribution temporelle ne dépend pas
+     du type (sauf `carousel`). Retenu (voie A, sans changer Capsule Automation) :
+     l’éditeur a ses propres types **rangée** (une ligne) et **colonne** (une colonne),
+     transmis à Capsule Automation comme une `grille` 1 × n ou n × 1, avec les
+     transitions de la rangée (entrée `fade`, pas de sortie générée). Une seule
+     fonction de correspondance, appelée par le Builder et par l’entrée de
+     `CapsuleBounds`. La colonne remplace la rangée verticale. Défaut proposé :
+     3 cases, réglables dans l’onglet Capsule. Aucune capsule enregistrée n’est de
+     type `rangee` ni `liste`.
+   - **Liste** (utilisateur, 29 nov.) : « liste » désignera une énumération de
+     paragraphes ou une liste à puces ; par cohérence d’interface, la capsule en
+     sera aussi le conteneur, sans zone implicite. Le type `liste` de Capsule
+     Automation est gardé pour ce futur conteneur ; ses enfants restent hors de ce
+     chantier (pas de repositionnement).
+   - **Grille effective** (`capsuleGridForScene`) : celle que Capsule Automation
+     construit pour le type, partagée par l’overlay, la résolution et le Builder.
+   - **Builder.** Une cible structurelle par zone implicite référencée, posée par
+     `placement { row, col }` (même circuit que `buildZoneTargetPerso`). Le passage
+     d’une zone à l’autre entre deux KF reste le `move` existant.
+   - **CS.** Pour tout item contenu : CS de repositionnement sans poignées, et
+     Décalage. Au relâchement, la cible est la zone explicite sous le centre du cadre
+     (règle actuelle), sinon la cellule sous ce centre. Écriture par
+     `commitPlacementAssignment` (ex-`commitZoneAssignment`), patch de placement
+     (`zoneId` ou `cell`) ; une position directe (translate et taille) est retirée
+     (`clearOffsetPlacementGeometry`), un Décalage existant est gardé. Pendant le
+     geste, la grille de la capsule est affichée comme cible. Le chemin « item
+     contenu en position directe » (`containedIn`) est gardé : il sert encore aux
+     enfants d’une capsule liste. Corrigé au passage : depuis le 18 nov.
+     (« fixes trajectoires »), la commande de déplacement du mode Bloc recevait le
+     cadre du CS général, nul dans ce mode, et ne s’affichait plus.
+   - **Repérage de la cellule** : `getZoneIdsAtPoint` de l’éditeur de zones calcule
+     déjà la cellule (`cellAtLocalPoint`). Ajouter `getCellAtPoint` à son API
+     (paquet partagé `selection-frame`, ajout seul) plutôt que recalculer les pistes
+     dans Editor.
+   - **Acceptation.** Tests : correspondance rangée et colonne → `grille` (nombre
+     de cases, transitions, cycle au-delà de la dernière case) ;
+     résolution (zone, cellule, automatique, repli sur les KF), Builder (cible de
+     cellule, `move` cellule ↔ zone ↔ automatique, rangée et colonne), commande (exclusivité `cell`/`zoneId`, géométrie retirée), pont (cible
+     sous le centre, CS sans poignées pour un enfant automatique). Safari sur une
+     copie : grille, rangée et colonne ; repositionner au KF exact et entre deux KF ;
+     Décalage ensuite ; Play/Seek, Undo/Redo, rechargement ; capsule tournée. Puis
+     revue manuelle ; recette R5, R6.
+   - Non traité ici : les items déjà placés en position directe dans une capsule,
+     qui la perdent au premier repositionnement (chaque KF séparément) ; l’entrée
+     dans une capsule relève de l’action 2.
+   - **Preuves.** Tests : `capsule-editor/capsule-grid-placement.spec.ts`,
+     `capsule-editor/cell-persistence.spec.ts`, `commands/base-commands.spec.ts`
+     (changement de grille), `decor-editor-bridge-integration-v2.spec.ts` (commande
+     de repositionnement en mode Bloc), `selection-frame/tests/zone-editor-v2-cell.spec.ts`.
+     Safari (copie supprimée, capsule tournée de −28°) : grille 2 × 3, bloc déposé
+     en case 1:1 (une révision, position directe retirée, CS sur l’emprise de la
+     case) ; Annuler, Rétablir ; rangée de 4 cases : case 1:3, puis Décalage
+     (translate relatif, case gardée) ; rechargement conforme.
+   - Sans mode actif : vérifié dans Safari (copie supprimée) — CS de
+     repositionnement et Décalage proposés, CS libre masqué, dépôt en case 1:2.
+   - Safari (copie supprimée), sans mode : onglet Capsule, Grille → Colonne (grille
+     rendue 3 × 1 après « + ») ; repositionnement entre deux KF (2,9 et 3,4 s) → KF
+     de pose créé à la tête de lecture, case 3:1, position directe retirée, une
+     révision ; Annuler le retire. Le mode Zone fige la sélection d’item par
+     conception (`selectItem`).
+   - **À décider à l’usage** : au passage d’une grille à une rangée ou une colonne,
+     le nombre de cases reprend les colonnes ou lignes de la grille (2 pour une
+     grille 2 × 3), le défaut de 3 ne s’appliquant qu’à une capsule sans grille.
 5. **Points à décider** (décrits par l’ancienne spec de distribution, jamais
    implémentés ; pas un contrat) : bridage du glisser de l’outro d’une capsule à
    `minDurationMs` (déjà rendu par la résolution) ; `KEYFRAME.CLEAR_CAPSULE`
    (événement présent, effet à vérifier) ; snap 2D sensible à la ligne, avec les
    bornes virtuelles dans la grille de snap.
 6. **Modèle ZoneDef** (§ ci-dessous) : **A relire** avant code.
+
+## Recette de l’action 1 — proposée, à valider
+
+Chaque parcours se juge aussi en Seek et en Play, après Undo/Redo et après
+rechargement. « — » : parcours pas encore exécuté.
+
+| #   | Geste de l’auteur                                                                                    | Attendu                                                                                                           | État vérifié                                                                                                         |
+| --- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| R1  | Tracer une capsule, en grille fine puis en placement libre                                           | Capsule sélectionnée, onglet Capsule disponible ; en grille fine, zone racine créée avec elle ; un seul Undo      | —                                                                                                                    |
+| R2  | Changer le type, puis lignes, colonnes et gouttières (Grille, Carte)                                 | La scène suit ; zones gardées et bornées à la grille ; enfants répartis un par zone dans l’ordre (repli accepté)   | L’onglet règle le type, la grille et les gouttières                                                                   |
+| R3  | Mode Zone : tracer, déplacer, redimensionner, supprimer une zone de la capsule                       | Les zones suivent la grille de la capsule ; une zone utilisée ne se supprime pas                                   | —                                                                                                                    |
+| R4  | Déposer un item au centre de la ligne d’une capsule (timeline)                                       | L’item devient enfant, prend le placement automatique, ses bornes deviennent liées ; la sauvegarde réussit          | Sauvegarde et cadre de sélection corrigés ; placement automatique et bornes liées à faire (actions 2 et 4)            |
+| R5  | Mode Bloc : déposer un enfant sur une autre zone, sur un KF puis entre deux KF                       | Le KF visé porte la nouvelle zone ; trajectoire en Play et Seek ; un dépôt sans cible n’écrit rien                 | —                                                                                                                    |
+| R6  | Décaler un enfant par rapport à sa zone (déplacement, rotation, échelle)                              | La zone reste la référence ; l’affectation ne change pas                                                           | —                                                                                                                    |
+| R7  | Placer une capsule dans une capsule, puis refaire R3 à R5                                             | Chaque capsule garde sa grille et ses zones                                                                        | —                                                                                                                    |
+| R8  | Déplacer les bornes de la capsule ; glisser ou double-cliquer une borne d’enfant                      | Les enfants suivent la fenêtre de la capsule (B-11, B-7) ; la borne saisie est verrouillée                          | La timeline borne encore les enfants sur les KF de la capsule, pas sur sa fenêtre (action 3)                          |
+| R9  | Sortir un item de la capsule vers la racine                                                           | Bornes liées figées puis verrouillées ; l’item ne bouge pas dans le temps                                           | Le déplacement ne change que le parent et l’ordre (action 2)                                                          |
+
+À décider : un geste pour créer un item directement dans une capsule entre-t-il
+dans la recette ? Aujourd’hui, le tracé et la création de texte placent l’item à
+la racine ; seul un dépôt dans la timeline le fait entrer dans une capsule.
+
+## Corrections tirées de la recette
+
+- **R4, zones — fait, revue manuelle à faire.** `attachItem` libère les références
+  aux zones que le nouveau parent ne possède pas (première partie de D-E2 ;
+  copy-on-write si le décor sert ailleurs). Preuve :
+  `commands/release-foreign-zones.spec.ts` (commande et sauvegarde SQLite) ; pas
+  encore parcouru à l’écran.
+- **Cadre d’un item contenu dans une capsule — fait, revue manuelle à faire.** Le
+  player ne publie la pose que des items qu’il déplace. Pour un item contenu non
+  publié, le pont compose la pose depuis son cadre rendu (`captureHtmlPose`), en
+  représentation `source` : le geste écrit des coordonnées relatives au parent.
+  Preuves : `app/composed-item-pose.spec.ts` ; Safari sur une copie (déplacement,
+  redimensionnement, Undo : cadre et item alignés, valeurs enregistrées exactes ;
+  cadre de la capsule inchangé). Après validation, amender la spec de
+  présentation et la phrase de la spec d’intégration selon laquelle l’éditeur ne
+  lit pas les nœuds du player.
+- **Repères et trajectoire d’un item contenu — fait, revue manuelle à faire.**
+  La projection place les segments et les repères par rapport au parent
+  (`parentOffset`) ; la découpe d’une trajectoire reste écrite en coordonnées
+  auteur. Preuves : `app/contained-motion-overlay.spec.ts` ; Safari sur une copie
+  (repères aux positions des keyframes, bloc sur le tracé, déplacement entre deux
+  keyframes : valeurs enregistrées exactes).
+- **Capsule tournée ou mise à l’échelle — fait, revue manuelle à faire.** Le
+  cadre, les gestes et la projection de trajectoire passent par la transformation
+  affine du parent (`captureParentTransform`, `decor-edit/parent-transform.ts`) ;
+  un item que le player déplace dans sa capsule est édité depuis la pose affichée.
+  Preuves : `app/contained-item-gesture.spec.ts`,
+  `app/contained-motion-overlay.spec.ts`, `app/composed-item-pose.spec.ts` ;
+  Safari sur des copies (capsule à 25° et 85 % : cadre, repères, grille,
+  déplacement, redimensionnement, rotation, trajectoire courbe et déplacement sur
+  la courbe, valeurs enregistrées exactes ; capsule tournée et étirée
+  inégalement : cadre et repères alignés). Limite : tourner un item sous un
+  étirement inégal reste approché, l’offset ne portant pas de cisaillement.
+  Non couvert : item contenu orienté sur la tangente ; gestes d’un item placé
+  par zone dans une capsule tournée (raccordés, pas parcourus).
+- **Grille de la capsule (R3) — fait, revue manuelle à faire.** Le raccord de
+  zone compose la pose d’une capsule que le player ne publie pas. Vérifié dans
+  Safari : grille 2 × 3 affichée sur la capsule. Les gestes sur ses zones (R3)
+  restent à parcourir.
+- **Type d’une capsule créée — fait, revue manuelle à faire.** Décision de
+  l’utilisateur (29 nov.) : une capsule naît « grille »
+  (`NEW_CAPSULE_DEFAULT_KIND`, `app/config/capsule-defaults.ts`), et non du type
+  de la racine (`card`) ; elle garde la distribution de la racine et aucune grille
+  propre. Une grille sans dimensions propres compte 2 lignes × 3 colonnes
+  (`GRID_CAPSULE_DEFAULT_SIZE`, transmis à Capsule Automation par
+  `effectiveCapsuleGrid`, dont le défaut 9 × 16 reste inchangé). Les gouttières de
+  l’onglet Capsule s’affichent sans unité (stockées en cqw). Preuves :
+  `block-creation-v2.spec.ts`, `capsule-editor/capsule-grid-placement.spec.ts`. À porter après revue : la phrase
+  « La capsule créée reprend le type et la distribution de `rootCapsule` » de la
+  [spec d’intégration](../specs/editor-v2-integration-spec.md).
 
 ## Zones, blocs et capsules — décisions et acceptations (reprises du mémo)
 

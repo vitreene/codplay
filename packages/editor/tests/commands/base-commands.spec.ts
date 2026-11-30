@@ -3,6 +3,8 @@ import * as commands from '../../src/app/commands/base-commands'
 import type { EditorScene } from '../../src/app/commands/types'
 import { createId } from '../../src/app/commands/ids'
 import { createNamedKeyframe } from '../../src/sequence-editor/commands'
+import { runCommand } from '../../src/app/commands/facade'
+import { resolveSceneBounds } from '../../src/scene-bounds/scene-bounds'
 
 function emptyScene(): EditorScene {
   return {
@@ -81,12 +83,27 @@ describe('createItem', () => {
 })
 
 describe('createItem — born at the playhead', () => {
-  it('places the intro on the initial decor at the given time and leaves the outro automatic', () => {
-    const { scene, itemId } = commands.createItem(emptyScene(), { geometry: {}, introTimeMs: 2000 })
-    const item = scene.items.find((candidate) => candidate.id === itemId)!
+  it('creates its two bounds: the intro locked at the given time on the initial decor, the outro linked', () => {
+    const scene = runCommand(emptyScene(), { name: 'createItem', args: { itemId: 'item', geometry: {}, introTimeMs: 2000 } })
+    const item = scene.items.find((candidate) => candidate.id === 'item')!
+    const outroDecorId = item.keyframes[1]?.decorId
     expect(item.keyframes).toEqual([
       { id: expect.stringMatching(/^kf-/), timeMs: 2000, decorId: item.initialDecorId, channel: 'pose' },
+      { id: expect.stringMatching(/^kf-/), timeMs: 5000, decorId: outroDecorId, channel: 'pose', autoBound: 'outro' },
     ])
+    // The outro's own empty decor inherits the intro's state instead of sharing the initial decor.
+    expect(outroDecorId).not.toBe(item.initialDecorId)
+    expect(scene.decors[outroDecorId!]).toEqual({ id: outroDecorId })
+    const bounds = resolveSceneBounds(scene).nodes.get('item')!
+    expect([bounds.intro.origin, bounds.intro.timeMs, bounds.outro.origin, bounds.outro.timeMs]).toEqual(['locked', 2000, 'linked', 5000])
+  })
+
+  it('places the linked outro where an implicit one would be', () => {
+    const born = runCommand(emptyScene(), { name: 'createItem', args: { itemId: 'item', geometry: {}, introTimeMs: 2000 } })
+    const introOnly = { ...born, items: born.items.map((item) => ({ ...item, keyframes: item.keyframes.slice(0, 1) })) }
+    const { origin: _linked, ...linked } = resolveSceneBounds(born).nodes.get('item')!.outro
+    const { origin: _implicit, ...implicit } = resolveSceneBounds(introOnly).nodes.get('item')!.outro
+    expect(linked).toEqual(implicit)
   })
 
   it('keeps the intro inside the scene duration', () => {
@@ -101,7 +118,8 @@ describe('createItem — born at the playhead', () => {
     const { scene, itemId } = commands.createCapsule(emptyScene(), {
       geometry: {}, capsuleDef: { kind: 'carousel', distribution: { mode: 'sequential' } }, introTimeMs: 1500,
     })
-    expect(scene.items.find((candidate) => candidate.id === itemId)!.keyframes.map((keyframe) => keyframe.timeMs)).toEqual([1500])
+    expect(scene.items.find((candidate) => candidate.id === itemId)!.keyframes.map((keyframe) => [keyframe.timeMs, keyframe.autoBound]))
+      .toEqual([[1500, undefined], [1500, 'outro']])
   })
 
   it('creates no keyframe when no time is given', () => {
@@ -296,6 +314,22 @@ describe('setCapsuleDef', () => {
   it('throws when the target item has no CapsuleDef', () => {
     const created = commands.createItem(emptyScene(), { geometry: {} })
     expect(() => commands.setCapsuleDef(created.scene, { itemId: created.itemId, patch: {} })).toThrow()
+  })
+
+  it('keeps declared zones inside a new grid without assigning them to the children', () => {
+    const capsuleDef = { kind: 'grille' as const, grid: { rows: 3, cols: 3 }, distribution: { mode: 'sequential' as const } }
+    const capsule = commands.createCapsule(emptyScene(), { geometry: {}, capsuleDef })
+    const withZone = {
+      ...capsule.scene,
+      zones: { z: { id: 'z', capsuleId: capsule.itemId, name: 'z', surfaces: {
+        landscape: { row: 3, col: 3, rowSpan: 1, colSpan: 1 }, portrait: { row: 3, col: 3, rowSpan: 1, colSpan: 1 },
+      } } },
+    }
+    const child = commands.createItem(withZone, { geometry: {}, parentId: capsule.itemId })
+    const next = commands.setCapsuleDef(child.scene, { itemId: capsule.itemId, patch: { grid: { rows: 2, cols: 2 } } })
+    expect(next.zones.z!.surfaces.landscape).toEqual({ row: 2, col: 2, rowSpan: 1, colSpan: 1 })
+    const childItem = next.items.find((item) => item.id === child.itemId)!
+    expect(next.decors[childItem.initialDecorId]).toEqual(child.scene.decors[childItem.initialDecorId])
   })
 })
 

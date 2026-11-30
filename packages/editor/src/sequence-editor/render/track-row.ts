@@ -4,6 +4,7 @@ import { resolveKeyframeChannel } from '../types'
 import { childrenInFrontOrder, getTrackRowHeight, getParentClipMarkers } from '../utils'
 import { createKeyframeHandle } from './keyframe-handle'
 import { timeToPixel, pixelToTime } from './geometry'
+import { isKeyframeAvailable } from '../../scene-bounds/scene-bounds'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
@@ -243,10 +244,12 @@ export function renderTrackRows(
           })
         }
       }
+      // Outside the parent clip, or outside the item's own window: unavailable (B-9).
       const { introMs, outroMs } = parentMarkers
       if (
         (introMs !== null && effectiveMs < introMs) ||
-        (outroMs !== null && effectiveMs > outroMs)
+        (outroMs !== null && effectiveMs > outroMs) ||
+        !isKeyframeAvailable(scene, item, kf)
       ) handle.classList.add('seq-kf--out-of-bounds')
 
       if (onDragStart) {

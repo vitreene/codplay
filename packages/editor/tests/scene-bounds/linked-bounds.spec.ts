@@ -55,6 +55,19 @@ describe('linked bounds — own decor and transition, computed instant', () => {
     expect(resolveSceneBounds(moved).nodes.get('a')?.intro.origin).toBe('locked')
   })
 
+  it('keeps a linked outro as the outro when its projected instant precedes a locked intro', () => {
+    const scene = sceneWithLinkedIntro(LINKED_INTRO)
+    const lateIntro = { id: 'b-in', timeMs: 3900, decorId: 'decor', channel: 'pose' as const }
+    const earlyOutro = { id: 'b-out', timeMs: 900, decorId: 'own', channel: 'pose' as const, autoBound: 'outro' as const }
+    const withBounds = (keyframes: Keyframe[]) => ({ ...scene, items: scene.items.map((item) => item.id === 'b' ? { ...item, keyframes } : item) })
+    const linked = resolveSceneBounds(withBounds([earlyOutro, lateIntro]))
+    const implicit = resolveSceneBounds(withBounds([lateIntro]))
+    expect(linked.nodes.get('b')?.intro).toEqual(implicit.nodes.get('b')?.intro)
+    expect({ ...linked.nodes.get('b')?.outro, origin: 'implicit' }).toEqual(implicit.nodes.get('b')?.outro)
+    expect(linked.nodes.get('b')?.outro.origin).toBe('linked')
+    expect(linked.nodes.get('a')).toEqual(implicit.nodes.get('a'))
+  })
+
   it('locks a linked bound in place on lockKeyframeBound', () => {
     const locked = runCommand(sceneWithLinkedIntro({ ...LINKED_INTRO, timeMs: 700 }), { name: 'lockKeyframeBound', args: { itemId: 'a', keyframeId: 'a-in' } })
     expect(locked.items.find((item) => item.id === 'a')!.keyframes[0]).toEqual({ id: 'a-in', timeMs: 700, decorId: 'own', channel: 'pose' })

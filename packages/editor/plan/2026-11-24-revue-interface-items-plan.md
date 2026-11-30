@@ -27,10 +27,11 @@ qu’après la revue manuelle et visuelle de l’utilisateur, qui suit ce test.
 | D-E2         | Placement automatique ou explicite dans une capsule. Déplacée dans le [plan Capsules et zones](./2026-11-25-capsules-zones-plan.md), action 4.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Déplacée (2026-11-25)                           |
 | D-E7         | Le tracé d’une plage conserve les décors des bornes remplacées.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Acceptée                                        |
 | D-B2         | Une capsule est un item avec les mêmes caractéristiques que les autres : ses KF de pose et de décor sont compilés de la même façon, son composant `list` reçoit la même présentation Editor (`createItemComponent`) et son CS suit la même projection, sans branche dédiée dans le pont.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Acceptée                                        |
-| D-NAISS      | Un item naît à la tête de lecture. Intro et outro sont toujours des KF ; leur placement est manuel (KF réel, l’item est « locké » sur cette borne) ou automatique (KF virtuel calculé par la distribution de la capsule), sans différence de nature ([spec de distribution](../../authoring/capsule-automation/specs/capsule-distribution-spec.md) §1 et §2 ; matérialisation : [intégration V2](../specs/editor-v2-integration-spec.md#interaction-des-bornes-de-capsule)). À la création, pour tout type d’item (la zone n’est qu’une propriété de placement), l’intro est matérialisée à la tête de lecture, comme la matérialisation d’une borne virtuelle, et l’outro reste en placement automatique ; le décor de l’intro est le décor initial. Avant son intro, l’item n’existe pas. Un geste du cadre de sélection dont la cible est l’état initial (avant l’intro, ou item existant sans KF) écrit le décor initial, comme la palette (D-C ; corrige E12).                                                                                                                                                                                                                                                                                                                                                                                                                                             | Acceptée (24 nov. 2026)                         |
+| D-NAISS      | Un item naît à la tête de lecture. Intro et outro sont toujours des KF ; leur placement est manuel (KF réel, l’item est « locké » sur cette borne) ou automatique (KF virtuel calculé par la distribution de la capsule), sans différence de nature ([spec de distribution](../../authoring/capsule-automation/specs/capsule-distribution-spec.md) §1 et §2 ; matérialisation : [intégration V2](../specs/editor-v2-integration-spec.md#interaction-des-bornes-de-capsule)). À la création, pour tout type d’item (la zone n’est qu’une propriété de placement), l’item naît avec ses deux bornes : l’intro verrouillée à la tête de lecture, sur le décor initial, et l’outro liée (placement automatique, décor propre vide qui hérite de l’intro ; précisé le 29 nov., voir E19). Avant son intro, l’item n’existe pas. Un geste du cadre de sélection dont la cible est l’état initial (avant l’intro, ou item existant sans KF) écrit le décor initial, comme la palette (D-C ; corrige E12).                                                                                                                                                                                                                                                                                                                                                                                                                                             | Acceptée (24 nov. 2026)                         |
 | D-VIS        | Masquer un item est une étape d’édition, pas une suppression : les positions des autres items ne bougent pas (rang de placement automatique, compte des grilles dérivées, distribution du temps) ; l’item masqué n’a pas besoin d’être rendu. **Approche retenue : `visibility:hidden`**. Le Builder compile l’item masqué comme les autres et lui ajoute une classe de cadre `visibility:hidden` ; il n’a plus de filtre de visibilité. Une capsule masquée masque son sous-arbre par héritage de la propriété. Aucune contradiction à gérer : l’item garde sa place dans la grille et dans le temps, comme dans la timeline. Aucun changement de Capsule Automation. Conséquences : (1) les items masqués sont validés et comptés dans `preRollMs` ; (2) **un item média masqué doit être silencieux** (décidé) : `visibility:hidden` ne coupe pas le son, le Builder doit donc aussi le couper. Le composant média de CodPlay connaît `muted` et `volume` comme propriétés d’une transition média ; l’existence d’un état initial `muted` n’est pas vérifiée. À qualifier à l’implémentation : si la surface actuelle ne suffit pas, c’est une demande de modification de CodPlay, soumise aux portes d’AGENTS.md (justification, absence d’alternative côté Editor, autorisation) ; (3) les tests et la spec d’intégration qui décrivent le retrait de la `SceneDoc` sont à réécrire avec l’implémentation. | Acceptée ; mise en œuvre du silence à qualifier |
 | D-HORS-PLAGE | Quand la tête de lecture est hors de la plage d’existence de l’item sélectionné (avant son intro ou après son outro, bornes réelles ou virtuelles), une action sur le Selection Frame ou sur la palette recale d’abord la tête de lecture sur la borne la plus proche (intro ou outro) ; le geste s’applique ensuite à cette borne. Le cadre reste affiché hors plage : il porte l’action. La palette suit la même règle (confirmé le 24 nov. 2026) : une édition hors plage recale la tête de lecture puis écrit à la borne, au lieu d’écrire le décor initial ou celui du dernier KF réel. Le recalage est un déplacement de tête de lecture, hors historique. Réalisation : tranche 3, comme phase « recalage en attente du seek » de la machine de geste (M1/M3) ; le démarrage de geste actuel du pont capture sa base avant tout seek. Action sur une borne héritée : tranchée par B-4 du [plan des bornes](./2026-11-25-bornes-intro-outro-plan.md) (KF lié avec décor propre, placement automatique) ; réalisation : action 4 de ce plan.                                                                                                                                                                                                                                                                                                                                                               | Décidée (24 et 25 nov. 2026)                    |
 | D-R          | Refonte du pont Décor (lot 3).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Acceptée avec le plan (24 nov. 2026)            |
+| D-LECTURE    | Dans l’éditeur, la lecture de la scène est toujours un essai : un geste de l’auteur peut l’interrompre à tout moment. Un changement de scène passe par `EditorActionsFacade` : il met la lecture en cours en pause, puis change de scène. La lecture n’écrit aucune édition ; il n’y a donc ni état de lecture à mémoriser ni à restaurer, y compris si le changement échoue.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Décidée (28 nov. 2026)                          |
 
 ## Preuves acquises
 
@@ -862,6 +863,63 @@ région (transitions et frontières), et Safari MCP sur une copie de scène :
 - Undo et Redo ;
 - KF créé depuis la timeline après une édition temporaire (pas 5).
 
+### Tranche 4 — exécution (En cours)
+
+| Étape | Contenu                                                                                                                        | Statut   |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| 4a    | Contrôleur : `playing.running` · `playing.pausing` (M8) et `switchingScene` (M9, D-LECTURE)                                     | Faite — Safari fait, en attente de revue manuelle ; divergence du sélecteur à décider |
+| 4b    | Machine de cycle de scène du pont player (M5), nettoyage d’échec factorisé (lot 2, point 4), instrumentation de E15            | À faire  |
+| 4c    | M6 : capture différée de la timeline par la session Décor ; envois directs restants du pont de la timeline vers la façade       | À faire  |
+
+**Étape 4a — actions**
+
+1. **Pause et rewind (M8).** `playing` a deux sous-états. `TELCO_PAUSE_REQUEST` et
+   `TELCO_REWIND_REQUEST` sont des intentions sans temps : le contrôleur passe en
+   `playing.pausing` et émet `playbackHandoffRequested`. La coordination exécute la
+   commande du player, ramène la tête à la fin de la scène si besoin, adopte le
+   temps, puis envoie `PLAYBACK_HANDED_OFF`. Seul `playing.pausing` l’écoute : un
+   Play lancé entre-temps annule la sortie. Les chaînes `.then` et la lecture de
+   `value` dans la promesse disparaissent. Le pont player ne démarre la lecture que
+   dans `playing.running`.
+2. **Changement de scène (M9, D-LECTURE).** `selectScene()` et `deleteScene()` de
+   la façade ferment l’édition en attente (`HISTORY_BOUNDARY`), puis envoient
+   `SCENE_SWITCH_REQUEST` avec les étapes de persistance (préparer la scène cible,
+   attendre son activation). En lecture, le contrôleur passe par `playing.pausing`
+   avant `switchingScene` (`preparing` → `activating`). Un échec garde la scène
+   courante, à l’arrêt. Pendant `switchingScene`, Play et la création sont ignorés
+   et leurs commandes de menu désactivées. Le drapeau local `switchingScene` du
+   menu et l’appel direct de la persistance par la vue disparaissent. La création
+   d’une scène neuve reste un chargement immédiat, qui quitte déjà la lecture.
+
+**Acceptation 4a** : tests de la machine (pause, rewind, Play pendant la sortie,
+changement de scène à l’arrêt et en lecture, échec, activation), parcours réel du
+menu avec SQLite, suite complète, typecheck, build ; Safari MCP : Play puis choix
+d’une autre scène, Pause, Stop, fin de scène, suppression d’une scène de test.
+
+**Étape 4a — résultat** (634 tests verts, typecheck et build propres) : actions 1
+et 2 réalisées. Preuves : `controller-machine.spec.ts` (passage de main, Play
+pendant la sortie, changement de scène) et `scene-switching.spec.ts` (menu,
+contrôleur, player CodPlay et SQLite : pause avant l’enregistrement, échec à
+l’arrêt sur la scène courante, suppression). Safari MCP, sur deux copies de test
+supprimées ensuite (révisions des scènes de l’auteur inchangées, scène active
+rétablie) : choix d’une scène en lecture (player en pause à 1,5 s à l’envoi de la
+requête, sélecteur et création grisés, nouvelle scène à l’arrêt) ; Pause, reprise,
+Stop, fin naturelle, Play-Pause-Play rapides ; Play sans effet pendant le
+changement ; enregistrement refusé puis choix d’une scène (reste sur la scène
+courante, à l’arrêt, cible non demandée) ; suppression en lecture (pause avant la
+requête). Après la revue manuelle, amender la spec d’intégration (« Changement de scène dans le
+catalogue », « Sélection, phases et lecture ») et la spec SQLite (parcours du
+catalogue).
+
+**Divergence constatée, antérieure à 4a** (reproduite sur le code d’avant) : après
+un enregistrement déjà en erreur, choisir une autre scène laisse le sélecteur sur
+la scène refusée alors que le document courant ne change pas, contre la spec
+d’intégration (« les échecs de sauvegarde gardent ainsi l’option conforme au
+document courant »). Cause : le parcours se termine avant le rendu, et Remix ne
+réécrit pas une valeur contrôlée restée identique. Correction proposée, à
+valider : le menu remet le sélecteur sur le document courant à chaque choix ; il
+ne change qu’au chargement de la nouvelle scène.
+
 ### Machines d’état implicites à déclarer
 
 Machines XState déjà déclarées : `controllerMachine` (`idle`/`creating`/`playing`),
@@ -1102,6 +1160,63 @@ réordonnancement des pistes).
     tangente et rotation manuelle) : rotation, échelle et position identiques entre le
     passage juste après la reconstruction et le suivant. La capture transitoire n’a
     plus d’effet visible ; E16 est clos.
+
+- **E17 — La trajectoire de « Tangente » saute à l’apparition de « Manuel »**
+  (relevé par l’utilisateur après l’ajout d’une capsule et de son bloc ; cause
+  **à établir**, recherche côté éditeur). Observé dans Safari : écart vertical de
+  100 px entre 0,8 et 1,9 s, en Seek et en Play ; absent après rechargement.
+  Piste de l’utilisateur : un état conservé dans la page (cache).
+
+- **E18 — Le double-clic d’ajout de KF ne fonctionne pas** (relevé par
+  l’utilisateur ; corrigé, en attente de revue manuelle). Au relâchement d’un clic,
+  la sélection reconstruisait les lignes avant la délivrance de `click` : le
+  double-clic ne se formait pas, sur une ligne comme sur une borne virtuelle. Dans
+  `sequence-editor/mount.ts`, l’effet du relâchement attend la fin du clic
+  (`afterClick`). Preuves : `sequence-editor/track-double-click.spec.ts` ; Safari :
+  `click` délivré sur une ligne et sur une borne virtuelle. Le double-clic réel
+  reste à confirmer à la souris.
+
+- **E19 — Un KF ajouté par double-clic prenait la place de l’outro automatique**
+  (relevé par l’utilisateur sur un bloc ; corrigé, en attente de revue manuelle).
+  Cause : D-NAISS appliquée avec la seule intro (24 nov.), alors que l’utilisateur
+  avait demandé un item « toujours créé avec intro-outro » ; l’outro étant le dernier
+  KF de pose, le premier KF ajouté la remplaçait. Correction : `createItem`
+  (`base-commands.ts`) écrit aussi l’outro liée (`autoBound: 'outro'`, décor vide ;
+  un décor partagé avec l’intro recevrait, par copy-on-write, l’ancien état à chaque
+  retouche de l’intro). Une borne liée est placée comme une implicite (distribution
+  §9) : aucun instant ne change. La résolution (`boundsNodesOf`, `scene-bounds.ts`)
+  ne prend plus un KF marqué `outro` pour l’intro quand sa projection précède une
+  intro verrouillée (déjà contraire au modèle de document, rendu fréquent par la
+  correction). Le contournement du double-clic (outro liée posée par `KEYFRAME.ADD`)
+  est retiré. Les items créés du 24 au 29 nov. gardent leur seule intro. Preuves :
+  `commands/base-commands.spec.ts`, `app/editor-actions-creation.spec.ts`,
+  `scene-bounds/linked-bounds.spec.ts`, `sequence-editor/track-double-click.spec.ts` ;
+  Safari (copie, supprimée) : texte créé à 2 s → intro 2 037,5 ms et outro liée à
+  5 000 ms en une révision ; épaisseur modifiée sur l’intro → décor initial, rendu
+  constant de 2,1 à 4,6 s, item caché à 1 s ; double-clic à 3,5 s → KF
+  intermédiaire, outro inchangée ; Annuler ×3 retire l’item, Rétablir ×3 le rend ;
+  rechargement conforme. À porter après revue : [intégration V2](../specs/editor-v2-integration-spec.md#résolution-des-bornes)
+  (« intro = KF marqué `intro`, sinon le premier KF de pose non marqué `outro` ;
+  outro = KF marqué `outro`, sinon le dernier non marqué `intro`, s’il est
+  distinct ») et naissance avec outro liée (création, D-NAISS).
+
+- **E20 — Palette : premier fond invisible, retrait refusé, case de zone inerte**
+  (relevés par l’utilisateur le 29 nov. ; corrigés, en attente de revue manuelle).
+  1. Fond transparent → couleur : l’item prenait la couleur, le swatch gardait son
+     damier jusqu’à la perte de focus. La garde de focus (`render.ts`,
+     `renderColorField`) bloquait aussi l’état `set`/`unset`/`mixed` ; elle ne
+     protège plus que la valeur sous le picker. L’écriture reste au `change`.
+  2. « Hériter » sur un fond : SQLite refusait `background-color: undefined`. Un
+     retrait voyage en `undefined` dans le patch clairsemé ; `setItemDecor`
+     (`item-decor-commands.ts`) supprime désormais la clé, à la racine comme dans un
+     groupe (la racine était aussi rétablie par un étalement du décor d’origine).
+  3. « Placement par zone » restait affiché, désactivé, pour un item sans zone :
+     `.dedit-field { display: flex }` l’emportait sur `hidden` (`decor-editor.css`).
+  Preuves : `decor-editor-bridge-integration-v2.spec.ts` (swatch pendant le geste puis
+  écriture au `change` ; retrait du fond sérialisable), chacun en échec sans son
+  correctif ; suite Editor 682 tests, typecheck. Safari : ligne de zone masquée
+  (lecture seule). À porter après revue : [intégration V2](../specs/editor-v2-integration-spec.md)
+  (état du swatch pendant le geste ; un retrait supprime la propriété du décor).
 
 ### Duplications et code mort
 

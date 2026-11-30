@@ -232,6 +232,15 @@ function assertSceneRelations(scene: EditorScene): void {
   }
 
   for (const [decorId, owners] of decorOwners) {
+    const cell = scene.decors[decorId]?.cell
+    if (cell == null) continue
+    if (!Number.isInteger(cell.row) || cell.row < 1 || !Number.isInteger(cell.col) || cell.col < 1) {
+      throw new Error(`Case invalide pour le décor « ${decorId} » : ${cell.row}:${cell.col}.`)
+    }
+    if (owners.includes(null)) throw new Error(`Le décor « ${decorId} » désigne une case hors d’une capsule.`)
+  }
+
+  for (const [decorId, owners] of decorOwners) {
     const decor = scene.decors[decorId]
     if (decor === undefined || decor.zoneId === undefined || decor.zoneId === null) continue
     const zone = zones[decor.zoneId]

@@ -1,6 +1,7 @@
-import { CAPSULE_TYPE, DEFAULT_AUTO_CAPSULE_CONFIG, GRID_MODE } from '@codplay/capsule-automation'
+import { CAPSULE_TYPE } from '@codplay/capsule-automation'
 import type { CapsuleDef, CapsuleKind } from '../app/commands/types'
-import { effectiveCapsuleGrid } from './capsule-grid'
+import { effectiveCapsuleGrid, isManualCapsuleType } from './capsule-grid'
+import { COLUMN_CAPSULE_KIND, EDITOR_CAPSULE_KINDS, isLineCapsuleKind } from './capsule-kinds'
 import './capsule-editor.css'
 
 export type CapsuleEditorSelection = Readonly<{
@@ -17,6 +18,7 @@ export type CapsuleDefinitionEditorHandle = Readonly<{
 const CAPSULE_KIND_LABELS: Record<CapsuleKind, string> = {
   [CAPSULE_TYPE.carousel]: 'Carrousel',
   [CAPSULE_TYPE.rangee]: 'Rangée',
+  [COLUMN_CAPSULE_KIND]: 'Colonne',
   [CAPSULE_TYPE.liste]: 'Liste',
   [CAPSULE_TYPE.grille]: 'Grille',
   [CAPSULE_TYPE.card]: 'Carte',
@@ -59,7 +61,7 @@ export function mountCapsuleDefinitionEditor(
     kindLabel.textContent = 'Type de capsule'
     const kindSelect = document.createElement('select')
     kindSelect.id = 'capsule-editor-kind'
-    for (const capsuleKind of Object.values(CAPSULE_TYPE)) {
+    for (const capsuleKind of EDITOR_CAPSULE_KINDS) {
       const option = document.createElement('option')
       option.value = capsuleKind
       option.textContent = CAPSULE_KIND_LABELS[capsuleKind]
@@ -72,7 +74,7 @@ export function mountCapsuleDefinitionEditor(
     kindLabel.appendChild(kindSelect)
     fieldset.appendChild(kindLabel)
 
-    if (DEFAULT_AUTO_CAPSULE_CONFIG.types[kind].gridMode !== GRID_MODE.manual) return
+    if (!isManualCapsuleType(kind)) return
 
     const gridLabel = document.createElement('p')
     gridLabel.className = 'capsule-editor__label'
@@ -85,6 +87,21 @@ export function mountCapsuleDefinitionEditor(
     preview.setAttribute('aria-label', `Grille de ${grid.rows} lignes et ${grid.cols} colonnes`)
     preview.style.backgroundSize = `${100 / grid.cols}% ${100 / grid.rows}%`
     fieldset.appendChild(preview)
+
+    // A row counts its cells on `cols`, a column on `rows`; its gutter runs along the line.
+    if (isLineCapsuleKind(kind)) {
+      const axis = kind === CAPSULE_TYPE.rangee ? 'cols' : 'rows'
+      fieldset.appendChild(createTrackControl('Cases', grid[axis], (cells) => {
+        onPatch(itemId, { grid: gridPatch(capsule, { [axis]: cells }) })
+      }))
+      const rowGap = grid.gap?.row ?? 0
+      const colGap = grid.gap?.col ?? 0
+      fieldset.appendChild(createGapControl('Gouttière', axis === 'cols' ? colGap : rowGap, (value) => {
+        const gap = axis === 'cols' ? { row: rowGap, col: value } : { row: value, col: colGap }
+        onPatch(itemId, { grid: gridPatch(capsule, { gap }) })
+      }))
+      return
+    }
 
     fieldset.appendChild(createTrackControl('Lignes', grid.rows, (rows) => {
       onPatch(itemId, { grid: gridPatch(capsule, { rows }) })
@@ -146,14 +163,13 @@ export function mountCapsuleDefinitionEditor(
     return row
   }
 
-  /** Creates a cqw gutter field, keeping its authored unit visible beside the number. */
+  /** Creates a gutter field; the author edits a unitless number, stored in cqw. */
   function createGapControl(label: string, initialValue: number, onChange: (value: number) => void): HTMLElement {
     const row = document.createElement('label')
     row.className = 'capsule-editor__field'
     row.textContent = label
-    const controls = document.createElement('span')
-    controls.className = 'capsule-editor__unit-field'
     const input = document.createElement('input')
+    input.className = 'capsule-editor__number-field'
     input.type = 'number'
     input.min = '0'
     input.step = '0.1'
@@ -163,10 +179,7 @@ export function mountCapsuleDefinitionEditor(
       const value = Number(input.value)
       if (Number.isFinite(value) && value >= 0) onChange(value)
     })
-    const unit = document.createElement('span')
-    unit.textContent = 'cqw'
-    controls.append(input, unit)
-    row.appendChild(controls)
+    row.appendChild(input)
     return row
   }
 
