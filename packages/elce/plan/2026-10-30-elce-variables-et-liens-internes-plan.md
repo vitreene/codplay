@@ -48,6 +48,14 @@ formats d’acceptation restent à couvrir.**
   document relu par l’API et le rechargement de l’éditeur conservent ce libellé
   dans le nœud Tiptap et le markup.
 
+## Acceptation des champs enrichis du Graphe
+
+**Statut : A relire.** La commande Graphe rejette
+encore un JSON riche dans les textes d’axes (`assertStatisticalGraphContent`
+exige des chaînes), alors que le builder accepte ces valeurs avec la contribution
+Learning. Vérifier ce raccord avant d’accepter le parcours auteur complet des
+axes enrichis ; les tests du builder ne remplacent pas cette acceptation.
+
 ## Objectif
 
 Rendre disponibles dans les textes Elcé des références vers les propriétés de

@@ -73,6 +73,21 @@ dimensions complètes de la matrice.
 Le titre HTML du Graphe est rendu comme un titre visible seulement si l’auteur
 en a renseigné un. Aucun titre HTML masqué n’est ajouté lorsqu’il est vide.
 
+Les libellés simples de catégorie et d’axe restent uniquement dans le SVG.
+La superposition HTML est réservée aux valeurs enrichies projetées par la
+contribution de texte Learning ; leur texte SVG est alors masqué. Une même
+valeur ne produit pas deux libellés visibles. Le tableau accessible reste
+présent indépendamment de cette présentation.
+
+Pour les barres et les courbes, les lignes de grille portent les valeurs
+numériques de l’axe vertical. Le pas vise le quart de l’étendue et retient le
+palier inférieur parmi 1, 2, 2,5, 5 ou 10 fois une puissance de dix. Des données
+entières conservent un pas entier, au minimum 1. Les valeurs décimales restent possibles
+pour des données fractionnaires. Les graduations ne modifient ni les données,
+ni les bornes utilisées pour dessiner les courbes : des valeurs de 265 à
+1 115 donnent les repères 0, 250, 500, 750 et 1 000, tout en conservant le point
+1 115 au-dessus du dernier repère.
+
 Les couleurs des rendus SVG forment une palette fixe, indépendante de l’apparence
 du projet. Barres et courbes associent ses teintes à l’ordre des séries ; les
 secteurs les associent à l’ordre des catégories. Les repères de légende
@@ -93,6 +108,12 @@ La légende conserve uniquement les entrées nommées et disparaît quand aucune
 entrée applicable n’a de nom. Dans les secteurs transposés, elle identifie les
 séries de la catégorie choisie ; sans transposition, elle identifie les
 catégories de la série choisie.
+La taille visible des légendes correspond à celle des catégories et des
+graduations. Le texte SVG compense sa mise à l’échelle ; dans la visualisation
+agrandie, cette compensation tient compte de la largeur et de la hauteur
+disponibles pour le `viewBox` 1 000 × 500. Le contenu visuel déplacé conserve
+le même token typographique que la figure d’origine. Les éléments de liste
+de la légende héritent de cette taille sans reprendre celle du corps de texte.
 
 L’éditeur propose un bouton d’aperçu du graphe seul dans une modale accessible.
 Échap ferme la modale et le focus retourne au bouton qui l’a ouverte.
@@ -129,6 +150,11 @@ une Section, le BDC quitte le catalogue, devient enfant de la Section, puis le
 builder Flux monte ce même BDC dans le slot d’ancre existant ; aucune voie
 d’insertion parallèle n’est créée.
 
+Le réglage d’apparence `Cadre` porte la bordure sur la figure BDC. Dans Flux,
+sa largeur extérieure suit celle du texte principal ; le padding intérieur
+vient de la densité d’apparence existante, comme pour le Carousel. Le SVG ne
+porte pas une seconde bordure de remplacement.
+
 La réserve du slot suit le rendu : le Tableau prend sa hauteur naturelle et
 réserve `100%` de la largeur de ligne ; les rendus SVG réservent `56.25%`. Le
 slot existant est réorganisé par le layout CodPlay. Le cœur CodPlay n’a pas été
@@ -141,11 +167,19 @@ modifié.
 - [`statistical-graph-scene-builder.test.ts`](../src/resources/bdcs/statistical-graph/reading/statistical-graph-scene-builder.test.ts)
   couvre les quatre rendus, l’alternative accessible et le choix d’une taille
   commune selon le contenu le plus contraignant ; ses assertions vérifient les
-  huit couleurs fixes pour chaque rendu SVG et sa légende.
+  huit couleurs fixes pour chaque rendu SVG et sa légende, l’absence de
+  superposition pour les textes simples, la transposition et les graduations
+  entières, négatives ou fractionnaires.
 - [`statistical-graph-placements.test.ts`](../src/mods/learning/integration/statistical-graph-placements.test.ts)
   compile les placements Flux, Diapo, Carousel et Section par les builders et
   le runtime CodPlay réels ; les placements Flux, Diapo et Carousel conservent
-  aussi la feuille de couleurs du graphe.
+  aussi la feuille de couleurs du graphe. La projection du builder avec la
+  contribution Learning couvre le mélange de libellés simples et enrichis ;
+  elle ne vaut pas acceptation des commandes d’édition de ces champs.
+- [`learning-player.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
+  couvre l’agrandissement du Graphe direct, ancré et dans Carousel ; le
+  déplacement conserve les libellés simples sans doublon et laisse les textes
+  éditoriaux dans leur figure.
 - [`sqlite-project-persistence.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts)
   vérifie l’aller-retour JSON, la migration depuis les anciennes lignes
   relationnelles et son retour, la suppression des tables de détail et la

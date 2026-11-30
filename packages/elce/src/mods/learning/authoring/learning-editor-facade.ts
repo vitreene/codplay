@@ -422,6 +422,11 @@ export class LearningEditorFacade {
     return this.anchorFacade.createFileDropTarget(file, pageId)
   }
 
+  /** Delegates an empty Photo insertion target to the shared anchor facade. */
+  public createSectionImageCardTarget(pageId: PageId) {
+    return this.anchorFacade.createImageCardTarget(pageId)
+  }
+
   /** Resolves a reusable catalogue reference for one Section. */
   public createSectionCatalogDropTarget(
     document: ResourceDocumentData,

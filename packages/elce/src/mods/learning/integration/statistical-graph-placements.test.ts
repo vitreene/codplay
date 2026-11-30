@@ -3,6 +3,7 @@ import { CodPlay } from 'codplay'
 import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../learning-definition'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { STATISTICAL_GRAPH_RENDERING } from '../../../resources/bdcs/statistical-graph/statistical-graph-config'
+import { ElceStatisticalGraphSceneBuilder } from '../../../resources/bdcs/statistical-graph/reading/statistical-graph-scene-builder'
 import { BDC_LOCATION } from '../../../core/document/content-location'
 import { ELCE_EDITOR_SETTINGS } from '../../../config/editor-settings'
 import { applyDocumentCommand, createDefaultPageCommand, createStatisticalGraphBdcCommand, createStatisticalGraphCarouselBdcCommand } from '../../../domain/commands/document-commands'
@@ -28,6 +29,37 @@ function buildFluxSceneForTest(page: Parameters<typeof projectFluxScene>[0], bdc
 }
 
 describe('Statistical Graph placement through Elcé scene builders', () => {
+  it.for([false, true])('projects rich graph labels through Learning with transposition %s', (transposeEnabled) => {
+    const created = applyDocumentCommand(learningDocumentService.createInitialDocument(), createStatisticalGraphBdcCommand('mixed-label-graph', 'page-a', 1))
+    const graph = created.bdcs.find((bdc) => bdc.id === 'mixed-label-graph')!
+    if (graph.statisticalGraph == null) throw new Error('The fixture Graph has no content.')
+    const richLabel: RichTextDocument = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Période enrichie' }] }],
+    }
+    const build = new ElceStatisticalGraphSceneBuilder().buildContent({
+      ...graph.statisticalGraph,
+      rendering: STATISTICAL_GRAPH_RENDERING.LINE,
+      transposeEnabled,
+      categoryAxisLabel: richLabel,
+      seriesAxisLabel: 'Valeur simple',
+      categories: [{ id: 'rich-category', label: richLabel }, { id: 'plain-category', label: 'Période simple' }],
+      series: [{ id: 'series', label: 'Série simple' }],
+      pieSeriesId: 'series',
+      pieCategoryId: 'rich-category',
+      values: [{ categoryId: 'rich-category', seriesId: 'series', value: 7 }, { categoryId: 'plain-category', seriesId: 'series', value: 11 }],
+    }, graph.presetId, 'mixed-label-graph', undefined, undefined, true, createLearningSceneBuilders().inlineTextSceneFeature)
+    const markup = build.markup
+
+    expect(markup.match(/class="elce-statistical-graph__inline-overlay-position"/g)).toHaveLength(transposeEnabled ? 1 : 2)
+    expect(markup.match(/elce-statistical-graph__axis-label--rich/g)).toHaveLength(1)
+    expect(markup.match(/elce-statistical-graph__tick-label--rich/g) ?? []).toHaveLength(transposeEnabled ? 0 : 1)
+    expect(markup).not.toContain('-category-inline-1')
+    expect(markup).toContain('Valeur simple</text>')
+    expect(markup).toContain('accessible-table')
+    expect(build.contentPersos.some((perso) => perso.id.includes(transposeEnabled ? '-series-axis-inline-segment-' : '-category-axis-inline-segment-'))).toBe(true)
+  })
+
   it('builds direct Flux and Diapo graphs through the real CodPlay scene boundary', () => {
     const initial = learningDocumentService.createInitialDocument()
     const flux = applyDocumentCommand(initial, createStatisticalGraphBdcCommand('graph-flux', 'page-a', 1))

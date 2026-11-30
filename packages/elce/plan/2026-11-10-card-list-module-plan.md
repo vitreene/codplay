@@ -145,8 +145,10 @@ suite ».
     `resources/revelation/revelation-action.ts`. Garder délai et transition
     indépendants de la Carte hôte. Rétablir les états initiaux à la sortie et
     lors du replay, et traiter « Aucune » comme une apparition instantanée.
-    Rétro-remplir en SQLite les payloads Liste existants avec Fondu. Pour les
-    Sections, monter observateur, items et strap dans la story de page Flux ;
+    Rétro-remplir en SQLite les payloads Liste existants avec Fondu ; relire
+    les `cards.list_json` des Cartes `list-basic` historiques sans transition
+    avec Fondu, sans modifier leur valeur stockée. Pour les Sections, monter
+    observateur, items et strap dans la story de page Flux ;
     observer la racine Liste dans le scrollport par `emit.observe` et transmettre
     entrée/sortie au strap List existant.
     Accepter chaque option, les délais du

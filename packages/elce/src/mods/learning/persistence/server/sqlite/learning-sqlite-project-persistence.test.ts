@@ -38,6 +38,7 @@ import type { SqliteDatabase } from 'remix/data-table/sqlite'
 import type { RichTextDocument } from '../../../../../resources/document/rich-text-types'
 import { createAvatarDocumentFixture } from '../../../integration/fixtures/avatar-document-fixture'
 import { createStandaloneCardBdcCommand } from '../../../../../resources/bdcs/card/authoring/card-command-factory'
+import { CARD_PRESET_ID } from '../../../../../resources/bdcs/card/card-config'
 import { ListService } from '../../../../../resources/list/domain/list-service'
 import { QuizHuntDocumentService } from '../../../../quiz-hunt/document/quiz-hunt-document-service'
 import { writeQuizHuntDocument } from '../../../../quiz-hunt/persistence/quiz-hunt-document-codec'
@@ -994,6 +995,36 @@ describe('SQLite project persistence through the Remix API', () => {
     expect(restored.data.version).toBe(ELCE_DOCUMENT_VERSION)
     expect(restored.bdcs.toSorted(compareById)).toEqual(document.bdcs.toSorted(compareById))
     expect(restored.bdcs.find((bdc) => bdc.id === listBdcId)?.list).toEqual(document.bdcs.find((bdc) => bdc.id === listBdcId)?.list)
+  })
+
+  it('reads a legacy Card List without a transition as fade without rewriting its stored payload', async () => {
+    database = await openProjectDatabase(':memory:')
+    const router = createLearningApiRouter(new LearningSqliteProjectPersistence(database))
+    const list = new ListService().createDefault('legacy-list-row')
+    const document = applyDocumentCommand(
+      learningDocumentService.createInitialDocument(),
+      createStandaloneCardBdcCommand('legacy-list-card', 'page-a', CARD_PRESET_ID.LIST, undefined, list),
+    )
+    expect((await router.fetch(jsonRequest('POST', '/api/projects', document.toJSON()))).status).toBe(201)
+
+    await database.exec(rawSql(
+      "UPDATE cards SET list_json = json_remove(list_json, '$.transition') WHERE project_id = ? AND content_block_id = ?",
+      [document.id, 'legacy-list-card'],
+    ))
+
+    const opened = await router.fetch(new Request(`http://elce.test/api/projects/${document.id}`))
+    expect(opened.status).toBe(200)
+    const body = await opened.json() as { document: ReturnType<LearningDocument['toJSON']> }
+    expect(body.document.bdcs.find((bdc) => bdc.id === 'legacy-list-card')?.card?.list).toEqual({
+      ...list,
+      transition: 'fade',
+    })
+
+    const stored = await database.exec(rawSql(
+      'SELECT list_json FROM cards WHERE project_id = ? AND content_block_id = ?',
+      [document.id, 'legacy-list-card'],
+    ))
+    expect(JSON.parse(String(stored.rows?.[0]?.list_json))).not.toHaveProperty('transition')
   })
 
   it('rejects an upload whose bytes would duplicate a different media resource', async () => {

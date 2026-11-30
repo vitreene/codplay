@@ -32,6 +32,20 @@ copie sans modifier le document ni l’historique. Quand le serveur signale un
 média déjà présent, `media.merge` réécrit les états concernés de l’historique
 au lieu de devenir un geste auteur supplémentaire.
 
+L’insertion d’une Carte image vide depuis la barre Section ajoute la Carte et
+son ancre dans un seul geste, sans ressource média. Annuler retire les deux et
+Rétablir restaure les mêmes identifiants. L’import ultérieur dans cette Carte
+constitue un geste distinct. Les cas `creates a Photo in Section` du test
+[`remix-section-production.test.tsx`](../src/mods/learning/integration/remix-section-production.test.tsx)
+vérifient ces frontières.
+
+Lorsqu’Undo ou Redo restaure un autre snapshot de Section, `SectionTiptapAdapter`
+remplace le JSON de l’éditeur avec la métadonnée Tiptap `preventClearDocument`.
+Le plugin `clearDocument` ne prend ainsi pas la restauration du paragraphe vide
+après le retrait de l’unique ancre pour une suppression auteur à normaliser.
+Le contenu riche du snapshot est conservé exactement et ce remplacement
+n’émet pas une nouvelle modification auteur.
+
 Déposer un fichier image sur l’aperçu d’une Carte ancrée remplace la ressource
 de cette Carte par le même circuit d’import et forme un seul geste documentaire.
 Annuler restaure l’ancien média sur le même BDC ; Rétablir remet le nouveau.
@@ -58,6 +72,13 @@ second acteur pour l’historique.
 - [`controller-machine.test.ts`](../src/mods/learning/integration/controller-machine.test.ts)
   couvre l’ordre Section → page → Section, Undo/Redo, l’arrêt et le refus d’un
   import, ainsi que la fusion d’un doublon dans l’historique.
+- [`section-editor-tiptap-adapter.test.ts`](../src/resources/bdcs/section/authoring/section-editor-tiptap-adapter.test.ts)
+  vérifie la restauration exacte d’un paragraphe vide depuis une Section qui
+  contient uniquement une ancre sélectionnée, sans nouvel événement auteur.
+- Le cas `creates a Photo in Section` de
+  [`remix-section-production.test.tsx`](../src/mods/learning/integration/remix-section-production.test.tsx)
+  vérifie le JSON riche exact après Undo puis Redo pour une insertion dans une
+  Section vide et une insertion au milieu du texte.
 - [`document-persistence.test.ts`](../src/mods/learning/integration/document-persistence.test.ts)
   couvre la rétention des octets entre Annuler et Rétablir, leur libération,
   la limite de l’historique et la différence entre retour de focus inchangé et

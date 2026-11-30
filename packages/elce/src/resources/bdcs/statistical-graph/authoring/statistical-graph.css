@@ -1,3 +1,8 @@
+.elce-statistical-graph,
+.elce-statistical-graph__visual-content {
+  --elce-graph-label-size: clamp(1.4cqw, 0.875rem, 4cqw);
+}
+
 .elce-statistical-graph {
   container-type: inline-size;
   display: flex;
@@ -91,7 +96,7 @@
   position: absolute;
   max-width: 32%;
   color: inherit;
-  font-size: clamp(0.65rem, 1.2cqw, 0.75rem);
+  font-size: var(--elce-graph-label-size);
   line-height: 1.1;
   white-space: nowrap;
 }
@@ -112,9 +117,22 @@
 }
 
 .elce-statistical-graph__tick-label,
+.elce-statistical-graph__value-label,
 .elce-statistical-graph__empty {
   fill: currentColor;
   font-size: clamp(0.875rem, calc(8.75rem / 1cqw * 0.0625rem), 2.5rem);
+}
+
+.elce-statistical-graph__visual-content.elce-viewport-content--expanded .elce-statistical-graph__chart-shell {
+  container-type: size;
+}
+
+.elce-statistical-graph__visual-content.elce-viewport-content--expanded :is(
+  .elce-statistical-graph__tick-label,
+  .elce-statistical-graph__value-label,
+  .elce-statistical-graph__empty
+) {
+  font-size: calc(var(--elce-graph-label-size) * max(62.5rem / 100cqw, 31.25rem / 100cqh));
 }
 
 .elce-statistical-graph__axis-label {
@@ -144,11 +162,12 @@
   padding: 0 0.25rem;
   overflow: hidden;
   list-style: none;
-  font-size: clamp(0.65rem, 1.2cqw, 0.75rem);
+  font-size: var(--elce-graph-label-size);
   line-height: 1.15;
 }
 
-.elce-statistical-graph__legend-item {
+.elce-statistical-graph__legend .elce-statistical-graph__legend-item {
+  font-size: inherit;
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;

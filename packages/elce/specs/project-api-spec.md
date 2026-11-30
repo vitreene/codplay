@@ -176,7 +176,9 @@ Les détails des BDC Liste sont stockés dans `list_bdcs`. La migration
 `20261117120000_backfill_list_bdc_payloads` récupère le payload des anciennes
 Listes référencées qui n’ont pas encore de détail dédié, depuis le
 `cards.list_json` de leur Carte parente, sans supprimer ni modifier cette valeur
-historique.
+historique. Les Cartes `list-basic` historiques lisent aussi leur propre
+`cards.list_json` ; si ce payload n’a pas encore de transition, le décodeur
+retourne `fade` dans le document reconstruit sans réécrire la valeur persistée.
 Les colonnes `appearance_json` de `projects`, `pages` et `content_blocks`
 enregistrent les réglages d’apparence facultatifs correspondants. La migration
 `20261024190000_flatten_demo5_local_appearance_presets` convertit les presets
@@ -271,6 +273,8 @@ le projet ni les médias de l’autre mod. Les listes de chaque adaptateur ne
 retournent que les projets de leur mod. Les allers-retours relationnels Learning restent
 couverts par
 [`learning-sqlite-project-persistence.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts).
+Ce fichier vérifie aussi qu’une Carte `list-basic` historique sans transition
+se relit avec `fade` sans réécrire son `cards.list_json`.
 
 ## Fichiers média
 

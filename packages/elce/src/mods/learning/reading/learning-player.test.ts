@@ -2339,6 +2339,14 @@ describe('Elcé player composition', () => {
         ...graph.statisticalGraph,
         title: 'Ventes par région',
         editorialText: 'Les ventes progressent au nord.',
+        categoryAxisLabel: 'Région',
+        seriesAxisLabel: 'Ventes',
+        transposeEnabled: false,
+        categories: [{ id: 'north', label: 'Nord' }, { id: 'south', label: 'Sud' }],
+        series: [{ id: 'sales', label: 'Ventes' }],
+        pieSeriesId: 'sales',
+        pieCategoryId: 'north',
+        values: [{ categoryId: 'north', seriesId: 'sales', value: 7 }, { categoryId: 'south', seriesId: 'sales', value: 11 }],
       },
     })
     const stage = document.createElement('div')
@@ -2356,6 +2364,9 @@ describe('Elcé player composition', () => {
     expect(graphRoot?.parentElement).toBe(figure?.querySelector('.elce-statistical-graph__visual'))
     expect(figure?.textContent).toContain('Ventes par région')
     expect(figure?.textContent).toContain('Les ventes progressent au nord.')
+    expect(graphRoot?.querySelector('.elce-statistical-graph__inline-label-overlay')).toBeNull()
+    expect(graphRoot?.querySelectorAll('svg .elce-statistical-graph__tick-label')).toHaveLength(2)
+    expect(graphRoot?.querySelectorAll('svg .elce-statistical-graph__axis-label')).toHaveLength(2)
 
     dispatchPointerEvent(graphRoot!, 'pointerdown')
     dispatchPointerEvent(window, 'pointerup')
@@ -2366,6 +2377,9 @@ describe('Elcé player composition', () => {
     expect(graphRoot?.parentElement?.closest('.elce-viewport-expansion-host')).toBe(viewportHost)
     expect(graphRoot?.querySelector('svg')).not.toBeNull()
     expect(graphRoot?.querySelector('.elce-statistical-graph__table--visually-hidden')).not.toBeNull()
+    expect(graphRoot?.querySelector('.elce-statistical-graph__inline-label-overlay')).toBeNull()
+    expect(graphRoot?.querySelectorAll('svg .elce-statistical-graph__tick-label')).toHaveLength(2)
+    expect(graphRoot?.querySelectorAll('svg .elce-statistical-graph__axis-label')).toHaveLength(2)
     expect(figure?.textContent).toContain('Ventes par région')
     expect(figure?.textContent).toContain('Les ventes progressent au nord.')
 
