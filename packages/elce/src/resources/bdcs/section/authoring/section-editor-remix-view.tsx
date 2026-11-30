@@ -1,4 +1,4 @@
-import { Bold, Italic, Underline, Subscript, Superscript, Pilcrow, Ellipsis, AlignLeft, AlignCenter, AlignRight, AlignJustify, Heading1, Heading2, Heading3, List, PanelLeft, PanelRight, Settings2 } from 'lucide-static'
+import { Bold, Italic, Underline, Subscript, Superscript, Pilcrow, Ellipsis, AlignLeft, AlignCenter, AlignRight, AlignJustify, Heading1, Heading2, Heading3, List, ImagePlus, PanelLeft, PanelRight, Settings2 } from 'lucide-static'
 import { on, ref, type RemixNode } from 'remix/component'
 
 import { ANCHOR } from '../../../anchoring/anchor-config'
@@ -62,6 +62,7 @@ export interface SectionEditorActions {
     content: NonNullable<ResourceBdc['statisticalGraph']>,
   ) => StatisticalGraphEditorActions
   readonly deleteSection: (bdcId: string) => void
+  readonly createSectionImageCardTarget: (pageId: PageId) => Omit<import('../../../anchoring/domain/anchor-types').ElceAnchorDropTarget, 'media'>
   readonly createSectionFileDropTarget: (
     file: File,
     pageId: PageId,
@@ -153,7 +154,7 @@ export function renderRemixSectionEditor(
           })}
         </div>
       </div>
-    {renderSectionEditorToolbar(bdc.id, toolbarState, state.session.adapters, handle, state.textFeature)}
+    {renderSectionEditorToolbar(bdc.id, toolbarState, state.session.adapters, handle, state.textFeature, page.id)}
     </div>
     <div
       key={bdc.id}
@@ -170,6 +171,7 @@ export function renderRemixSectionEditor(
           anchorOptions: {
             presetBuilder: state.presetBuilder,
             toPlainText: state.textFieldFeature.toPlainText,
+            createImageCardTarget: () => actions.createSectionImageCardTarget(current.data.selectedPageId ?? page.id),
             createFileDropTarget: (file) => actions.createSectionFileDropTarget(file, current.data.selectedPageId ?? page.id),
             onCardMediaFileDrop: (targetBdcId, file) => cardActions.importMediaFile(targetBdcId, file),
             createCatalogDropTarget: (reference) => actions.createSectionCatalogDropTarget(
@@ -184,7 +186,12 @@ export function renderRemixSectionEditor(
               state.onEditAnchorBdc(anchorBdcId)
             },
           },
-          onChange: (change, selection) => actions.submitSectionChange(bdc.id, change, selection),
+          onChange: (change, selection) => {
+            actions.submitSectionChange(bdc.id, change, selection)
+            if (change.kind !== 'card-create') return
+            state.session.adapters.get(bdc.id)?.setEditingAnchorCard(change.target.bdcId)
+            state.onEditAnchorBdc(change.target.bdcId)
+          },
           onToolbarState: (next) => {
             const previous = state.session.toolbarStates.get(bdc.id) ?? EMPTY_SECTION_TOOLBAR_STATE
             if (sameToolbarState(previous, next)) return
@@ -228,6 +235,7 @@ export function renderSectionEditorToolbar(
   adapters: Map<string, SectionTiptapAdapter>,
   handle: RemixRenderHandle,
   textFeature?: SectionTextFeature,
+  pageId?: PageId,
 ): RemixNode {
   const buttons = [
     { suffix: 'bold', label: 'Gras', icon: Bold, active: state.bold, run: (editor: SectionTiptapAdapter['editor']) => editor.chain().toggleBold().run() },
@@ -250,6 +258,13 @@ export function renderSectionEditorToolbar(
       icon: List,
       active: false,
       run: () => adapters.get(bdcId)?.insertListBdc(),
+    }]),
+    ...(pageId === undefined ? [] : [{
+      suffix: 'insert-image-card',
+      label: 'Insérer une carte image',
+      icon: ImagePlus,
+      active: false,
+      run: () => adapters.get(bdcId)?.insertImageCard(),
     }]),
     { suffix: 'align-left', label: 'Aligner à gauche', icon: AlignLeft, active: state.textAlign === 'left', run: (editor: SectionTiptapAdapter['editor']) => editor.chain().setTextAlign('left').run() },
     { suffix: 'align-center', label: 'Centrer', icon: AlignCenter, active: state.textAlign === 'center', run: (editor: SectionTiptapAdapter['editor']) => editor.chain().setTextAlign('center').run() },

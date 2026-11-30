@@ -14,7 +14,7 @@ import {
   toTiptapContent,
 } from './section-editor-tiptap'
 import type { SectionToolbarState } from './section-editor-tiptap'
-import { createElceAnchorExtension } from '../../../anchoring/authoring/elce-anchor-extension'
+import { createElceAnchorExtension, insertMediaAnchor } from '../../../anchoring/authoring/elce-anchor-extension'
 import type { SectionChangeSelection } from '../../../anchoring/authoring/anchor-drop-facade'
 import type { SectionSelection } from './section-selection-types'
 import type { ElceTextValue } from '../../../document/rich-text-types'
@@ -52,6 +52,7 @@ export class SectionTiptapAdapter {
   private readonly listBdcContents = new Map<string, ListContent>()
   private readonly onChange: (change: ElceSectionChange, selection?: SectionChangeSelection) => void
   private readonly onToolbarState: (state: SectionToolbarState) => void
+  private readonly createImageCardTarget: ElceAnchorExtensionOptions['createImageCardTarget']
   private readonly textFeature: SectionTextFeature | undefined
   private readonly detachTextFeature: () => void
   private lastToolbarState = EMPTY_SECTION_TOOLBAR_STATE
@@ -88,6 +89,7 @@ export class SectionTiptapAdapter {
     this.editingAnchorCardId = options.editingAnchorCardId ?? null
     this.onChange = options.onChange
     this.onToolbarState = options.onToolbarState
+    this.createImageCardTarget = options.anchorOptions?.createImageCardTarget
     this.textFeature = options.textFeature
     this.updateListBdcContents(options.listBdcContents ?? new Map())
     const anchorExtensions = options.anchorOptions === undefined ? [] : [createElceAnchorExtension({
@@ -141,7 +143,13 @@ export class SectionTiptapAdapter {
     this.updateListBdcContents(listBdcContents)
     const current = JSON.stringify(this.editor.getJSON())
     const next = JSON.stringify(section.content)
-    if (current !== next) this.editor.commands.setContent(toTiptapContent(section.content), { emitUpdate: false })
+    if (current !== next) {
+      // Restore the controller's document without Tiptap normalizing an authored deletion.
+      this.editor.chain()
+        .setMeta('preventClearDocument', true)
+        .setContent(toTiptapContent(section.content), { emitUpdate: false })
+        .run()
+    }
     this.refreshAnchorNodeViews()
   }
 
@@ -160,6 +168,13 @@ export class SectionTiptapAdapter {
       content: this.editor.getJSON() as RichTextDocument,
       markup: this.editor.getHTML(),
     })
+  }
+
+  /** Inserts a facade-prepared Photo target at the caret using the file-drop transaction. */
+  public insertImageCard(): void {
+    const target = this.createImageCardTarget?.()
+    if (target === undefined) return
+    insertMediaAnchor(this.editor.view, this.editor.state.selection.from, { kind: 'card-create', target })
   }
 
   /** Inserts a List BDC after the current Section text block through the Learning command. */

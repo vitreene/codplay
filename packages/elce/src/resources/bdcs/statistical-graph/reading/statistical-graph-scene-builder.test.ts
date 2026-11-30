@@ -6,6 +6,25 @@ import { ElceStatisticalGraphSceneBuilder } from './statistical-graph-scene-buil
 const builder = new ElceStatisticalGraphSceneBuilder()
 
 describe('Statistical Graph scene builder', () => {
+  it.for([
+    [STATISTICAL_GRAPH_RENDERING.BAR, false],
+    [STATISTICAL_GRAPH_RENDERING.LINE, false],
+    [STATISTICAL_GRAPH_RENDERING.BAR, true],
+    [STATISTICAL_GRAPH_RENDERING.LINE, true],
+  ] as const)('renders plain labels once for %s with transposition %s', ([rendering, transposeEnabled]) => {
+    const content = createGraph(rendering, { transposeEnabled })
+    const build = builder.buildContent(content, 'statistical-graph-above-text', 'plain-labels')
+    const staticBuild = builder.buildContent(content, 'statistical-graph-above-text', 'plain-labels', undefined, undefined, false)
+
+    expect(build.markup).not.toContain('inline-label-overlay')
+    expect(build.markup).not.toContain('label--rich')
+    expect(build.markup).toBe(staticBuild.markup)
+    expect(build.markup).toContain('<text id="plain-labels-category-label-0"')
+    expect(build.markup).toContain('<text id="plain-labels-category-axis-label"')
+    expect(build.markup).toContain('<text id="plain-labels-series-axis-label"')
+    expect(build.markup).toContain('<table id="plain-labels-accessible-table"')
+  })
+
   it('renders the selected Table as visible HTML and chooses one font size for all cells', () => {
     const build = builder.buildContent(createGraph(STATISTICAL_GRAPH_RENDERING.TABLE, { transposeEnabled: false }), 'statistical-graph-above-text', 'table-graph')
 
@@ -20,6 +39,38 @@ describe('Statistical Graph scene builder', () => {
     expect(build.markup).not.toContain('--statistical-graph-cell-length')
     expect(build.markup).not.toContain('<svg')
     expect(build.markup).not.toContain('visually-hidden">0</td>')
+  })
+
+  it.for([STATISTICAL_GRAPH_RENDERING.BAR, STATISTICAL_GRAPH_RENDERING.LINE])('uses readable integer graduations for %s without clipping higher values', (rendering) => {
+    const build = builder.buildContent(createGraph(rendering, {
+      transposeEnabled: false,
+      values: [{ categoryId: 'c1', seriesId: 's1', value: 265 }, { categoryId: 'c1', seriesId: 's2', value: 1115 }],
+    }), 'statistical-graph-above-text', 'integer-scale')
+
+    const labels = [...build.markup.matchAll(/class="elce-statistical-graph__value-label"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1])
+    expect(labels).toEqual(['0', '250', '500', '750', '1 000'])
+    expect(build.markup).toContain('title="1 115">1 115</td>')
+    expect(build.markup).toMatch(rendering === STATISTICAL_GRAPH_RENDERING.LINE ? /cy="28"/ : /y="28"/)
+  })
+
+  it.for([STATISTICAL_GRAPH_RENDERING.BAR, STATISTICAL_GRAPH_RENDERING.LINE])('keeps readable vertical graduations across zero for %s', (rendering) => {
+    const build = builder.buildContent(createGraph(rendering, {
+      transposeEnabled: false,
+      values: [{ categoryId: 'c1', seriesId: 's1', value: -12 }, { categoryId: 'c1', seriesId: 's2', value: 28 }],
+    }), 'statistical-graph-above-text', 'vertical-scale')
+
+    const labels = [...build.markup.matchAll(/class="elce-statistical-graph__value-label"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1])
+    expect(labels).toEqual(['-10', '0', '10', '20'])
+  })
+
+  it('keeps fractional graduations when the data itself is fractional', () => {
+    const build = builder.buildContent(createGraph(STATISTICAL_GRAPH_RENDERING.LINE, {
+      transposeEnabled: false,
+      values: [{ categoryId: 'c1', seriesId: 's1', value: 0.1 }, { categoryId: 'c1', seriesId: 's2', value: 0.9 }],
+    }), 'statistical-graph-above-text', 'fractional-scale')
+
+    const labels = [...build.markup.matchAll(/class="elce-statistical-graph__value-label"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1])
+    expect(labels).toEqual(['0', '0,2', '0,4', '0,6', '0,8'])
   })
 
   it('separates the rendered visual from the graph title and commentary for scene movement', () => {

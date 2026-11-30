@@ -16,7 +16,6 @@ import type { ElceCatalogDropTarget, ElceCatalogReference } from '../../../core/
 import type {
   ElceAnchorAttributes,
   ElceAnchorCardPreview,
-  ElceAnchorDropTarget,
   ElceAnchorExtensionOptions,
   ElceAnchorTransaction,
 } from './anchor-types'
@@ -455,7 +454,7 @@ const ElceAnchorNode = Node.create<ElceAnchorExtensionRuntimeOptions>({
             if (coordinates === null) return true
             const target = this.options.createFileDropTarget?.(file) ?? null
             if (target === null) return true
-            insertDroppedFileAnchor(view, coordinates.pos, target, file)
+            insertMediaAnchor(view, coordinates.pos, { kind: 'file-drop', file, target })
             return true
           },
           dragstart: (view, event) => {
@@ -598,13 +597,13 @@ function updateAnchorPadding(
     } satisfies ElceAnchorTransaction))
 }
 
-/** Inserts a file-created anchor and records the transaction for the command boundary. */
-function insertDroppedFileAnchor(
+/** Inserts a Photo anchor for both the toolbar and file drop through one Tiptap transaction. */
+export function insertMediaAnchor(
   view: EditorView,
   position: number,
-  target: ElceAnchorDropTarget,
-  file: File,
+  change: Extract<ElceAnchorTransaction, { kind: 'file-drop' | 'card-create' }>,
 ): boolean {
+  const { target } = change
   const anchorType = view.state.schema.nodes[ANCHOR.NODE_NAME]
   if (anchorType === undefined) return true
   const anchor = anchorType.create({
@@ -615,8 +614,8 @@ function insertDroppedFileAnchor(
   const transaction = view.state.tr.replaceRangeWith(position, position, anchor)
   transaction
     .setSelection(new NodeSelection(transaction.doc.resolve(position)))
-    .setMeta(ELCE_ANCHOR_TRANSACTION_META, { kind: 'file-drop', file, target } satisfies ElceAnchorTransaction)
-    .setMeta('uiEvent', 'drop')
+    .setMeta(ELCE_ANCHOR_TRANSACTION_META, change)
+  if (change.kind === 'file-drop') transaction.setMeta('uiEvent', 'drop')
   view.dispatch(transaction)
   view.focus()
   return true

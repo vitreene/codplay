@@ -219,9 +219,19 @@ function renderCartesian(content: PlainGraphContent, richContent: StatisticalGra
   const width = 880
   const height = 400
   const zeroY = top + (maximum / range) * height
-  const grid = Array.from({ length: 5 }, (_, index) => {
-    const y = top + (height * index) / 4
-    return `<line id="${rootId}-grid-${index}" class="elce-statistical-graph__grid-line" x1="${left}" y1="${round(y)}" x2="${left + width}" y2="${round(y)}" />`
+  const preferredStep = Math.max(Number.MIN_VALUE, (range / 4) * scale)
+  const magnitude = Math.max(Number.MIN_VALUE, 10 ** Math.floor(Math.log10(preferredStep)))
+  const integerValues = allValues.every(Number.isInteger)
+  const tickStep = [1, 2, 2.5, 5, 10]
+    .map((factor) => factor * magnitude)
+    .filter((step) => step <= preferredStep && (!integerValues || Number.isInteger(step)))
+    .at(-1) ?? (integerValues ? 1 : magnitude)
+  const firstTick = Math.ceil((minimum * scale) / tickStep)
+  const lastTick = Math.floor((maximum * scale) / tickStep)
+  const grid = Array.from({ length: lastTick - firstTick + 1 }, (_, index) => {
+    const value = (firstTick + index) * tickStep
+    const y = top + ((maximum - value / scale) / range) * height
+    return `<line id="${rootId}-grid-${index}" class="elce-statistical-graph__grid-line" x1="${left}" y1="${round(y)}" x2="${left + width}" y2="${round(y)}" /><text id="${rootId}-value-label-${index}" class="elce-statistical-graph__value-label" x="${left - 10}" y="${round(y)}" text-anchor="end" dominant-baseline="middle">${escapeHtml(formatValue(value))}</text>`
   }).join('')
   const baseline = `<line id="${rootId}-baseline" class="elce-statistical-graph__baseline" x1="${left}" y1="${round(zeroY)}" x2="${left + width}" y2="${round(zeroY)}" />`
   const plotted = content.rendering === STATISTICAL_GRAPH_RENDERING.LINE
@@ -391,6 +401,7 @@ function renderSvgInlineLabelOverlay(
   if (!interactiveLabels || content.rendering === STATISTICAL_GRAPH_RENDERING.PIE) return ''
   const labels: string[] = []
   const addLabel = (value: ElceTextValue, id: string, left: number, top: number, transform: string): void => {
+    if (typeof value === 'string') return
     if (authoredTextToPlainText(value).trim().length === 0) return
     const projection = graphInlineMarkup(value, id, 'span', 'elce-statistical-graph__inline-overlay-label', true, inlineTextSceneFeature)
     if (projection.markup.length === 0) return

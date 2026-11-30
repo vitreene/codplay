@@ -1748,7 +1748,57 @@ validation du package à poursuivre selon le plan dédié.**
   cadre. La version 16:9 a été vérifiée dans le parcours d’acceptation du
   6 octobre 2026.
 
-Pour finaliser les icônes Image et Vidéo de la barre, préciser si leur action
-crée un BDC vide à compléter ou lance le choix du média. Le dépôt direct d’un
-fichier ou d’une référence du catalogue dans le texte reste le parcours existant
-qui crée ou attache média, BDC et ancre par les commandes.
+## Carte image vide depuis la Section
+
+**Statut : En cours — bouton et circuit vérifiés ; validation globale de
+l’ancrage encore ouverte.**
+
+- Ajouter « Insérer une carte image » dans la barre Section, près de la Liste,
+  avec le bouton icône partagé. Le clic insère au curseur une Carte Photo sans
+  média et ouvre directement son éditeur partagé pour le choix du fichier.
+  Cette ouverture est un état d’interface et n’ajoute aucun geste documentaire.
+- Étendre le circuit `section.change` → `ElceAnchorDropService` →
+  `bdc.anchor.create` pour accepter cette création sans média. Carte et ancre
+  forment un seul geste documentaire ; aucun média fictif n’est créé.
+- Propriétaires : adaptateur et barre `resources/bdcs/section/authoring/`,
+  types/service `resources/anchoring/`, opération Learning `anchor-commands.ts`.
+- Préserver le texte entourant le curseur, l’identité et la parenté de la Carte,
+  Undo/Redo, les imports et dépôts existants, le modèle documentaire courant et
+  les règles de focus. Réutiliser le ratio provisoire d’image existant.
+- [x] Implémenter le bouton et le circuit atomique sans média.
+- [x] Ouvrir directement l’édition de la Carte créée, par la sélection d’ancre
+  existante ; vérifier le sélecteur média dès le clic, puis Mode vue et Undo/Redo.
+- [x] Unifier l’insertion bouton et dépôt d’image : cible préparée par la façade
+  d’ancrage et son service, même transaction Tiptap au curseur avec sélection
+  de l’ancre ; supprimer la construction séparée du contenu dans l’adaptateur.
+  Conserver l’ouverture directe en édition. Vérifier aussi deux insertions
+  consécutives et l’identité de la sélection avant/après avec le dépôt réel.
+- [x] **Restaurer une Section vide par Undo/Redo :** `SectionTiptapAdapter.updateSection`
+  marque le remplacement d’un snapshot contrôleur avec `preventClearDocument`.
+  Le plugin Tiptap ne normalise donc pas le retrait de l’unique ancre sélectionnée
+  comme une suppression auteur. Le test d’adaptateur vérifie le JSON vide exact
+  et l’absence de nouvel événement auteur ; les deux cas ciblés
+  `creates a Photo in Section` vérifient le JSON exact après Undo/Redo. La
+  vérification Brave confirme dans l’éditeur que Undo restaure le paragraphe vide
+  et que Redo remet la même Carte en édition, sans erreur console.
+- [x] Vérifier insertion au milieu d’un texte, Section vide, édition/import sur
+  la même Carte, Undo/Redo, sérialisation/réouverture et projection Flux ; lancer
+  les tests ciblés, le typecheck et le build, puis vérifier la barre dans le
+  navigateur connecté aux largeurs habituelle et étroite.
+- [x] Consolider le comportement vérifié dans les spécifications Section,
+  ancres et historique.
+- [ ] Réconcilier l’acceptation globale de l’ancrage avec le
+  [plan de placement Carte](2026-11-13-section-anchor-card-wrap-plan.md) : le cas
+  existant `keeps Tiptap mounted` de `remix-section-production.test.tsx` attend
+  encore une `layout.initial.flowReservations` pour la Carte, alors que ce
+  circuit a été remplacé par le composant de placement Elcé. Ce cas échoue
+  avant ses contrôles ultérieurs d’import/remplacement. Les deux cas ciblés
+  `creates a Photo in Section` passent maintenant sans exception asynchrone.
+  Le contrôle de `elce-anchor-extension.test.ts` relève aussi trois attentes de
+  placement héritées et deux erreurs de mesure Tiptap dans jsdom ; conserver ces
+  éléments dans l’acceptation du plan de placement. Les tests ciblés Section,
+  historique, contrôleur et commandes passent (65 tests), ainsi que le typecheck,
+  le build et le contrôle Brave Undo/Redo de la Section vide. Ne pas présenter la
+  suite d’intégration entière comme validée.
+
+L’éventuelle commande Vidéo dédiée reste à décider.

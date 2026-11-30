@@ -84,6 +84,8 @@ export function sectionChangeFromTransaction(editor: Editor, transaction: { getM
   const anchorChange = readAnchorChange(transaction)
 
   switch (anchorChange?.kind) {
+    case 'card-create':
+      return { kind: 'card-create', target: anchorChange.target, title, content, markup }
     case 'file-drop':
       return { kind: 'file-drop', file: anchorChange.file, target: anchorChange.target, title, content, markup }
     case 'ratio-update':

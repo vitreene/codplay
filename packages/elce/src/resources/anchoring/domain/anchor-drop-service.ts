@@ -91,6 +91,11 @@ export class ElceAnchorDropService {
     }
   }
 
+  /** Prepares a Photo target without media through the shared anchor target factory. */
+  public createImageCardTarget(pageId: PageId) {
+    return createMediaDropTarget(null, pageId)
+  }
+
   /** Resolves a catalogue reference only for the current Flux Section editor. */
   public createCatalogDropTarget(
     document: ResourceDocumentData,
@@ -119,6 +124,7 @@ export class ElceAnchorDropService {
   /** Builds the document command emitted after XState has accepted the change. */
   public createDocumentCommand(sectionBdcId: string, change: ElceSectionChange): AnchorCommand {
     switch (change.kind) {
+      case 'card-create':
       case 'file-drop':
         return {
           type: 'bdc.anchor.create',
@@ -126,7 +132,7 @@ export class ElceAnchorDropService {
           pageId: change.target.pageId,
           bdcId: change.target.bdcId,
           presetId: change.target.presetId,
-          media: change.target.media,
+          media: change.kind === 'file-drop' ? change.target.media : null,
           partId: change.target.partId,
           content: change.content,
           markup: change.markup,
@@ -330,9 +336,12 @@ function createReusableMediaDropTarget(
 }
 
 /** Builds the stable Card reference created by one accepted file drop. */
-function createMediaDropTarget(media: MediaMetadata, pageId: PageId): ElceAnchorDropTarget {
-  const mediaType = mediaTypeFromMimeType(media.mimeType)
-  if (mediaType === null || mediaType === 'audio') throw new Error(`Type média non pris en charge : ${media.mimeType}`)
+function createMediaDropTarget<TMedia extends MediaMetadata | null>(
+  media: TMedia,
+  pageId: PageId,
+): Omit<ElceAnchorDropTarget, 'media'> & { readonly media: TMedia } {
+  const mediaType = media === null ? MEDIA_TYPE.IMAGE : mediaTypeFromMimeType(media.mimeType)
+  if (mediaType === null || mediaType === 'audio') throw new Error(`Type média non pris en charge : ${media?.mimeType}`)
   const preset = ANCHOR_MEDIA_PRESETS[mediaType]
   const bdcId = createStableId('bdc-card')
   return {

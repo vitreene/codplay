@@ -29,7 +29,7 @@ export const STATISTICAL_GRAPH_PLAYER_STYLE_RULES = [
   position: absolute;
   max-width: 32%;
   color: inherit;
-  font-size: clamp(0.65rem, 1.2cqw, 0.75rem);
+  font-size: var(--elce-graph-label-size);
   line-height: 1.1;
   white-space: nowrap;
 }

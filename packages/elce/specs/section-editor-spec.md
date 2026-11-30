@@ -65,6 +65,17 @@ La surface Tiptap propose dans le POC :
   ligne visée selon la position du pointeur ; avant la première et après la
   dernière ligne, ce filet marque les extrémités de la Liste. Ajouter une ligne
   utilise le même bouton carré que la poignée de réordonnancement ;
+- insertion d’une Carte Photo vide par « Insérer une carte image » (ImagePlus),
+  à côté de la commande Liste. L’ancre est insérée au curseur, y compris dans
+  une Section vide, sans supprimer le texte sélectionné. La Carte enfant n’a
+  initialement aucun média. Dès l’insertion, son éditeur Carte partagé s’ouvre
+  en mode édition avec le sélecteur de fichier accessible. « Mode vue » ferme
+  ce panneau ; le bouton d’édition permet de le rouvrir. L’import complète
+  cette même Carte. Ces bascules sont des états d’interface sans geste
+  documentaire supplémentaire. Le bouton
+  reprend la taille, le style et la préservation du focus des commandes voisines ;
+  sa cible vient de la façade d’ancrage et son insertion réutilise exactement
+  la transaction du dépôt d’image, qui sélectionne la nouvelle ancre au curseur ;
 - une barre de commandes compacte en icônes Lucide, avec `aria-label` et
   infobulle pour chaque commande. Les boutons exposent l’état actif de la
   sélection courante via Tiptap (`aria-pressed` et `data-active`) ; un titre H3
@@ -94,6 +105,11 @@ XState, avec le JSON éditable et le HTML statique correspondant.
 L’[historique documentaire](./document-history-spec.md) reçoit aussi la
 sélection Tiptap avant et après chaque transaction ; l’Undo local de Tiptap
 reste désactivé pour préserver une chronologie commune aux pages et aux blocs.
+Quand Undo/Redo fournit un snapshot de Section différent, `SectionTiptapAdapter`
+le restaure avec `setContent` et `preventClearDocument`. Cette transaction de
+remplacement ne déclenche pas la normalisation Tiptap des suppressions auteur ;
+un paragraphe vide retrouvé après l’annulation d’une ancre reste donc vide, sans
+événement auteur supplémentaire.
 La corbeille du titre envoie `bdc.section.delete` au même contrôleur. Cette
 commande retire la Section de sa page, supprime les Cartes ancrées qui lui
 appartiennent et conserve leurs ressources média réutilisables.
@@ -121,9 +137,17 @@ le fichier.
 
 ## Tests de référence
 
+- [`remix-section-production.test.tsx`](../src/mods/learning/integration/remix-section-production.test.tsx),
+  cas `creates a Photo in Section`, vérifie le bouton dans l’éditeur réel,
+  l’insertion au milieu du texte et dans une Section vide, l’ouverture directe
+  du mode édition et son retour en mode vue, l’absence de média
+  fictif, Undo/Redo, la sérialisation, la lecture Flux sans média et l’import
+  dans la même Carte.
 - [`section-editor-tiptap-adapter.test.ts`](../src/resources/bdcs/section/authoring/section-editor-tiptap-adapter.test.ts)
-  vérifie l’adaptateur sans contribution de texte, puis l’attachement et le
-  détachement d’une contribution optionnelle.
+  vérifie la restauration exacte d’un paragraphe vide depuis une ancre seule
+  sélectionnée, sans modification auteur, ainsi que l’adaptateur sans
+  contribution de texte et l’attachement/détachement d’une contribution
+  optionnelle.
 - [`section-editor-session.test.ts`](../src/resources/bdcs/section/authoring/section-editor-session.test.ts)
   vérifie la propriété et le cycle de vie des éditeurs montés.
 - [`remix-section-production.test.tsx`](../src/mods/learning/integration/remix-section-production.test.tsx)

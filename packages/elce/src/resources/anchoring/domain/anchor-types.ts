@@ -37,6 +37,7 @@ export type ElceSectionChange = Readonly<{
   readonly markup: string
 }> & (
   | Readonly<{ kind: 'content' }>
+  | Readonly<{ kind: 'card-create'; target: Omit<ElceAnchorDropTarget, 'media'> }>
   | Readonly<{ kind: 'file-drop'; file: File; target: ElceAnchorDropTarget }>
   | Readonly<{ kind: 'anchor-ratio' }>
   | Readonly<{ kind: 'catalog-drop'; target: ElceCatalogDropTarget }>
