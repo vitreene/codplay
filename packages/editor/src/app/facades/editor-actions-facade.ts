@@ -1,7 +1,8 @@
 import type { Actor } from 'xstate'
 import { DocumentHistory, type DocumentHistoryState } from '../history/document-history'
 import { applyDefaultTextFontSize, applyDefaultZonePlacementStyle } from '../commands/default-decor-presets'
-import type { EditorScene, OffsetData, RootPlacementMode } from '../commands/types'
+import type { EditorScene, OffsetData, RootPlacementMode, ZoneRect } from '../commands/types'
+import type { StoredMedia } from '../media/media-types'
 import { createId } from '../commands/ids'
 import { creationPlace } from '../commands/item-creation/creation-place'
 import type { controllerMachine } from '../controller/controller-machine'
@@ -13,6 +14,15 @@ type CommandArgs<Name extends Command['name']> = Extract<Command, { name: Name }
 
 /** Placeholder content of a newly created text item. */
 const DEFAULT_TEXT_CONTENT = 'Nouveau texte'
+
+/** What a new item is made of: a block, a text, or an image or a video that shows an imported media. */
+type NewItemKind =
+  | Readonly<{ type: 'bloc' }>
+  | Readonly<{ type: 'text' }>
+  | Readonly<{ type: 'image' | 'video'; media: Pick<StoredMedia, 'id' | 'url'> }>
+
+/** Where and when a new item is born; `area` traces a root zone for it on the fine root grid. */
+type NewItemPlace = Readonly<{ geometry: OffsetData; introTimeMs: number; zoneId?: string; area?: ZoneRect }>
 
 /** Routes editor UI intentions through the document-owning XState actor. */
 export class EditorActionsFacade {
@@ -74,25 +84,41 @@ export class EditorActionsFacade {
   }
 
   /**
-   * Creates a block or a text item in one document transaction (one Undo step), at its place
-   * (`creationPlace`), then selects it. The item is born at `introTimeMs` (the author playhead),
-   * unless its capsule controls its time. A text receives its type, default preset and
-   * placeholder content in the same transaction.
+   * Creates a block, a text, an image or a video in one document transaction (one Undo step), at its
+   * place (`creationPlace`), then selects it. The item is born at `introTimeMs` (the author
+   * playhead), unless its capsule controls its time. A text or a media receives its type, default
+   * preset and content in the same transaction.
    */
-  createItem(args: Readonly<{ type: 'bloc' | 'text'; geometry: OffsetData; introTimeMs: number; zoneId?: string }>): void {
+  createItem(args: NewItemKind & NewItemPlace): void {
     const itemId = createId('item')
-    this.runTransaction([
+    this.runTransaction(this.creationCommands(itemId, args))
+    this.selectItem([itemId])
+  }
+
+  /** Commands that create one item with its type, content and place, ready to run in a transaction. */
+  private creationCommands(itemId: string, args: NewItemKind & NewItemPlace): Command[] {
+    const rootZoneId = args.area === undefined ? undefined : createId('zone')
+    const zoneId = rootZoneId ?? args.zoneId
+    return [
+      ...(rootZoneId === undefined || args.area === undefined ? [] : [{ name: 'createRootZone' as const, args: { zoneId: rootZoneId, area: args.area } }]),
       {
         name: 'createItem',
-        args: { itemId, geometry: args.geometry, introTimeMs: args.introTimeMs, ...(args.zoneId === undefined ? {} : { zoneId: args.zoneId }) },
+        args: { itemId, geometry: args.geometry, introTimeMs: args.introTimeMs, ...(zoneId === undefined ? {} : { zoneId }) },
       },
-      ...(args.type === 'text' ? [
+      ...(args.type === 'bloc' ? [] : [
         { name: 'assignType' as const, args: { itemId, type: args.type } },
-        { name: 'assignContent' as const, args: { itemId, content: { type: args.type, text: DEFAULT_TEXT_CONTENT } } },
-      ] : []),
+        {
+          name: 'assignContent' as const,
+          args: {
+            itemId,
+            content: args.type === 'text'
+              ? { type: args.type, text: DEFAULT_TEXT_CONTENT }
+              : { type: args.type, source: args.media.url, mediaId: args.media.id },
+          },
+        },
+      ]),
       ...this.creationPlaceCommands(itemId),
-    ])
-    this.selectItem([itemId])
+    ]
   }
 
   /** Moves the item being created to its place, like a drop: last, once it has its own decor. */

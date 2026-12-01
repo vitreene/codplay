@@ -23,6 +23,8 @@ export interface PanelField {
   label: string
   /** Pour kind: 'select' uniquement. */
   options?: string[]
+  /** Pour kind: 'select' uniquement — libellé affiché d'une option dont la valeur n'est pas lisible telle quelle. */
+  optionLabels?: Record<string, string>
   /** Pour kind: 'icon-select' uniquement — boutons icônes sans label (ex. alignement). */
   iconOptions?: IconOption[]
   /**
@@ -39,6 +41,10 @@ export interface PanelField {
   min?: number
   max?: number
   step?: number
+  /** Pour kind: 'slider' uniquement — valeur affichée tant que la propriété n'est pas posée (sa valeur par défaut). */
+  fallback?: number
+  /** Pour kind: 'slider' uniquement — unité affichée après la valeur lue à côté du curseur (ex. "%"). */
+  unit?: string
 }
 
 /** Zone placement selector whose state is derived from Decor, not stored as a second mode field. */

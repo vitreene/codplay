@@ -16,7 +16,10 @@ try {
     root: packageDirectory,
   })
   const { createEditorHttpServer } = await vite.ssrLoadModule('/src/server/editor-http-server.ts')
-  api = await createEditorHttpServer({ databaseFile: resolve(dataDirectory, 'editor.sqlite') })
+  api = await createEditorHttpServer({
+    databaseFile: resolve(dataDirectory, 'editor.sqlite'),
+    mediaDirectory: resolve(dataDirectory, 'media'),
+  })
   await listen(api.server, apiPort)
   await vite.listen()
 } catch (error) {

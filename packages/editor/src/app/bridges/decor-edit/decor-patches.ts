@@ -6,6 +6,7 @@ import type { Content, Decor, EditorScene, Item } from '../../commands/types'
 import { mergePatch } from '../../../decor-editor/merge'
 import { OFFSET_STYLE_PROPERTIES } from '../../../decor-editor/units'
 import { hasExplicitPlacementGeometry } from '../../commands/offset-placement'
+import { DEFAULT_MEDIA_FIT } from '../../config/media-defaults'
 import { ITEM_MOTION_REFERENCE_ANGLE, ITEM_MOTION_ROTATION_BASELINE } from '../../../item-presentation/item-motion-reference'
 import { resolveDecorLayers } from '../../../builder-v2/decor-resolution'
 import { resolveInitialPathRotation } from '../../../motion-editor/item-rotation/item-rotation'
@@ -124,6 +125,8 @@ export function resolveCurrentPatch(decor: Decor, content: Content | undefined):
   if (decor.path !== undefined) patch.path = decor.path
   if (content?.text !== undefined) patch.text = content.text
   if (content?.textAutoSize !== undefined) patch.textAutoSize = content.textAutoSize
+  // An image or a video always has a framing: the palette shows the default one until it is chosen.
+  if (content?.type === 'image' || content?.type === 'video') patch.mediaFit = content.mediaFit ?? DEFAULT_MEDIA_FIT
 
   // Keep future Decor modules at the bridge boundary. Known document-only fields are converted
   // above; every other own property is copied without a palette whitelist.

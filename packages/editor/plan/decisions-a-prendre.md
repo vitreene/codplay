@@ -14,6 +14,41 @@ le rendu et la sauvegarde SQLite.
 **En cours :** raccorder l’espace de tête à la commande existante, vérifier le
 rebuild visuel et sauvegarder/recharger l’ordre dans l’unique onglet Safari.
 
+**Décision acceptée (utilisateur, 1er déc.) — KF ajouté entre deux KF de pose :**
+« c'était l'intention dès le départ ». L'ajout par double-clic capture la **pose
+présentée** (x, y, taille, rotation, échelle) et **coupe le tracé** du segment ; le style
+reste en cascade (aucune valeur de style interpolée n'est figée). Relevé : scène « Vérif
+réparation », item « Tangente » ; `KEYFRAME.ADD` donnait au KF le décor du KF précédent
+(`adjacentDecorId`), d'où un saut de 43 cqw à 4 400 ms (rejeu avec les vraies commandes :
+undo et redo propres).
+- **Circuit :** `enrichIfKeyframeCreation` (`sequence-editor-bridge.ts`) ; la pose vient du
+  snapshot logique (`resolveTemporaryOffset`) et la coupe du tracé de `resolveWaypointSplit`,
+  déjà employés par le cadre de sélection (`commitMotionDrop`). Un seul module de fonctions
+  pures, `src/app/bridges/keyframe-insertion/`, sans second circuit.
+- **Invariants :** hors capsule qui place l'item ; en tangente, la rotation reste le décalage
+  initial (pas de `rotate` écrit) ; hors des KF de pose, le décor adjacent reste partagé ;
+  sans snapshot, ancien comportement ; une édition en attente (candidat) l'emporte sur la
+  pose capturée.
+- **Fait, Safari et revue à faire :** `keyframe-insertion/pose-insertion.ts`, branché dans
+  `sequence-editor-bridge.ts` ; preuves `tests/keyframe-insertion/pose-insertion.spec.ts`
+  (vrai player et vraie timeline : pose exacte au KF, bloc, style non figé, tracé courbe et
+  tangent coupés en deux sur la même courbe, un seul Undo, édition en attente prioritaire) et
+  `sequence-editor-bridge-v2.spec.ts`. Rejeu de « Tangente » : KF à 4 300 ms, pose
+  (54,8 ; 28,5), identique avant et après.
+- **Limite, à décider :** l'adoucissement est une courbe **par segment**, `inOut` par
+  défaut : c'est la courbe puissance d'ACE (`inOut`, `easings.ts`), qui ne se coupe pas en
+  deux courbes nommées. Couper un segment ne redonne donc pas exactement la vitesse
+  d'origine. La pose au KF et la forme du trajet sont conservées ; la position aux autres
+  instants peut varier (2,7 cqw à 4 000 ms dans le rejeu). Les durées et courbes explicites
+  (`transitionIn`) du KF suivant restent inchangées par l'ajout. ACE sait écrire un Bézier
+  (`cubicBezier(x1, y1, x2, y2)`) : Editor n'en propose pas pour le moment, ce qui n'est pas
+  la cause ici. Spec (`editor-v2-integration-spec.md`, `decor-style-interpolation-spec.md`)
+  mise à jour **après** validation.
+- **Constat à corriger séparément :** `normalizeMotionEasing` (`motion-editor/easing.ts`)
+  écrit `cubic-bezier(...)`, graphie que `parseEase` refuse ; ACE attend `cubicBezier(...)`
+  (vérifié). `motion-easing-spec.md` attribue ce refus au runtime : à reprendre quand les
+  courbes personnalisées entreront dans Editor.
+
 ## 1. Terminer l’intégration des zones et blocs
 
 Les décisions et acceptations des zones, blocs et capsules sont dans le

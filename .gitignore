@@ -18,7 +18,11 @@ packages/demos/public/sighty-player/
 packages/demos/public/sighty-engine/
 packages/elce/.elce-data/
 packages/elce/.elce-export/
-packages/editor/.editor-data/
+# temp: the Editor media are versioned with its database while the project is being elaborated
+# (this does not scale). Remove once the elaboration ends or the media are stored elsewhere.
+packages/editor/.editor-data/*
+!packages/editor/.editor-data/editor.sqlite
+!packages/editor/.editor-data/media/
 
 # Editor directories and files
 .vscode/*

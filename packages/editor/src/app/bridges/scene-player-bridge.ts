@@ -61,11 +61,18 @@ function measureCqwWidthPx(item: HTMLElement): number | null {
   return Number.isFinite(width) && width > 0 ? width : null
 }
 
+/** What the scene player reports and accepts from its host. */
+export type ScenePlayerOptions = Readonly<{
+  /** Receives the URLs of the files the scene needs and could not be loaded, at each build of the scene. */
+  onMissingResources?: (urls: readonly string[]) => void
+}>
+
 /** Mounts the editor scene through one V2 CodPlay owner and one active instance. */
 export function createScenePlayerBridge(
   mountTarget: HTMLElement,
   machine: Actor<typeof controllerMachine>,
   coordination: EditorCoordinationBridge,
+  options: ScenePlayerOptions = {},
 ): BridgeHandle {
   const codplay = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS, pauseOnDocumentHidden: false })
   let activeInstance: CodPlayInstance | null = null
@@ -161,6 +168,9 @@ export function createScenePlayerBridge(
       options: { mode: 'author', container: mountTarget },
     })
     if (revision !== rebuildRevision) return
+    // CodPlay needs every declared resource: a scene whose file is missing is not shown. The host
+    // learns which files, so that the author can restore them or remove the items that use them.
+    options.onMissingResources?.(preloadResult.ok ? [] : (preloadResult.error.details ?? []).map((warning) => warning.details.url))
     if (!preloadResult.ok) {
       console.error('[scenePlayer bridge] V2 preload failed', preloadResult.error)
       return

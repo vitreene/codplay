@@ -22,6 +22,7 @@ import { effectiveCapsuleGrid } from '../capsule-editor/capsule-grid'
 import { capsulePlacesItem, automaticCell, clampCellToCapsuleGrid, placementReferenceAt } from '../capsule-editor/capsule-placement'
 import { hasExplicitPlacementGeometry } from '../app/commands/offset-placement'
 import { isItemVisible } from '../app/commands/item-visibility/item-visibility'
+import { DEFAULT_MEDIA_FIT } from '../app/config/media-defaults'
 import { resolveKeyframeTransition, resolveSegmentMotionPath, resolveSegmentTiming } from './keyframe-transition'
 import { normalizeMotionEasing } from '../motion-editor/easing'
 import { normalizeAngleDegrees } from '../motion-editor/geometry'
@@ -140,7 +141,9 @@ export function buildSceneDocV2(
       eventimes.push(...state.eventimes)
       if (item.type !== 'capsule') {
         const content = item.contentId === null ? undefined : compilationScene.contents[item.contentId]
-        persos.push(buildLeafElement(compilationScene, item, content, state.initial, state.actions))
+        const playback = item.type === 'video' ? buildVideoPlayback(item, bounds, preRollMs) : undefined
+        eventimes.push(...playback?.eventimes ?? [])
+        persos.push(buildLeafElement(compilationScene, item, content, state.initial, { ...state.actions, ...playback?.actions }))
         continue
       }
       const resolution = resolveItemCapsule(compilationScene, item, bounds, diagnostics)
@@ -649,9 +652,20 @@ function buildBoundEvents(node: ResolvedNodeBounds): Partial<Record<string, Auto
   return events
 }
 
+/** Properties that both a transition and a decor set: the entry ends on the value of the decor. */
+const TRANSITION_RESTING_PROPERTIES = ['opacity'] as const
+
+/** The numeric value a decor sets for a property its entry transition animates, if it sets one. */
+function restingNumber(property: string, value: unknown): number | undefined {
+  if (!(TRANSITION_RESTING_PROPERTIES as readonly string[]).includes(property) || value === undefined) return undefined
+  const number = Number(value)
+  return Number.isFinite(number) ? number : undefined
+}
+
 /** Converts one resolved capsule child event set into V2 actions and pure eventime triggers. */
 function resolveTransitionActions(
   childArtifact: AutoCapsuleChildElementArtifact,
+  resting: Readonly<Record<string, unknown>>,
 ): { actions: Record<string, { style: Record<string, unknown> }>; eventimes: Array<{ name: string; startAt: number }>; introFrom: Record<string, unknown> } {
   const actions: Record<string, { style: Record<string, unknown> }> = {}
   const eventimes: Array<{ name: string; startAt: number }> = []
@@ -661,13 +675,20 @@ function resolveTransitionActions(
     if (styleDiff === undefined || Object.keys(styleDiff).length === 0) continue
     const style: Record<string, unknown> = {}
     for (const [property, transition] of Object.entries(styleDiff)) {
+      // The entry ends on the value the decor sets at the intro, not on the default of its definition.
+      const restingTarget = event.action === EVENT_ACTION.intro ? restingNumber(property, resting[property]) : undefined
       // An exit tween starts from the value materialized by the entry. When the entry does not
       // animate this property (a `cut` entry, fused or explicit), it starts from the resting value
       // of its own transition: the `to` of that definition's entry style.
       const restingValue = event.action === EVENT_ACTION.outro && transition.from === undefined && !(property in introStyleDiff)
         ? event.definition?.style?.[EVENT_ACTION.intro]?.[property]?.to
         : undefined
-      style[property] = { ...transition, ...(restingValue === undefined ? {} : { from: restingValue }), duration: event.durationMs }
+      style[property] = {
+        ...transition,
+        ...(restingTarget === undefined ? {} : { to: restingTarget }),
+        ...(restingValue === undefined ? {} : { from: restingValue }),
+        duration: event.durationMs,
+      }
     }
     actions[event.name] = { style }
     eventimes.push({ name: event.name, startAt: event.triggerMs })
@@ -682,7 +703,8 @@ function resolveTransitionActions(
   return { actions, eventimes, introFrom }
 }
 
-type ItemActions = Record<string, { style?: Record<string, unknown>; className?: ClassNameAction; move?: Move }>
+type MediaBroadcast = Readonly<{ type: 'START' | 'STOP' }>
+type ItemActions = Record<string, { style?: Record<string, unknown>; className?: ClassNameAction; move?: Move; broadcast?: MediaBroadcast }>
 
 /** State every item shares, whatever its type: placement, identity, classes and style. */
 type ItemInitial = Readonly<{
@@ -723,7 +745,10 @@ function buildItemState(
   const initialClassName = firstKeyframe === undefined
     ? resolveInitialClassName(scene, item)
     : resolveKeyframeClassName(scene, item, firstKeyframe)
-  const transition = resolveTransitionActions(childArtifact)
+  const initialStyle = firstKeyframe === undefined
+    ? resolveInitialStyle(scene, item)
+    : resolveKeyframeStyle(scene, item, firstKeyframe)
+  const transition = resolveTransitionActions(childArtifact, initialStyle)
   const interpolation = buildInterpolationActions(
     scene,
     item,
@@ -739,9 +764,6 @@ function buildItemState(
     rotationBaseline,
   )
   const initialReferenceAngle = interpolation.initialReferenceAngle ?? rotationBaseline
-  const initialStyle = firstKeyframe === undefined
-    ? resolveInitialStyle(scene, item)
-    : resolveKeyframeStyle(scene, item, firstKeyframe)
   const style = {
     ...initialStyle,
     ...transition.introFrom,
@@ -826,6 +848,26 @@ function buildCapsuleElement(
   }
 }
 
+/**
+ * Plays a video between the bounds of its item: it starts at its intro and stops at its outro, as
+ * they resolve (a capsule distributes them). The transitions around the bounds never move them, and a
+ * hidden item is not built, so it is silent. A shorter video stays on its last image.
+ */
+function buildVideoPlayback(
+  item: Item,
+  bounds: CapsuleBoundsOutput,
+  preRollMs: number,
+): Readonly<{ actions: ItemActions; eventimes: Array<{ name: string; startAt: number }> }> {
+  const node = bounds.nodes.get(item.id)
+  if (node === undefined) return { actions: {}, eventimes: [] }
+  const start = `${item.id}-media-start`
+  const stop = `${item.id}-media-stop`
+  return {
+    actions: { [start]: { broadcast: { type: 'START' } }, [stop]: { broadcast: { type: 'STOP' } } },
+    eventimes: [{ name: start, startAt: node.intro.timeMs + preRollMs }, { name: stop, startAt: node.outro.timeMs + preRollMs }],
+  }
+}
+
 /** Builds one native leaf profile with its complete state and stable runtime identity. */
 function buildLeafElement(
   scene: EditorScene,
@@ -837,14 +879,43 @@ function buildLeafElement(
 ): V2LeafPerso {
   const text = item.type === 'text' ? content?.text : undefined
   if (item.type === 'image') {
-    return { id: persoId, name: item.id, type: 'img', initial: { ...common, ...(content?.source === undefined ? {} : { src: content.source }) }, actions }
+    return {
+      id: persoId, name: item.id, type: 'img',
+      initial: { ...clipToFrame(common), ...(content?.source === undefined ? {} : { src: content.source }), img: { style: mediaPartStyle(content) } },
+      actions,
+    }
   }
 
   if (item.type === 'video' || item.type === 'media') {
-    return { id: persoId, name: item.id, type: 'media', initial: { ...common, tag: item.type === 'video' ? 'video' : 'audio', src: content?.source as string, sync: item.id === scene.masterItemId ? 'master' : 'auto' }, actions }
+    const isVideo = item.type === 'video'
+    return {
+      id: persoId, name: item.id, type: 'media',
+      initial: {
+        ...(isVideo ? clipToFrame(common) : common),
+        tag: isVideo ? 'video' : 'audio',
+        src: content?.source as string,
+        sync: item.id === scene.masterItemId ? 'master' : 'auto',
+        ...(isVideo ? { video: { style: mediaPartStyle(content) } } : {}),
+      },
+      actions,
+    }
   }
 
   return { id: persoId, name: item.id, type: 'tag', initial: { ...common, tag: 'div', ...(text === undefined ? {} : { content: text }) }, actions }
+}
+
+/**
+ * Style of the native image or video inside its item: it fills the item's content box, whatever the
+ * size the decor gives the item, and its content is framed by `Content.mediaFit`. The framing is a
+ * property of the part, not of the decor: it cannot be interpolated, so it holds for the whole item.
+ */
+function mediaPartStyle(content: EditorScene['contents'][string] | undefined): Record<string, string> {
+  return { display: 'block', width: '100%', height: '100%', 'object-fit': content?.mediaFit ?? DEFAULT_MEDIA_FIT }
+}
+
+/** Clips an image or a video to the rounded border of its item; the decor of the item may still override it. */
+function clipToFrame(common: ItemInitial): ItemInitial {
+  return { ...common, style: { overflow: 'hidden', ...common.style } }
 }
 
 /** Builds decor actions between every adjacent keyframe pair through the single ACE style action. */

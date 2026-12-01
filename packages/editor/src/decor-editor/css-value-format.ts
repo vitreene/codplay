@@ -24,7 +24,8 @@ interface NumberFormatEntry {
 const NUMBER_FORMAT_BY_PROPERTY: Record<string, NumberFormatEntry> = {
   order: { format: 'raw' },
   'z-index': { format: 'raw' },
-  opacity: { format: 'raw' },
+  // Saisie en pourcentage (0–100), stockée de 0 à 1.
+  opacity: { format: 'raw', scale: 0.01 },
   'font-weight': { format: 'raw' },
   'line-height': { format: 'raw' },
   'border-width': { format: 'cqw', scale: 0.25 },
@@ -34,12 +35,16 @@ const NUMBER_FORMAT_BY_PROPERTY: Record<string, NumberFormatEntry> = {
 
 const DEFAULT_ENTRY: NumberFormatEntry = { format: 'cqw' }
 
+/** Écarte l'erreur de flottant d'une mise à l'échelle (35 × 0,01 vaut 0,35000000000000003). */
+function roundCssNumber(value: number): number {
+  return Math.round(value * 1e6) / 1e6
+}
+
 /** Convertit une saisie numérique en chaîne CSS finale pour une propriété donnée. */
 export function formatNumberForCssProperty(cssProperty: string, value: number): string {
   const entry = NUMBER_FORMAT_BY_PROPERTY[cssProperty] ?? DEFAULT_ENTRY
-  if (entry.format === 'raw') return String(value)
-  const scaled = value * (entry.scale ?? 1)
-  return `${scaled}cqw`
+  const scaled = roundCssNumber(value * (entry.scale ?? 1))
+  return entry.format === 'raw' ? String(scaled) : `${scaled}cqw`
 }
 
 /**
@@ -51,6 +56,5 @@ export function parseNumberFromCssValue(cssProperty: string, value: string): num
   const match = value.match(/^-?\d+(\.\d+)?/)
   if (!match) return undefined
   const entry = NUMBER_FORMAT_BY_PROPERTY[cssProperty] ?? DEFAULT_ENTRY
-  const scale = entry.format === 'cqw' ? (entry.scale ?? 1) : 1
-  return Number(match[0]) / scale
+  return roundCssNumber(Number(match[0]) / (entry.scale ?? 1))
 }

@@ -4,8 +4,11 @@ import { mountSequenceEditor } from '../../sequence-editor/mount'
 import { resolveKeyframeAlignment } from './decor-edit/decor-target'
 import { resolveKeyframeInsertionPatch } from './decor-edit/decor-patches'
 import { patchToDecorArgs } from './decor-edit/decor-commands'
+import { insertsPoseAt, resolvePoseInsertion, type PoseInsertion } from './keyframe-insertion/pose-insertion'
+import { mergePatch } from '../../decor-editor/merge'
 import { captureFreePoses } from './capsule-exit/capture-free-poses'
 import type { controllerMachine } from '../controller/controller-machine'
+import type { EditorScene, Item } from '../commands/types'
 import type { Command } from '../controller/types'
 import type { BridgeHandle } from './types'
 import { createId } from '../commands/ids'
@@ -126,6 +129,27 @@ export function createSequenceEditorBridge(
   }
 
   /**
+   * The pose the item presents at `timeMs`, to freeze in a keyframe added between two of its poses,
+   * and the cut of its trajectory; null without a presented frame (no player, no scene host).
+   */
+  function presentedPoseInsertion(scene: EditorScene, item: Item, timeMs: number): PoseInsertion | null {
+    const snapshot = coordination.snapshot.get()
+    const host = coordination.getSceneHost()
+    // The root frame is the one element whose box may be measured directly.
+    const rootWidthPx = host?.getBoundingClientRect().width ?? 0
+    if (snapshot === null || host === null || !(rootWidthPx > 0)) return null
+    return resolvePoseInsertion({
+      scene,
+      item,
+      timeMs,
+      snapshot,
+      rootWidthPx,
+      pixelRatio: host.ownerDocument.defaultView?.devicePixelRatio ?? 1,
+      styleDefaults: coordination.getStyleDefaults(scene, item.id),
+    })
+  }
+
+  /**
    * `KEYFRAME.ADD` (`sequence-editor/machine.ts`) est une fonction PURE, sans accès à
    * `snapshot`/`scene` réels — elle ne peut pas calculer l'état interpolé courant elle-même
    * (`specs/decor-style-interpolation-spec.md`). Ce pont, lui, a accès aux deux : il enrichit
@@ -138,10 +162,18 @@ export function createSequenceEditorBridge(
     const { itemId, timeMs, keyframeId } = command.args
     const { scene } = machine.getSnapshot().context
     const item = scene?.items.find((i) => i.id === itemId)
-    if (!scene || !item || item.type === 'bloc') return [command]
+    if (!scene || !item) return [command]
+    // Between two of its poses an item keeps where it is: the keyframe freezes that pose (a block included).
+    const insertion = presentedPoseInsertion(scene, item, timeMs)
+    if (item.type === 'bloc' && insertion === null) return [command]
     const content = item.contentId ? scene.contents[item.contentId] : undefined
     const candidate = coordination.decorPreview.getForKeyframe(itemId, timeMs)
-    const patch = resolveKeyframeInsertionPatch(scene, item, timeMs, content, candidate?.patch)
+    // An edit waiting on the keyframe (sparse, user-made) takes precedence over the frozen pose.
+    const edited = item.type === 'bloc' ? null : resolveKeyframeInsertionPatch(scene, item, timeMs, content, candidate?.patch)
+    // `mergePatch` leaves the segment-local path out of the cascade: the cut path is carried over by hand.
+    const patch = insertion === null
+      ? edited
+      : { ...mergePatch(insertion.patch, edited ?? {}), ...(insertion.patch.path === undefined ? {} : { path: insertion.patch.path }) }
     if (patch === null) {
       captures.push({ itemId, keyframeId, candidate, persisted: false })
       return [command]
@@ -161,6 +193,7 @@ export function createSequenceEditorBridge(
     return [
       { ...command, args: { ...command.args, decorId } },
       { name: 'setDecor', args: { decorId, patch: decorArgs } },
+      ...(insertion?.splitCommands ?? []),
     ]
   }
 
@@ -169,7 +202,10 @@ export function createSequenceEditorBridge(
     if (command.name !== 'createNamedKeyframe') return false
     const { scene } = machine.getSnapshot().context
     const item = scene?.items.find((candidate) => candidate.id === command.args.itemId)
-    return item !== undefined && item.type !== 'bloc'
+    if (item === undefined) return false
+    // The pose to freeze is the one presented at the keyframe's time: wait for the seek.
+    return coordination.getSceneHost() !== null && insertsPoseAt(scene!, item, command.args.timeMs)
+      || item.type !== 'bloc'
       && resolveKeyframeAlignment(item, command.args.timeMs).kind === 'between'
       && coordination.decorPreview.getForKeyframe(command.args.itemId, command.args.timeMs) !== null
   }

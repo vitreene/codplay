@@ -1,0 +1,97 @@
+/* ── Chutier : import, liste des médias à glisser sur la scène ─────────────── */
+.editor-media-bin {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.editor-media-import {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.6rem;
+  text-align: center;
+  border: 1px dashed var(--app-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.editor-media-import:hover,
+.editor-media-import:focus-within {
+  border-color: #4b5563;
+}
+
+.editor-media-import small {
+  color: var(--app-text-muted);
+}
+
+/* The native field stays reachable by keyboard and screen readers; its label is the visible control. */
+.editor-media-import__field {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.editor-media-problem {
+  margin: 0;
+  color: #fca5a5;
+}
+
+.editor-media-problem ul {
+  margin: 0 0 0.4rem;
+  padding-inline-start: 1rem;
+}
+
+.editor-media-group__title {
+  margin: 0 0 0.3rem;
+  font-size: inherit;
+  color: var(--app-text-muted);
+}
+
+.editor-media-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.editor-media-item {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  padding: 0.25rem;
+  border: 1px solid var(--app-border);
+  border-radius: 4px;
+}
+
+.editor-media-item[draggable='true'] {
+  cursor: grab;
+}
+
+.editor-media-item__thumb {
+  width: 2.5rem;
+  height: 2.5rem;
+  object-fit: cover;
+  border-radius: 2px;
+  background: #1f2937;
+}
+
+.editor-media-item__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-media-item__state {
+  grid-column: 2;
+  color: #fbbf24;
+}
+
+.editor-media-item--missing .editor-media-item__thumb {
+  opacity: 0.4;
+}

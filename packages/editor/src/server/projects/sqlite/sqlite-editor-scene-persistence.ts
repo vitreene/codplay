@@ -1,5 +1,3 @@
-import { rawSql } from 'remix/data-table'
-import type { Database, DataManipulationResult } from 'remix/data-table'
 import type { SqliteDatabase } from 'remix/data-table/sqlite'
 import type {
   CapsuleDef,
@@ -9,9 +7,11 @@ import type {
   Item,
   Keyframe,
   KeyframeChannel,
+  MediaFit,
   Zone,
 } from '../../../app/commands/types'
 import { assertJsonCompatible, stringifyJson } from '../../../app/persistence/json-serialization'
+import { nullableText, numberValue, queryRows, stringValue, type SceneDatabase, type SqlRow } from './sqlite-rows'
 import type {
   DeleteEditorSceneResult,
   EditorSceneSummary,
@@ -19,8 +19,6 @@ import type {
   StoredEditorScene,
 } from '../../../app/persistence/editor-scene-persistence-types'
 
-type SceneDatabase = Pick<Database<'sqlite'>, 'exec'>
-type SqlRow = Record<string, unknown>
 
 /** Stores complete EditorScene documents in normalized SQLite tables. */
 export class SqliteEditorScenePersistence {
@@ -255,15 +253,16 @@ function assertSceneRelations(scene: EditorScene): void {
 async function insertContent(database: SceneDatabase, sceneId: string, content: Content): Promise<void> {
   await queryRows(database, `
     INSERT INTO contents (
-      scene_id, content_id, content_type, source, media_id, text,
+      scene_id, content_id, content_type, source, media_id, media_fit, text,
       text_auto_size_json, lang, waveform_json, cues_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     sceneId,
     content.id,
     content.type,
     content.source ?? null,
     content.mediaId ?? null,
+    content.mediaFit ?? null,
     content.text ?? null,
     optionalJson(content.textAutoSize),
     content.lang ?? null,
@@ -457,6 +456,7 @@ function contentFromRow(row: SqlRow): Content {
     type: stringValue(row, 'content_type') as Content['type'],
     ...(nullableText(row, 'source') === null ? {} : { source: nullableText(row, 'source')! }),
     ...(nullableText(row, 'media_id') === null ? {} : { mediaId: nullableText(row, 'media_id')! }),
+    ...(nullableText(row, 'media_fit') === null ? {} : { mediaFit: nullableText(row, 'media_fit') as MediaFit }),
     ...(nullableText(row, 'text') === null ? {} : { text: nullableText(row, 'text')! }),
     ...optionalJsonProperty(row, 'text_auto_size_json', 'textAutoSize'),
     ...(nullableText(row, 'lang') === null ? {} : { lang: nullableText(row, 'lang')! }),
@@ -526,11 +526,6 @@ async function writeActiveSceneId(database: SceneDatabase, sceneId: string | nul
   `, [sceneId])
 }
 
-/** Returns rows from one parameterized Remix SQLite statement. */
-async function queryRows(database: SceneDatabase, text: string, values: unknown[] = []): Promise<SqlRow[]> {
-  const result = await database.exec(rawSql(text, values)) as DataManipulationResult
-  return (result.rows ?? []) as SqlRow[]
-}
 
 /** Parses a JSON column and omits the corresponding model property for SQL NULL. */
 function optionalJsonProperty<Value>(row: SqlRow, column: string, property: string): Record<string, Value> | Record<string, never> {
@@ -558,24 +553,5 @@ function parseJsonColumn<Value>(row: SqlRow, key: string): Value {
   }
 }
 
-/** Reads a required string from one SQLite row. */
-function stringValue(row: SqlRow, key: string): string {
-  const value = row[key]
-  if (typeof value !== 'string') throw new Error(`Valeur texte invalide en base : ${key}`)
-  return value
-}
 
-/** Reads a nullable string and normalizes SQLite NULL. */
-function nullableText(row: SqlRow, key: string): string | null {
-  const value = row[key]
-  if (value === null || value === undefined) return null
-  if (typeof value !== 'string') throw new Error(`Valeur texte invalide en base : ${key}`)
-  return value
-}
 
-/** Reads a SQLite integer or real value as a finite number. */
-function numberValue(row: SqlRow, key: string): number {
-  const value = row[key]
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`Valeur numérique invalide en base : ${key}`)
-  return value
-}

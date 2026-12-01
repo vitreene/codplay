@@ -69,6 +69,8 @@ export interface DecorPatch {
   cell?: { row: number; col: number } | null // zone implicite : une case de la grille de la capsule
   text?: string // contenu textuel (saisie dans dedit)
   textAutoSize?: TextAutoSizePatch // items texte uniquement (spec text-auto-size §5)
+  /** Cadrage d'une image ou d'une vidéo : propre au contenu de l'item, donc identique à tous ses KF. */
+  mediaFit?: 'cover' | 'contain'
   custom?: string // mini-éditeur de code : CSS libre, responsabilité auteur
   /** Optional CodPlay V2 SVG path for the incoming segment; absent means straight and never cascades. */
   path?: string

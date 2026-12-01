@@ -37,6 +37,43 @@ describe('EditorActionsFacade — item creation', () => {
     expect(actions.getHistoryState().canUndo).toBe(false)
   })
 
+  it.each([
+    { type: 'image' as const, source: '/api/media/media-1.png' },
+    { type: 'video' as const, source: '/api/media/media-2.mp4' },
+  ])('creates a $type item that shows its media, in one Undo step', ({ type, source }) => {
+    const { controller, actions } = startEditor()
+    const media = { id: source.slice(11, -4), url: source }
+    actions.createItem({ type, media, geometry: { translate: { x: 5, y: 6 }, width: 40, height: 22.5 }, introTimeMs: 1000 })
+
+    const { scene, selection } = controller.getSnapshot().context
+    const item = scene!.items[0]!
+    expect(item).toMatchObject({ type, parentId: null })
+    expect(scene!.contents[item.contentId!]).toEqual({ id: item.contentId, type, source, mediaId: media.id })
+    expect(scene!.decors[item.initialDecorId]!.offset).toMatchObject({ translate: { x: 5, y: 6 }, width: 40, height: 22.5 })
+    expect(selection.itemIds).toEqual([item.id])
+
+    actions.undo()
+    expect(controller.getSnapshot().context.scene!.items).toEqual([])
+    expect(controller.getSnapshot().context.scene!.contents).toEqual({})
+  })
+
+  it('traces the root zone of a media with the item, in the same Undo step', () => {
+    const controller = createActor(controllerMachine).start()
+    const actions = new EditorActionsFacade(controller)
+    actions.loadScene(createEmptyEditorScene('Fine grid'))
+    const area = { row: 10, col: 20, rowSpan: 30, colSpan: 40 }
+    actions.createItem({ type: 'image', media: { id: 'm', url: '/api/media/m.png' }, geometry: {}, area, introTimeMs: 0 })
+
+    const scene = controller.getSnapshot().context.scene!
+    const item = scene.items[0]!
+    const zone = Object.values(scene.zones)[0]!
+    expect(zone).toMatchObject({ capsuleId: null, surfaces: { landscape: area } })
+    expect(scene.decors[item.initialDecorId]!.zoneId).toBe(zone.id)
+
+    actions.undo()
+    expect(controller.getSnapshot().context.scene).toMatchObject({ items: [], zones: {} })
+  })
+
   it('creates a block without typing it', () => {
     const { controller, actions } = startEditor()
     actions.createItem({ type: 'bloc', geometry: { translate: { x: 0, y: 0 }, width: 10, height: 10 }, introTimeMs: 0 })
@@ -45,7 +82,7 @@ describe('EditorActionsFacade — item creation', () => {
     expect(item.contentId).toBeNull()
   })
 
-  describe('place of a new item — above the selected one, in its capsule', () => {
+  describe('place of a new item — in the selected capsule, or above the selected item', () => {
     const FREE = { translate: { x: 20, y: 18 }, width: 30, height: 18 }
 
     /** Two root blocks `low` and `high`, and a capsule holding `one` and `two`. */
@@ -77,19 +114,55 @@ describe('EditorActionsFacade — item creation', () => {
       expect(sceneOf().decors[created().initialDecorId]!.offset).toMatchObject(FREE)
     })
 
-    it('puts it just above the selected capsule, at the root, and on top without a selection', () => {
+    it('puts it on top, at the root, without a single selected item', () => {
       const { actions, orderOf, createText } = startWithItems()
-      actions.selectItem(['cap'])
-      createText()
-      expect(orderOf(null)).toEqual(['low', 'high', 'cap', 'new'])
-      actions.undo()
-      actions.clearSelection()
       createText()
       expect(orderOf(null)).toEqual(['low', 'high', 'cap', 'new'])
       actions.undo()
       actions.selectItem(['low', 'high'])
       createText()
       expect(orderOf(null)).toEqual(['low', 'high', 'cap', 'new'])
+    })
+
+    it('creates it in the selected capsule, above its children, with the time and place of a dropped one', () => {
+      const { actions, controller, orderOf, createText, created, sceneOf } = startWithItems()
+      const before = sceneOf()
+      actions.selectItem(['cap'])
+      createText()
+      expect(orderOf('cap')).toEqual(['one', 'two', 'new'])
+      expect(orderOf(null)).toEqual(['low', 'high', 'cap'])
+      expect(created().keyframes.map(({ autoBound }) => autoBound)).toEqual(['intro', 'outro'])
+      expect(automaticCell(sceneOf(), created())).toEqual({ row: 1, col: 3 })
+      expect(sceneOf().decors[created().initialDecorId]!.offset).toBeUndefined()
+
+      // One Undo step removes the whole creation.
+      actions.undo()
+      expect(controller.getSnapshot().context.scene).toEqual(before)
+    })
+
+    it('fills an empty selected capsule: the first item enters it, the next one goes above the first', () => {
+      const { actions, orderOf, createText, created } = startWithItems()
+      actions.runTransaction(['one', 'two'].map((itemId) => ({ name: 'deleteItem' as const, args: { itemId } })))
+      actions.selectItem(['cap'])
+      createText()
+      const first = created().id
+      createText()
+      expect(created()).toMatchObject({ parentId: 'cap' })
+      expect(created().id).not.toBe(first)
+      expect(orderOf('cap')).toEqual(['new', 'new'])
+      expect(orderOf(null)).toEqual(['low', 'high', 'cap'])
+    })
+
+    it('creates it in a selected capsule that is itself in a capsule', () => {
+      const { actions, orderOf, createText } = startWithItems()
+      actions.runTransaction([
+        { name: 'createCapsule', args: { itemId: 'inner', geometry: FREE, capsuleDef: { kind: 'card', distribution: { mode: 'sequential' } }, introTimeMs: 0 } },
+        { name: 'attachItem', args: { itemId: 'inner', parentId: 'cap' } },
+      ])
+      actions.selectItem(['inner'])
+      createText()
+      expect(orderOf('inner')).toEqual(['new'])
+      expect(orderOf('cap')).toEqual(['one', 'two', 'new']) // `inner`, named `new` by `orderOf`
     })
 
     it('creates it in the capsule of the selected item, with the time and place of a dropped one', () => {
@@ -115,6 +188,12 @@ describe('EditorActionsFacade — item creation', () => {
     it('places a traced item by the same rule', () => {
       const { actions, orderOf } = startWithItems()
       actions.selectItem(['two'])
+      actions.beginItemCreation('bloc', 'transform')
+      actions.commitItemCreation('traced', [{ name: 'createItem', args: { itemId: 'traced', geometry: FREE, introTimeMs: 0 } }])
+      expect(orderOf('cap')).toEqual(['one', 'two', 'new'])
+
+      actions.undo()
+      actions.selectItem(['cap'])
       actions.beginItemCreation('bloc', 'transform')
       actions.commitItemCreation('traced', [{ name: 'createItem', args: { itemId: 'traced', geometry: FREE, introTimeMs: 0 } }])
       expect(orderOf('cap')).toEqual(['one', 'two', 'new'])

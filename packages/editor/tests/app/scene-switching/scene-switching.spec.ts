@@ -14,6 +14,7 @@ import { EditorPlayerCommandFacade } from '../../../src/app/commands/editor-play
 import { EditorActionsFacade } from '../../../src/app/facades/editor-actions-facade'
 import { EditorMenuRegion } from '../../../src/app/layout/editor-menu-region'
 import { EditorScenePersistence } from '../../../src/app/persistence/editor-scene-persistence'
+import { MediaCatalogue } from '../../../src/app/media/media-catalogue'
 import type { EditorScene } from '../../../src/app/commands/types'
 import { createEditorSceneApiRouter } from '../../../src/server/projects/editor-scene-api-router'
 import { SqliteEditorScenePersistence } from '../../../src/server/projects/sqlite/sqlite-editor-scene-persistence'
@@ -91,6 +92,7 @@ describe('scene catalogue switching', () => {
       controller: actor,
       actions,
       persistence,
+      media: new MediaCatalogue({ fetch: async () => Response.json({ media: [] }), readSize: async () => null, ensureSceneSaved: async () => undefined }),
       scene: actor.getSnapshot().context.scene,
       history: actions.getHistoryState(),
     })

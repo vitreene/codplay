@@ -24,6 +24,7 @@ export const DEFAULT_PALETTE: PaletteConfig = {
         { path: 'style.border-width', kind: 'number', label: 'Épaisseur' },
         { path: 'style.border-radius', kind: 'number', label: 'Rayon' },
         { path: 'style.padding', kind: 'number', label: 'Padding' },
+        { path: 'style.opacity', kind: 'slider', label: 'Opacité', min: 0, max: 100, step: 5, fallback: 100, unit: '%' },
       ],
     },
     {
@@ -54,15 +55,26 @@ export const DEFAULT_PALETTE: PaletteConfig = {
       label: 'Contenu',
       fields: [{ path: 'text', kind: 'text', label: 'Texte' }],
     },
+    {
+      id: 'media',
+      label: 'Média',
+      fields: [{
+        path: 'mediaFit',
+        kind: 'select',
+        label: 'Cadrage',
+        options: ['cover', 'contain'],
+        optionLabels: { cover: 'Couvrir', contain: 'Contenir' },
+      }],
+    },
     { id: 'custom', label: 'Custom', kind: 'custom-code' },
     { id: 'presets', label: 'Presets', kind: 'preset-list' },
   ],
   panelsByItemType: {
     bloc: ['shape', 'custom', 'presets'],
     text: ['shape', 'typo', 'content', 'custom', 'presets'],
-    image: ['shape', 'custom', 'presets'],
+    image: ['shape', 'media', 'custom', 'presets'],
     media: ['shape', 'custom', 'presets'],
-    video: ['shape', 'custom', 'presets'],
+    video: ['shape', 'media', 'custom', 'presets'],
     capsule: ['shape', 'custom', 'presets'],
   },
 }

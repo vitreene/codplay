@@ -282,3 +282,12 @@
   padding: 6px;
   resize: vertical;
 }
+
+/* Valeur lue à côté d'un curseur (ex. l'opacité en %). */
+.dedit-field__control output {
+  min-width: 3.5em;
+  margin-inline-start: 6px;
+  color: var(--dedit-text-muted);
+  font-size: var(--dedit-font-size);
+  text-align: end;
+}

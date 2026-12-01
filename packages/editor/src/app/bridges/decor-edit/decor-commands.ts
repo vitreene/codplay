@@ -19,7 +19,8 @@ export function patchToDecorArgs(patch: DecorPatch): Partial<Omit<Decor, 'id'>> 
   if (patch.path !== undefined) { args.path = patch.path; touched = true }
   if (patch.zoneId !== undefined) { args.zoneId = patch.zoneId; touched = true }
   if (patch.cell !== undefined) { args.cell = patch.cell; touched = true }
-  const knownProperties = new Set(['style', 'classes', 'offset', 'custom', 'path', 'orientToPath', 'zoneId', 'cell'])
+  // `mediaFit` belongs to the content (`patchToContentArgs`), never to a decor.
+  const knownProperties = new Set(['style', 'classes', 'offset', 'custom', 'path', 'orientToPath', 'zoneId', 'cell', 'mediaFit'])
   const argsRecord = args as Record<string, unknown>
   for (const [property, value] of Object.entries(patch)) {
     if (knownProperties.has(property)) continue
@@ -29,15 +30,16 @@ export function patchToDecorArgs(patch: DecorPatch): Partial<Omit<Decor, 'id'>> 
   return touched ? args : null
 }
 
-/** Écart routé vers `assignContent` (`text`/`textAutoSize`) — fusionné sur le `Content` existant, jamais un remplacement partiel (`assignContent` remplace tout l'objet) ni une clé absente écrite à `undefined` (la persistance JSON la refuse). */
+/** Écart routé vers `assignContent` (`text`/`textAutoSize`/`mediaFit`) — fusionné sur le `Content` existant, jamais un remplacement partiel (`assignContent` remplace tout l'objet) ni une clé absente écrite à `undefined` (la persistance JSON la refuse). */
 export function patchToContentArgs(patch: DecorPatch, existing: Content | undefined, itemType: Target['itemType']): Omit<Content, 'id'> | null {
-  if (patch.text === undefined && patch.textAutoSize === undefined) return null
+  if (patch.text === undefined && patch.textAutoSize === undefined && patch.mediaFit === undefined) return null
   const { id, ...existingFields } = existing ?? {}
   return {
     ...existingFields,
     type: itemType === 'capsule' ? 'text' : itemType,
     ...(patch.text === undefined ? {} : { text: patch.text }),
     ...(patch.textAutoSize === undefined ? {} : { textAutoSize: patch.textAutoSize }),
+    ...(patch.mediaFit === undefined ? {} : { mediaFit: patch.mediaFit }),
   }
 }
 

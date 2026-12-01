@@ -5,6 +5,7 @@ import { createActor } from 'xstate'
 import { CodPlay, type CodPlayFrameScheduler, type CodPlayInstance } from 'codplay'
 import { buildSceneDocV2, EDITOR_V2_STORY_ID } from '../../src/builder-v2'
 import { controllerMachine } from '../../src/app/controller/controller-machine'
+import { EditorActionsFacade } from '../../src/app/facades/editor-actions-facade'
 import type { Decor, EditorScene } from '../../src/app/commands/types'
 import { EDITOR_ENGINE_OPTIONS } from '../../src/item-presentation/engine-options'
 
@@ -164,6 +165,41 @@ describe('child of a grid capsule born at 0 s with it', () => {
     await instance.telco.seek(result.preRollMs)
     const initial = presentedBlock(instance, root)
     expect(initial.inDocument).toBe(true)
+
+    await playFor(owner, instance, 1000)
+    await instance.telco.seek(result.preRollMs)
+    expect(presentedBlock(instance, root)).toEqual(initial)
+  })
+
+  it('creates the first item of an empty selected capsule, then plays it and returns to 0', async () => {
+    const controller = createActor(controllerMachine).start()
+    const actions = new EditorActionsFacade(controller)
+    const source = sceneWithDroppedBlock({})
+    actions.loadScene({ ...source, items: source.items.filter(({ id }) => id !== 'block') })
+    actions.selectItem(['cap'])
+    actions.beginItemCreation('bloc', 'transform')
+    actions.commitItemCreation('block', [{
+      name: 'createItem',
+      args: { itemId: 'block', geometry: { translate: { x: 10, y: 10 }, width: 20, height: 15 }, introTimeMs: 1000 },
+    }])
+    const scene = controller.getSnapshot().context.scene!
+    actions.destroy()
+    controller.stop()
+    expect(scene.items.find(({ id }) => id === 'block')).toMatchObject({ parentId: 'cap' })
+    const result = buildSceneDocV2(scene)
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
+
+    owner = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS, frameScheduler: MANUAL_SCHEDULER, pauseOnDocumentHidden: false })
+    const compiled = owner.build({ scene: result.sceneDoc })
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics))
+    const root = document.createElement('div')
+    document.body.append(root)
+    const instance = owner.instances.create({ instanceId: scene.id, ...compiled, root })
+    await instance.telco.seek(result.preRollMs)
+    const initial = presentedBlock(instance, root)
+    expect(initial.inDocument).toBe(true)
+    expect(root.querySelector(`[data-item-id="${EDITOR_V2_STORY_ID}:cap"]`)!
+      .contains(root.querySelector(`[data-item-id="${EDITOR_V2_STORY_ID}:block"]`))).toBe(true)
 
     await playFor(owner, instance, 1000)
     await instance.telco.seek(result.preRollMs)

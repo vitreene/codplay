@@ -293,3 +293,52 @@ body,
   margin-bottom: 0;
   color: var(--app-text-muted);
 }
+
+/* La scène accepte le média glissé : seul le contour change, jamais la boîte du player. */
+.app-region-content--scene-player.editor-scene--media-drop {
+  outline: 2px solid #3b82f6;
+  outline-offset: -2px;
+}
+
+/* ── Onglets du menu : scène, outils, chutier ─────────────────────────────── */
+.editor-menu-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.editor-menu-tab {
+  flex: 1;
+  padding: 6px 4px;
+  color: var(--app-text-muted);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.editor-menu-tab:hover {
+  color: var(--app-text);
+}
+
+.editor-menu-tab:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: -2px;
+}
+
+.editor-menu-tab--active {
+  color: var(--app-text);
+  border-bottom-color: #3b82f6;
+}
+
+.editor-menu-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+/* `display: flex` above would otherwise win over the `hidden` attribute. */
+.editor-menu-panel[hidden] {
+  display: none;
+}

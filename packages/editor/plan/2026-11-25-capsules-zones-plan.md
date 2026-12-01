@@ -9,6 +9,11 @@ recette complète capsule + zones. Contrats vérifiés : [intégration V2](../sp
 [blocs](../specs/block-creation-spec.md), [distribution des capsules](../../authoring/capsule-automation/specs/capsule-distribution-spec.md),
 [Capsule Automation](../../authoring/capsule-automation/specs/capsule-automation-spec.md).
 
+**Retour de l’utilisateur (1er déc.) :** « en l’état, tout se passe bien ». Des tests
+répétés, dans des situations différentes, restent nécessaires au fil des travaux. Ce
+retour est général : il ne remplace pas la vérification des points « Safari à faire »,
+ni la recette de l’action 1.
+
 ## Actions (dans l’ordre)
 
 1. **Recette complète capsule + zones.** À concevoir avec l’utilisateur : la liste des
@@ -188,16 +193,19 @@ recette complète capsule + zones. Contrats vérifiés : [intégration V2](../sp
      courant ; zones, item placé par rang, taille propre autre que 100 % et item en
      rotation sur la tangente non vérifiés dans Safari. Un item déjà sorti n’est pas
      corrigé : le redéposer puis le ressortir.
-   - **Création au-dessus de la sélection — fait, Safari et revue à faire**
-     (utilisateur, 1er déc.). Avec un seul item sélectionné, un bloc, un texte ou une
-     capsule est créé juste au-dessus de lui, dans le même parent (`creationPlace`,
-     appelé par `EditorActionsFacade` pour le tracé et la création directe) ;
-     `attachItem`, dans la même transaction, lui donne dans une capsule le temps et la
-     place d’un item déposé. Une capsule sélectionnée à la racine : création à la
-     racine. Sans sélection unique : au-dessus de tout, à la racine. Sur la grille
-     racine fine, aucune zone racine n’est créée ni demandée pour un item créé dans
-     une capsule. Preuves : `app/editor-actions-creation.spec.ts`,
-     `block-creation-v2.spec.ts`. Remarques de retour B-8/B-9 :
+   - **Place d’un nouvel item selon la sélection — fait, Safari et revue à faire**
+     (utilisateur, 1er déc.). Règle unique (`creationPlace`) pour un bloc, un texte ou
+     une capsule, tracé ou créé directement par `EditorActionsFacade` :
+     une capsule seule sélectionnée, vide ou non, reçoit l’item au-dessus de ses
+     enfants (remplace « au-dessus de la capsule ») ; un autre item seul sélectionné :
+     juste au-dessus de lui, dans le même parent ; sinon, au-dessus de tout, à la
+     racine. Le nouvel item est sélectionné : le suivant se place au-dessus de lui ou,
+     si c’est une capsule, dedans. `attachItem`, dans la même transaction, lui donne
+     dans une capsule le temps et la place d’un item déposé. Sur la grille racine
+     fine, aucune zone racine n’est créée ni demandée pour un item créé dans une
+     capsule. Preuves : `app/editor-actions-creation.spec.ts`,
+     `block-creation-v2.spec.ts`, et, jusqu’à Play depuis une capsule vide,
+     `capsule-editor/child-born-with-capsule.spec.ts`. Remarques de retour B-8/B-9 :
      [note des bornes](./notes/2026-11-25-bornes-intro-outro-note.md#7-retour-dimplémentation-de-b-8-et-b-9-30-nov), §7.
 3. **Bornes parentes de la timeline.** `findParentClipBounds` et
    `getParentClipMarkers` (`sequence-editor/utils.ts`) lisent les KF de la capsule
@@ -331,9 +339,8 @@ rechargement. « — » : parcours pas encore exécuté.
 | R8  | Déplacer les bornes de la capsule ; glisser ou double-cliquer une borne d’enfant                      | Les enfants suivent la fenêtre de la capsule (B-11, B-7) ; la borne saisie est verrouillée                          | La timeline borne encore les enfants sur les KF de la capsule, pas sur sa fenêtre (action 3)                          |
 | R9  | Sortir un item de la capsule vers la racine                                                           | Bornes liées figées puis verrouillées ; l’item ne bouge pas dans le temps                                           | Le déplacement ne change que le parent et l’ordre (action 2)                                                          |
 
-À décider : un geste pour créer un item directement dans une capsule entre-t-il
-dans la recette ? Aujourd’hui, le tracé et la création de texte placent l’item à
-la racine ; seul un dépôt dans la timeline le fait entrer dans une capsule.
+À ajouter à la recette : sélectionner une capsule vide, y créer un item, puis un
+second (action 2, place d’un nouvel item selon la sélection).
 
 ## Corrections tirées de la recette
 

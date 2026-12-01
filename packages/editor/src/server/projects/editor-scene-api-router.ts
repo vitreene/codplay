@@ -1,9 +1,10 @@
 import { createRouter } from 'remix/router'
 import { isEditorScene } from '../../app/persistence/editor-scene-guard'
+import type { MediaApiController } from '../media/media-api-controller'
 import type { SqliteEditorScenePersistence } from './sqlite/sqlite-editor-scene-persistence'
 
-/** Creates the local scene catalogue and document routes. */
-export function createEditorSceneApiRouter(persistence: SqliteEditorScenePersistence) {
+/** Creates the local scene catalogue and document routes, and the media routes when a media controller is given. */
+export function createEditorSceneApiRouter(persistence: SqliteEditorScenePersistence, media?: MediaApiController) {
   const router = createRouter({
     defaultHandler() {
       return Response.json({ error: 'Route introuvable.' }, { status: 404 })
@@ -64,6 +65,13 @@ export function createEditorSceneApiRouter(persistence: SqliteEditorScenePersist
     const stored = await persistence.setActiveSceneId(body.sceneId)
     return stored ? new Response(null, { status: 204 }) : errorResponse('Scène introuvable.', 404)
   })
+
+  if (media !== undefined) {
+    router.get('/api/media', () => media.list())
+    router.post('/api/scenes/:sceneId/media', ({ params, request }) => media.importMedia(request, params.sceneId!))
+    // A variable stops at the dot of the file name: a wildcard keeps it whole.
+    router.get('/api/media/*fileName', ({ params, request }) => media.read(request, params.fileName!))
+  }
 
   return router
 }

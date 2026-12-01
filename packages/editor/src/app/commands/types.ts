@@ -129,12 +129,17 @@ export interface Cue {
   text: string
 }
 
+/** How an image or a video fills the frame of its item: `cover` crops it, `contain` shows it whole. */
+export type MediaFit = 'cover' | 'contain'
+
 export interface Content {
   id: string
   type: ItemType
   source?: string
   /** Stable local media resource id; presentation URLs are resolved by the local server. */
   mediaId?: string
+  /** Framing of an image or a video, the same during the whole item (it cannot be interpolated). Absent: `DEFAULT_MEDIA_FIT`. */
+  mediaFit?: MediaFit
   text?: string
   textAutoSize?: { enabled: boolean }
   lang?: string

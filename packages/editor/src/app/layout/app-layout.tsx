@@ -7,6 +7,7 @@ import { EditorPlayerCommandFacade } from '../commands/editor-player-command-fac
 import { EditorCoordinationBridge } from '../bridges/editor-coordination-bridge'
 import { createSceneSelectionHandler } from '../bridges/scene-selection'
 import type { EditorScenePersistence } from '../persistence/editor-scene-persistence'
+import type { MediaCatalogue } from '../media/media-catalogue'
 import { EditorMenuRegion } from './editor-menu-region'
 import { SequenceEditorRegion } from './sequence-editor-region'
 import { ScenePlayerRegion } from './scene-player-region'
@@ -16,6 +17,7 @@ type AppLayoutProps = Readonly<{
   controller: Actor<typeof controllerMachine>
   actions: EditorActionsFacade
   persistence: EditorScenePersistence
+  media: MediaCatalogue
 }>
 
 const TIMELINE_HEIGHT_PREFERENCE_KEY = 'editor.timeline-height'
@@ -24,7 +26,7 @@ const MIN_TIMELINE_HEIGHT = 160
 
 /** Composes the Remix page, central actor listeners, player facade, and existing DOM bridges. */
 export function AppLayout(handle: Handle<AppLayoutProps>) {
-  const { controller, actions, persistence } = handle.props
+  const { controller, actions, persistence, media } = handle.props
   const playerFacade = new EditorPlayerCommandFacade()
   const coordination = new EditorCoordinationBridge(controller, playerFacade)
   let snapshot = controller.getSnapshot()
@@ -203,6 +205,7 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
         controller={controller}
         actions={actions}
         persistence={persistence}
+        media={media}
         scene={snapshot.context.scene}
         history={history}
         getAuthorTimeMs={() => coordination.getAuthorTimeMs()}
@@ -212,7 +215,7 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
       id="editor-scene-region"
       className="app-region app-region--scene"
     >
-      <ScenePlayerRegion controller={controller} coordination={coordination} />
+      <ScenePlayerRegion controller={controller} coordination={coordination} actions={actions} media={media} />
     </section>
     <section id="editor-decor-region" className="app-region app-region--panel">
       <DecorEditorRegion controller={controller} coordination={coordination} actions={actions} />

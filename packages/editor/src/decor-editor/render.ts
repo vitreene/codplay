@@ -352,8 +352,15 @@ function renderSliderField(
     input.max = String(max)
     input.step = String(step)
     control.appendChild(input)
+    // The value read beside the slider, when the field gives a unit for it.
+    const readout = field.unit === undefined ? null : document.createElement('output')
+    if (readout !== null) control.appendChild(readout)
+    const showValue = (): void => {
+      if (readout !== null) readout.textContent = `${input.value} ${field.unit}`
+    }
     input.addEventListener('input', () => {
       controller.applyPathPatch(path, formatNumberForCssProperty(cssProperty, Number(input.value)))
+      showValue()
     })
     // Symétrique du picker couleur — 'change' est le seul signal natif de fin de geste sur un curseur.
     input.addEventListener('change', () => controller.notifyInteractionEnd())
@@ -361,7 +368,9 @@ function renderSliderField(
       if (document.activeElement === input) return
       const state = controller.resolveField<string | undefined>(path)
       const parsed = state.kind === 'uniform' && state.value !== undefined ? parseNumberFromCssValue(cssProperty, state.value) : undefined
-      if (parsed !== undefined) input.value = String(parsed)
+      const shown = parsed ?? (state.kind === 'uniform' ? field.fallback : undefined)
+      if (shown !== undefined) input.value = String(shown)
+      if (shown !== undefined) showValue()
       control.parentElement?.classList.toggle('dedit-field--mixed', state.kind === 'mixed')
     }
   })
@@ -445,7 +454,7 @@ function renderSelectField(
   field: PanelField,
   multi: boolean,
 ): FieldUpdater {
-  const { path, options = [] } = field
+  const { path, options = [], optionLabels = {} } = field
   return fieldRow(container, field.label, path, multi, controller, control => {
     const select = document.createElement('select')
     const blank = document.createElement('option')
@@ -454,7 +463,7 @@ function renderSelectField(
     for (const opt of options) {
       const optionEl = document.createElement('option')
       optionEl.value = opt
-      optionEl.textContent = opt
+      optionEl.textContent = optionLabels[opt] ?? opt
       select.appendChild(optionEl)
     }
     control.appendChild(select)

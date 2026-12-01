@@ -100,7 +100,7 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
     expect(coordination.decorPreview.getForKeyframe('item-1', created!.timeMs)).toBeNull()
   })
 
-  it('ne capture pas le snapshot interpolé lorsqu’aucune preview utilisateur n’existe', () => {
+  it('sans cadre de scène à mesurer, ne fige ni le style ni la pose interpolés : le KF garde le décor adjacent', () => {
     actor = createActor(controllerMachine)
     actor.start()
     actor.send({ type: 'SCENE_LOADED', scene: scene() })
@@ -150,7 +150,7 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
     expect(actor.getSnapshot().context.selection).toEqual({ itemIds: [] })
   })
 
-  it('n’attend pas un snapshot quand aucune propriété utilisateur ne doit être capturée', () => {
+  it('sans cadre de scène pour figer une pose, n’attend pas de snapshot : le KF est créé tout de suite', () => {
     actor = createActor(controllerMachine)
     actor.start()
     actor.send({ type: 'SCENE_LOADED', scene: scene() })

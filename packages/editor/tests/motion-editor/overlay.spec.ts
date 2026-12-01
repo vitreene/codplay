@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { OVERLAY_LAYERS } from '../../src/app/config/overlay-layers'
 import { createMotionOverlay as mountMotionOverlay, type MotionOverlayCallbacks, type MotionOverlayGhost, type MotionOverlaySegment } from '../../src/motion-editor/overlay'
 import { createDisplayArcPath, createMotionArcPath, frameVisualCenter, motionPathPointAtProgress, resolveMotionGeometryPose, type MotionGeometryPose } from '../../src/motion-editor/geometry'
 import { createMotionGeometryStore, type MotionGeometryProjection } from '../../src/motion-editor/geometry-store'
@@ -158,7 +159,7 @@ describe('motion overlay', () => {
     expect(control.parentElement).toBe(host)
     expect(control.dataset.editorOverlay).toBe('motion-control')
     expect(control.style.pointerEvents).toBe('auto')
-    expect(control.style.zIndex).toBe('1101')
+    expect(Number(control.style.zIndex)).toBeGreaterThan(Number(OVERLAY_LAYERS.selectionFrame))
     overlay.destroy()
     expect(host.querySelector('[data-motion-path-control]')).toBeNull()
   })
