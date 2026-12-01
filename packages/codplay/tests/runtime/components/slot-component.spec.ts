@@ -42,7 +42,7 @@ describe('V2 slot component', () => {
         type: 'slot',
         initial: {
           tag: 'div',
-          move: '@root',
+          move: { kind: 'position', target: '@root' },
           content: { source: 'child-scene', roots: ['root-a'] },
         },
       })

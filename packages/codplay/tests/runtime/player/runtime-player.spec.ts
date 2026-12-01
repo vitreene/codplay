@@ -814,10 +814,10 @@ describe('RuntimePlayer', () => {
               id: 'item',
               type: 'tag',
               initial: {},
-               actions: { invalid: { move: { target: 42 } } },
+               actions: { toA: { move: { kind: 'position', target: '@root' } }, toB: { move: { kind: 'position', target: '@off' } } },
             }],
             listen: [],
-            eventimes: [{ name: 'invalid', startAt: 100 }],
+            eventimes: [{ name: 'toA', startAt: 100 }, { name: 'toB', startAt: 100 }],
           },
         },
       },
@@ -828,7 +828,7 @@ describe('RuntimePlayer', () => {
     const result = player.seek(100)
 
     expect(result.ok).toBe(true)
-    expect(result.diagnostics.warnings.map((entry) => entry.code)).toContain('AUTHOR_MOVE_LAST_INVALID_SAME_TICK')
+    expect(result.diagnostics.warnings.map((entry) => entry.code)).toContain('AUTHOR_MOVE_CONFLICT_SAME_TICK')
   })
 
   it('returns a failed seek result instead of hiding lifecycle errors', () => {
@@ -887,9 +887,9 @@ describe('RuntimePlayer', () => {
         stories: {
           main: {
             id: 'main',
-             persos: [{ id: 'item', type: 'tag', initial: {}, actions: { invalid: { move: { target: 42 } } } }],
+             persos: [{ id: 'item', type: 'tag', initial: {}, actions: { toA: { move: { kind: 'position', target: '@root' } }, toB: { move: { kind: 'position', target: '@off' } } } }],
             listen: [],
-            eventimes: [{ name: 'invalid', startAt: 100 }],
+            eventimes: [{ name: 'toA', startAt: 100 }, { name: 'toB', startAt: 100 }],
           },
         },
       },
@@ -904,7 +904,7 @@ describe('RuntimePlayer', () => {
       { instanceId: 'second', timeMs: 100 },
     ])
 
-    expect(result.diagnostics.second?.warnings.map((entry) => entry.code)).toContain('AUTHOR_MOVE_LAST_INVALID_SAME_TICK')
+    expect(result.diagnostics.second?.warnings.map((entry) => entry.code)).toContain('AUTHOR_MOVE_CONFLICT_SAME_TICK')
   })
 
   it('initializes, updates, and destroys player-scoped module services', () => {
@@ -930,8 +930,8 @@ describe('RuntimePlayer', () => {
         stories: {
           main: {
             id: 'main',
-            persos: [{ id: 'item', type: 'tag', initial: { move: '@root' }, actions: {
-               transfer: { move: { target: 'outlet' } },
+            persos: [{ id: 'item', type: 'tag', initial: { move: { kind: 'position', target: '@root' } }, actions: {
+               transfer: { move: { kind: 'position', target: 'outlet' } },
             } }],
             listen: [],
             eventimes: [{ name: 'transfer', startAt: 100 }],
@@ -990,8 +990,8 @@ describe('RuntimePlayer', () => {
             persos: [{
               id: 'item',
               type: 'tag',
-              initial: { move: '@root' },
-               actions: { attach: { move: { target: 'layout-content' } } },
+              initial: { move: { kind: 'position', target: '@root' } },
+               actions: { attach: { move: { kind: 'position', target: 'layout-content' } } },
             }],
             listen: [],
             eventimes: [{ name: 'attach', startAt: 100 }],
@@ -1090,11 +1090,11 @@ describe('RuntimePlayer', () => {
           main: {
             id: 'main',
             persos: [
-              { id: 'list', type: 'list', initial: { move: '@root' }, actions: {} },
-              { id: 'first', type: 'tag', initial: { move: { target: 'list' } }, actions: {
-                moveLast: { move: { target: 'list', mode: 'last' } },
+              { id: 'list', type: 'list', initial: { move: { kind: 'position', target: '@root' } }, actions: {} },
+              { id: 'first', type: 'tag', initial: { move: { kind: 'position', target: 'list' } }, actions: {
+                moveLast: { move: { kind: 'position', target: 'list', mode: 'last' } },
               } },
-              { id: 'second', type: 'tag', initial: { move: { target: 'list' } }, actions: {} },
+              { id: 'second', type: 'tag', initial: { move: { kind: 'position', target: 'list' } }, actions: {} },
             ],
             listen: [],
             eventimes: [{ name: 'moveLast', startAt: 100 }],
@@ -1139,11 +1139,11 @@ describe('RuntimePlayer', () => {
           main: {
             id: 'main',
             persos: [
-              { id: 'list', type: 'list', initial: { move: '@root' }, actions: {} },
-              { id: 'first', type: 'tag', initial: { move: { target: 'list' } }, actions: {
-                moveLast: { move: { target: 'list', mode: 'last' } },
+              { id: 'list', type: 'list', initial: { move: { kind: 'position', target: '@root' } }, actions: {} },
+              { id: 'first', type: 'tag', initial: { move: { kind: 'position', target: 'list' } }, actions: {
+                moveLast: { move: { kind: 'position', target: 'list', mode: 'last' } },
               } },
-              { id: 'second', type: 'tag', initial: { move: { target: 'list' } }, actions: {} },
+              { id: 'second', type: 'tag', initial: { move: { kind: 'position', target: 'list' } }, actions: {} },
             ],
             listen: [],
             eventimes: [{ name: 'moveLast', startAt: 100 }],
@@ -1178,7 +1178,7 @@ describe('RuntimePlayer', () => {
                 id: 'list',
                 type: 'list',
                 initial: {
-                  move: '@root',
+                  move: { kind: 'position', target: '@root' },
                   config: { reorderOnMove: false, reorderOnAdd: false, reorderOnRemove: false },
                 },
                 actions: {},
@@ -1186,25 +1186,25 @@ describe('RuntimePlayer', () => {
               {
                 id: 'first',
                 type: 'tag',
-                initial: { move: { target: 'list' } },
+                initial: { move: { kind: 'position', target: 'list' } },
                 actions: {
-                  moveAuto: { move: { target: 'list' } },
+                  moveAuto: { move: { kind: 'position', target: 'list' } },
                 },
               },
               {
                 id: 'second',
                 type: 'tag',
-                initial: { move: { target: 'list' } },
+                initial: { move: { kind: 'position', target: 'list' } },
                 actions: {
-                  moveSecondFirst: { move: { target: 'list', mode: 'first' } },
+                  moveSecondFirst: { move: { kind: 'position', target: 'list', mode: 'first' } },
                 },
               },
               {
                 id: 'third',
                 type: 'tag',
-                initial: { move: { target: 'list' } },
+                initial: { move: { kind: 'position', target: 'list' } },
                 actions: {
-                  moveFirst: { move: { target: 'list', mode: 'first' } },
+                  moveFirst: { move: { kind: 'position', target: 'list', mode: 'first' } },
                 },
               },
             ],

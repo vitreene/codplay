@@ -1,22 +1,20 @@
 import { isFiniteNumber, isPlainRecord } from '../../../shared'
-import type { CompiledRecord } from '../../../scene/compiled'
+import { parseMoveTransition } from '../../../scene/compiled'
 import type { RuntimeCaptureSample, RuntimeCaptureState } from '../../capture'
 import { worldDeltaToLocalDelta } from '../../motion/html-pose'
 import type { HtmlMatrix } from '../../motion/html-types'
 import type { HtmlTransientRect } from '../transient-flip'
 import type { DropTarget, LocalBox } from './types'
 
-/** Reads the authored live transition duration used by the list preview. */
+/**
+ * Reads the authored live transition duration used by the list preview. The capture state carries
+ * a move fragment (its transition) not yet past an entry boundary: it is analyzed here by the shared
+ * signature table.
+ */
 export function readTransitionDuration(captureState: RuntimeCaptureState): number {
-  const move = isPlainRecord(captureState.move) ? captureState.move as CompiledRecord : undefined
-  const transition = move !== undefined && isPlainRecord(move.transition)
-    ? move.transition as CompiledRecord
-    : undefined
-  return typeof transition?.duration === 'number'
-    && Number.isFinite(transition.duration)
-    && transition.duration > 0
-    ? transition.duration
-    : 220
+  const move = captureState.move
+  const transition = isPlainRecord(move) ? parseMoveTransition((move as Readonly<Record<string, unknown>>).transition) : undefined
+  return transition?.duration ?? 220
 }
 
 /** Reads the final pointer sample when the native end event carries coordinates. */

@@ -138,6 +138,7 @@ export class RuntimePlayer {
       componentRuntime,
       functions,
       getSolvedScene: () => this.state.solvedScene,
+      diagnosticOutput,
     })
     this.captureController = new RuntimePlayerCaptureController({
       functions,
@@ -262,6 +263,7 @@ export class RuntimePlayer {
       materializer,
       presentation: this.presentation,
       isReadyForPresentation: () => this.isReadyForPresentation(),
+      canPresentForGeometryCapture: () => this.canPresentForGeometryCapture(),
     })
   }
 
@@ -458,6 +460,16 @@ export class RuntimePlayer {
   /** Returns whether presentation commands are valid for the current lifecycle. */
   private isReadyForPresentation(): boolean {
     return this.state.lifecycle !== PLAYER_LIFECYCLE_IDLE
+      && this.state.lifecycle !== PLAYER_LIFECYCLE_DESTROYED
+  }
+
+  /**
+   * Returns whether a scene may be presented for geometry capture: once `init()` has stored the
+   * solved scene, so a move occurrence active at the initial boundary is prepared during that
+   * first presentation, as a Seek to 0 would; never after destruction.
+   */
+  private canPresentForGeometryCapture(): boolean {
+    return this.state.solvedScene !== undefined
       && this.state.lifecycle !== PLAYER_LIFECYCLE_DESTROYED
   }
 

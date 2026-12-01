@@ -11,6 +11,7 @@ import {
 import { cloneRecord, cloneValue, isPlainRecord } from '../../../shared'
 import {
   isCompiledLengthValue,
+  readCompiledMove,
   type CompiledFunctionCollection,
   type CompiledRecord,
   type CompiledValue,
@@ -19,6 +20,8 @@ import { selectEffectiveMove } from '../../move/move-policy'
 import { isActionSequence, isTweenAction } from './action-sequence'
 import { resolveActionDefinition } from './action-resolution'
 import { resolveStyleTweenTiming } from './style-timing'
+import { isPathAxisTween, resolvePathAxisValue, resolvePathOrientation } from './style-path'
+import { resolveGeometricMove } from './geometric-move'
 import type { MaterializedPerso, MaterializedScene, ResolvedPerso, ResolvedScene } from './types'
 
 /** Resolves discrete patches and continuous ACE values for one materialized scene. */
@@ -109,6 +112,7 @@ function applyActionPayload(
   // action-resolution circuit. Style and className retain their dedicated patch semantics.
   for (const [property, value] of Object.entries(action)) {
     if (property === 'className' || property === 'style') continue
+    if (property === 'move' && readCompiledMove(value)?.kind === 'geometry') continue
     if (property === 'attr' || property === 'move') {
       state[property] = cloneValue(value)
       continue
@@ -123,13 +127,22 @@ function applyActionPayload(
     state.className = applyClassNamePatch(state.className, action.className)
   }
   if (isPlainRecord(action.style)) {
-    const currentStyle: Record<string, CompiledValue> = isPlainRecord(state.style)
-      ? { ...(state.style as CompiledRecord) }
-      : {}
-    for (const [property, value] of Object.entries(action.style)) {
-      currentStyle[property] = resolveStyleValue(property, currentStyle[property], value, elapsedMs)
+    const previousStyle = isPlainRecord(state.style) ? state.style as CompiledRecord : {}
+    const actionStyle = action.style as CompiledRecord
+    const currentStyle: Record<string, CompiledValue> = { ...previousStyle }
+    for (const [property, value] of Object.entries(actionStyle)) {
+      currentStyle[property] = isPathAxisTween(property, value)
+        ? resolvePathAxisValue(property as 'x' | 'y', previousStyle, actionStyle, elapsedMs)
+        : resolveStyleValue(property, currentStyle[property], value, elapsedMs)
     }
+    const orientation = resolvePathOrientation(previousStyle, actionStyle, elapsedMs)
+    if (orientation !== undefined) currentStyle.rotate = orientation
     state.style = currentStyle
+  }
+  const move = readCompiledMove(action.move)
+  if (move?.kind === 'geometry') {
+    const style = isPlainRecord(state.style) ? state.style as CompiledRecord : {}
+    state.style = { ...style, ...resolveGeometricMove(move, style, elapsedMs) }
   }
 
   if ((componentType === 'tag' || componentType === 'text')

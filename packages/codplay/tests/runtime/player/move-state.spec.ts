@@ -26,11 +26,11 @@ const scene: CompiledScene = {
         persos: [{
           id: 'item',
           type: 'tag',
-          initial: { move: '@root' },
+          initial: { move: { kind: 'position', target: '@root' } },
           actions: {
-             transfer: { move: { target: 'outlet-a' } },
-            detach: { move: '@off' },
-             attach: { move: { target: 'outlet-b' } },
+             transfer: { move: { kind: 'position', target: 'outlet-a' } },
+            detach: { move: { kind: 'position', target: '@off' } },
+             attach: { move: { kind: 'position', target: 'outlet-b' } },
           },
         }],
         listen: [],

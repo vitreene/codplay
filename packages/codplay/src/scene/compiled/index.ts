@@ -58,7 +58,20 @@ export {
   type CompiledSceneCodecOptions,
   type CompiledSceneDecodeResult,
 } from './codec'
-export { compileMovePath } from './move-path-compiler'
+export { compileMovePath, compileStylePaths } from './move-path-compiler'
+export {
+  parseDataMove,
+  parseMove,
+  parseMoveTransition,
+  readCompiledMove,
+  type CompiledGeometryMove,
+  type CompiledMove,
+  type CompiledMoveTransition,
+  type CompiledPositionMove,
+  type MoveGeometry,
+  type MoveParseResult,
+  type MoveResize,
+} from './move-signature'
 export { compileEmitDeclaration } from './capture-compiler'
 export { validateCompiledSceneSemantics } from './semantic-validator'
 export { validateCompiledRelTargets } from './rel-target-validation'

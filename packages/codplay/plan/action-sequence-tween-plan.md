@@ -54,9 +54,9 @@ Avant une intégration de rendu continu, décider explicitement :
 - si les options temporelles ACE `loop`, `loopDelay`, `reversed` et
   `alternate` sont acceptées sur un comportement auteur, et comment vérifier
   leur reconstruction de scène aux frontières Play/Seek ;
-- si un chemin préparé doit être disponible aux `TweenAction` auteur. Le chemin
-  de `move` est déjà couvert par sa spécification ; cette décision concerne
-  uniquement les tweens continus autonomes ;
+- un chemin préparé pour une animation hors `move` : direction décidée par
+  l’utilisateur (30 nov.), forme à trancher dans le
+  [plan trajectoire hors `move`](./evolutions/transform-path-tween-plan.md).
 - si `spring`, les keyframes explicites ou les coordonnées polaires ont une
   surface auteur V2. Leurs primitives ACE testées isolément ne leur donnent pas
   ce statut ; définir aussi le raccord éventuel entre durée de stabilisation

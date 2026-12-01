@@ -8,7 +8,7 @@ import { STRAP_SCOPE_SCENE, STRAP_SCOPE_STORY, type StrapScope } from '../../con
 import { TRACK_GLOBAL_ID } from '../../config/track'
 import type { RuntimeEventInsertMode } from '../../config/event-insertion'
 import { isPlainRecord } from '../../../shared'
-import type { CompiledEventime, CompiledListenRule, CompiledRecord, CompiledScene } from '../../../scene/compiled'
+import { parseDataMove, type CompiledEventime, type CompiledListenRule, type CompiledRecord, type CompiledScene } from '../../../scene/compiled'
 import { buildTrackRegistry, createStrapTrackId, type MaterializedTrackRegistry } from './tracks'
 import type { StrapEvent, StrapExecutionResult } from './strap-executor'
 
@@ -177,6 +177,10 @@ export class RuntimeTrackJournal {
     if (!Number.isFinite(input.applyAtMs)) {
       return { ok: false, code: 'RUNTIME_EVENT_TIME_INVALID', message: 'Runtime event time must be finite.' }
     }
+    // Strap outputs, live emissions and capture ends carry their move here: its signature is
+    // analyzed once, before any reconstruction reads the fact.
+    const payload = parseDataMove(input.data)
+    if (!payload.ok) return { ok: false, code: 'RUNTIME_EVENT_MOVE_INVALID', message: payload.message }
 
     if (input.storyIsolation !== undefined
       && (input.storyId === undefined || !this.isolatedStoryIds.has(input.storyId))) {
@@ -200,6 +204,7 @@ export class RuntimeTrackJournal {
     const { storyIsolation: _storyIsolation, ...eventInput } = input
     const event: RuntimeTrackEvent = {
       ...eventInput,
+      ...(payload.data === undefined ? {} : { data: payload.data }),
       eventSeq,
       ...(activationId === undefined ? {} : { activationId }),
     }

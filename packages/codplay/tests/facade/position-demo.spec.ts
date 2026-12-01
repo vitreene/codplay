@@ -372,8 +372,8 @@ describe('position V2 demo', () => {
     })
     expect(storyTwoSource?.actions['position:demo:view:2:source:shift']).not.toHaveProperty('style.y')
     expect(storyTwoTarget?.actions['position:demo:view:2:target:shift']).not.toHaveProperty('style.y')
-    expect(storyFiveSourceContainer?.initial?.move).toEqual({ target: 'position:view-five:source' })
-    expect(storyFiveTargetContainer?.initial?.move).toEqual({ target: 'position:view-five:target' })
+    expect(storyFiveSourceContainer?.initial?.move).toEqual({ kind: 'position', target: 'position:view-five:source' })
+    expect(storyFiveTargetContainer?.initial?.move).toEqual({ kind: 'position', target: 'position:view-five:target' })
     expect(storyFiveSourceContainer?.actions['position:demo:view:5:k:animate']).toMatchObject({
       style: {
         translateX: {
@@ -403,7 +403,7 @@ describe('position V2 demo', () => {
       straps: ['position:demo:view:5:start'],
     })
     expect(storyFive?.persos.find((perso) => perso.id === 'position-view-five-item')?.initial?.move)
-      .toEqual({ target: 'position:view-five:k' })
+      .toEqual({ kind: 'position', target: 'position:view-five:k' })
     expect(storySix?.persos).toHaveLength(21)
     expect(storySix?.persos.filter((perso) => perso.type === 'layout')).toHaveLength(7)
     expect(storySix?.persos.filter((perso) => perso.type === 'list')).toHaveLength(2)
@@ -427,7 +427,7 @@ describe('position V2 demo', () => {
         },
       },
     })
-    expect(storySixQa?.initial?.move).toEqual({ target: 'position-view-six-transfer-q' })
+    expect(storySixQa?.initial?.move).toEqual({ kind: 'position', target: 'position-view-six-transfer-q' })
     expect(storySixQa?.actions['position:demo:conclusion:exchange-qa']).toMatchObject({
       move: {
         target: 'position-view-six-transfer-k',

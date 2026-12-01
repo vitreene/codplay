@@ -419,7 +419,7 @@ describe('SceneBuilder', () => {
     }, 'resize.move')
 
     expect(compiled).toEqual({
-      move: { target: '@root', resize: { width: 'auto', height: 'preserve' } },
+      move: { kind: 'position', target: '@root', resize: { width: 'auto', height: 'preserve' } },
     })
     expect(() => compileMovePath({
       move: { target: '@root', resize: { height: 'invalid' } },

@@ -1,6 +1,6 @@
-import { isPlainRecord } from '../../../shared'
 import type { RuntimeMoveOccurrence } from '../../materializer'
 import type { SolvedScene } from '../pipeline'
+import { readCompiledMove } from '../../../scene/compiled'
 
 /** Collects move actions that became relevant at one normal presentation boundary. */
 export function collectMoveOccurrences(
@@ -82,17 +82,9 @@ function actionOccurrenceKey(action: Readonly<{
 
 /** Reports whether a move transition is active at a backward seek target. */
 function isMoveActiveAt(moveValue: unknown, startAt: number, timeMs: number): boolean {
-  if (!isPlainRecord(moveValue) || !isPlainRecord(moveValue.transition)) return false
-  const transition = moveValue.transition
-  const duration = transition.duration
-  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) return false
-  const delay = transition.delay
-  const delayMs = delay === undefined
-    ? 0
-    : typeof delay === 'number' && Number.isFinite(delay) && delay >= 0
-      ? delay
-      : 0
+  const move = readCompiledMove(moveValue)
+  if (move?.kind !== 'position' || move.transition?.duration === undefined) return false
   // The captured FIRST must also cover the delay hold before interpolation.
-  return timeMs >= startAt && timeMs <= startAt + delayMs + duration
+  return timeMs >= startAt && timeMs <= startAt + (move.transition.delay ?? 0) + move.transition.duration
 }
 

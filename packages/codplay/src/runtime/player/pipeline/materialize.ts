@@ -1,10 +1,11 @@
 import { cloneRecord, cloneValue, compareNumberPaths } from '../../../shared'
 import { STRAP_SCOPE_SCENE, STRAP_SCOPE_STORY } from '../../config/strap-scope'
 import { TRACK_GLOBAL_ID } from '../../config/track'
-import type {
-  CompiledRecord,
-  CompiledScene,
-  CompiledValue,
+import {
+  readCompiledMove,
+  type CompiledRecord,
+  type CompiledScene,
+  type CompiledValue,
 } from '../../../scene/compiled'
 import { isActionSequence, isTweenAction, planActionSequenceSteps } from './action-sequence'
 import { resolveActionDefinition } from './action-resolution'
@@ -130,7 +131,8 @@ function materializeSceneAtBoundary(
       const actions = materializePersoActions(events, perso.actions, timeMs, includeBoundary)
       if (moveOccurrences !== undefined) {
         for (const action of actions) {
-          if (Object.prototype.hasOwnProperty.call(action.action, 'move')) {
+          // Only a position move is a motion occurrence; a geometry move is resolved as style.
+          if (readCompiledMove(action.action.move)?.kind === 'position') {
             moveOccurrences.push(Object.freeze({ itemId: key, action }))
           }
         }

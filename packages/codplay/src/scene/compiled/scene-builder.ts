@@ -28,7 +28,8 @@ import {
   type CompiledFunctionSourceReference,
 } from './function-extractor'
 import { compileEmitDeclaration } from './capture-compiler'
-import { compileMovePath } from './move-path-compiler'
+import { compileEventimeMoves, compileMovePath, compileStylePaths } from './move-path-compiler'
+import { readCompiledMove } from './move-signature'
 import type {
   CompiledListenRule,
   CompiledActionTargetIndex,
@@ -159,7 +160,7 @@ export class SceneBuilder {
         createdAt: this.options.createdAt ?? new Date().toISOString(),
         scene: compiledData,
         resources: { entries: resourceEntries },
-        rootNodeIds: deriveRootNodeIds(activeScene),
+        rootNodeIds: deriveRootNodeIds(compiledData),
         requirements: deriveRequirements(activeScene, this.validationEngine, resourceEntries),
         actionTargetIndex: deriveActionTargetIndex(compiledData),
         storyActivationIndex: deriveStoryActivationIndex(compiledData),
@@ -291,7 +292,7 @@ function compileSceneData(
     initial: extractCompiledRecord(scene.initial, 'scene.initial', state, ['initial']),
     straps: compileStrapDeclarations(scene.straps, 'scene.straps', state, ['straps']),
     listen: scene.listen.map((rule, index) => compileListenRule(rule, `scene.listen[${index}]`, state, ['listen', index])),
-    eventimes: scene.eventimes?.map((eventime, index) => extractCompiledValue(eventime, `scene.eventimes[${index}]`, state, ['eventimes', index]) as CompiledEventime),
+    eventimes: scene.eventimes?.map((eventime, index) => extractCompiledValue(compileEventimeMoves(eventime, `scene.eventimes[${index}]`), `scene.eventimes[${index}]`, state, ['eventimes', index]) as CompiledEventime),
     state: extractCompiledRecord(scene.state, 'scene.state', state, ['state']),
     tracks: extractCompiledRecord(scene.tracks, 'scene.tracks', state, ['tracks']) ?? {},
     defaults: extractCompiledRecord(scene.defaults, 'scene.defaults', state, ['defaults']),
@@ -326,7 +327,7 @@ function compileStory(
     tracks: extractCompiledRecord(story.tracks, `${scope}.tracks`, state, [...sourcePath, 'tracks']),
     straps: compileStrapDeclarations(story.straps, `${scope}.straps`, state, [...sourcePath, 'straps']),
     listen: story.listen.map((rule, index) => compileListenRule(rule, `${scope}.listen[${index}]`, state, [...sourcePath, 'listen', index])),
-    eventimes: story.eventimes?.map((eventime, index) => extractCompiledValue(eventime, `${scope}.eventimes[${index}]`, state, [...sourcePath, 'eventimes', index]) as CompiledEventime),
+    eventimes: story.eventimes?.map((eventime, index) => extractCompiledValue(compileEventimeMoves(eventime, `${scope}.eventimes[${index}]`), `${scope}.eventimes[${index}]`, state, [...sourcePath, 'eventimes', index]) as CompiledEventime),
     state: extractCompiledRecord(story.state, `${scope}.state`, state, [...sourcePath, 'state']),
     init: story.init === undefined ? undefined : extractFunction(story.init, `${scope}.init`, state, [...sourcePath, 'init']),
   }
@@ -377,9 +378,10 @@ function compilePerso(
           ? validationEngine.sanitizeAction(perso.type, value)
           : value
         const immutableValue = removeRelFromAction(sanitizedValue)
+        const actionScope = `${scope}.actions.${name}`
         const compiledValue = extractCompiledValue(
-          compileMovePath(immutableValue, `${scope}.actions.${name}`),
-          `${scope}.actions.${name}`,
+          compileStylePaths(compileMovePath(immutableValue, actionScope), actionScope),
+          actionScope,
           state,
           [...sourcePath, 'actions', name],
         )
@@ -455,12 +457,15 @@ function deriveStoryActivationIndex(scene: CompiledSceneData): CompiledStoryActi
   )
 }
 
-/** Derives the ordered unique root candidates from initial and action placements. */
-function deriveRootNodeIds(scene: CanonicalSceneDoc): readonly string[] {
+/** Derives the ordered unique root candidates from compiled initial and action placements. */
+function deriveRootNodeIds(scene: CompiledScene['scene']): readonly string[] {
   const ids: string[] = []
   for (const story of Object.values(scene.stories)) {
     for (const perso of story.persos) {
-      const placements = [perso.initial, ...Object.values(perso.actions).filter(isPlainRecord)]
+      const placements: Readonly<Record<string, unknown>>[] = [
+        perso.initial,
+        ...Object.values(perso.actions).filter((action): action is CompiledRecord => isPlainRecord(action)),
+      ]
       if (placements.some(hasRootPlacement) && !ids.includes(perso.id)) {
         ids.push(perso.id)
       }
@@ -469,12 +474,10 @@ function deriveRootNodeIds(scene: CanonicalSceneDoc): readonly string[] {
   return ids
 }
 
-/** Detects one authored placement that can mount a perso at the page root. */
-function hasRootPlacement(value: Record<string, unknown>): boolean {
-  if (value.move === SCENE_BUILD_CONFIG.rootToken) {
-    return true
-  }
-  return isPlainRecord(value.move) && value.move.target === SCENE_BUILD_CONFIG.rootToken
+/** Detects one compiled placement that can mount a perso at the page root. */
+function hasRootPlacement(value: Readonly<Record<string, unknown>>): boolean {
+  const move = readCompiledMove(value.move)
+  return move?.kind === 'position' && move.target === SCENE_BUILD_CONFIG.rootToken
 }
 
 /** Derives required component, service, module, library, and resource names. */

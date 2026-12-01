@@ -86,16 +86,16 @@ function motionSceneDoc(): SceneDoc<string> {
           id: 'layout',
           type: 'layout',
           initial: {
-            move: '@root',
+            move: { kind: 'position', target: '@root' },
             markup: '<section><div data-part="source"></div><div data-part="target"></div></section>',
           },
           actions: {},
         }, {
           id: 'item',
           type: 'tag',
-          initial: { tag: 'article', move: { target: 'source' }, content: 'item' },
+          initial: { tag: 'article', move: { kind: 'position', target: 'source' }, content: 'item' },
           actions: {
-            transfer: { move: { target: 'target', transition: { duration: 100, ease: 'linear' } } },
+            transfer: { move: { kind: 'position', target: 'target', transition: { duration: 100, ease: 'linear' } } },
           },
           }],
           listen: [{ on: 'navigation:reset', reset: true }],
@@ -271,7 +271,7 @@ function registrySceneDoc(): SceneDoc<string> {
         persos: [{
           id: 'item',
           type: 'registry-component',
-          initial: { move: '@root' },
+          initial: { move: { kind: 'position', target: '@root' } },
           actions: {},
         }],
       },
@@ -390,7 +390,7 @@ describe('CodPlay facade', () => {
                 id: 'layout',
                 type: 'layout',
                 initial: {
-                  move: '@root',
+                  move: { kind: 'position', target: '@root' },
                   markup: '<section><div data-part="custom-a"></div><div data-part="custom-b"></div></section>',
                 },
                 actions: {},
@@ -400,7 +400,7 @@ describe('CodPlay facade', () => {
                 type: 'tag',
                 initial: {
                   tag: 'span',
-                  move: { target: 'custom-b' },
+                  move: { kind: 'position', target: 'custom-b' },
                   content: 'child',
                 },
                 actions: {},

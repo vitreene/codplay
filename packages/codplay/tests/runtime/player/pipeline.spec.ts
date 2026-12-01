@@ -12,7 +12,6 @@ import {
   MOUNT_PLACEMENT_ROOT,
   MOVE_ORDER_MODE_FIRST,
   MOVE_ISSUE_CONFLICT_SAME_TICK,
-  MOVE_ISSUE_LAST_INVALID_SAME_TICK,
   materializeScene,
   materializeSceneBeforeBoundary,
   resolveScene,
@@ -111,7 +110,7 @@ describe('materialize -> resolve -> solve', () => {
             persos: [{
               ...scene.scene.stories.main!.persos[0]!,
               actions: {
-                transfer: { move: { target: '@root', transition: { duration: 100 } } },
+                transfer: { move: { kind: 'position', target: '@root', transition: { duration: 100 } } },
               },
             }],
             eventimes: [{ name: 'transfer', startAt: 100 }],
@@ -626,7 +625,7 @@ describe('materialize -> resolve -> solve', () => {
             persos: [{
               id: 'root',
               type: 'tag',
-              initial: { move: '@root', style: { x: '0px', y: '10px' } },
+              initial: { move: { kind: 'position', target: '@root' }, style: { x: '0px', y: '10px' } },
               actions: {
                 translate: {
                   style: {
@@ -737,9 +736,9 @@ describe('materialize -> resolve -> solve', () => {
             persos: [{
               id: 'root',
               type: 'tag',
-              initial: { move: '@root' },
+              initial: { move: { kind: 'position', target: '@root' } },
               actions: {
-                transfer: { move: { target: 'target', transition: { duration: 100, ease: 'linear' } } },
+                transfer: { move: { kind: 'position', target: 'target', transition: { duration: 100, ease: 'linear' } } },
               },
             }],
             eventimes: [{ name: 'transfer', startAt: 100 }],
@@ -778,10 +777,10 @@ describe('materialize -> resolve -> solve', () => {
             ...scene.scene.stories.main!,
             persos: [{
               ...scene.scene.stories.main!.persos[0]!,
-              initial: { move: '@root' },
+              initial: { move: { kind: 'position', target: '@root' } },
               actions: {
-                detach: { move: '@off' },
-                attach: { move: { target: 'toto' } },
+                detach: { move: { kind: 'position', target: '@off' } },
+                attach: { move: { kind: 'position', target: 'toto' } },
               },
             }],
             eventimes: [
@@ -823,13 +822,13 @@ describe('materialize -> resolve -> solve', () => {
               {
                 id: 'layout',
                 type: 'layout',
-                initial: { move: '@root' },
+                initial: { move: { kind: 'position', target: '@root' } },
                 actions: {},
               },
               {
                 id: 'child',
                 type: 'tag',
-                initial: { move: { target: 'scene-b' } },
+                initial: { move: { kind: 'position', target: 'scene-b' } },
                 actions: {},
               },
             ],
@@ -863,10 +862,11 @@ describe('materialize -> resolve -> solve', () => {
             ...scene.scene.stories.main!,
             persos: [{
               ...scene.scene.stories.main!.persos[0]!,
-              initial: { move: '@root' },
+              initial: { move: { kind: 'position', target: '@root' } },
               actions: {
                 attach: {
                   move: {
+                    kind: 'position',
                     target: 'outlet-a',
                     mode: 'append',
                     reparent: true,
@@ -909,9 +909,9 @@ describe('materialize -> resolve -> solve', () => {
           main: {
             ...scene.scene.stories.main!,
             persos: [
-              { id: 'parent', type: 'tag', initial: { move: '@root' }, actions: { detach: { move: '@off' } } },
-              { id: 'child-a', type: 'tag', initial: { move: { target: 'parent' } }, actions: {} },
-              { id: 'child-b', type: 'tag', initial: { move: { target: 'parent' } }, actions: {} },
+              { id: 'parent', type: 'tag', initial: { move: { kind: 'position', target: '@root' } }, actions: { detach: { move: { kind: 'position', target: '@off' } } } },
+              { id: 'child-a', type: 'tag', initial: { move: { kind: 'position', target: 'parent' } }, actions: {} },
+              { id: 'child-b', type: 'tag', initial: { move: { kind: 'position', target: 'parent' } }, actions: {} },
             ],
             eventimes: [{ name: 'detach', startAt: 100 }],
           },
@@ -942,8 +942,8 @@ describe('materialize -> resolve -> solve', () => {
           main: {
             ...scene.scene.stories.main!,
             persos: [
-              { id: 'parent', type: 'tag', initial: { move: '@off' }, actions: {} },
-              { id: 'child', type: 'tag', initial: { move: { target: 'parent-content' } }, actions: {} },
+              { id: 'parent', type: 'tag', initial: { move: { kind: 'position', target: '@off' } }, actions: {} },
+              { id: 'child', type: 'tag', initial: { move: { kind: 'position', target: 'parent-content' } }, actions: {} },
             ],
           },
         },
@@ -973,8 +973,8 @@ describe('materialize -> resolve -> solve', () => {
           main: {
             ...scene.scene.stories.main!,
             persos: [
-              { id: 'first', type: 'tag', initial: { move: { target: 'second' } }, actions: {} },
-              { id: 'second', type: 'tag', initial: { move: { target: 'first' } }, actions: {} },
+              { id: 'first', type: 'tag', initial: { move: { kind: 'position', target: 'second' } }, actions: {} },
+              { id: 'second', type: 'tag', initial: { move: { kind: 'position', target: 'first' } }, actions: {} },
             ],
           },
         },
@@ -984,7 +984,7 @@ describe('materialize -> resolve -> solve', () => {
     expect(() => solveScene(resolveScene(materializeScene(cycleScene, 0)))).toThrow('Mount hierarchy cycle detected')
   })
 
-  it('applies same-tick last-write-wins and ignores an invalid last move', () => {
+  it('applies same-tick last-write-wins with a conflict issue', () => {
     const conflictScene: CompiledScene = {
       ...scene,
       scene: {
@@ -992,10 +992,9 @@ describe('materialize -> resolve -> solve', () => {
         stories: {
           main: {
             ...scene.scene.stories.main!,
-            persos: [{ id: 'item', type: 'tag', initial: { move: '@root' }, actions: {
-              toA: { move: { target: 'outlet-a' } },
-              toB: { move: { target: 'outlet-b' } },
-              invalid: { move: { target: 42 } },
+            persos: [{ id: 'item', type: 'tag', initial: { move: { kind: 'position', target: '@root' } }, actions: {
+              toA: { move: { kind: 'position', target: 'outlet-a' } },
+              toB: { move: { kind: 'position', target: 'outlet-b' } },
             } }],
             eventimes: [
               { name: 'toA', startAt: 100 },
@@ -1014,25 +1013,6 @@ describe('materialize -> resolve -> solve', () => {
     const lastValid = solveScene(resolveScene(materializeScene(conflictScene, 100)), { mountTargets: targets })
     expect(lastValid.persos['main:item']?.placement.targetId).toBe('outlet-b')
     expect(lastValid.moveIssues.map((issue) => issue.code)).toContain(MOVE_ISSUE_CONFLICT_SAME_TICK)
-
-    const invalidLastScene: CompiledScene = {
-      ...conflictScene,
-      scene: {
-        ...conflictScene.scene,
-        stories: {
-          main: {
-            ...conflictScene.scene.stories.main!,
-            eventimes: [
-              { name: 'toA', startAt: 100 },
-              { name: 'invalid', startAt: 100 },
-            ],
-          },
-        },
-      },
-    }
-    const invalidLast = solveScene(resolveScene(materializeScene(invalidLastScene, 100)), { mountTargets: targets })
-    expect(invalidLast.persos['main:item']?.placement.kind).toBe(MOUNT_PLACEMENT_ROOT)
-    expect(invalidLast.moveIssues.map((issue) => issue.code)).toContain(MOVE_ISSUE_LAST_INVALID_SAME_TICK)
   })
 
   it('preserves compile order while carrying list ordering metadata', () => {
@@ -1044,13 +1024,13 @@ describe('materialize -> resolve -> solve', () => {
           main: {
             ...scene.scene.stories.main!,
             persos: [
-              { id: 'parent', type: 'tag', initial: { move: '@root' }, actions: {} },
-              { id: 'item-a', type: 'tag', initial: { move: { target: 'parent' } }, actions: {
-                last: { move: { target: 'parent', mode: 999 } },
+              { id: 'parent', type: 'tag', initial: { move: { kind: 'position', target: '@root' } }, actions: {} },
+              { id: 'item-a', type: 'tag', initial: { move: { kind: 'position', target: 'parent' } }, actions: {
+                last: { move: { kind: 'position', target: 'parent', mode: 999 } },
               } },
-              { id: 'item-b', type: 'tag', initial: { move: { target: 'parent' } }, actions: {} },
-              { id: 'item-c', type: 'tag', initial: { move: { target: 'parent' } }, actions: {
-                first: { move: { target: 'parent', mode: MOVE_ORDER_MODE_FIRST } },
+              { id: 'item-b', type: 'tag', initial: { move: { kind: 'position', target: 'parent' } }, actions: {} },
+              { id: 'item-c', type: 'tag', initial: { move: { kind: 'position', target: 'parent' } }, actions: {
+                first: { move: { kind: 'position', target: 'parent', mode: MOVE_ORDER_MODE_FIRST } },
               } },
             ],
             eventimes: [

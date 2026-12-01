@@ -1,4 +1,4 @@
-import { MOUNT_PLACEMENT_INVALID, MOUNT_PLACEMENT_OFF, MOUNT_PLACEMENT_PARENT, MOUNT_PLACEMENT_ROOT, MOUNT_PLACEMENT_UNSPECIFIED } from '../../config/mount-placement'
+import { MOUNT_PLACEMENT_OFF, MOUNT_PLACEMENT_PARENT, MOUNT_PLACEMENT_ROOT, MOUNT_PLACEMENT_UNSPECIFIED } from '../../config/mount-placement'
 import {
   MOUNT_TARGET_KIND_ANCHOR,
   MOUNT_TARGET_KIND_OUTLET,
@@ -86,8 +86,6 @@ function resolvePlacement(
         source: perso.placement.source,
       }
     }
-    case MOUNT_PLACEMENT_INVALID:
-      return { kind: MOUNT_PLACEMENT_INVALID, mounted: false, source: perso.placement.source }
     case MOUNT_PLACEMENT_UNSPECIFIED:
       return { kind: MOUNT_PLACEMENT_UNSPECIFIED, mounted: false, source: perso.placement.source }
   }

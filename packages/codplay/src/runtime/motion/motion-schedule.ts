@@ -1,6 +1,6 @@
-import { isPreparedPath, type Path } from 'ace'
+import type { Path } from 'ace'
 import { compareNumberPaths, isPlainRecord } from '../../shared'
-import type { CompiledEventime, CompiledRecord, CompiledScene, CompiledValue } from '../../scene/compiled'
+import { readCompiledMove, type CompiledEventime, type CompiledRecord, type CompiledScene, type CompiledValue } from '../../scene/compiled'
 import type { RuntimeTrackEvent, RuntimeTrackJournal } from '../player/pipeline/track-journal'
 import type { MotionPresentationMode, MotionResizePolicy } from './types'
 
@@ -242,78 +242,22 @@ function readTransition(moveValue: CompiledValue | undefined): Readonly<{
   targetReflow: boolean
   captureOffsetsMs: readonly number[]
 }> | undefined {
-  if (!isPlainRecord(moveValue)) return undefined
-  const move = moveValue as CompiledRecord
-  if (!isPlainRecord(move.transition)) return undefined
-  const transition = move.transition as CompiledRecord
-  if (typeof transition.duration !== 'number'
-    || !Number.isFinite(transition.duration)
-    || transition.duration <= 0) return undefined
-  if (transition.ease !== undefined && typeof transition.ease !== 'string') return undefined
-  if (move.reparent !== undefined && typeof move.reparent !== 'boolean') return undefined
-  if (Object.prototype.hasOwnProperty.call(move, 'flipMode')) return undefined
-  if (transition.path !== undefined && !isPreparedPath(transition.path)) {
-    throw new Error('Move transition path must be prepared by the scene compiler.')
-  }
-  if (transition.orientToPath !== undefined && typeof transition.orientToPath !== 'boolean') return undefined
-  if (transition.orientToPath === true && transition.path === undefined) return undefined
-  const rotateOffset = readRotateOffset(transition.rotateOffset)
-  if (transition.rotateOffset !== undefined && rotateOffset === undefined) return undefined
-  if (Object.prototype.hasOwnProperty.call(transition, 'traversal')) return undefined
-  if (Object.prototype.hasOwnProperty.call(transition, 'pathAnchor')) return undefined
-  const resize = readMoveResize(move.resize)
+  // The signature was analyzed at its entry boundary: only a timed position move is scheduled here.
+  const move = readCompiledMove(moveValue)
+  if (move?.kind !== 'position' || move.transition?.duration === undefined) return undefined
+  const { transition } = move
   return Object.freeze({
-    duration: transition.duration,
-    ...(transition.delay === undefined ? {} : { delay: readNonNegativeNumber(transition.delay, 'Move transition delay') }),
-    ease: (transition.ease as string | undefined) ?? 'out(2)',
+    duration: transition.duration!,
+    ...(transition.delay === undefined ? {} : { delay: transition.delay }),
+    ease: transition.ease ?? 'out(2)',
     ...(move.reparent === undefined ? {} : { reparent: move.reparent }),
-    ...(resize === undefined ? {} : { resize }),
-    ...(transition.orientToPath === undefined ? {} : { orientToPath: transition.orientToPath as boolean }),
-    ...(rotateOffset === undefined ? {} : { rotateOffset }),
+    ...(move.resize === undefined ? {} : { resize: Object.freeze({ ...move.resize }) }),
+    ...(transition.orientToPath === undefined ? {} : { orientToPath: transition.orientToPath }),
+    ...(transition.rotateOffset === undefined ? {} : { rotateOffset: Object.freeze({ ...transition.rotateOffset }) }),
     targetReflow: true,
-    captureOffsetsMs: Object.freeze([
-      transition.duration + (transition.delay === undefined ? 0 : transition.delay as number),
-    ]),
-    ...(transition.path === undefined ? {} : { path: transition.path as Path }),
+    captureOffsetsMs: Object.freeze([transition.duration! + (transition.delay ?? 0)]),
+    ...(transition.path === undefined ? {} : { path: transition.path }),
   })
-}
-
-/** Reads the finite start and end angles transported by an aligned move. */
-function readRotateOffset(value: CompiledValue | undefined): Readonly<{ from: number; to: number }> | undefined {
-  if (value === undefined || !isPlainRecord(value)) return undefined
-  const record = value as CompiledRecord
-  if (typeof record.from !== 'number' || !Number.isFinite(record.from)) return undefined
-  if (typeof record.to !== 'number' || !Number.isFinite(record.to)) return undefined
-  return Object.freeze({ from: record.from, to: record.to })
-}
-
-/** Reads one compiler-validated per-axis sizing policy. */
-function readMoveResize(value: CompiledValue | undefined): MotionResizePolicy | undefined {
-  if (value === undefined) return undefined
-  if (!isPlainRecord(value)) throw new Error('Move resize must be an object.')
-  const record = value as unknown as Readonly<Record<string, unknown>>
-  const width = readMoveResizeAxis(record.width, 'width')
-  const height = readMoveResizeAxis(record.height, 'height')
-  if (width === undefined && height === undefined) return Object.freeze({})
-  return Object.freeze({
-    ...(width === undefined ? {} : { width }),
-    ...(height === undefined ? {} : { height }),
-  })
-}
-
-/** Reads one optional sizing axis without allocating a fallback policy. */
-function readMoveResizeAxis(value: unknown, axis: string): 'auto' | 'preserve' | 'container' | undefined {
-  if (value === undefined) return undefined
-  if (value === 'auto' || value === 'preserve' || value === 'container') return value
-  throw new Error(`Move resize ${axis} must be auto, preserve or container.`)
-}
-
-/** Reads one optional non-negative transition delay. */
-function readNonNegativeNumber(value: unknown, label: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    throw new Error(`${label} must be a finite non-negative number.`)
-  }
-  return value
 }
 
 /** Merges move timing with every pose-transition endpoint in the same action. */

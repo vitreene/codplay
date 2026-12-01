@@ -334,6 +334,129 @@ d'acceptation. Les tests intégrés parent/enfant, Play/Seek, reset, resize,
 persistance, lifecycle et navigateur sont centralisés dans le
 [plan runner HTML](./runner-flip-integration-study.md).
 
+## Occurrence `move` active à l’instant 0 — création d’instance refusée
+
+Statut : **En cours** — correction du cœur autorisée par l’utilisateur (30 nov.) ;
+exécution selon les actions ci-dessous.
+
+### Constat
+
+`codplay.instances.create` lève « Geometry capture requires an initialized
+runtime player. » dès qu’une action `move` avec `transition.duration > 0` est
+déclenchée à `startAt: 0`, avec ou sans `path`. La même action à `startAt: 1`
+crée l’instance. Aucune spécification n’interdit une action à l’instant 0.
+
+Reproduction par la seule API publique (`new CodPlay`, `build`,
+`instances.create`) : une racine `list` montée sur `@root`, un perso `tag`
+placé dans la racine, une action `{ move: { target: 'root', transition: {
+duration: 2000 } } }` et un `eventimes` `{ name, startAt: 0 }`. Constaté dans
+Editor : un enfant de capsule né avec elle est fusionné au début de la fenêtre
+de la capsule, soit l’instant 0 du runtime pour une capsule née à 0 ; la scène
+ne se lance plus.
+
+### Cause
+
+Pile : `RuntimePlayerLifecycleController.init()`
+(`lifecycle-controller.ts`, l. 147-149) reconstruit la scène à 0, l’enregistre
+puis la présente alors que le cycle de vie vaut encore `idle` (il passe à
+`ready` l. 160). `RuntimePlayerPresentation.present()` collecte les occurrences
+actives à 0 (`collectMoveOccurrences` sans scène précédente) ;
+`HtmlPlayerMotionController.presentMotion()` → `rebuildMotionBoundaries()` →
+`captureHtmlMotionBoundaries()` demande `presentSceneForGeometryCapture()`, que
+`RuntimePlayerPresentationController` refuse tant que
+`isReadyForPresentation()` exclut `idle`. À `startAt: 1`, l’occurrence n’est pas
+active pendant `init()` : elle est préparée au premier Play ou Seek, lecteur
+prêt.
+
+### Contrats appliqués
+
+- Une occurrence `move` à transition temporisée capture FIRST avant `startAt`
+  puis LAST (« Rappel du contrat de capture locale » ci-dessus).
+- La préparation est déclenchée par l’occurrence résolue, sans catalogue ni
+  rebuild général à `init()` (« Aucun travail motion à `init()` »).
+- `play(t)` et `seek(t)` publient la même frame ; la reconstruction de `init()`
+  à 0 est l’une des origines qui doivent produire la même occurrence.
+- Exigence de l’utilisateur (30 nov.) : avant tout Play, l’instance créée est
+  construite et présente ce qui doit l’être à l’instant 0 ; `seek(0)` présente
+  la même frame, quel que soit l’état d’où il part.
+
+### Décision proposée
+
+Autoriser la présentation pour capture géométrique dès que `init()` a
+enregistré la scène résolue, au lieu d’attendre l’état `ready`. L’occurrence
+active à 0 est alors préparée par le circuit existant, comme le ferait un Seek
+à 0. Le garde de `prepareExternalPresentation` ne change pas.
+
+Écartées :
+
+- Différer la préparation au premier Play ou Seek : l’occurrence active à 0 est
+  déjà appliquée par `init()` ; un Play depuis 0 ne la recollecte pas, l’item
+  sauterait sans interpolation.
+- Décaler les instants dans Editor : masque le défaut pour tout autre
+  appelant de CodPlay.
+
+### Actions ordonnées
+
+1. Test de régression façade, fixture propre :
+   `tests/facade/move-at-initial-boundary.spec.ts`. Cas : `move` temporisé à
+   `startAt: 0` vers la racine, avec et sans `path` ; témoin à `startAt: 1` ;
+   un second perso dont seul un style change à 0.
+   Attendus :
+   - `instances.create` réussit ;
+   - frame initiale, avant tout Play : l’item est dans le DOM, à sa pose FIRST ;
+     son entrée de présentation porte un segment actif à progression 0 ; les
+     styles du second perso sont ceux de l’instant 0 ;
+   - après `telco.play()` et `engine.advance(1000)`, progression strictement
+     entre 0 et 1 ;
+   - `telco.seek(0)` depuis cet état, puis depuis un Seek à 1 500 ms, redonne la
+     frame initiale : mêmes entrées de présentation (segment, progression, pose)
+     et mêmes styles appliqués ;
+   - témoin à `startAt: 1` : même exigence de frame initiale et de `seek(0)`.
+   Le test doit échouer avant la correction.
+   **Fait (30 nov.).** La « frame » comparée est ce qui est montré : conteneur et
+   style appliqué de l’item, segment actif (progression, pose) et style du
+   second perso. Constat à l’écriture : après un Seek, le graphe motion garde
+   l’item au repos (représentation `source`, sans segment) là où la frame de
+   `init()` n’a pas de graphe ; l’image est identique, seul le port numérique
+   diffère. L’horloge est amorcée par `engine.advance(0)` avant Play, comme dans
+   `flip-stress-motion.spec.ts`. Avant correction : les deux cas à 0 échouent
+   sur l’erreur, le témoin passe.
+2. **Fait (30 nov.).** Correction, `src/runtime/player/runtime-player/` :
+   - `runtime-player.ts` : nouveau prédicat privé
+     `canPresentForGeometryCapture()` — vrai si `state.solvedScene` est défini
+     et si le cycle de vie n’est pas `destroyed` ; transmis au contexte du
+     contrôleur de présentation à côté de `isReadyForPresentation`.
+   - `presentation-controller.ts` : `presentSceneForGeometryCapture()` utilise
+     ce prédicat ; message d’erreur inchangé pour un lecteur non initialisé ou
+     détruit. `prepareExternalPresentation()` garde `isReadyForPresentation()`.
+3. Spécification, après validation : section « Occurrence active à l’instant
+   initial » dans [motion](../specs/motion-frame-v2-spec.md), avec le test de
+   l’étape 1 en preuve.
+
+### Invariants
+
+- Aucune capture à `init()` sans occurrence active à 0 ; aucun catalogue.
+- Avant `init()` (pas de scène résolue) et après `destroy()`, la capture reste
+  refusée.
+- La présentation externe des modules reste refusée avant `ready`.
+- La phase `geometry-capture` et la collecte des occurrences ne changent pas.
+- Après `instances.create`, sans Play, la frame présentée est celle de
+  l’instant 0 ; `seek(0)` la reproduit à l’identique.
+
+### Validation
+
+- CodPlay : test de l’étape 1 ; suites `tests/facade`, `tests/runtime/motion`,
+  `tests/runtime/runner-html`, `tests/runtime/player` ; typecheck ; build.
+  **Fait (30 nov.)** : test de l’étape 1, 3/3 (échoue sans la correction) ;
+  suites ciblées 61 fichiers, 454 tests + 1 échec attendu ; suite complète
+  120 fichiers, 1 019 tests + 1 échec attendu ; `tsc --noEmit` propre ;
+  `build:player` réussi (`build:engine` exige `--engine-config` et `--output`,
+  ce n’est pas un build général).
+- Editor (branche `editor`) : enfant de grille né avec une capsule née à 0
+  (intro liée dans le pré-roll) ; suite complète ; Safari sur une copie de
+  scène : la scène se lance et montre l’instant 0 avant Play, puis Play, Seek
+  autour de 0 et retour par Seek à 0 donnent la même image, item dans sa case.
+
 ## Clôture
 
 Retirer ce plan quand ces gates sont closes et que la spécification motion

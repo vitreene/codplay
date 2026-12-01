@@ -13,7 +13,9 @@ type RuntimePlayerPresentationControllerContext = Readonly<{
   materializer: RuntimeMaterializer | undefined
   presentation: RuntimePlayerPresentation
   isReadyForPresentation: () => boolean
-}> 
+  /** Geometry capture is valid from the first presentation of `init()`, before `ready`. */
+  canPresentForGeometryCapture: () => boolean
+}>
 
 /** Owns refresh and host-facing presentation operations. */
 export class RuntimePlayerPresentationController {
@@ -26,7 +28,7 @@ export class RuntimePlayerPresentationController {
 
   /** Presents one solved scene for runner-owned geometry capture. */
   presentSceneForGeometryCapture(scene: SolvedScene): void {
-    if (!this.context.isReadyForPresentation()) {
+    if (!this.context.canPresentForGeometryCapture()) {
       throw new Error('Geometry capture requires an initialized runtime player.')
     }
     this.context.presentation.presentForGeometryCapture(scene)

@@ -19,9 +19,9 @@ Avant une intégration de rendu continu, décider explicitement :
 - si les options temporelles ACE `loop`, `loopDelay`, `reversed` et
   `alternate` sont acceptées sur un comportement auteur, et comment vérifier
   leur reconstruction de scène aux frontières Play/Seek ;
-- si un chemin préparé doit être disponible aux `TweenAction` auteur. Le chemin
-  de `move` est déjà couvert par sa spécification ; cette décision concerne
-  uniquement les tweens continus autonomes ;
+- un chemin préparé pour une animation hors `move` : direction décidée par
+  l’utilisateur (30 nov.), forme à trancher dans le
+  [plan trajectoire hors `move`](./transform-path-tween-plan.md).
 - si `spring`, les keyframes explicites ou les coordonnées polaires ont une
   surface auteur. Leurs primitives ACE testées isolément ne leur donnent pas
   ce statut ; définir aussi le raccord éventuel entre durée de stabilisation
@@ -42,6 +42,27 @@ acceptation devra préserver le chemin logique Play/Seek spécifié et être rel
 V1 et le contexte de ces questions restent dans la
 [note Behavior](notes/2026-08-23-v1-behavior-inventory.md) ; elle n'ajoute
 aucune API V2.
+
+## Harmonisation de l’écriture from/to des transitions
+
+Décidé par l’utilisateur (30 nov.), à planifier plus tard. Deux écritures
+coexistent aujourd’hui : l’animation de style, propriété par propriété avec ses
+paramètres à plat (`x: { from, to, duration, delay, ease }`, `move.transition`
+pour le placement), et la `transition` d’un `broadcast` média, qui regroupe les
+valeurs dans des objets (`{ from: { volume: 0 }, to: { volume: 1 }, duration }`,
+lue par `readMediaTransition`, `media-sync-broadcasts.ts`). L’API from/to sera
+harmonisée et la transition `broadcast` modifiée en conséquence. La trajectoire
+hors `move` suit l’écriture par propriété
+([plan](./transform-path-tween-plan.md)).
+
+## Signatures standardisées à la compilation
+
+Décidé par l’utilisateur (30 nov.), à réaliser plus tard : élargir la
+compilation à des versions standardisées des signatures, comme pour `move`
+([plan](../move-signature-plan.md)). Un audit précède le chantier ; relevé
+préliminaire et critères dans la
+[note d’audit](../notes/2026-11-30-runtime-signature-audit-note.md). Il rejoint
+l’harmonisation de l’écriture from/to ci-dessus.
 
 ## Observation des changements de snapshot
 

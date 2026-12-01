@@ -12,6 +12,7 @@ import {
   extractFunction,
 } from './function-extractor'
 import type { CompiledFunctionSourceReference } from './function-extractor'
+import { compileMovePath } from './move-path-compiler'
 import type { AuthorFunction } from '../types'
 import type {
   CompiledCaptureDeclaration,
@@ -61,7 +62,7 @@ function compileEmitRule(
     ...(rule.ref === undefined ? {} : { ref: rule.ref }),
     ...(rule.keyCode === undefined ? {} : { keyCode: rule.keyCode }),
     ...(rule.preventDefault === undefined ? {} : { preventDefault: rule.preventDefault }),
-    data: rule.data === undefined ? undefined : extractCompiledRecord(rule.data, `${scope}.data`, state, [...sourcePath, 'data']),
+    data: rule.data === undefined ? undefined : extractCompiledRecord(compileMovePath(rule.data, `${scope}.data`) as Record<string, unknown>, `${scope}.data`, state, [...sourcePath, 'data']),
   }
   if (rule.capture === undefined) {
     return {
@@ -119,7 +120,7 @@ function compileEmitEvent(
 ): CompiledEmitEvent {
   return {
     name: event.name,
-    ...(event.data === undefined ? {} : { data: extractCompiledRecord(event.data, `${scope}.data`, state, [...sourcePath, 'data']) }),
+    ...(event.data === undefined ? {} : { data: extractCompiledRecord(compileMovePath(event.data, `${scope}.data`) as Record<string, unknown>, `${scope}.data`, state, [...sourcePath, 'data']) }),
     ...(event.visibility === undefined ? {} : { visibility: event.visibility }),
     ...(event.mode === undefined ? {} : { mode: event.mode }),
   }
@@ -134,7 +135,7 @@ function compileCaptureEvent(
 ): CompiledCaptureEvent {
   return {
     name: event.name,
-    ...(event.data === undefined ? {} : { data: extractCompiledRecord(event.data, `${scope}.data`, state, [...sourcePath, 'data']) }),
+    ...(event.data === undefined ? {} : { data: extractCompiledRecord(compileMovePath(event.data, `${scope}.data`) as Record<string, unknown>, `${scope}.data`, state, [...sourcePath, 'data']) }),
     ...(event.visibility === undefined ? {} : { visibility: event.visibility }),
     ...(event.mode === undefined ? {} : { mode: event.mode }),
   }

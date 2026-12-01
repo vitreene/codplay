@@ -4,7 +4,6 @@ import type { MountTarget } from './mount-targets'
 import type { SolvedGraph } from './presentation-graph'
 import type { MoveOrderMode, MovePolicyIssue } from '../../config/move'
 import {
-  MOUNT_PLACEMENT_INVALID,
   MOUNT_PLACEMENT_OFF,
   MOUNT_PLACEMENT_PARENT,
   MOUNT_PLACEMENT_ROOT,
@@ -65,7 +64,6 @@ export type ResolvedPlacement = Readonly<
   | { kind: typeof MOUNT_PLACEMENT_ROOT; mode?: MoveOrderMode; reparent?: boolean; source?: MountPlacementSource }
   | { kind: typeof MOUNT_PLACEMENT_OFF; mode?: MoveOrderMode; reparent?: boolean; source?: MountPlacementSource }
   | { kind: typeof MOUNT_PLACEMENT_PARENT; targetId: string; mode?: MoveOrderMode; reparent?: boolean; reorder?: boolean; source?: MountPlacementSource }
-  | { kind: typeof MOUNT_PLACEMENT_INVALID; source?: MountPlacementSource }
 >
 
 /** Output of resolve before hierarchy and substrate materialization. */

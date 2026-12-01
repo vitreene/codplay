@@ -91,7 +91,7 @@ describe('compileMotionSchedule', () => {
             persos: [{
               ...story.persos[0]!,
               actions: {
-                move: { move: { target: 'target', reparent: true, transition: { duration: 100 } } },
+                move: { move: { kind: 'position', target: 'target', reparent: true, transition: { duration: 100 } } },
               },
             }],
           },
@@ -117,6 +117,7 @@ describe('compileMotionSchedule', () => {
               actions: {
                 move: {
                   move: {
+                    kind: 'position',
                     target: 'target',
                     transition: {
                       duration: 100,
@@ -159,6 +160,7 @@ describe('compileMotionSchedule', () => {
               actions: {
                 move: {
                   move: {
+                    kind: 'position',
                     target: 'target',
                     resize: { width: 'container', height: 'preserve' },
                     transition: { duration: 100 },
@@ -204,7 +206,7 @@ describe('compileMotionSchedule', () => {
       storyId: 'main',
       name: 'runtime-move',
       applyAtMs: 100,
-      data: { move: { target: 'target', transition: { duration: 100 } } },
+      data: { move: { kind: 'position', target: 'target', transition: { duration: 100 } } },
       mode: 'persist-only',
     })
     journal.appendLiveEvent({
@@ -213,7 +215,7 @@ describe('compileMotionSchedule', () => {
       storyId: 'main',
       name: 'runtime-move',
       applyAtMs: 200,
-      data: { move: { target: 'target', transition: { duration: 100 } } },
+      data: { move: { kind: 'position', target: 'target', transition: { duration: 100 } } },
     })
 
     const replay = compileMotionSchedule(runtimeScene, journal)
@@ -238,9 +240,9 @@ function compiledScene(): CompiledScene {
           persos: [{
             id: 'item',
             type: 'tag',
-            initial: { move: '@root' },
+            initial: { move: { kind: 'position', target: '@root' } },
             actions: {
-              move: { move: { target: 'target', transition: { duration: 100 } } },
+              move: { move: { kind: 'position', target: 'target', transition: { duration: 100 } } },
             },
           }],
           listen: [],
