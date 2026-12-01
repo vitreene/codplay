@@ -88,6 +88,29 @@ describe('CapsuleDistribution — sequential backward (dernier devant)', () => {
   })
 })
 
+describe('CapsuleDistribution — sequential with a fixed child duration', () => {
+  const fixed = (childDurationMs: number, children: Parameters<typeof CapsuleDistribution.compute>[0]['children'], order?: 'forward' | 'backward') =>
+    CapsuleDistribution.compute({ clipDurationMs: 5000, mode: 'sequential', order, childDurationMs, children }).children
+      .map(({ trackId, introMs, outroMs, visible }) => [trackId, introMs, outroMs, visible])
+
+  it('gives every child the same duration from the start, instead of equal shares', () => {
+    expect(fixed(1000, [{ trackId: 'a' }, { trackId: 'b' }])).toEqual([['a', 0, 1000, true], ['b', 1000, 2000, true]])
+  })
+
+  it('shortens the last child at the capsule end and hides the ones beyond it', () => {
+    expect(fixed(3000, [{ trackId: 'a' }, { trackId: 'b' }, { trackId: 'c' }]))
+      .toEqual([['a', 0, 3000, true], ['b', 3000, 5000, true], ['c', 5000, 5000, false]])
+  })
+
+  it('starts with the last child, from the start, in backward order', () => {
+    expect(fixed(1000, [{ trackId: 'a' }, { trackId: 'b' }], 'backward')).toEqual([['a', 1000, 2000, true], ['b', 0, 1000, true]])
+  })
+
+  it('keeps a locked bound over the fixed duration', () => {
+    expect(fixed(1000, [{ trackId: 'a', lockedOutroMs: 2500 }, { trackId: 'b' }])).toEqual([['a', 0, 2500, true], ['b', 2500, 3500, true]])
+  })
+})
+
 describe('CapsuleDistribution — stagger', () => {
   const stagger = (
     children: Parameters<typeof CapsuleDistribution.compute>[0]['children'],

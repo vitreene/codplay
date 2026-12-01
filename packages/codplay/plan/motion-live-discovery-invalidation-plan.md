@@ -452,10 +452,15 @@ active à 0 est alors préparée par le circuit existant, comme le ferait un See
   120 fichiers, 1 019 tests + 1 échec attendu ; `tsc --noEmit` propre ;
   `build:player` réussi (`build:engine` exige `--engine-config` et `--output`,
   ce n’est pas un build général).
-- Editor (branche `editor`) : enfant de grille né avec une capsule née à 0
-  (intro liée dans le pré-roll) ; suite complète ; Safari sur une copie de
-  scène : la scène se lance et montre l’instant 0 avant Play, puis Play, Seek
-  autour de 0 et retour par Seek à 0 donnent la même image, item dans sa case.
+- Editor (branche `editor`) :
+  - enfant de grille né avec une capsule née à 0 (intro liée dans le pré-roll) —
+    **fait** : `capsule-editor/child-born-with-capsule.spec.ts`, 2/2 (échoue avec
+    l’erreur d’origine sur les sources antérieures) ;
+  - suite complète — **fait** : 78 fichiers, 694 tests ; typecheck ; build ;
+  - Safari, même case avec trajectoire, puis changement de case — **fait** : la scène se lance et montre
+    l’instant 0 avant Play ; après Seek autour de 0 et Play, le retour à 0 redonne
+    les mêmes poses, item dans sa case ;
+  - **reste** — revue de l’utilisateur.
 
 ## Clôture
 

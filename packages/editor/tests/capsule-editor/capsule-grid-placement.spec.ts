@@ -145,6 +145,32 @@ describe('capsule placement — implicit zones of the grid', () => {
     expect(moves).toEqual(['editor-cell-target:cap:1:2', 'cap'])
   })
 
+  it('superimposes the items that share one cell, whatever their own grid classes', () => {
+    const scene = sceneWith('grille', [child('a', 'cap', 'm'), child('b', 'cap', 'n')], {
+      'a-decor': { id: 'a-decor', cell: { row: 1, col: 2 } },
+      'b-decor': { id: 'b-decor', cell: { row: 1, col: 2 } },
+    })
+    const result = buildSceneDocV2(scene)
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
+    const persos = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos
+    const target = persos.find((perso) => perso.id === 'editor-cell-target:cap:1:2')!
+    expect(['a', 'b'].map((id) => (persos.find((perso) => perso.id === id)!.initial as { move: { target: string } }).move.target))
+      .toEqual([target.id, target.id])
+    expect((target.initial as { className: string }).className.split(' ')).toContain('editor-placement-target')
+    expect(result.styleSheet).toContain('.editor-placement-target{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}')
+    // Stronger than the single class that places a child in the grid of its capsule.
+    expect(result.styleSheet).toContain('.editor-placement-target.editor-placement-target>*{grid-area:1/1}')
+  })
+
+  it('keeps the border of a capsule that fills its cell inside it, like any item', () => {
+    const inner = { ...child('inner', 'cap', 'm'), type: 'capsule' as const, capsule: { kind: 'grille' as const, distribution: { mode: 'sequential' as const } } }
+    const style = { width: '100%', height: '100%', 'border-width': '1cqw', 'border-style': 'solid' }
+    const initialOf = (decorStyle: Record<string, string>) => persosOf(sceneWith('grille', [inner], { 'inner-decor': { id: 'inner-decor', style: decorStyle } }))
+      .find((perso) => perso.id === 'inner')!.initial
+    expect(initialOf(style)).toMatchObject({ style: { 'box-sizing': 'border-box' } })
+    expect((initialOf({ ...style, height: '10cqw' }) as { style: object }).style).not.toHaveProperty('box-sizing')
+  })
+
   it('rejects a cell on an item its parent does not place', () => {
     const scene = sceneWith('grille', [child('root-item', null, 'z')], { 'root-item-decor': { id: 'root-item-decor', cell: { row: 1, col: 1 } } })
     const result = buildSceneDocV2(scene)

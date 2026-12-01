@@ -296,5 +296,10 @@ export function projectItemStyle(
     }).join('')
     frameStyle[property] = terms === '' ? formatLength(value) : `calc(${formatLength(value)}${terms})`
   }
+  // An axis that fills its area holds its border and padding: only the rest is left to the content.
+  for (const [axis, start, end] of [['width', 'left', 'right'], ['height', 'top', 'bottom']] as const) {
+    if (visualStyle[axis] !== '100%' || insets[start] === '0px' && insets[end] === '0px') continue
+    visualStyle[axis] = `calc(100% - ${insets[start]} - ${insets[end]})`
+  }
   return { frameStyle, visualStyle, motionTransformStyle, rotationOrigin }
 }

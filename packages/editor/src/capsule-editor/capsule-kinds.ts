@@ -1,4 +1,4 @@
-import { CAPSULE_TYPE, type AutoCapsuleType } from '@codplay/capsule-automation'
+import { CAPSULE_TYPE, DEFAULT_AUTO_CAPSULE_CONFIG, GRID_MODE, type AutoCapsuleType } from '@codplay/capsule-automation'
 import type { CapsuleKind } from '../app/commands/types'
 
 /**
@@ -39,4 +39,9 @@ export function timingCapsuleType(kind: CapsuleKind): AutoCapsuleType {
 /** Reports whether the capsule's grid defines implicit zones: every kind but the list. */
 export function capsuleKindDefinesImplicitZones(kind: CapsuleKind): boolean {
   return kind !== CAPSULE_TYPE.liste
+}
+
+/** Reports whether the capsule places its children by rank in several cells: a card shows each one full-surface. */
+export function capsuleKindPlacesByRank(kind: CapsuleKind): boolean {
+  return kind !== CAPSULE_TYPE.card && DEFAULT_AUTO_CAPSULE_CONFIG.types[layoutCapsuleType(kind)].gridMode === GRID_MODE.manual
 }

@@ -3,7 +3,7 @@ import { runCommand } from '../../src/app/commands/facade'
 import type { EditorScene, Item, Keyframe } from '../../src/app/commands/types'
 import { resolveSceneBounds } from '../../src/scene-bounds/scene-bounds'
 
-/** Carousel locked at 1000–4000 ms (window [700, 4300]) whose first child has a linked intro. */
+/** Carousel locked at 1000–4000 ms whose first child has a linked intro. */
 function sceneWithLinkedIntro(linked: Keyframe): EditorScene {
   const text = (id: string, order: string, keyframes: Item['keyframes'] = []): Item => ({
     id, type: 'text', parentId: 'cap', order, visible: true, contentId: 'content', initialDecorId: 'decor', keyframes,
@@ -33,8 +33,8 @@ const LINKED_INTRO: Keyframe = { id: 'a-in', timeMs: 0, decorId: 'own', channel:
 describe('linked bounds — own decor and transition, computed instant', () => {
   it('resolves a linked intro as an unlocked bound placed by the capsule', () => {
     const bounds = resolveSceneBounds(sceneWithLinkedIntro(LINKED_INTRO))
-    expect(bounds.nodes.get('a')?.intro).toEqual({ timeMs: 700, origin: 'linked', transition: { source: 'fused', ref: 'cut', durationMs: 0 } })
-    expect(bounds.nodes.get('b')?.intro.timeMs).toBe(2800)
+    expect(bounds.nodes.get('a')?.intro).toEqual({ timeMs: 1000, origin: 'linked', transition: { source: 'fused', ref: 'cut', durationMs: 0 } })
+    expect(bounds.nodes.get('b')?.intro.timeMs).toBe(2500)
   })
 
   it('keeps the explicit transition of a linked bound', () => {
@@ -45,7 +45,7 @@ describe('linked bounds — own decor and transition, computed instant', () => {
   it('rewrites the linked instant in the same command that moves its capsule', () => {
     const moved = runCommand(sceneWithLinkedIntro(LINKED_INTRO), { name: 'moveKeyframe', args: { itemId: 'cap', keyframeId: 'cap-in', timeMs: 1500 } })
     const intro = moved.items.find((item) => item.id === 'a')!.keyframes[0]!
-    expect(intro).toEqual({ ...LINKED_INTRO, timeMs: 1200 })
+    expect(intro).toEqual({ ...LINKED_INTRO, timeMs: 1500 })
   })
 
   it('locks a linked bound moved by the author', () => {
@@ -69,7 +69,7 @@ describe('linked bounds — own decor and transition, computed instant', () => {
   })
 
   it('locks a linked bound in place on lockKeyframeBound', () => {
-    const locked = runCommand(sceneWithLinkedIntro({ ...LINKED_INTRO, timeMs: 700 }), { name: 'lockKeyframeBound', args: { itemId: 'a', keyframeId: 'a-in' } })
-    expect(locked.items.find((item) => item.id === 'a')!.keyframes[0]).toEqual({ id: 'a-in', timeMs: 700, decorId: 'own', channel: 'pose' })
+    const locked = runCommand(sceneWithLinkedIntro({ ...LINKED_INTRO, timeMs: 1000 }), { name: 'lockKeyframeBound', args: { itemId: 'a', keyframeId: 'a-in' } })
+    expect(locked.items.find((item) => item.id === 'a')!.keyframes[0]).toEqual({ id: 'a-in', timeMs: 1000, decorId: 'own', channel: 'pose' })
   })
 })

@@ -16,6 +16,7 @@ import type { Command } from '../controller/types'
 import type { EditorScene } from './types'
 import { editorScenesEqual } from './scene-equality'
 import { followResolvedBounds } from '../../scene-bounds/scene-bounds'
+import { placeChildrenAutomatically } from './capsule-entry/capsule-entry'
 
 /**
  * Exécute une commande nommée sur le document. Commandes qui produisent aussi un id
@@ -81,6 +82,8 @@ function executeCommand(scene: EditorScene, command: Command): { scene: EditorSc
       return { scene: base.registerDecor(scene, command.args) }
     case 'createCapsule':
       return base.createCapsule(scene, command.args)
+    case 'placeChildrenAutomatically':
+      return { scene: placeChildrenAutomatically(scene, command.args) }
     case 'setCapsuleDef':
       return { scene: base.setCapsuleDef(scene, command.args) }
     case 'deleteItem':

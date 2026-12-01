@@ -2,7 +2,7 @@
  * Contexte et événements du contrôleur central — `specs/editor-v2-integration-spec.md`.
  */
 
-import type { CapsuleDef, Content, Decor, EditorScene, ItemType, OffsetData, Orientation, RootPlacementMode, ZoneRect } from '../commands/types'
+import type { CapsuleDef, Content, Decor, EditorScene, FreePose, ItemType, OffsetData, Orientation, RootPlacementMode, ZoneRect } from '../commands/types'
 import type { SequenceEditorCommand } from '../../sequence-editor/commands'
 
 // ─── Sélection ──────────────────────────────────────────────────────────────
@@ -93,11 +93,12 @@ export type Command =
   | { name: 'assignType'; args: { itemId: string; type: ItemType } }
   | { name: 'setItemRotationMode'; args: { itemId: string; mode: 'manual' | 'tangent' } }
   | { name: 'assignContent'; args: { itemId: string; content: Omit<Content, 'id'> } }
-  | { name: 'attachItem'; args: { itemId: string; parentId: string | null; order?: string; beforeItemId?: string; afterItemId?: string } }
+  | { name: 'attachItem'; args: { itemId: string; parentId: string | null; order?: string; beforeItemId?: string; afterItemId?: string; freePoses?: FreePose[] } }
   | { name: 'setDecor'; args: { decorId: string; patch: Partial<Omit<Decor, 'id'>> } }
   | { name: 'setItemDecor'; args: { itemId: string; keyframeId: string | null; patch: Partial<Omit<Decor, 'id'>>; forkDecorId: string } }
   | { name: 'registerDecor'; args: { decorId: string } }
   | { name: 'createCapsule'; args: { geometry: OffsetData; capsuleDef: CapsuleDef; parentId?: string | null; zoneId?: string; itemId?: string; introTimeMs?: number } }
+  | { name: 'placeChildrenAutomatically'; args: { itemId: string } }
   | { name: 'setCapsuleDef'; args: { itemId: string; patch: Partial<CapsuleDef> } }
   | { name: 'deleteItem'; args: { itemId: string } }
   | SequenceEditorCommand

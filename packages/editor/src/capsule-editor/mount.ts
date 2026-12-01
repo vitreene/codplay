@@ -1,7 +1,9 @@
 import { CAPSULE_TYPE } from '@codplay/capsule-automation'
 import type { CapsuleDef, CapsuleKind } from '../app/commands/types'
 import { effectiveCapsuleGrid, isManualCapsuleType } from './capsule-grid'
-import { COLUMN_CAPSULE_KIND, EDITOR_CAPSULE_KINDS, isLineCapsuleKind } from './capsule-kinds'
+import { capsuleKindPlacesByRank, COLUMN_CAPSULE_KIND, EDITOR_CAPSULE_KINDS, isLineCapsuleKind } from './capsule-kinds'
+import { capsuleKindPatch } from './capsule-timing-rules'
+import { createCapsuleTimingSection } from './timing-section'
 import './capsule-editor.css'
 
 export type CapsuleEditorSelection = Readonly<{
@@ -29,6 +31,7 @@ export function mountCapsuleDefinitionEditor(
   container: HTMLElement,
   getSelection: () => CapsuleEditorSelection | null,
   onPatch: (itemId: string, patch: Partial<CapsuleDef>) => void,
+  onPlaceAutomatically: (itemId: string) => void,
 ): CapsuleDefinitionEditorHandle {
   const fieldset = document.createElement('fieldset')
   fieldset.className = 'capsule-editor'
@@ -61,6 +64,7 @@ export function mountCapsuleDefinitionEditor(
     kindLabel.textContent = 'Type de capsule'
     const kindSelect = document.createElement('select')
     kindSelect.id = 'capsule-editor-kind'
+    kindSelect.setAttribute('aria-label', 'Type de capsule')
     for (const capsuleKind of EDITOR_CAPSULE_KINDS) {
       const option = document.createElement('option')
       option.value = capsuleKind
@@ -69,10 +73,21 @@ export function mountCapsuleDefinitionEditor(
       kindSelect.appendChild(option)
     }
     kindSelect.addEventListener('change', () => {
-      onPatch(itemId, { kind: kindSelect.value as CapsuleKind })
+      onPatch(itemId, capsuleKindPatch(capsule, kindSelect.value as CapsuleKind))
     })
     kindLabel.appendChild(kindSelect)
     fieldset.appendChild(kindLabel)
+    fieldset.append(...createCapsuleTimingSection(capsule, (patch) => onPatch(itemId, patch)))
+
+    if (capsuleKindPlacesByRank(kind)) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'capsule-editor__control-button'
+      button.textContent = 'Replacer automatiquement'
+      button.title = 'Retire les cases choisies : chaque élément reprend la case de son ordre'
+      button.addEventListener('click', () => onPlaceAutomatically(itemId))
+      fieldset.appendChild(button)
+    }
 
     if (!isManualCapsuleType(kind)) return
 

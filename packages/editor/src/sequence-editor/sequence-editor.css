@@ -15,6 +15,7 @@
   --seq-playhead-color: #ef4444;
   --seq-segment-color: #4b5563;
   --seq-segment-fill: #60a5fa33;
+  --seq-segment-capsule-timed-fill: #34d39999;
   --seq-kf-fill: #e5e7eb;
   --seq-kf-fill-named: #fbbf24;
   --seq-kf-selected-fill: var(--seq-selected);
@@ -264,6 +265,8 @@
 }
 .seq-row__segment--decor { fill: color-mix(in srgb, #f59e0b 22%, transparent); }
 .seq-row__segment--pose { fill: var(--seq-segment-fill); }
+/* Time controlled by the capsule: the green of its clip. After the lane colors, to win over them. */
+.seq-row__segment--capsule-timed { fill: var(--seq-segment-capsule-timed-fill); }
 .seq-row__channel-divider {
   stroke: var(--seq-border);
   stroke-width: 1;

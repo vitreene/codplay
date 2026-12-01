@@ -14,11 +14,11 @@ import type { CapsuleBoundsOutput, ResolvedNodeBounds } from '@codplay/capsule-a
 import type { Move, PersoDoc, SceneDoc } from 'codplay'
 import { parseEase, prepareSvgPath } from 'ace'
 import { resolveKeyframeChannel } from '../app/commands/types'
-import { childrenOf, resolveSceneBounds, ROOT_CAPSULE_DEFAULT_KIND, withAvailableKeyframes } from '../scene-bounds/scene-bounds'
+import { childrenOf, resolveSceneBounds, ROOT_CAPSULE_DEFAULT_KIND, syncLinkedBoundTimes, withAvailableKeyframes } from '../scene-bounds/scene-bounds'
 import type { CapsuleDef, CapsuleKind, EditorScene, Item, Keyframe, Zone } from '../app/commands/types'
 import { layoutCapsuleType, timingCapsuleType } from '../capsule-editor/capsule-kinds'
 import { effectiveCapsuleGrid } from '../capsule-editor/capsule-grid'
-import { capsulePlacesItem, clampCellToCapsuleGrid, placementReferenceAt } from '../capsule-editor/capsule-placement'
+import { capsulePlacesItem, automaticCell, clampCellToCapsuleGrid, placementReferenceAt } from '../capsule-editor/capsule-placement'
 import { hasExplicitPlacementGeometry } from '../app/commands/offset-placement'
 import { isItemVisible } from '../app/commands/item-visibility/item-visibility'
 import { resolveKeyframeTransition, resolveSegmentMotionPath, resolveSegmentTiming } from './keyframe-transition'
@@ -68,7 +68,8 @@ export function buildSceneDocV2(
   projection?: MotionProjection,
 ): BuildSceneV2Result {
   // Unavailable keyframes (outside their item's window, B-9) stay in the document, not in the build.
-  const compilationScene = withAvailableKeyframes({ ...scene, items: itemsForCompilation(scene.items) })
+  // A linked bound takes its resolved instant, never the one a document may have stored (B-15).
+  const compilationScene = withAvailableKeyframes(syncLinkedBoundTimes({ ...scene, items: itemsForCompilation(scene.items) }))
   const diagnostics = validateSceneInput(compilationScene)
   if (diagnostics.some((diagnostic) => diagnostic.level === 'error')) {
     return failure(diagnostics)
@@ -103,7 +104,7 @@ export function buildSceneDocV2(
   const persos: Array<V2Perso> = [rootPerso]
   const eventimes: Array<{ name: string; startAt: number }> = []
   const styleDefaultRequests: StyleDefaultRequest[] = []
-  const styleSheets: string[] = [rootResolution.styleSheet]
+  const styleSheets: string[] = [rootResolution.styleSheet, PLACEMENT_TARGET_STYLE_SHEET]
   const stackRules = new Set<string>()
   type WorkItem = Readonly<{
     items: Item[]
@@ -131,27 +132,26 @@ export function buildSceneDocV2(
         continue
       }
 
-      if (item.type === 'capsule') {
-        const nested = buildNestedCapsulePerso(compilationScene, item, current.parentPersoId, childArtifact, stackOrder, bounds, diagnostics)
-        if (nested === undefined) continue
-        persos.push(nested.perso)
-        eventimes.push(...nested.eventimes)
-        styleSheets.push(nested.resolution.styleSheet)
-        worklist.push({
-          items: childrenOf(compilationScene.items, item.id),
-          capsuleId: item.id,
-          parentPersoId: item.id,
-          resolution: nested.resolution,
-        })
-        continue
-      }
-
-      const leaf = buildLeafPerso(
+      const state = buildItemState(
         compilationScene, item, current.parentPersoId, childArtifact, preRollMs, diagnostics,
         styleDefaultsByItem.get(item.id), styleDefaultRequests, stackOrder, projection,
       )
-      persos.push(...leaf.persos)
-      eventimes.push(...leaf.eventimes)
+      eventimes.push(...state.eventimes)
+      if (item.type !== 'capsule') {
+        const content = item.contentId === null ? undefined : compilationScene.contents[item.contentId]
+        persos.push(buildLeafElement(compilationScene, item, content, state.initial, state.actions))
+        continue
+      }
+      const resolution = resolveItemCapsule(compilationScene, item, bounds, diagnostics)
+      if (resolution === undefined) continue
+      persos.push(buildCapsuleElement(item, state.initial, state.actions, resolution.rootArtifact.className))
+      styleSheets.push(resolution.styleSheet)
+      worklist.push({
+        items: childrenOf(compilationScene.items, item.id),
+        capsuleId: item.id,
+        parentPersoId: item.id,
+        resolution,
+      })
     }
   }
 
@@ -257,10 +257,8 @@ function validateItemInput(
     diagnostics.push(error('EDITOR_V2_PARENT_NOT_CAPSULE', `Item '${item.id}' cannot be placed under non-capsule parent '${item.parentId}'.`, { itemId: item.id, parentId: item.parentId }))
   }
 
-  // A linked bound's time is the resolved instant (B-15); an entry fused with its capsule's window
-  // may start in the pre-roll, so only an authored time must be non-negative.
   const keyframes = sortKeyframes(item)
-  if (keyframes.some((keyframe) => !Number.isFinite(keyframe.timeMs) || (keyframe.autoBound === undefined && keyframe.timeMs < 0))) {
+  if (keyframes.some((keyframe) => !Number.isFinite(keyframe.timeMs) || keyframe.timeMs < 0)) {
     diagnostics.push(error('EDITOR_V2_KEYFRAME_TIME_INVALID', 'Keyframe times must be finite non-negative numbers.', { itemId: item.id }))
   }
   for (const keyframe of keyframes) {
@@ -422,7 +420,8 @@ type PlacementTarget = Readonly<{
 
 /**
  * Placement targets of one capsule level: its declared zones, then the cells (implicit zones) its
- * children reference, kept inside the current grid. Only a referenced cell gets a target.
+ * children reference, kept inside the current grid. A child that references one may also return to
+ * its automatic place: that cell gets a target too, so its area can be measured at any time.
  */
 function placementTargetsForCapsule(scene: EditorScene, capsuleId: string | null): PlacementTarget[] {
   const zones = zonesForCapsule(scene, capsuleId).map((zone): PlacementTarget => {
@@ -430,14 +429,18 @@ function placementTargetsForCapsule(scene: EditorScene, capsuleId: string | null
     return { id: zoneTargetPersoId(zone.id), name: zone.name, placement: { row, col, rowSpan, colSpan }, attr: { 'data-editor-zone-target': zone.id } }
   })
   if (capsuleId === null) return zones
-  const cells = new Map(childrenOf(scene.items, capsuleId).flatMap((child) => [child.initialDecorId, ...child.keyframes.map((keyframe) => keyframe.decorId)])
-    .flatMap((decorId) => {
-      const cell = scene.decors[decorId]?.cell
-      if (cell == null) return []
+  const cells = new Map(childrenOf(scene.items, capsuleId)
+    .flatMap((child) => {
+      const decors = [child.initialDecorId, ...child.keyframes.map((keyframe) => keyframe.decorId)].map((decorId) => scene.decors[decorId])
+      const chosen = decors.flatMap((decor) => decor?.cell ?? [])
+      const automatic = chosen.length > 0 || decors.some((decor) => decor?.zoneId != null) ? automaticCell(scene, child) : null
+      return automatic === null ? chosen : [...chosen, automatic]
+    })
+    .map((cell) => {
       const { row, col } = clampCellToCapsuleGrid(scene, capsuleId, cell)
       const id = cellTargetPersoId(capsuleId, row, col)
       const target: PlacementTarget = { id, name: `${row}:${col}`, placement: { row, col, rowSpan: 1, colSpan: 1 }, attr: { 'data-editor-cell-target': `${row}:${col}` } }
-      return [[id, target] as const]
+      return [id, target] as const
     }))
   return [...zones, ...cells.values()]
 }
@@ -482,33 +485,6 @@ function resolveMoveTarget(parentPersoId: string, targetId: string | null): stri
   return targetId ?? parentPersoId
 }
 
-/** Builds zone-reassignment Move actions for capsule items using CodPlay's existing target motion. */
-function buildZoneMoveActions(
-  scene: EditorScene,
-  item: Item,
-  parentPersoId: string,
-  poseKeyframes: readonly Keyframe[],
-  preRollMs: number,
-): DecorAction[] {
-  return poseKeyframes.slice(1).flatMap((destination, index) => {
-    const source = poseKeyframes[index]!
-    const sourceTargetId = resolvePlacementTargetAtPoseKeyframe(scene, item, source)
-    const destinationTargetId = resolvePlacementTargetAtPoseKeyframe(scene, item, destination)
-    if (sourceTargetId === destinationTargetId) return []
-
-    const { durationMs, ease, startAtMs } = resolveKeyframeTransition(source, destination)
-    const actionName = `${item.id}-zone-kf-${destination.id}`
-    return [{
-      name: actionName,
-      move: {
-        target: resolveMoveTarget(parentPersoId, destinationTargetId),
-        transition: { duration: durationMs, ease },
-      },
-      startAt: startAtMs + preRollMs,
-    }]
-  })
-}
-
 /** Builds the implicit scene-root list and keeps its authored decor separate from layout CSS. */
 function buildRootPerso(scene: EditorScene, generatedClassName: string): PersoDoc<'list'> {
   const rootClassName = resolveRootClassName(scene)
@@ -528,6 +504,19 @@ function buildRootPerso(scene: EditorScene, generatedClassName: string): PersoDo
   }
 }
 
+/** Class of the structural targets of cells and zones. */
+const PLACEMENT_TARGET_CLASS = 'editor-placement-target'
+
+/**
+ * The items of one target share its whole area and overlap, instead of following one another. The
+ * doubled class wins over the one placing an item in the grid of its capsule, which still applies
+ * to it inside the target.
+ */
+const PLACEMENT_TARGET_STYLE_SHEET = [
+  `.${PLACEMENT_TARGET_CLASS}{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}`,
+  `.${PLACEMENT_TARGET_CLASS}.${PLACEMENT_TARGET_CLASS}>*{grid-area:1/1}`,
+].join('\n')
+
 /** Builds one invisible structural target whose grid area is owned by Capsule Automation. */
 function buildPlacementTargetPerso(
   target: PlacementTarget,
@@ -541,7 +530,7 @@ function buildPlacementTargetPerso(
     initial: {
       move: { target: parentPersoId },
       tag: 'div',
-      ...(childArtifact.className === '' ? {} : { className: childArtifact.className }),
+      className: [childArtifact.className, PLACEMENT_TARGET_CLASS].filter(Boolean).join(' '),
       attr: target.attr,
     },
     actions: {},
@@ -571,7 +560,12 @@ function resolveCapsule(
       return {
         id: item.id,
         order: index,
-        timeRange: { startMs: node.window.startMs + bounds.preRollMs, endMs: node.outro.timeMs + bounds.preRollMs },
+        // Render range: entry and exit transitions play outside the bounds; a fused exit leaves
+        // with its capsule.
+        timeRange: {
+          startMs: node.presence.startMs + bounds.preRollMs,
+          endMs: node.presence.endMs - node.outro.transition.durationMs + bounds.preRollMs,
+        },
         events: buildBoundEvents(node),
       }
     })
@@ -673,62 +667,22 @@ function resolveTransitionActions(
   return { actions, eventimes, introFrom }
 }
 
-/** Builds a nested list perso and resolves the list's own children in the next work item. */
-function buildNestedCapsulePerso(
-  scene: EditorScene,
-  item: Item,
-  parentPersoId: string,
-  childArtifact: AutoCapsuleChildElementArtifact,
-  stackOrder: number,
-  bounds: CapsuleBoundsOutput,
-  diagnostics: BuilderDiagnostic[],
-): Readonly<{ perso: PersoDoc<'list'>; eventimes: Array<{ name: string; startAt: number }>; resolution: CapsuleResolution }> | undefined {
-  if (item.capsule === undefined) return undefined
-  const preRollMs = bounds.preRollMs
-  const resolution = resolveCapsule(childrenOf(scene.items, item.id), item.capsule.kind, bounds, diagnostics, {
-    grid: item.capsule.grid,
-    targetPlacements: targetPlacementsOf(placementTargetsForCapsule(scene, item.id)),
-    transitionDefaults: resolveAutoCapsuleDefaults(timingCapsuleType(item.capsule.kind), {
-      introTransitionRef: item.capsule.defaultTransitionIn,
-      outroTransitionRef: item.capsule.defaultTransitionOut,
-    }),
-  })
-  if (resolution === undefined) return undefined
-  const transition = resolveTransitionActions(childArtifact)
-  const keyframes = sortPoseKeyframes(item)
-  const firstKeyframe = keyframes[0]
-  const initialTargetId = resolveInitialPlacementTarget(scene, item, firstKeyframe)
-  // Like a leaf, the capsule takes its entry transition's start values so it does not show
-  // before its intro, together with any child fused to its edge.
-  const initialStyle = {
-    ...(firstKeyframe === undefined ? resolveInitialStyle(scene, item) : resolveKeyframeStyle(scene, item, firstKeyframe)),
-    ...transition.introFrom,
-  }
-  const zoneActions = buildZoneMoveActions(scene, item, parentPersoId, keyframes, preRollMs)
-  const className = [resolution.rootArtifact.className, childArtifact.className, stackClassName(stackOrder)].filter(Boolean).join(' ') || undefined
-  const actions: Record<string, { style?: Record<string, unknown>; move?: Move }> = { ...transition.actions }
-  for (const action of zoneActions) actions[action.name] = { move: action.move }
-  return {
-    perso: {
-      id: item.id,
-      name: item.id,
-      type: 'list',
-      initial: {
-        move: { target: resolveMoveTarget(parentPersoId, initialTargetId) },
-        tag: 'div',
-        attr: { 'data-item-id': `${EDITOR_V2_STORY_ID}:${item.id}` },
-        ...(className === undefined ? {} : { className }),
-        ...(Object.keys(initialStyle).length === 0 ? {} : { style: initialStyle }),
-      },
-      actions,
-    },
-    eventimes: [...transition.eventimes, ...zoneActions.map((action) => ({ name: action.name, startAt: action.startAt }))],
-    resolution,
-  }
-}
+type ItemActions = Record<string, { style?: Record<string, unknown>; className?: ClassNameAction; move?: Move }>
 
-/** Builds one supported leaf perso while keeping V2 component-specific fields explicit. */
-function buildLeafPerso(
+/** State every item shares, whatever its type: placement, identity, classes and style. */
+type ItemInitial = Readonly<{
+  move: Move
+  attr: Record<string, string>
+  className?: string
+  style?: Record<string, unknown>
+  editorFrameClassName: string
+}>
+
+/**
+ * Builds the state, actions and triggers of one item from its keyframes and transitions. A capsule
+ * is an item like any other (D-B2): its type only adds its grid and its children.
+ */
+function buildItemState(
   scene: EditorScene,
   item: Item,
   parentPersoId: string,
@@ -739,8 +693,7 @@ function buildLeafPerso(
   styleDefaultRequests: StyleDefaultRequest[],
   stackOrder: number,
   projection: MotionProjection | undefined,
-): Readonly<{ persos: V2Perso[]; eventimes: Array<{ name: string; startAt: number }> }> {
-  const content = item.contentId === null ? undefined : scene.contents[item.contentId]
+): Readonly<{ initial: ItemInitial; actions: ItemActions; eventimes: Array<{ name: string; startAt: number }> }> {
   const keyframes = sortPoseKeyframes(item)
   const decorationKeyframes = sortDecorationKeyframes(scene, item)
   const firstKeyframe = keyframes[0]
@@ -774,7 +727,7 @@ function buildLeafPerso(
   const initialStyle = firstKeyframe === undefined
     ? resolveInitialStyle(scene, item)
     : resolveKeyframeStyle(scene, item, firstKeyframe)
-  const initial = {
+  const style = {
     ...initialStyle,
     ...transition.introFrom,
     ...(rotationBaseline === undefined ? {} : {
@@ -782,7 +735,7 @@ function buildLeafPerso(
       [ITEM_MOTION_ROTATION_BASELINE]: rotationBaseline,
     }),
   }
-  const actions: Record<string, { style?: Record<string, unknown>; className?: ClassNameAction; move?: Move }> = { ...transition.actions }
+  const actions: ItemActions = { ...transition.actions }
   for (const action of interpolation.actions) {
     actions[action.name] = {
       ...(action.style === undefined || Object.keys(action.style).length === 0 ? {} : { style: action.style }),
@@ -791,15 +744,71 @@ function buildLeafPerso(
     }
   }
   const eventimes = [...transition.eventimes, ...interpolation.actions.map((action) => ({ name: action.name, startAt: action.startAt }))]
-  const common = {
-    move: { target: resolveMoveTarget(parentPersoId, initialTargetId) },
-    attr: { 'data-item-id': `${EDITOR_V2_STORY_ID}:${item.id}` },
-    editorFrameClassName: [childArtifact.className, stackClassName(stackOrder)].filter(Boolean).join(' '),
-    ...(initialClassName === undefined ? {} : { className: initialClassName }),
-    ...(Object.keys(initial).length > 0 ? { style: initial } : {}),
+  return {
+    initial: {
+      move: { target: resolveMoveTarget(parentPersoId, initialTargetId) },
+      attr: { 'data-item-id': `${EDITOR_V2_STORY_ID}:${item.id}` },
+      editorFrameClassName: [childArtifact.className, stackClassName(stackOrder)].filter(Boolean).join(' '),
+      ...(initialClassName === undefined ? {} : { className: initialClassName }),
+      ...(Object.keys(style).length > 0 ? { style } : {}),
+    },
+    actions,
+    eventimes,
   }
+}
 
-  return { persos: [buildLeafElement(scene, item, content, common, actions)], eventimes }
+/** Resolves what a capsule adds to its item: its grid and the placement of its children. */
+function resolveItemCapsule(
+  scene: EditorScene,
+  item: Item,
+  bounds: CapsuleBoundsOutput,
+  diagnostics: BuilderDiagnostic[],
+): CapsuleResolution | undefined {
+  if (item.capsule === undefined) return undefined
+  return resolveCapsule(childrenOf(scene.items, item.id), item.capsule.kind, bounds, diagnostics, {
+    grid: item.capsule.grid,
+    targetPlacements: targetPlacementsOf(placementTargetsForCapsule(scene, item.id)),
+    transitionDefaults: resolveAutoCapsuleDefaults(timingCapsuleType(item.capsule.kind), {
+      introTransitionRef: item.capsule.defaultTransitionIn,
+      outroTransitionRef: item.capsule.defaultTransitionOut,
+    }),
+  })
+}
+
+/**
+ * Builds the list of one capsule from its item state; its grid class is its only own property.
+ *
+ * temp: a list is still rendered natively, without the private frame of the other items. Its
+ * placement classes therefore join its own, its node is the one whose CSS defaults are measured,
+ * a capsule filling its area holds its own border, and the properties of that frame are left out. Remove this adaptation once the capsule is
+ * presented by `createItemComponent` (D-B2).
+ */
+function buildCapsuleElement(
+  item: Item,
+  { editorFrameClassName, className, style, ...initial }: ItemInitial,
+  actions: ItemActions,
+  gridClassName: string,
+): PersoDoc<'list'> {
+  const withoutFrameProperties = (values: Record<string, unknown> = {}) => {
+    const { [ITEM_MOTION_REFERENCE_ANGLE]: _angle, [ITEM_MOTION_ROTATION_BASELINE]: _baseline, ...native } = values
+    return Object.keys(native).length === 0 ? {} : { style: native }
+  }
+  const filled = style?.width === '100%' && style.height === '100%' ? { ...style, 'box-sizing': 'border-box' } : style
+  return {
+    id: item.id,
+    name: item.id,
+    type: 'list',
+    initial: {
+      ...initial,
+      tag: 'div',
+      attr: { ...initial.attr, 'data-editor-visual-for': item.id },
+      className: [gridClassName, editorFrameClassName, className].filter(Boolean).join(' '),
+      ...withoutFrameProperties(filled),
+    },
+    actions: Object.fromEntries(Object.entries(actions).map(([name, { style: actionStyle, ...action }]) => (
+      [name, { ...action, ...withoutFrameProperties(actionStyle) }]
+    ))),
+  }
 }
 
 /** Builds one native leaf profile with its complete state and stable runtime identity. */
@@ -807,14 +816,8 @@ function buildLeafElement(
   scene: EditorScene,
   item: Item,
   content: EditorScene['contents'][string] | undefined,
-  common: {
-    move: Move
-    attr: Record<string, string>
-    className?: string
-    style?: Record<string, unknown>
-    editorFrameClassName: string
-  },
-  actions: Record<string, { style?: Record<string, unknown>; className?: ClassNameAction; move?: Move }>,
+  common: ItemInitial,
+  actions: ItemActions,
   persoId = item.id,
 ): V2LeafPerso {
   const text = item.type === 'text' ? content?.text : undefined

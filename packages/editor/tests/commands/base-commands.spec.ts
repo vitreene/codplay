@@ -311,6 +311,17 @@ describe('setCapsuleDef', () => {
     expect(next.items.find((i) => i.id === created.itemId)?.capsule?.behavior).toBe('loop')
   })
 
+  it('rejects a distribution with a negative stagger or a duration that is not positive', () => {
+    const created = commands.createCapsule(emptyScene(), { geometry: {}, capsuleDef: { kind: 'grille', distribution: { mode: 'sequential' } } })
+    for (const distribution of [
+      { mode: 'stagger' as const, staggerInMs: -1 },
+      { mode: 'stagger' as const, staggerOutMs: Number.NaN },
+      { mode: 'sequential' as const, childDurationMs: 0 },
+    ]) {
+      expect(() => commands.setCapsuleDef(created.scene, { itemId: created.itemId, patch: { distribution } })).toThrow(RangeError)
+    }
+  })
+
   it('throws when the target item has no CapsuleDef', () => {
     const created = commands.createItem(emptyScene(), { geometry: {} })
     expect(() => commands.setCapsuleDef(created.scene, { itemId: created.itemId, patch: {} })).toThrow()

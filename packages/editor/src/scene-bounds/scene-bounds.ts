@@ -26,6 +26,16 @@ export function resolveSceneBounds(scene: EditorScene): CapsuleBoundsOutput {
 /** Documents are immutable: one resolution per scene object serves every reader of that revision. */
 const resolvedBoundsByScene = new WeakMap<EditorScene, CapsuleBoundsOutput>()
 
+/**
+ * Reports whether an item's capsule controls its time: neither its intro nor its outro is locked.
+ * One locked bound is enough for the author to own it. The implicit root is not such a capsule.
+ */
+export function isTimedByCapsule(scene: EditorScene, item: Item): boolean {
+  if (item.parentId === null) return false
+  const node = resolveSceneBounds(scene).nodes.get(item.id)
+  return node !== undefined && node.intro.origin !== 'locked' && node.outro.origin !== 'locked'
+}
+
 /** Names the implicit (fully inherited) bound of `itemId` placed at `timeMs`, if any. */
 export function inheritedBoundAt(scene: EditorScene, itemId: string, timeMs: number): 'intro' | 'outro' | undefined {
   const node = resolveSceneBounds(scene).nodes.get(itemId)

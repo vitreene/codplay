@@ -49,19 +49,19 @@ function project(scene: EditorScene) {
 }
 
 describe('scene bounds — timeline and Builder read one resolution', () => {
-  it('places the children of a nested capsule inside its presence window, in both projections', () => {
+  it('places the children of a nested capsule between its intro and outro, in both projections', () => {
     const { preRollMs, eventAt, virtualAt } = project(sceneWithNestedCarousel())
     expect(preRollMs).toBe(300)
-    // free-a: enters fused with the capsule fade (700): a `cut`, so no default fade event is
-    // synthesized. It exits with its own fade at 2500.
-    expect(virtualAt('free-a', 'intro')).toBe(700)
+    // free-a: enters with the capsule (1000), whose fade covers it: no default fade event is
+    // synthesized. It exits at 2500, its own fade playing after.
+    expect(virtualAt('free-a', 'intro')).toBe(1000)
     expect(eventAt('free-a', 'intro')).toBeUndefined()
     expect(virtualAt('free-a', 'outro')).toBe(2500)
     expect(eventAt('free-a', 'outro')).toBe(2500)
-    // free-b: its fade starts at 2500 and ends at its intro instant 2800; its exit is fused at 4300.
-    expect(virtualAt('free-b', 'intro')).toBe(2800)
-    expect(eventAt('free-b', 'intro')).toBe(2500)
-    expect(virtualAt('free-b', 'outro')).toBe(4300)
+    // free-b: enters at 2500, its fade playing before (from 2200), and leaves with the capsule.
+    expect(virtualAt('free-b', 'intro')).toBe(2500)
+    expect(eventAt('free-b', 'intro')).toBe(2200)
+    expect(virtualAt('free-b', 'outro')).toBe(4000)
     expect(eventAt('free-b', 'outro')).toBeUndefined()
   })
 
@@ -74,7 +74,7 @@ describe('scene bounds — timeline and Builder read one resolution', () => {
 
   it('reads the distribution order from the scene', () => {
     const { virtualAt } = project(sceneWithNestedCarousel('backward'))
-    expect(virtualAt('free-b', 'intro')).toBe(700)
-    expect(virtualAt('free-a', 'outro')).toBe(4300)
+    expect(virtualAt('free-b', 'intro')).toBe(1000)
+    expect(virtualAt('free-a', 'outro')).toBe(4000)
   })
 })

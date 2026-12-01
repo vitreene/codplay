@@ -62,7 +62,8 @@ export type CapsuleKind = AutoCapsuleType | 'colonne'
 
 export interface CapsuleDef {
   kind: CapsuleKind
-  distribution: { mode: 'sequential' | 'stagger'; staggerInMs?: number; staggerOutMs?: number }
+  /** How the capsule divides its interval; `childDurationMs` (sequential) replaces the equal shares. */
+  distribution: { mode: 'sequential' | 'stagger'; staggerInMs?: number; staggerOutMs?: number; childDurationMs?: number }
   grid?: { rows: number; cols: number; gap?: { row: number; col: number } }
   defaultTransitionIn?: string
   defaultTransitionOut?: string
@@ -163,6 +164,9 @@ export interface OffsetData {
   /** Rotation axis in local-box fractions; omitted means the box center. */
   rotationOrigin?: { fx: number; fy: number }
 }
+
+/** Complete free placement of an item at one pose: a pose keyframe, or its initial state (`null`). */
+export type FreePose = Readonly<{ keyframeId: string | null; offset: OffsetData }>
 
 export type ClassNameValue = string | string[]
 

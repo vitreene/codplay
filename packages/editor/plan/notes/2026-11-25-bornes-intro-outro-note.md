@@ -159,38 +159,14 @@ Remarques pour la reprise ; décisions et actions restantes : [plan Capsules et 
 - **Données antérieures.** Un item rattaché avant le 30 nov. garde ses bornes
   verrouillées et sa position directe (bloc orange de la copie de test) ; aucune
   migration : le sortir puis le redéposer applique la règle.
-- **Item à trajectoire déposé dans une grille — l’instance n’est plus créée.** Le
-  canvas « périmé » était l’ancienne instance restée affichée : chaque création
-  d’instance échoue (« Geometry capture requires an initialized runtime player. »,
-  `presentation-controller.ts`, appelé par la capture de mouvement du runtime). Le
-  Builder émet un `move` vers une case dont la transition part de l’instant 0 du
-  runtime (intro liée à −300 ms + pré-roll de 300 ms). Reproduit hors navigateur
-  par le vrai pont du lecteur (jsdom) : la même scène échoue ; intro ramenée à 0 →
-  succès ; trajectoires ou rotation sur la tangente retirées → échec inchangé. Un
-  enfant de grille qui change de case dès l’instant 0, intro **verrouillée** à 0 ms
-  et pré-roll nul (`cut`), échoue aussi : le défaut précède B-8, qui le rend
-  fréquent. Un item racine qui se déplace dès 0 sans `move` n’échoue pas ; avec une
-  trajectoire (`move` vers la racine) et un pré-roll nul, il échoue. Reproduction
-  indépendante par la seule API publique de CodPlay (`new CodPlay`, `build`,
-  `instances.create`) : une racine `list`, un item `tag`, une action `move` avec
-  `transition.duration` déclenchée par un `eventimes` à `startAt: 0` → l’erreur, avec
-  ou sans `path` ; à `startAt: 1` → succès. Aucune spec de CodPlay n’interdit une
-  action à 0. Origine dans le runtime : à la première présentation, le contrôleur
-  de mouvement (`motion-controller.ts`) traite les occurrences de `move` qui
-  démarrent à l’instant courant et demande une présentation pour capture
-  (`presentSceneForGeometryCapture`), refusée tant que le lecteur n’est pas prêt.
-- **Sortie vers la racine — piste d’implémentation** (décision au plan). La
-  géométrie présentée se compose par capture affine (`captureHtmlPose`, comme
-  `composeRenderedItem` et `captureParentTransform`, `presentation-reading.ts`), non
-  par un recalcul de la grille à partir du document (gouttières, padding, zones de la
-  racine, rotation de la capsule : circuit parallèle). Le Builder émet un nœud
-  `editor-cell-target:<capsule>:<ligne>:<colonne>` par case référencée : chaque pose
-  qui référence une case peut prendre l’emprise capturée de ce nœud, plus son
-  Décalage. Chemin du dépôt : `TRACK.MOVE` (machine du sequence-editor) émet
-  `commandBatch`, relayé par `sequence-editor/controller.ts` ; la capture doit être
-  faite par un pont qui accède à l’hôte de scène, puis transmise à `attachItem`.
-  Limites : la capsule doit être présentée au moment du dépôt ; une capsule qui se
-  déplace entre ses KF est capturée à l’instant courant.
+- **Item déposé dans une grille née à 0 s — création d’instance refusée, corrigée
+  dans CodPlay.** Le canvas « périmé » était l’ancienne instance restée affichée. Le
+  Builder émet un `move` dont la transition part de l’instant 0 du runtime (intro
+  liée à −300 ms + pré-roll de 300 ms), avec ou sans trajectoire ; une intro
+  verrouillée à 0 ms avec un pré-roll nul (`cut`) donne le même instant : le cas
+  précède B-8, qui le rend fréquent. Reproduit par la seule API publique de CodPlay.
+  Cause et correction : [plan motion CodPlay](../../../codplay/plan/motion-live-discovery-invalidation-plan.md) ;
+  validation Editor : plan Capsules et zones, action 2.
 
 ## 8. Historique et sources
 

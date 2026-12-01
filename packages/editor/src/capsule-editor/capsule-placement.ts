@@ -1,7 +1,8 @@
 import { resolveKeyframeChannel } from '../app/commands/types'
 import type { Decor, EditorScene, Item } from '../app/commands/types'
+import { childrenOf } from '../scene-bounds/scene-bounds'
 import { capsuleGridForScene } from './capsule-grid'
-import { capsuleKindDefinesImplicitZones } from './capsule-kinds'
+import { capsuleKindDefinesImplicitZones, capsuleKindPlacesByRank } from './capsule-kinds'
 
 /**
  * Placement of an item by its capsule. The capsule's grid defines implicit zones, one per cell;
@@ -21,6 +22,21 @@ export function capsulePlacesItem(scene: EditorScene, item: Item): boolean {
   if (item.parentId === null) return false
   const parent = scene.items.find((candidate) => candidate.id === item.parentId)
   return parent?.capsule !== undefined && capsuleKindDefinesImplicitZones(parent.capsule.kind)
+}
+
+/**
+ * Cell where Capsule Automation places a child that references none: its rank among the visible
+ * children, row after row, cycling past the last cell. It is computed, never stored, so every change
+ * of the children or of their order moves them. Null when the capsule does not place it by rank.
+ */
+export function automaticCell(scene: EditorScene, item: Item): { row: number; col: number } | null {
+  const kind = scene.items.find((candidate) => candidate.id === item.parentId)?.capsule?.kind
+  const grid = capsuleGridForScene(scene, item.parentId)
+  if (item.parentId === null || kind === undefined || grid === null || !capsuleKindPlacesByRank(kind)) return null
+  const rank = childrenOf(scene.items, item.parentId)
+    .filter((sibling) => sibling.visible || sibling.id === item.id)
+    .findIndex((sibling) => sibling.id === item.id) % (grid.rows * grid.cols)
+  return { row: Math.floor(rank / grid.cols) + 1, col: (rank % grid.cols) + 1 }
 }
 
 /** Placement written by one decor, if any: a cell, a declared zone, or both cleared (automatic). */

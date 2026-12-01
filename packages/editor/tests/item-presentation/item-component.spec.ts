@@ -67,6 +67,23 @@ describe('Editor item presentation', () => {
     expect(middle.motionTransformStyle.transform).toBe('rotate(41deg) scale(0.9, 0.85)')
   })
 
+  it('keeps its border and padding inside each axis that fills its area', () => {
+    const framed = { 'border-width': '0.6cqw', 'border-style': 'solid', padding: '1cqw' }
+    const borders = projectItemStyle(framed, 1)
+    const filled = projectItemStyle({ ...framed, width: '100%', height: '100%' }, 1)
+    expect(borders.visualStyle).not.toHaveProperty('width')
+    // Content + both insets = the area, on each axis.
+    for (const axis of ['width', 'height'] as const) {
+      expect(filled.visualStyle[axis]).toMatch(/^calc\(100% - .*0\.6cqw.*1cqw.* - .*0\.6cqw.*1cqw.*\)$/)
+      expect(filled.frameStyle[axis]).toBe('100%')
+    }
+
+    const oneAxis = projectItemStyle({ ...framed, width: '100%', height: 10 }, 1)
+    expect(oneAxis.visualStyle.width).toBe(filled.visualStyle.width)
+    expect(oneAxis.visualStyle.height).toBe(10)
+    expect(projectItemStyle({ width: '100%', height: '100%' }, 1).visualStyle).toMatchObject({ width: '100%', height: '100%' })
+  })
+
   it('projects CSS transform-origin keywords as frame-axis fractions', () => {
     expect(projectItemStyle({ 'transform-origin': 'left bottom' }, 1).rotationOrigin).toEqual({
       fx: 0,

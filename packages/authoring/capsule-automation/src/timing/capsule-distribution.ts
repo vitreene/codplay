@@ -22,6 +22,8 @@ export interface CapsuleDistributionInput {
   order?: 'forward' | 'backward'
   staggerInMs?: number
   staggerOutMs?: number
+  /** Sequential only: duration of every free child; equal shares of the free time when absent. */
+  childDurationMs?: number
   children: ChildInput[]
 }
 
@@ -46,19 +48,21 @@ export class CapsuleDistribution {
     if (mode === 'stagger') {
       return { minDurationMs, children: CapsuleDistribution.computeStagger(input, minDurationMs) }
     }
-    const order = input.order ?? 'forward'
-    const seq = order === 'backward'
+    if (input.order !== 'backward') return { minDurationMs, children: CapsuleDistribution.computeSequentialForward(input) }
+    // Equal shares fill the whole clip from its end; fixed durations always run from its start.
+    const seq = input.childDurationMs === undefined
       ? CapsuleDistribution.computeSequentialBackward(input)
-      : CapsuleDistribution.computeSequentialForward(input)
+      : CapsuleDistribution.computeSequentialForward({ ...input, children: [...children].reverse() }).reverse()
     return { minDurationMs, children: seq }
   }
 
   // Children placed left-to-right in list order. Locked intro creates a gap;
-  // locked outro anchors the right boundary. Free children share remaining time.
+  // locked outro anchors the right boundary. Free children share remaining time, or each last the
+  // fixed duration, cut at the clip end.
   private static computeSequentialForward(
     input: CapsuleDistributionInput,
   ): ChildOutput[] {
-    const { clipDurationMs, children } = input
+    const { clipDurationMs, childDurationMs, children } = input
 
     let cursor = 0
     let committedMs = 0
@@ -82,7 +86,10 @@ export class CapsuleDistribution {
 
     for (const child of children) {
       const introMs = child.lockedIntroMs !== undefined ? Math.max(cursor, child.lockedIntroMs) : cursor
-      const outroMs = child.lockedOutroMs !== undefined ? Math.max(introMs, child.lockedOutroMs) : introMs + share
+      const freeOutroMs = childDurationMs === undefined
+        ? introMs + share
+        : Math.max(introMs, Math.min(clipDurationMs, introMs + childDurationMs))
+      const outroMs = child.lockedOutroMs !== undefined ? Math.max(introMs, child.lockedOutroMs) : freeOutroMs
       cursor = outroMs
       result.push({
         trackId: child.trackId,

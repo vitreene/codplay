@@ -26,6 +26,11 @@ describe('CapsulePreset — resolves CapsuleKind + author setting into a concret
     expect(resolution).toEqual({ mode: 'stagger', staggerInMs: 0, staggerOutMs: 0 })
   })
 
+  it('passes the fixed child duration on to the distribution', () => {
+    expect(CapsulePreset.resolve({ capsuleType: 'grille', distribution: { mode: 'sequential', childDurationMs: 1500 } }))
+      .toEqual({ mode: 'sequential', childDurationMs: 1500 })
+  })
+
   it('grille with an explicit sequential override resolves to sequential, not stagger', () => {
     expect(CapsulePreset.resolve({ capsuleType: 'grille', distribution: { mode: 'sequential' } })).toEqual({ mode: 'sequential' })
   })

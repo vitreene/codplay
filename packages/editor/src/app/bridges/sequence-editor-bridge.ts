@@ -4,6 +4,7 @@ import { mountSequenceEditor } from '../../sequence-editor/mount'
 import { resolveKeyframeAlignment } from './decor-edit/decor-target'
 import { resolveKeyframeInsertionPatch } from './decor-edit/decor-patches'
 import { patchToDecorArgs } from './decor-edit/decor-commands'
+import { captureFreePoses } from './capsule-exit/capture-free-poses'
 import type { controllerMachine } from '../controller/controller-machine'
 import type { Command } from '../controller/types'
 import type { BridgeHandle } from './types'
@@ -82,7 +83,7 @@ export function createSequenceEditorBridge(
   /** Sends one command batch after enriching any keyframe insertion from the presented state. */
   function dispatchCommands(commands: Command[]): void {
     const captures: KeyframeCapture[] = []
-    const enrichedCommands = commands.flatMap((command) => enrichIfKeyframeCreation(command, captures))
+    const enrichedCommands = commands.flatMap((command) => enrichIfKeyframeCreation(enrichIfCapsuleExit(command), captures))
     machine.send({ type: 'RUN_TRANSACTION', commands: enrichedCommands })
 
     // A document transaction supersedes the live preview. The candidate is cleared only after it
@@ -112,6 +113,17 @@ export function createSequenceEditorBridge(
     }
     dispatchCommands(commands)
   })
+
+  /** Adds to a move towards the root the frames that keep the item looking the same there. */
+  function enrichIfCapsuleExit(command: Command): Command {
+    if (command.name !== 'attachItem' || command.args.parentId !== null) return command
+    const host = coordination.getSceneHost()
+    const { scene } = machine.getSnapshot().context
+    const item = scene?.items.find((candidate) => candidate.id === command.args.itemId)
+    if (host === null || !scene || !item) return command
+    const freePoses = captureFreePoses(host, scene, item)
+    return freePoses === null ? command : { ...command, args: { ...command.args, freePoses } }
+  }
 
   /**
    * `KEYFRAME.ADD` (`sequence-editor/machine.ts`) est une fonction PURE, sans accès à

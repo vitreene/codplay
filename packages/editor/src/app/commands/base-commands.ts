@@ -5,7 +5,7 @@
  * le document dans son contexte — il n'y a pas d'autre voie d'écriture du document.
  */
 
-import type { CapsuleDef, Content, Decor, EditorScene, Item, ItemType, OffsetData } from './types'
+import type { CapsuleDef, Content, Decor, EditorScene, FreePose, Item, ItemType, OffsetData } from './types'
 import { createId } from './ids'
 import { releaseForeignZones } from './item-decor/release-foreign-zones'
 import { enterParent } from './capsule-entry/capsule-entry'
@@ -139,9 +139,9 @@ export function assignContent(scene: EditorScene, args: { itemId: string; conten
 /** Changes an item's parent and sibling order, rejecting cycles; a new parent sets its time and place (B-8). */
 export function attachItem(
   scene: EditorScene,
-  args: { itemId: string; parentId: string | null; order?: string; beforeItemId?: string; afterItemId?: string },
+  args: { itemId: string; parentId: string | null; order?: string; beforeItemId?: string; afterItemId?: string; freePoses?: readonly FreePose[] },
 ): EditorScene {
-  return enterParent(scene, releaseForeignZones(placeItem(scene, args), args.itemId), args.itemId)
+  return enterParent(scene, releaseForeignZones(placeItem(scene, args), args.itemId), args.itemId, args.freePoses)
 }
 
 /** Sets the parent of one item and its order among the destination siblings. */
@@ -243,7 +243,18 @@ export function createCapsule(
 export function setCapsuleDef(scene: EditorScene, args: { itemId: string; patch: Partial<CapsuleDef> }): EditorScene {
   const item = requireItem(scene, args.itemId)
   if (!item.capsule) throw new Error(`setCapsuleDef: item '${args.itemId}' has no CapsuleDef (not a capsule?)`)
-  const nextCapsule = { ...item.capsule, ...args.patch }
+  // An undefined setting returns to the default of the kind: it is removed from the document.
+  const nextCapsule = Object.fromEntries(Object.entries({ ...item.capsule, ...args.patch })
+    .filter(([, value]) => value !== undefined)) as unknown as CapsuleDef
+  if (args.patch.distribution !== undefined) {
+    const { staggerInMs = 0, staggerOutMs = 0, childDurationMs } = args.patch.distribution
+    if (![staggerInMs, staggerOutMs].every((value) => Number.isFinite(value) && value >= 0)) {
+      throw new RangeError('setCapsuleDef: staggers must be non-negative finite milliseconds')
+    }
+    if (childDurationMs !== undefined && !(Number.isFinite(childDurationMs) && childDurationMs > 0)) {
+      throw new RangeError('setCapsuleDef: the child duration must be a positive finite number of milliseconds')
+    }
+  }
   if (args.patch.grid !== undefined) {
     const { rows, cols, gap } = args.patch.grid
     if (!Number.isInteger(rows) || rows < 1 || !Number.isInteger(cols) || cols < 1) {

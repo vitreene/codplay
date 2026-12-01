@@ -5,6 +5,7 @@ import type { controllerMachine } from '../controller/controller-machine'
 import type { EditorActionsFacade } from '../facades/editor-actions-facade'
 import type { DocumentHistoryState } from '../history/document-history'
 import { createEmptyEditorScene } from '../scenes/editor-scene'
+import { creationPlace } from '../commands/item-creation/creation-place'
 import type { EditorScenePersistence } from '../persistence/editor-scene-persistence'
 import { rootPlacementModeForScene } from '../commands/root-placement-commands'
 
@@ -47,7 +48,11 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
       && !isPlaying
       && !isCreating
       && !switchingScene
-    const canCreateText = canCreate && (placementMode === 'transform' || selectedRootZone !== undefined)
+    // On the fine root grid, only a text created at the root needs a root zone.
+    const createsInCapsule = scene !== null
+      && (creationPlace(scene, controllerSnapshot.context.selection.itemIds)?.parentId ?? null) !== null
+    const missesRootZone = placementMode === 'fine-grid' && selectedRootZone === undefined && !createsInCapsule
+    const canCreateText = canCreate && !missesRootZone
     const createItemDisabledReason = scene === null
       ? 'Charger une scène pour créer'
       : placementMode === null
@@ -60,7 +65,7 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
               ? 'Terminer ou annuler la création en cours'
               : null
     const createTextDisabledReason = createItemDisabledReason
-      ?? (placementMode === 'fine-grid' && selectedRootZone === undefined
+      ?? (missesRootZone
         ? 'Sélectionner une zone racine pour créer un texte'
         : null)
     const canDeleteScene = scene !== null
@@ -76,7 +81,7 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
         actions.beginItemCreation('bloc', placementMode)
         return
       }
-      if (placementMode === 'fine-grid') {
+      if (placementMode === 'fine-grid' && !createsInCapsule) {
         if (selectedRootZone !== undefined) actions.createItem({ type, geometry: {}, introTimeMs: getAuthorTimeMs(), zoneId: selectedRootZone.id })
         return
       }

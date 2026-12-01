@@ -33,11 +33,10 @@ recette complète capsule + zones. Contrats vérifiés : [intégration V2](../sp
      une capsule → intro et outro liées (décors gardés) ; sortie vers la racine →
      bornes liées figées à l’instant résolu avant le dépôt, puis verrouillées. Les
      cases de l’ancien parent sont retirées. Dans une capsule qui place ses enfants :
-     position directe (translate, taille) retirée de tous les décors, rotation et
-     échelle gardées en Décalage ; le décor initial reçoit la case de son rang parmi
-     les enfants visibles, cycle compris, **écrite et acquise** (utilisateur, 30 nov. ;
-     spec Capsule Automation : le placement automatique dépend du seul rang), avec
-     les dimensions qui la remplissent. Une liste garde la position directe. Réécriture
+     tout le Décalage est retiré de tous les décors, rotation, échelle et pivot compris
+     (utilisateur, 1er déc. : une sortie écrit aussi ceux de la capsule, un retour les
+     ajouterait de nouveau) ; aucune case n’est enregistrée (point « Cases et
+     bordures ») ; le décor initial reçoit les dimensions qui la remplissent. Une liste garde la position directe. Réécriture
      des décors en copy-on-write partagée avec la libération des zones
      (`item-decor/rewrite-item-decors.ts`) ; désignation des KF de bornes partagée avec
      la résolution (`boundKeyframesOf`, `scene-bounds.ts`). Corrigé au passage : la
@@ -61,33 +60,130 @@ recette complète capsule + zones. Contrats vérifiés : [intégration V2](../sp
      gardé puis indisponible puis rendu disponible, redistribution, borne verrouillée
      déplacée) ; Safari (copie de test) : « Tangente » (0 / 1,9 / 5 s) déposée dans
      une grille de fenêtre [−0,3 ; 5,3 s] → KF intermédiaire à 1 828 ms, case 1:3.
-   - **Bloquant — défaut du runtime CodPlay, correction du cœur à autoriser.**
-     `codplay.instances.create` lève « Geometry capture requires an initialized
-     runtime player. » dès qu’une action `move` avec transition démarre à 0 ms,
-     avec ou sans chemin ; la même action à 1 ms passe. Reproduit par la seule API
-     publique de CodPlay (SceneDoc minimale : une racine, un item, un `move`), aucune
-     spec ne l’interdit. Dans l’éditeur, la racine y échappe d’ordinaire parce
-     qu’elle ne fusionne jamais ses enfants (B-12) : leur premier segment part à la
-     fin du pré-roll ; un enfant de capsule né avec elle est fusionné au début de sa
-     fenêtre, soit l’instant 0 du runtime pour une capsule née à 0 (fréquent depuis
-     B-8). La racine échoue aussi avec un pré-roll nul. La scène de test ne se lance
-     plus. Preuves : [note des bornes](./notes/2026-11-25-bornes-intro-outro-note.md#7-retour-dimplémentation-de-b-8-et-b-9-30-nov).
-     À décider : autorisation et plan de la correction du cœur.
-   - **Spec CodPlay (séparée du défaut)** : selon l’utilisateur, `move` sert à
-     calculer les positions de départ et d’arrivée (assignation, démontage,
-     changement de parent, trajectoire accompagnant un changement discret de zone) ;
-     sans changement discret, une trajectoire devrait passer par une animation de
-     transform from/to. La spec certifiée ne porte le chemin que par
-     `move.transition` : capacité nouvelle à spécifier.
-   - **À décider** : un dépôt dans une capsule qui place ses enfants retire-t-il les
-     trajectoires et la rotation sur la tangente (toutes les poses dans une case) ?
-   - **Sortie vers la racine — décidée, non appliquée** (utilisateur, 30 nov.) :
-     l’item reste en place à l’écran ; on recopie sa géométrie et sa position, celle de
-     la capsule comprise (rotation et échelle aussi). Aujourd’hui il n’a plus de
-     position directe. Piste et limites : [note des bornes](./notes/2026-11-25-bornes-intro-outro-note.md#7-retour-dimplémentation-de-b-8-et-b-9-30-nov).
-   - **À faire** : création dans une capsule (aucun chemin de création ne vise
-     encore une capsule) ; une commande de capsule pour réorganiser automatiquement
-     les cases (utilisateur, 30 nov., future). Remarques de retour B-8/B-9 :
+   - **`move` à l’instant 0 du runtime — corrigé dans CodPlay, revue manuelle à faire.** Un
+     enfant de capsule né avec elle à 0 s est fusionné dans le pré-roll : son premier
+     `move` part à l’instant 0, et la création de l’instance échouait. Correction et
+     liste de validation : [plan motion CodPlay](../../codplay/plan/motion-live-discovery-invalidation-plan.md).
+     Preuve Editor : `capsule-editor/child-born-with-capsule.spec.ts` (dépôt par
+     `attachItem`, Builder, instance réelle ; autre case, ou même case avec
+     trajectoire ; instant 0, lecture, retour par `seek(0)`) ; échoue avec l’erreur
+     d’origine sur les sources CodPlay antérieures. Safari, sans écriture (« Test
+     swatch couleur (copie) », « Tangente » en case 1:3 avec trajectoires) : la scène
+     se lance et montre l’instant 0 avant Play ; après Seek (0,05 à 1,9 s), Play puis
+     Stop, le retour à 0 redonne les mêmes poses pour tous les items ; console sans
+     avertissement ni erreur. Même parcours conforme avec un changement de case
+     (1:3 → 2:1 sur l’arc, copie supprimée). Reste : revue manuelle.
+   - **Trajectoire hors `move`** : la propriété existe dans CodPlay, mais Editor ne
+     s’en sert pas ; ses trajectoires restent portées par `move` (utilisateur,
+     30 nov. ; [plan CodPlay](../../codplay/plan/evolutions/transform-path-tween-plan.md)).
+   - **Trajectoires au dépôt — fait, revue manuelle à faire** (utilisateur, 1er déc.).
+     Un dépôt dans une capsule qui place ses enfants retire les trajectoires (`path`
+     de tous les décors, copy-on-write) et la rotation sur la tangente
+     (`rotationMode`) ; le Décalage aussi (B-8, 1er déc.). Liste, réordonnancement et
+     sortie vers la racine : inchangés. Un item déposé avant cette règle garde ses
+     trajectoires et son saut d’angle au KF (« Tangente » de la copie de test, 45,4°
+     puis 96,8°) ; aucune migration : le sortir puis le redéposer applique la règle.
+     Preuves : `commands/capsule-entry.spec.ts` ; Safari (copie supprimée) : dépôt sur
+     la ligne de la grille → case 1:3, angle constant de 45,4° (avant le retrait du Décalage) ; Seek, Play, Stop,
+     Annuler, Rétablir et rechargement conformes. Le centre glisse si les décors ont
+     des pivots de Décalage différents. À porter dans les specs après revue.
+   - **Intro et outro, seuls repères de l’auteur — corrigé, revue manuelle à faire**
+     (utilisateur, 1er déc. ; remplace B-11 pour la distribution). Intro et outro sont
+     les bornes de visibilité ; les transitions s’ajoutent avant et après, au rendu
+     seulement. `CapsuleBounds` distribue l’intervalle intro–outro de la capsule
+     (racine : 0 à la fin de scène) et rend la présence à part (`presence`), lue par
+     le seul Builder ; une borne fusionnée apparaît ou part avec sa capsule. Le
+     pré-roll couvre aussi les entrées héritées. Le Builder et le chargement
+     recalculent les instants liés enregistrés ; le Builder refuse de nouveau tout
+     instant négatif. Contournement de la sortie retiré.
+     Preuves : `capsule-bounds.spec.ts` (Capsule Automation),
+     `scene-bounds/author-bounds.spec.ts` (partage, KF à 100 ms, aller-retour, anciens
+     instants), `capsule-editor/child-born-with-capsule.spec.ts` (instance et lecture
+     réelles ; les variantes sans pré-roll échouent sur CodPlay d’avant) ; Safari
+     (copies supprimées) : anciens −300 et 5 300 ms affichés à 0 et 5 000 ms, Play ;
+     distribution séquentielle à 2 500 ms. Les KF déjà recalés, et les bornes déjà
+     verrouillées à un mauvais instant (« Tangente » à 5 300 ms), restent à corriger à
+     la main. Specs après revue : distribution (§1, 2, 5 à 8), intégration V2.
+   - **Options de temps d’une capsule dans le Décor — fait, Safari et revue à faire** (utilisateur,
+     1er déc.). L’onglet Capsule présente les options de Capsule Automation, selon le
+     type. Répartition : l’un après l’autre (`sequential`) ou décalé (`stagger`,
+     décalages d’entrée et de sortie) ; `carousel` (une case) : l’un après l’autre
+     seulement. L’un après l’autre : durée de chaque élément automatique (parts
+     égales) ou fixe. La durée fixe reprend le mode `fixed` d’avant le 8 juillet
+     (2 000 ms par défaut, bornée à la capsule), dans `CapsuleDistribution`, seul
+     calcul. Transitions par défaut des éléments : entrée pour tous ; sortie seulement
+     pour les types qui en génèrent une (pas rangée, colonne, liste). Non présentés :
+     `order` (réglage de scène) et `behavior` (lu par aucun calcul). Une nouvelle
+     capsule partage son temps en parts égales, défaut d’origine de tous les types ;
+     les capsules existantes sont inchangées ; une borne verrouillée reste prioritaire.
+     Acceptation : calcul dans les deux ordres, règles par type, commande, SQLite,
+     onglet, Builder ; puis Safari et revue manuelle. Specs après revue.
+     Règles lues dans Capsule Automation (`capsule-editor/capsule-timing-rules.ts`),
+     libellés (`capsule-timing-labels.ts`), affichage (`timing-section.ts`). Preuves :
+     `capsule-distribution.spec.ts`, `capsule-preset.spec.ts` (Capsule Automation),
+     `capsule-editor/capsule-timing-editor.spec.ts`,
+     `capsule-editor/capsule-timing-persistence.spec.ts`,
+     `commands/base-commands.spec.ts`, `block-creation-v2.spec.ts`.
+   - **Ligne d’un item contrôlé par sa capsule — fait, Safari et revue à faire**
+     (utilisateur, 1er déc.). Dans la timeline, la ligne entre les KF d’un enfant de
+     capsule dont ni l’intro ni l’outro n’est verrouillée (`isTimedByCapsule`,
+     `scene-bounds.ts`) prend le vert de la capsule ; avec deux pistes, la ligne de
+     pose seulement. Une borne verrouillée suffit à rendre la couleur normale. La
+     racine implicite ne compte pas. Un enfant sans KF n’a pas de ligne, donc pas de
+     signal. Preuve : `sequence-editor/capsule-timed-line.spec.ts`.
+   - **Cases et bordures — fait, Safari et revue à faire** (utilisateur, 1er déc.).
+     (1) Un item qui remplit sa case ou sa zone y tient avec sa bordure et son
+     padding, axe par axe (`projectItemStyle`) ; la sortie vers la racine utilise la
+     même règle (`poseFrameToContentBoxFrame`). Une capsule, tant qu’elle n’a pas le
+     cadre commun, le fait seulement quand elle remplit les deux axes
+     (`buildCapsuleElement`, temp). (2) La case automatique vient de l’ordre des enfants
+     et n’est jamais enregistrée (remplace la case « écrite et acquise » du 30 nov.) :
+     entrée, sortie, suppression et réordonnancement la recalculent (règle de Capsule
+     Automation ; `automaticCell` côté éditeur). Seule une case choisie par l’auteur
+     est enregistrée ; le placement automatique ne l’évite pas. Onglet Capsule,
+     « Replacer automatiquement » (`placeChildrenAutomatically`) : retire ces cases,
+     celles que l’ancienne règle avait figées comprises ; les zones sont gardées.
+     Dans une `card`, un enfant sans zone garde la zone fantôme. (3) Les items d’une même case ou zone se superposent au lieu de se
+     suivre (`PLACEMENT_TARGET_STYLE_SHEET`) ; c’est ce flux qui montrait le second
+     sous sa case. Les cases déjà enregistrées ne changent pas. Preuves :
+     `commands/capsule-entry.spec.ts`, `capsule-editor/capsule-grid-placement.spec.ts`,
+     `item-presentation/item-component.spec.ts`, `app/capsule-exit-capture.spec.ts`.
+     Safari à refaire aussi pour la sortie d’un item à bordure, mesurée avant ce
+     changement.
+   - **Signalé, reporté par l’utilisateur (1er déc.) : CS absent.** Un item à la racine
+     sans x, y, largeur et hauteur numériques (« Tangente », révision 25 de « Test
+     swatch couleur (copie) ») n’a pas de CS. Lecture du code : `readLogicalFrame` rend
+     `null` et le repli ne vaut que pour un item placé par sa capsule. Non reproduit
+     dans Safari ; garder cette révision pour le reproduire.
+   - **Sortie vers la racine — géométrie faite, revue manuelle à faire** (utilisateur,
+     30 nov., rappelée le 1er déc.). L’item garde son aspect visuel : x, y, largeur,
+     hauteur, rotation et échelle affichées, celles de la capsule comprises. Le pont de
+     la timeline complète `attachItem` (`freePoses`) avec un cadre en cqw par pose,
+     depuis l’emprise capturée de sa case ou zone et son Décalage
+     (`bridges/capsule-exit/capture-free-poses.ts`) ; la commande l’écrit en
+     copy-on-write (`capsule-entry/free-poses.ts`), dans la même transaction. Dans une
+     case, l’item tient avec sa bordure (voir « Cases et bordures ») ; à la racine, le
+     cadre est celui du contenu.
+     Preuves : `app/capsule-exit-capture.spec.ts`, `commands/capsule-entry.spec.ts` ;
+     Safari (copies supprimées), coins de l’item visible avant et après : une case,
+     moins de 0,9 px ; capsule à −20° et 80 %, bordure, pivot décentré, moins de
+     0,8 px. Annuler, Rétablir et Play (copie à deux cases), rechargement (copie à
+     bordure).
+     Limites : l’écart de 16 à 26 px pendant un déplacement entre deux cases, mesuré avant la
+     correction des bornes, reste à remesurer ; capsule en mouvement capturée à l’instant
+     courant ; zones, item placé par rang, taille propre autre que 100 % et item en
+     rotation sur la tangente non vérifiés dans Safari. Un item déjà sorti n’est pas
+     corrigé : le redéposer puis le ressortir.
+   - **Création au-dessus de la sélection — fait, Safari et revue à faire**
+     (utilisateur, 1er déc.). Avec un seul item sélectionné, un bloc, un texte ou une
+     capsule est créé juste au-dessus de lui, dans le même parent (`creationPlace`,
+     appelé par `EditorActionsFacade` pour le tracé et la création directe) ;
+     `attachItem`, dans la même transaction, lui donne dans une capsule le temps et la
+     place d’un item déposé. Une capsule sélectionnée à la racine : création à la
+     racine. Sans sélection unique : au-dessus de tout, à la racine. Sur la grille
+     racine fine, aucune zone racine n’est créée ni demandée pour un item créé dans
+     une capsule. Preuves : `app/editor-actions-creation.spec.ts`,
+     `block-creation-v2.spec.ts`. Remarques de retour B-8/B-9 :
      [note des bornes](./notes/2026-11-25-bornes-intro-outro-note.md#7-retour-dimplémentation-de-b-8-et-b-9-30-nov), §7.
 3. **Bornes parentes de la timeline.** `findParentClipBounds` et
    `getParentClipMarkers` (`sequence-editor/utils.ts`) lisent les KF de la capsule

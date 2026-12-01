@@ -40,7 +40,7 @@ export type BoundsCapsuleInput = Readonly<{
 }>
 
 export type CapsuleBoundsInput = Readonly<{
-  /** Scene duration; the root window ends at the later of this value and the last root bound. */
+  /** Scene duration; the root interval ends at the later of this value and the last root bound. */
   durationMs: number
   order?: 'forward' | 'backward'
   /** Implicit scene root capsule: it has no bounds of its own and never fuses its children's edges. */
@@ -48,7 +48,7 @@ export type CapsuleBoundsInput = Readonly<{
 }>
 
 export type ResolvedBoundTransition = Readonly<{
-  /** `fused`: the bound sits on its capsule's window edge, the capsule's own transition covers it. */
+  /** `fused`: the bound sits on its capsule's own bound, whose transition covers it. */
   source: 'explicit' | 'default' | 'fused'
   /** Event ref; `null` when no transition plays (no default outro for the type). */
   ref: string | null
@@ -62,20 +62,28 @@ export type ResolvedBound = Readonly<{
   transition: ResolvedBoundTransition
 }>
 
-/** Presence interval: from the start of the entry transition to the end of the exit transition. */
-export type BoundsWindow = Readonly<{ startMs: number; endMs: number }>
+/** Interval of author or render time. */
+export type TimeInterval = Readonly<{ startMs: number; endMs: number }>
 
 export type ResolvedNodeBounds = Readonly<{
   id: string
   intro: ResolvedBound
   outro: ResolvedBound
-  window: BoundsWindow
-  /** `false` when the child falls outside its capsule window. */
+  /**
+   * Render only: from the start of the entry transition, played before the intro, to the end of the
+   * exit transition, played after the outro. A fused bound appears or leaves with its capsule. It
+   * never moves a bound and never feeds a distribution.
+   */
+  presence: TimeInterval
+  /** `false` when the child falls outside its capsule interval. */
   visible: boolean
 }>
 
-/** One capsule's own distribution result; `minDurationMs` is relative to `window.startMs`. */
-export type ResolvedCapsuleBounds = Readonly<{ window: BoundsWindow; minDurationMs: number }>
+/**
+ * One capsule's own distribution result: the interval it shares out, from its intro to its outro.
+ * `minDurationMs` is relative to its start.
+ */
+export type ResolvedCapsuleBounds = Readonly<{ interval: TimeInterval; minDurationMs: number }>
 
 export type CapsuleBoundsDiagnostic = Readonly<{
   code: 'distribution-unresolved'
@@ -95,7 +103,7 @@ export type CapsuleBoundsOutput = Readonly<{
   diagnostics: readonly CapsuleBoundsDiagnostic[]
 }>
 
-/** Tolerance for "the bound sits on its capsule's window edge" with computed fractional times. */
+/** Tolerance for "the bound sits on its capsule's bound" with computed fractional times. */
 const EDGE_EPSILON_MS = 1e-6
 
 type CapsuleDefaults = Readonly<{ intro: ResolvedBoundTransition; outro: ResolvedBoundTransition }>
@@ -103,14 +111,18 @@ type CapsuleDefaults = Readonly<{ intro: ResolvedBoundTransition; outro: Resolve
 export class CapsuleBounds {
   /** Resolves every bound of the capsule tree, from the scene root down to the leaves. */
   static resolve(input: CapsuleBoundsInput): CapsuleBoundsOutput {
-    const preRollMs = CapsuleBounds.computePreRollMs(input.root)
     const nodes = new Map<string, ResolvedNodeBounds>()
     const capsules = new Map<string, ResolvedCapsuleBounds>()
     const diagnostics: CapsuleBoundsDiagnostic[] = []
     const lastRootBoundMs = input.root.children.reduce((max, child) => Math.max(max, lockedTime(child.outro) ?? lockedTime(child.intro) ?? max), 0)
-    const rootWindow = { startMs: -preRollMs, endMs: Math.max(input.durationMs, lastRootBoundMs) }
+    const rootInterval = { startMs: 0, endMs: Math.max(input.durationMs, lastRootBoundMs) }
 
-    const resolveCapsule = (capsuleId: string | null, capsule: BoundsCapsuleInput, window: BoundsWindow): ResolvedCapsuleBounds | undefined => {
+    const resolveCapsule = (
+      capsuleId: string | null,
+      capsule: BoundsCapsuleInput,
+      interval: TimeInterval,
+      capsulePresence: TimeInterval,
+    ): ResolvedCapsuleBounds | undefined => {
       const preset = CapsulePreset.find({ capsuleType: capsule.kind, distribution: capsule.distribution })
       if (preset === undefined) {
         diagnostics.push({
@@ -124,17 +136,16 @@ export class CapsuleBounds {
       }
       const fuses = capsuleId !== null
       const defaults = capsuleDefaults(capsule)
-      const clipDurationMs = window.endMs - window.startMs
-      // A locked bound fuses when its authored instant sits on the window edge; a computed bound
-      // fuses when its slot starts (intro) or ends (outro) on that edge.
+      const clipDurationMs = interval.endMs - interval.startMs
+      // A bound, locked or computed, fuses when it sits on the capsule's bound of the same name.
       const introTransition = (child: BoundsNodeInput, slotIntroMs: number) => {
         const lockedMs = lockedTime(child.intro)
-        const onEdge = lockedMs === undefined ? slotIntroMs : lockedMs - window.startMs
+        const onEdge = lockedMs === undefined ? slotIntroMs : lockedMs - interval.startMs
         return effectiveTransition(child.intro, defaults.intro, fuses && Math.abs(onEdge) <= EDGE_EPSILON_MS)
       }
       const outroTransition = (child: BoundsNodeInput, slotOutroMs: number) => {
         const lockedMs = lockedTime(child.outro)
-        const onEdge = lockedMs === undefined ? slotOutroMs : lockedMs - window.startMs
+        const onEdge = lockedMs === undefined ? slotOutroMs : lockedMs - interval.startMs
         return effectiveTransition(child.outro, defaults.outro, fuses && Math.abs(onEdge - clipDurationMs) <= EDGE_EPSILON_MS)
       }
 
@@ -147,13 +158,8 @@ export class CapsuleBounds {
           const outroMs = lockedTime(child.outro)
           return {
             trackId: child.id,
-            lockedIntroMs: introMs === undefined
-              ? undefined
-              : TransitionTiming.lockedIntroMs({
-                timeMs: introMs - window.startMs,
-                transitionInDurationMs: introTransition(child, introMs - window.startMs).durationMs,
-              }),
-            lockedOutroMs: outroMs === undefined ? undefined : TransitionTiming.lockedOutroMs({ timeMs: outroMs - window.startMs }),
+            lockedIntroMs: introMs === undefined ? undefined : introMs - interval.startMs,
+            lockedOutroMs: outroMs === undefined ? undefined : outroMs - interval.startMs,
           }
         }),
       })
@@ -162,27 +168,35 @@ export class CapsuleBounds {
         const slot = distribution.children[index]!
         const intro = introTransition(child, slot.introMs)
         const outro = outroTransition(child, slot.outroMs)
+        const introMs = interval.startMs + slot.introMs
+        const outroMs = interval.startMs + slot.outroMs
         const resolved: ResolvedNodeBounds = {
           id: child.id,
-          intro: { timeMs: window.startMs + slot.introMs + intro.durationMs, origin: boundOrigin(child.intro), transition: intro },
-          outro: { timeMs: window.startMs + slot.outroMs, origin: boundOrigin(child.outro), transition: outro },
-          window: { startMs: window.startMs + slot.introMs, endMs: window.startMs + slot.outroMs + outro.durationMs },
+          intro: { timeMs: introMs, origin: boundOrigin(child.intro), transition: intro },
+          outro: { timeMs: outroMs, origin: boundOrigin(child.outro), transition: outro },
+          presence: {
+            startMs: intro.source === 'fused' ? capsulePresence.startMs : introMs - intro.durationMs,
+            endMs: outro.source === 'fused' ? capsulePresence.endMs : outroMs + outro.durationMs,
+          },
           visible: slot.visible,
         }
         nodes.set(child.id, resolved)
         if (child.capsule === undefined) return
-        const nested = resolveCapsule(child.id, child.capsule, resolved.window)
+        const nested = resolveCapsule(child.id, child.capsule, { startMs: introMs, endMs: Math.max(introMs, outroMs) }, resolved.presence)
         if (nested !== undefined) capsules.set(child.id, nested)
       })
-      return { window, minDurationMs: distribution.minDurationMs }
+      return { interval, minDurationMs: distribution.minDurationMs }
     }
 
-    const root = resolveCapsule(null, input.root, rootWindow)
+    const root = resolveCapsule(null, input.root, rootInterval, rootInterval)
+    // An inherited entry at 0 plays before it too: the pre-roll covers every presence.
+    const preRollMs = [...nodes.values()]
+      .reduce((max, node) => Math.max(max, -node.presence.startMs), CapsuleBounds.computePreRollMs(input.root))
     return { preRollMs, root, nodes, capsules, diagnostics }
   }
 
   /**
-   * Scene pre-roll: the longest entry duration among locked first bounds of every level, each with
+   * Pre-roll of the locked entries: the longest entry duration among locked first bounds of every level, each with
    * its explicit transition or its parent capsule's default (`TransitionTiming.computeScenePreRollMs`).
    */
   private static computePreRollMs(root: BoundsCapsuleInput): number {

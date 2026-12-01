@@ -1,23 +1,30 @@
-import type { Decor, EditorScene, Item, OffsetData } from '../types'
-import { capsuleGridForScene } from '../../../capsule-editor/capsule-grid'
+import type { Decor, EditorScene, FreePose, Item } from '../types'
 import { capsulePlacesItem } from '../../../capsule-editor/capsule-placement'
 import { boundKeyframesOf, childrenOf, resolveSceneBounds } from '../../../scene-bounds/scene-bounds'
 import { rewriteItemDecors } from '../item-decor/rewrite-item-decors'
 import { missingZoneFillStyle } from '../offset-placement'
+import { writeFreePoses } from './free-poses'
 
 /**
  * Applies a change of parent to the item's time and place (B-8). Entering a capsule links its
  * bounds (their decors kept): the capsule distributes them. Leaving for the root, whose placement
  * is free, freezes its linked bounds at their resolved instants and locks them. A capsule that
- * places its children gives the item the cell of its rank and removes its direct position. The
- * same parent (a reorder) changes nothing. `before` is the scene before the move.
+ * places its children owns the item's place, computed from its order: its position, size, rotation
+ * and scale go, with its paths. The same parent (a reorder) writes nothing. `before` is the
+ * scene before the move. `freePoses`, captured by the caller, keep the item's look at the root.
  */
-export function enterParent(before: EditorScene, after: EditorScene, itemId: string): EditorScene {
+export function enterParent(
+  before: EditorScene,
+  after: EditorScene,
+  itemId: string,
+  freePoses?: readonly FreePose[],
+): EditorScene {
   const previousParentId = before.items.find((candidate) => candidate.id === itemId)!.parentId
   const item = after.items.find((candidate) => candidate.id === itemId)!
   if (previousParentId === item.parentId) return after
   const timed = item.parentId === null ? lockLinkedBounds(after, item, before) : linkBounds(after, item)
-  return placeInParent(timed, itemId)
+  const placed = placeInParent(timed, itemId)
+  return item.parentId === null && freePoses !== undefined ? writeFreePoses(placed, itemId, freePoses) : placed
 }
 
 /** Marks the item's intro and outro keyframes as linked bounds. */
@@ -42,40 +49,53 @@ function lockLinkedBounds(scene: EditorScene, item: Item, before: EditorScene): 
 }
 
 /**
- * Drops the cells of the previous parent. In a capsule that places its children, the direct
- * position (absolute translate and size) of every decor goes; rotation and scale stay as its offset
- * from the zone. The initial decor receives the cell of the item's rank among its visible siblings,
- * cycling past the last cell, and the dimensions that fill it.
+ * Drops the cells of the previous parent. In a capsule that places its children, the whole offset
+ * and the path of every decor go, with the item's tangent rotation: an exit writes the rotation and
+ * scale of the capsule too, so keeping them would add them again at each return. No cell is stored:
+ * the capsule computes it. The initial decor receives the dimensions that fill it.
  */
 function placeInParent(scene: EditorScene, itemId: string): EditorScene {
   const item = scene.items.find((candidate) => candidate.id === itemId)!
-  const cell = capsulePlacesItem(scene, item) ? rankCell(scene, item) : null
-  return rewriteItemDecors(scene, itemId, (decor, isInitial) => {
+  const placedByCapsule = capsulePlacesItem(scene, item)
+  const oriented = placedByCapsule ? withoutTangentRotation(scene, item) : scene
+  return rewriteItemDecors(oriented, itemId, (decor, isInitial) => {
     const { cell: _previousCell, ...withoutCell } = decor
     const released = Object.hasOwn(decor, 'cell') ? withoutCell : decor
-    if (cell === null) return released
-    const placed = withoutDirectPosition(released)
-    if (!isInitial) return placed
-    const style = { ...placed.style, ...missingZoneFillStyle(placed.style, placed.custom) }
-    return { ...placed, cell, style }
+    if (!placedByCapsule) return released
+    const placed = withoutPath(withoutOffset(released))
+    return isInitial ? { ...placed, style: { ...placed.style, ...missingZoneFillStyle(placed.style, placed.custom) } } : placed
   })
 }
 
-/** Removes the absolute position and size from one decor's offset; same decor when it has none. */
-function withoutDirectPosition(decor: Decor): Decor {
+/** Removes one decor's offset; same decor when it has none. */
+function withoutOffset(decor: Decor): Decor {
   if (decor.offset === undefined) return decor
-  const { x, y, width, height, translate, ...rest }: OffsetData = decor.offset
-  if ([x, y, width, height, translate].every((value) => value === undefined)) return decor
-  const { offset: _offset, ...withoutOffset } = decor
-  return Object.keys(rest).length === 0 ? withoutOffset : { ...withoutOffset, offset: rest }
+  const { offset: _offset, ...placed } = decor
+  return placed
 }
 
-/** Cell of the item's rank among its parent's visible children, row after row, cycling. */
-function rankCell(scene: EditorScene, item: Item): { row: number; col: number } {
-  const grid = capsuleGridForScene(scene, item.parentId)!
-  const rank = childrenOf(scene.items, item.parentId)
-    .filter((sibling) => sibling.visible || sibling.id === item.id)
-    .findIndex((sibling) => sibling.id === item.id)
-  const index = rank % (grid.rows * grid.cols)
-  return { row: Math.floor(index / grid.cols) + 1, col: (index % grid.cols) + 1 }
+/** Removes the path of one decor's incoming segment; same decor when it has none. */
+function withoutPath(decor: Decor): Decor {
+  if (decor.path === undefined) return decor
+  const { path: _path, ...straight } = decor
+  return straight
+}
+
+/**
+ * Gives every child of a capsule back its automatic place: the cells chosen for them are removed.
+ * A declared zone is kept. Returns the same scene when no child had a cell.
+ */
+export function placeChildrenAutomatically(scene: EditorScene, args: { itemId: string }): EditorScene {
+  return childrenOf(scene.items, args.itemId).reduce((current, child) => rewriteItemDecors(current, child.id, (decor) => {
+    if (decor.cell == null) return decor
+    const { cell: _cell, ...automatic } = decor
+    return automatic
+  }), scene)
+}
+
+/** Returns the item to manual rotation, the default; same scene when it already is. */
+function withoutTangentRotation(scene: EditorScene, item: Item): EditorScene {
+  if (item.rotationMode !== 'tangent') return scene
+  const { rotationMode: _rotationMode, ...manual } = item
+  return { ...scene, items: scene.items.map((candidate) => candidate.id === item.id ? manual : candidate) }
 }

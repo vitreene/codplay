@@ -1262,15 +1262,27 @@ Lu en entier : `builder-v2/build-scene.ts`, `decor-resolution.ts`,
   aucune transition ne se saisit dans l’interface). D-A doit reprendre ce choix
   par type de segment, et le Builder devrait l’exposer comme résolution unique,
   consommée par le pont.
-- **B2 — Les capsules n’interpolent pas leur pose.** `buildNestedCapsulePerso` ne
-  produit que le style initial, les transitions nommées et les `move` de zone. Les
-  décors des KF suivants d’une capsule (position, taille, rotation, habillage) ne
-  sont jamais compilés, alors que le pont en permet l’édition au CS et à la
-  palette : ces éditions restent sans effet au runtime. Décidé (D-B2) : la capsule
-  est traitée comme tout item. Écarts à supprimer : `EDITOR_ENGINE_OPTIONS` ne
-  recompose pas `list` avec `createItemComponent` (seulement `tag`, `img` et
-  `media`), et le pont projette le CS d’une capsule par une branche à part
-  (`presentedContentBoxFrameForItem`, `toSnapshotPatches`).
+- **B2 — Une capsule est un item comme les autres (D-B2, rappelée le 1er déc.) — en
+  cours.**
+  - **Builder — fait, Safari et revue à faire.** `buildItemState` construit tous les
+    items, capsules comprises (KF de pose et d’habillage, classes, transitions,
+    changements de zone, trajectoires) ; la capsule ajoute seulement sa grille et ses
+    enfants (`resolveItemCapsule`, `buildCapsuleElement`). `buildNestedCapsulePerso`,
+    `buildLeafPerso` et `buildZoneMoveActions` sont retirés. Constaté : rotation de
+    −25° à l’outro d’une capsule, enregistrée et lue par le CS, jamais compilée.
+    Preuve : `builder-v2/capsule-interpolation.spec.ts` (rotation sur toute la
+    fenêtre, Seek et Play, enfants dans la capsule, position, taille, habillage,
+    classes, zone ; trajectoire vérifiée dans la scène construite seulement).
+  - **Présentation et CS — à faire, accès à l’onglet Safari nécessaire.** Donner à la
+    capsule le cadre commun (`createItemComponent`). Ses enfants se montent dans une
+    part de ce cadre, publiée par `mountablePartResolver` (contrat existant, sans
+    changement du cœur). La capsule reçoit un type enregistré par l’éditeur, et non
+    un override de `list`, qui habillerait aussi la racine et les cibles de case et de
+    zone ; à vérifier : l’ordre géré par la capacité `list`. Retirer ensuite
+    l’adaptation `temp` de `buildCapsuleElement` et les branches `'capsule'` du pont
+    (`presentedContentBoxFrameForItem`, `previewStyle`), puis composer l’ancre dans la
+    pose de la surface de zones. Acceptation : coins, zones, CS et aperçu d’un geste
+    alignés, capsules imbriquées, tournées et bordées, Play et Seek, dans Safari.
 - **B3 — Seule l’orientation paysage des zones est compilée.**
   `resolveZoneTargetPlacements` lit `surfaces.landscape`. Or l’éditeur Zone écrit
   la surface `portrait` dès qu’une capsule est plus haute que large

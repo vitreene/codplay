@@ -14,6 +14,8 @@ export interface CapsuleDistributionSetting {
   mode: DistributionMode
   staggerInMs?: number
   staggerOutMs?: number
+  /** Sequential only: fixed duration of every free child; equal shares when absent. */
+  childDurationMs?: number
 }
 
 export interface CapsulePresetInput {
@@ -34,6 +36,8 @@ export type CapsulePresetResolution = {
   mode: DistributionMode
   staggerInMs?: number
   staggerOutMs?: number
+  /** Sequential only: fixed duration of every free child; equal shares when absent. */
+  childDurationMs?: number
 }
 
 export class CapsulePreset {
@@ -56,6 +60,7 @@ export class CapsulePreset {
         mode: input.distribution.mode,
         staggerInMs: input.distribution.staggerInMs,
         staggerOutMs: input.distribution.staggerOutMs,
+        childDurationMs: input.distribution.childDurationMs,
       }
     }
     if (input.capsuleType === 'carousel') return { mode: 'sequential' }

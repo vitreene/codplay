@@ -351,15 +351,16 @@ describe('buildSceneDocV2 — current native editor increment', () => {
 
     const story = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!
     const item = story.persos.find((perso) => perso.id === 'item-1')!
-    expect(result.preRollMs).toBe(0)
+    // The inherited intro is at 0: its fade plays before it, in the pre-roll.
+    expect(result.preRollMs).toBe(300)
     expect(item.initial).toMatchObject({ style: { opacity: 0 } })
     expect(story.eventimes).toContainEqual({
       name: '__auto_capsule_editor-v2-capsule_child_item-1_intro_0',
       startAt: 0,
     })
     expect(story.eventimes).toContainEqual({
-      name: '__auto_capsule_editor-v2-capsule_child_item-1_outro_3000',
-      startAt: 3000,
+      name: '__auto_capsule_editor-v2-capsule_child_item-1_outro_3300',
+      startAt: 3300,
     })
   })
 

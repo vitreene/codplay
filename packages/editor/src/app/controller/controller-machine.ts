@@ -10,6 +10,7 @@
  * de vie.
  */
 
+import { syncLinkedBoundTimes } from '../../scene-bounds/scene-bounds'
 import { assign, emit, enqueueActions, fromPromise, raise, setup } from 'xstate'
 import { CommandError, runCommand, transaction } from '../commands/facade'
 import { EMPTY_SELECTION } from './types'
@@ -221,7 +222,8 @@ export const controllerMachine = setup({
 
     /** Chargement d'un document (une seule scène chargée à la fois à cette étape). */
     sceneLoaded: assign({
-      scene: ({ event }) => (event.type === 'SCENE_LOADED' ? event.scene : null),
+      // A stored linked instant is only a projection: it is resolved again on load (B-15).
+      scene: ({ event }) => (event.type === 'SCENE_LOADED' ? syncLinkedBoundTimes(event.scene) : null),
       selection: ({ context, event }) => event.type === 'SCENE_LOADED' && event.scene.id === context.currentSceneId
         ? context.selection
         : EMPTY_SELECTION,

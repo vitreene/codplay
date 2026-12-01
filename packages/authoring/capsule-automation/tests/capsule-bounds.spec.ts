@@ -8,7 +8,7 @@ function rootOf(children: BoundsNodeInput[]): BoundsCapsuleInput {
   return { kind: 'card', distribution: STAGGER_ZERO, children }
 }
 
-/** Carousel capsule locked at 1000–4000 ms: window [700, 4300] with its 300 ms root fades. */
+/** Carousel capsule locked at 1000–4000 ms; its 300 ms root fades play around, from 700 to 4300. */
 function carouselAt1000(children: BoundsNodeInput[], extra: Partial<BoundsCapsuleInput> = {}): BoundsNodeInput {
   return {
     id: 'cap',
@@ -29,7 +29,7 @@ describe('CapsuleBounds — root level', () => {
 
   it('derives the scene pre-roll from locked first bounds and their effective entry', () => {
     expect(result.preRollMs).toBe(300)
-    expect(result.root?.window).toEqual({ startMs: -300, endMs: 6000 })
+    expect(result.root?.interval).toEqual({ startMs: 0, endMs: 6000 })
   })
 
   it('keeps the root default transitions on its edges (no fusion at the root)', () => {
@@ -37,7 +37,7 @@ describe('CapsuleBounds — root level', () => {
       id: 'free',
       intro: { timeMs: 0, origin: 'implicit', transition: { source: 'default', ref: 'fade', durationMs: 300 } },
       outro: { timeMs: 6000, origin: 'implicit', transition: { source: 'default', ref: 'fade', durationMs: 300 } },
-      window: { startMs: -300, endMs: 6300 },
+      presence: { startMs: -300, endMs: 6300 },
       visible: true,
     })
   })
@@ -45,36 +45,41 @@ describe('CapsuleBounds — root level', () => {
   it('keeps a locked intro at its authored instant, the entry playing before it', () => {
     const locked = result.nodes.get('locked')!
     expect(locked.intro).toEqual({ timeMs: 2000, origin: 'locked', transition: { source: 'default', ref: 'fade', durationMs: 300 } })
-    expect(locked.window.startMs).toBe(1700)
+    expect(locked.presence.startMs).toBe(1700)
     expect(locked.outro.origin).toBe('implicit')
   })
 
-  it('extends the root window to the last authored root bound beyond the scene duration', () => {
+  it('extends the root interval to the last authored root bound beyond the scene duration', () => {
     const late = CapsuleBounds.resolve({ durationMs: 1000, root: rootOf([{ id: 'a', intro: { timeMs: 0 }, outro: { timeMs: 2500 } }]) })
-    expect(late.root?.window.endMs).toBe(2500)
+    expect(late.root?.interval.endMs).toBe(2500)
   })
 })
 
-describe('CapsuleBounds — nested capsule window and edge fusion', () => {
+describe('CapsuleBounds — nested capsule interval and edge fusion', () => {
   const result = CapsuleBounds.resolve({
     durationMs: 6000,
     root: rootOf([carouselAt1000([{ id: 'a' }, { id: 'b' }])]),
   })
 
-  it('distributes the capsule presence window to its children, whatever their keyframes', () => {
-    expect(result.nodes.get('cap')?.window).toEqual({ startMs: 700, endMs: 4300 })
-    expect(result.capsules.get('cap')?.window).toEqual({ startMs: 700, endMs: 4300 })
-    expect(result.nodes.get('a')?.window).toEqual({ startMs: 700, endMs: 2800 })
-    expect(result.nodes.get('b')?.window).toEqual({ startMs: 2500, endMs: 4300 })
+  it('distributes the interval between the capsule intro and outro, never its transitions', () => {
+    expect(result.capsules.get('cap')?.interval).toEqual({ startMs: 1000, endMs: 4000 })
+    const bounds = (id: string) => [result.nodes.get(id)!.intro.timeMs, result.nodes.get(id)!.outro.timeMs]
+    expect([bounds('a'), bounds('b')]).toEqual([[1000, 2500], [2500, 4000]])
+  })
+
+  it('adds the transitions around the bounds in the presence only; a fused edge follows the capsule', () => {
+    expect(result.nodes.get('cap')?.presence).toEqual({ startMs: 700, endMs: 4300 })
+    expect(result.nodes.get('a')?.presence).toEqual({ startMs: 700, endMs: 2800 })
+    expect(result.nodes.get('b')?.presence).toEqual({ startMs: 2200, endMs: 4300 })
   })
 
   it('fuses a child bound on the capsule edge and keeps the default for an offset one', () => {
     const a = result.nodes.get('a')!
     const b = result.nodes.get('b')!
-    expect(a.intro).toEqual({ timeMs: 700, origin: 'implicit', transition: { source: 'fused', ref: 'cut', durationMs: 0 } })
+    expect(a.intro).toEqual({ timeMs: 1000, origin: 'implicit', transition: { source: 'fused', ref: 'cut', durationMs: 0 } })
     expect(a.outro).toEqual({ timeMs: 2500, origin: 'implicit', transition: { source: 'default', ref: 'fade', durationMs: 300 } })
-    expect(b.intro).toEqual({ timeMs: 2800, origin: 'implicit', transition: { source: 'default', ref: 'fade', durationMs: 300 } })
-    expect(b.outro).toEqual({ timeMs: 4300, origin: 'implicit', transition: { source: 'fused', ref: 'cut', durationMs: 0 } })
+    expect(b.intro).toEqual({ timeMs: 2500, origin: 'implicit', transition: { source: 'default', ref: 'fade', durationMs: 300 } })
+    expect(b.outro).toEqual({ timeMs: 4000, origin: 'implicit', transition: { source: 'fused', ref: 'cut', durationMs: 0 } })
   })
 
   it('keeps an explicit transition on an edge bound: an author choice wins over fusion', () => {
@@ -93,13 +98,13 @@ describe('CapsuleBounds — nested capsule window and edge fusion', () => {
     const locked = CapsuleBounds.resolve({
       durationMs: 6000,
       root: rootOf([carouselAt1000([
-        { id: 'edge', intro: { timeMs: 700 }, outro: { timeMs: 1500 } },
-        // Its entry slot starts exactly on the edge (1000 − 300 = 700), but its instant does not.
-        { id: 'inner', intro: { timeMs: 1000 }, outro: { timeMs: 2000 } },
+        { id: 'edge', intro: { timeMs: 1000 }, outro: { timeMs: 1500 } },
+        // Its entry transition starts exactly on the edge (1300 − 300 = 1000), but its instant does not.
+        { id: 'inner', intro: { timeMs: 1300 }, outro: { timeMs: 2000 } },
       ], { distribution: STAGGER_ZERO })]),
     })
-    expect(locked.nodes.get('edge')?.intro).toEqual({ timeMs: 700, origin: 'locked', transition: { source: 'fused', ref: 'cut', durationMs: 0 } })
-    expect(locked.nodes.get('inner')?.intro).toEqual({ timeMs: 1000, origin: 'locked', transition: { source: 'default', ref: 'fade', durationMs: 300 } })
+    expect(locked.nodes.get('edge')?.intro).toEqual({ timeMs: 1000, origin: 'locked', transition: { source: 'fused', ref: 'cut', durationMs: 0 } })
+    expect(locked.nodes.get('inner')?.intro).toEqual({ timeMs: 1300, origin: 'locked', transition: { source: 'default', ref: 'fade', durationMs: 300 } })
   })
 
   it('keeps the inherited transition of a child offset by the stagger', () => {
@@ -111,13 +116,16 @@ describe('CapsuleBounds — nested capsule window and edge fusion', () => {
     expect(staggered.nodes.get('b')?.intro).toEqual({ timeMs: 1500, origin: 'implicit', transition: { source: 'default', ref: 'fade', durationMs: 300 } })
   })
 
-  it('resolves deeper levels inside the window of an inherited capsule', () => {
+  it('resolves deeper levels between the bounds of an inherited capsule, covered by the pre-roll', () => {
     const deep = CapsuleBounds.resolve({
       durationMs: 6000,
       root: rootOf([{ id: 'outer', capsule: { kind: 'grille', distribution: STAGGER_ZERO, children: [{ id: 'leaf' }] } }]),
     })
-    expect(deep.nodes.get('outer')?.window).toEqual({ startMs: 0, endMs: 6300 })
-    expect(deep.nodes.get('leaf')?.window).toEqual({ startMs: 0, endMs: 6300 })
+    for (const id of ['outer', 'leaf']) {
+      expect([deep.nodes.get(id)?.intro.timeMs, deep.nodes.get(id)?.outro.timeMs]).toEqual([0, 6000])
+      expect(deep.nodes.get(id)?.presence).toEqual({ startMs: -300, endMs: 6300 })
+    }
+    expect(deep.preRollMs).toBe(300)
   })
 })
 
@@ -148,8 +156,8 @@ describe('CapsuleBounds — capsule settings', () => {
       order: 'backward',
       root: rootOf([carouselAt1000([{ id: 'a' }, { id: 'b' }])]),
     })
-    expect(result.nodes.get('a')?.window).toEqual({ startMs: 2500, endMs: 4300 })
-    expect(result.nodes.get('b')?.window).toEqual({ startMs: 700, endMs: 2800 })
+    const bounds = (id: string) => [result.nodes.get(id)!.intro.timeMs, result.nodes.get(id)!.outro.timeMs]
+    expect([bounds('a'), bounds('b')]).toEqual([[2500, 4000], [1000, 2500]])
   })
 
   it('reports the minimum capsule duration from its locked exits', () => {
@@ -157,7 +165,7 @@ describe('CapsuleBounds — capsule settings', () => {
       durationMs: 6000,
       root: rootOf([carouselAt1000([{ id: 'a', outro: { timeMs: 2000 } }, { id: 'b' }])]),
     })
-    expect(result.capsules.get('cap')?.minDurationMs).toBe(1300)
+    expect(result.capsules.get('cap')?.minDurationMs).toBe(1000)
   })
 
   it('reports a capsule without a resolvable distribution and leaves its subtree unresolved', () => {

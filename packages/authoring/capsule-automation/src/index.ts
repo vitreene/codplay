@@ -21,7 +21,7 @@ export type {
 	BoundTransitionInput,
 	BoundsCapsuleInput,
 	BoundsNodeInput,
-	BoundsWindow,
+	TimeInterval,
 	CapsuleBoundsDiagnostic,
 	CapsuleBoundsInput,
 	CapsuleBoundsOutput,

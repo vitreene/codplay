@@ -3,6 +3,7 @@ import { DocumentHistory, type DocumentHistoryState } from '../history/document-
 import { applyDefaultTextFontSize, applyDefaultZonePlacementStyle } from '../commands/default-decor-presets'
 import type { EditorScene, OffsetData, RootPlacementMode } from '../commands/types'
 import { createId } from '../commands/ids'
+import { creationPlace } from '../commands/item-creation/creation-place'
 import type { controllerMachine } from '../controller/controller-machine'
 import type { AuthoringMode, Command } from '../controller/types'
 import type { EditorScenePersistence } from '../persistence/editor-scene-persistence'
@@ -58,9 +59,12 @@ export class EditorActionsFacade {
     this.controller.send({ type: 'CREATE_MODE_ENTER', itemType, placementMode })
   }
 
-  /** Commits one traced item created under `itemId`, selects it, and closes the creation gesture. */
+  /**
+   * Commits one traced item created under `itemId`, at its place (`creationPlace`), selects it, and
+   * closes the creation gesture.
+   */
   commitItemCreation(itemId: string, commands: Command[]): void {
-    this.runTransaction(commands)
+    this.runTransaction([...commands, ...this.creationPlaceCommands(itemId)])
     if (!this.controller.getSnapshot().context.scene?.items.some((item) => item.id === itemId)) {
       this.cancelCreation()
       return
@@ -70,8 +74,9 @@ export class EditorActionsFacade {
   }
 
   /**
-   * Creates a block or a text item in one document transaction (one Undo step), then selects it. The
-   * item is born at `introTimeMs` (the author playhead). A text receives its type, default preset and
+   * Creates a block or a text item in one document transaction (one Undo step), at its place
+   * (`creationPlace`), then selects it. The item is born at `introTimeMs` (the author playhead),
+   * unless its capsule controls its time. A text receives its type, default preset and
    * placeholder content in the same transaction.
    */
   createItem(args: Readonly<{ type: 'bloc' | 'text'; geometry: OffsetData; introTimeMs: number; zoneId?: string }>): void {
@@ -85,8 +90,16 @@ export class EditorActionsFacade {
         { name: 'assignType' as const, args: { itemId, type: args.type } },
         { name: 'assignContent' as const, args: { itemId, content: { type: args.type, text: DEFAULT_TEXT_CONTENT } } },
       ] : []),
+      ...this.creationPlaceCommands(itemId),
     ])
     this.selectItem([itemId])
+  }
+
+  /** Moves the item being created to its place, like a drop: last, once it has its own decor. */
+  private creationPlaceCommands(itemId: string): Command[] {
+    const { scene, selection } = this.controller.getSnapshot().context
+    const place = scene === null ? null : creationPlace(scene, selection.itemIds)
+    return place === null ? [] : [{ name: 'attachItem', args: { itemId, ...place } }]
   }
 
   /** Leaves the current creation gesture without changing the document. */
@@ -136,6 +149,11 @@ export class EditorActionsFacade {
   /** Changes the definition (type, grid, distribution) of one capsule. */
   setCapsuleDef(args: CommandArgs<'setCapsuleDef'>): void {
     this.runCommand({ name: 'setCapsuleDef', args })
+  }
+
+  /** Gives the children of one capsule back their automatic places, as one Undo step. */
+  placeChildrenAutomatically(itemId: string): void {
+    this.runCommand({ name: 'placeChildrenAutomatically', args: { itemId } })
   }
 
   /** Sets whether an item keeps its own rotation or follows its trajectory. */

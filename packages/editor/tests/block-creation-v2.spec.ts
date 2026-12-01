@@ -185,10 +185,10 @@ describe('block creation V2 through Editor commands and player bridge', () => {
       type: 'capsule',
       parentId: null,
       contentId: null,
-      // A new capsule is a grid, whatever the root capsule's kind; it keeps the root distribution.
+      // A new capsule is a grid that divides its time equally, whatever the root capsule.
       capsule: {
         kind: 'grille',
-        distribution: scene.rootCapsule?.distribution,
+        distribution: { mode: 'sequential' },
       },
     })
     expect(capsule.capsule?.grid).toBeUndefined()
@@ -222,5 +222,51 @@ describe('block creation V2 through Editor commands and player bridge', () => {
     actions.redo()
     expect(actor.getSnapshot().context.scene?.items).toHaveLength(1)
     expect(actor.getSnapshot().context.scene?.zones).toEqual(mode === 'transform' ? {} : createdScene.zones)
+  })
+
+  it('traces a block into the capsule of the selected item without leaving a root zone (fine grid)', async () => {
+    originalResizeObserver = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      observe(): void {}
+      disconnect(): void {}
+    } as unknown as typeof ResizeObserver
+    actor = createActor(controllerMachine)
+    actor.start()
+    const scene = createEmptyEditorScene('Bloc dans une capsule')
+    actor.send({ type: 'SCENE_LOADED', scene: { ...scene, rootCapsule: { ...scene.rootCapsule!, grid: ROOT_PLACEMENT_GRID['fine-grid'] } } })
+    actions = new EditorActionsFacade(actor)
+    actions.runTransaction([
+      { name: 'createCapsule', args: { itemId: 'cap', geometry: {}, capsuleDef: { kind: 'grille', distribution: { mode: 'sequential' } }, introTimeMs: 0 } },
+      { name: 'createItem', args: { itemId: 'inside', geometry: {}, introTimeMs: 0 } },
+      { name: 'attachItem', args: { itemId: 'inside', parentId: 'cap' } },
+    ])
+    playerFacade = new EditorPlayerCommandFacade()
+    coordination = new EditorCoordinationBridge(actor, playerFacade)
+    const sceneRoot = document.createElement('div')
+    Object.defineProperties(sceneRoot, {
+      clientWidth: { configurable: true, value: 800 },
+      clientHeight: { configurable: true, value: 450 },
+    })
+    const decorPanel = document.createElement('div')
+    document.body.append(sceneRoot, decorPanel)
+    playerBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
+    decorBridge = createDecorEditorBridge(decorPanel, actor, coordination, actions)
+    await waitTurns()
+
+    actions.selectItem(['inside'])
+    actions.beginItemCreation('bloc', 'fine-grid')
+    const surface = sceneRoot.querySelector<HTMLElement>('[data-selection-frame-creation="v2"]')!
+    surface.dispatchEvent(pointerEvent('pointerdown', 40, 30))
+    surface.dispatchEvent(pointerEvent('pointermove', 120, 90))
+    surface.dispatchEvent(pointerEvent('pointerup', 120, 90))
+    await waitTurns()
+
+    const created = actor.getSnapshot().context.scene!
+    const item = created.items.find(({ id }) => !['cap', 'inside'].includes(id))!
+    expect(item.parentId).toBe('cap')
+    expect(created.zones).toEqual({})
+    expect(actor.getSnapshot().context.selection.itemIds).toEqual([item.id])
+    // The player presents the new scene.
+    expect(sceneRoot.querySelector(`[data-item-id$=":${item.id}"]`)).not.toBeNull()
   })
 })

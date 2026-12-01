@@ -4,7 +4,7 @@ import { resolveKeyframeChannel } from '../types'
 import { childrenInFrontOrder, getTrackRowHeight, getParentClipMarkers } from '../utils'
 import { createKeyframeHandle } from './keyframe-handle'
 import { timeToPixel, pixelToTime } from './geometry'
-import { isKeyframeAvailable } from '../../scene-bounds/scene-bounds'
+import { isKeyframeAvailable, isTimedByCapsule } from '../../scene-bounds/scene-bounds'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
@@ -146,6 +146,7 @@ export function renderTrackRows(
       : hasPoseChannel
         ? ([['pose', poseKeyframes]] as const)
         : ([['decor', decorationKeyframes]] as const)
+    const timedByCapsule = isTimedByCapsule(scene, item)
     for (const [channel, keyframes] of visualSegments) {
       const center = channelCenter(rowHeight, channel, dualChannel)
       for (let i = 0; i < keyframes.length - 1; i += 1) {
@@ -159,6 +160,8 @@ export function renderTrackRows(
         rect.setAttribute('width', String(Math.max(0, Math.abs(x2 - x1))))
         rect.setAttribute('height', '4')
         rect.classList.add('seq-row__segment', `seq-row__segment--${channel}`)
+        // With two lanes, the decoration line keeps its own color to tell them apart.
+        if (timedByCapsule && !(dualChannel && channel === 'decor')) rect.classList.add('seq-row__segment--capsule-timed')
         svg.appendChild(rect)
       }
     }

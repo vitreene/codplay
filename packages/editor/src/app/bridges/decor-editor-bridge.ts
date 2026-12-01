@@ -19,6 +19,7 @@ import {
 import type { DecorModificationMap } from '../../decor-editor/modified-properties'
 import { resolveKeyframeChannel } from '../commands/types'
 import { createId } from '../commands/ids'
+import { creationPlace } from '../commands/item-creation/creation-place'
 import { isItemVisible } from '../commands/item-visibility/item-visibility'
 import type { CapsuleDef, EditorScene, Item, ItemType, OffsetData, RootPlacementMode } from '../commands/types'
 import { ROOT_PLACEMENT_GRID, rootPlacementModeForScene } from '../commands/root-placement-commands'
@@ -56,7 +57,7 @@ import {
   snapshotItemStyle,
 } from './presentation-reading'
 import { isSameAuthorTime } from '../config/author-time'
-import { NEW_CAPSULE_DEFAULT_KIND } from '../config/capsule-defaults'
+import { NEW_CAPSULE_DEFAULT_DISTRIBUTION, NEW_CAPSULE_DEFAULT_KIND } from '../config/capsule-defaults'
 import type { BlockMoveControlHandle } from './block-move-control'
 import {
   frameVisualCenter,
@@ -403,6 +404,10 @@ export function createDecorEditorBridge(
       (itemId, patch) => {
         flushNow()
         actions.setCapsuleDef({ itemId, patch })
+      },
+      (itemId) => {
+        flushNow()
+        actions.placeChildrenAutomatically(itemId)
       },
     )
   }
@@ -1608,7 +1613,7 @@ export function createDecorEditorBridge(
 
   /** Converts one traced block or capsule into the existing command/facade document path. */
   function commitItemCreation(result: SelectionFrameV2CreationResult): void {
-    const { scene, creatingType, creatingPlacementMode } = machine.getSnapshot().context
+    const { scene, selection, creatingType, creatingPlacementMode } = machine.getSnapshot().context
     if (
       scene === null
       || creatingType !== 'bloc' && creatingType !== 'capsule'
@@ -1620,7 +1625,7 @@ export function createDecorEditorBridge(
     const commands: Command[] = []
     const capsuleDef: CapsuleDef = {
       kind: NEW_CAPSULE_DEFAULT_KIND,
-      distribution: scene.rootCapsule?.distribution ?? { mode: 'stagger', staggerInMs: 0, staggerOutMs: 0 },
+      distribution: NEW_CAPSULE_DEFAULT_DISTRIBUTION,
     }
     const itemId = createId('item')
     const introTimeMs = coordination.getAuthorTimeMs()
@@ -1641,10 +1646,11 @@ export function createDecorEditorBridge(
     }
     if (creatingPlacementMode === 'fine-grid' && result.kind === 'cell-area') {
       const zoneId = createId('zone')
-      commands.push(
-        { name: 'createRootZone', args: { zoneId, area: result.area } },
-        createItemCommand({}, zoneId),
-      )
+      // A root zone only places a root item: an item created in a capsule is placed by it.
+      const createdInCapsule = (creationPlace(scene, selection.itemIds)?.parentId ?? null) !== null
+      commands.push(...(createdInCapsule
+        ? [createItemCommand({})]
+        : [{ name: 'createRootZone' as const, args: { zoneId, area: result.area } }, createItemCommand({}, zoneId)]))
     }
     if (commands.length === 0) return
     actions.commitItemCreation(itemId, commands)

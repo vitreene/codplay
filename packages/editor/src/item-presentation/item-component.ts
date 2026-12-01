@@ -71,8 +71,8 @@ export function createItemComponent<Initial extends Record<string, unknown>>(Nat
       }, this.styleElement!.ownerDocument.defaultView?.devicePixelRatio ?? 1)
       const attributes = state.attr as Readonly<Record<string, unknown>> | undefined ?? {}
       const { 'data-item-id': itemId, ...visualAttributes } = attributes
-      const fillsFrameWidth = visualStyle.width === '100%'
-      const fillsFrameHeight = visualStyle.height === '100%'
+      const fillsFrameWidth = itemStyle.width === '100%'
+      const fillsFrameHeight = itemStyle.height === '100%'
       // The native style service formats the author rule; only motion writes inline frame
       // geometry. Captures reveal the current rule when they release their contributions.
       const styleElement = this.styleElement!
