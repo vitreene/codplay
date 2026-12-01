@@ -348,6 +348,9 @@ export function resolveMotionOverlaySegments(
       ...(selectionGeometry === null ? {} : { selectionGeometry }),
       control,
       ...(path === undefined ? {} : { path }),
+      ...(targetKeyframe.transitionIn?.kind === 'interpolated' && typeof targetKeyframe.transitionIn.easing === 'string'
+        ? { easing: targetKeyframe.transitionIn.easing }
+        : {}),
       ...(orientToPath ? { orientToPath: true } : {}),
       active: pairIsActive,
       ...(role === undefined ? {} : { role }),

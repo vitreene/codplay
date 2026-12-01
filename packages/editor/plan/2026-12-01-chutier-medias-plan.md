@@ -23,8 +23,7 @@ Discussion d’origine (juillet) :
 ## Décisions
 
 Issues de la discussion de juillet : import par bouton ou dépôt de fichiers du bureau ;
-médias classés par type ; chutier **de la scène** par défaut, avec accès à ceux des autres
-(masqué pour l’instant, voir l’action 5) ;
+médias classés par type ; chutier **de la scène** par défaut, avec accès à ceux des autres ;
 seul ce que le player sait rendre est accepté ; le contenu est assigné à la création de
 l’item ; le rendu du chutier ne fait ni réseau ni traitement.
 
@@ -86,11 +85,9 @@ Les tests ont précédé chaque action, avec leurs propres fixtures.
    navigateur), `media-config.ts` (formats : ceux que CodPlay type par extension ; `.mov`
    et `.m4v` refusés avec un message). `tests/app/media/media-catalogue.spec.ts`.
 5. **Chutier — fait.** `src/app/media/media-bin.tsx` sous les outils de création :
-   champ et zone de dépôt, groupes Images / Vidéos / Sons, vignettes,
+   champ et zone de dépôt, choix Scène / Tous, groupes Images / Vidéos / Sons, vignettes,
    glisser (image et vidéo), imports en cours, erreurs fermables, fichier absent.
-   Le choix Scène / Tous est **masqué** (`MEDIA_BIN_SCOPE`, `temp`) : le chutier liste tous
-   les médias, en attendant une interface plus soignée ; le filtre reste dans
-   `mediaBinGroups`. `scene-player-bridge.ts` signale les fichiers absents (`onMissingResources`).
+   `scene-player-bridge.ts` signale les fichiers absents (`onMissingResources`).
    `tests/app/media/media-bin.spec.ts`, `tests/scene-player-missing-media.spec.ts`.
 6. **Dépôt sur la scène — fait.** `src/app/media/scene-drop/` (`drop-placement.ts` pur,
    `scene-drop.ts` pour les événements, monté avec le player). Le dépôt suit la règle
@@ -106,7 +103,7 @@ Les tests ont précédé chaque action, avec leurs propres fixtures.
 ## Reste à faire
 
 - **Safari** (avec l’accord de l’utilisateur pour l’onglet, sur une scène de test) :
-  importer image, vidéo et son par le bouton et par dépôt ; glisser
+  importer image, vidéo et son par le bouton et par dépôt ; filtre Scène / Tous ; glisser
   une image et une vidéo sans sélection, avec un item sélectionné à la racine, avec une
   capsule (vide ou non) sélectionnée, en placement libre et en grille fine ; vérifier le
   cadrage (mise en page, bordure arrondie, taille interpolée, case de capsule) ; changer

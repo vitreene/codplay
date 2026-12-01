@@ -43,6 +43,19 @@ V1 et le contexte de ces questions restent dans la
 [note Behavior](notes/2026-08-23-v1-behavior-inventory.md) ; elle n'ajoute
 aucune API V2.
 
+## Easing asymétrique `inOut(a, b)`
+
+Idée de l’utilisateur (1er déc.), à planifier plus tard, **aucune modification du cœur
+décidée**. Une courbe `inOut` à deux paramètres donnerait au même tween une
+puissance d’entrée `a` et une puissance de sortie `b` ; aujourd’hui `inOut(n)`
+applique la même puissance aux deux moitiés et un tween n’a qu’un `ease` (chaîne
+ou fonction ; une scène compilée ne porte que des chaînes). Premier consommateur :
+Editor, dont le curseur de trajectoire n’écrit pour l’instant qu’un seul côté
+(`in(n)` ou `out(n)`, [plan](../../../editor/plan/2026-12-01-trajectoire-et-cadrage-plan.md)) ;
+avec cette forme, il aurait un curseur par côté. Une réalisation demande son
+cadrage, son acceptation et l’autorisation explicite de toute modification du
+cœur, comme les autres évolutions de ce document.
+
 ## Harmonisation de l’écriture from/to des transitions
 
 Décidé par l’utilisateur (30 nov.), à planifier plus tard. Deux écritures

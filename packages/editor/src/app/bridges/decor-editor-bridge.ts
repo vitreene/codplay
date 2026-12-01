@@ -36,9 +36,14 @@ import { EDITOR_V2_STORY_ID } from '../../builder-v2/types'
 import { composeItemPresentationPose, readItemTransformProjection } from '../../item-presentation/item-style-projection'
 import { resolveDecorationStyleAtTime } from '../../builder-v2/decor-resolution'
 import { createMotionOverlay } from '../../motion-editor/overlay'
+import { resolveTransitionControlsState } from '../../motion-editor/item-transitions/transition-controls-state'
 import type { MotionOverlayGhost, MotionOverlayHandle, MotionOverlayRole, MotionOverlaySegment } from '../../motion-editor/overlay'
 import { createMotionGeometryStore } from '../../motion-editor/geometry-store'
 import { createBlockMoveControl } from './block-move-control'
+import { createImageFramingControl, type ImageFramingControlHandle } from '../../image-framing/framing-control'
+import { createFramingDrag, type FramingDrag } from '../../image-framing/framing-drag'
+import { IMAGE_FRAMING_DECOR_PATH } from '../config/image-framing'
+import { DEFAULT_MEDIA_FIT } from '../config/media-defaults'
 import {
   decorEditSessionMachine,
   editRegistryKey,
@@ -151,6 +156,7 @@ export function createDecorEditorBridge(
   let inspectorPanel: 'decor' | 'capsule' = 'decor'
   let selectionFrame: SelectionFrameV2Handle | null = null
   let blockMoveControl: BlockMoveControlHandle | null = null
+  let imageFramingControl: ImageFramingControlHandle | null = null
   let unsubscribeSceneToolState: (() => void) | null = null
   let unsubscribeSelectionGeometry: (() => void) | null = null
   let motionOverlay: MotionOverlayHandle | null = null
@@ -1314,6 +1320,7 @@ export function createDecorEditorBridge(
     const target = scene === null ? null : resolveTarget(scene, selection, lastKnownTimelineMs)
     if (target === null || displayFramePx === null) {
       publishMotionGeometrySnapshot(null, [], [], false)
+      motionOverlay.setTransitions(null)
       return
     }
     const item = scene?.items.find((candidate) => candidate.id === target.itemId)
@@ -1369,15 +1376,17 @@ export function createDecorEditorBridge(
         motionView(),
       )
       publishMotionGeometrySnapshot(projected.selection, projectedSegments, projectedGhosts, canDraw)
+      motionOverlay.setTransitions(resolveTransitionControlsState({
+        scene, item, ghosts: projectedGhosts, selectionGeometry: projected.selection,
+      }))
       return
     }
     if (motion !== null && motion.itemId !== target.itemId) activeMotion = null
-    publishMotionGeometrySnapshot(
-      resolveMotionGeometryPose(displayFramePx, frameBorderInsetsPx),
-      [],
-      [],
-      canDraw,
-    )
+    const frameGeometry = resolveMotionGeometryPose(displayFramePx, frameBorderInsetsPx)
+    publishMotionGeometrySnapshot(frameGeometry, [], [], canDraw)
+    motionOverlay.setTransitions(scene === null || item === undefined ? null : resolveTransitionControlsState({
+      scene, item, ghosts: [], selectionGeometry: frameGeometry,
+    }))
   }
 
   /** Applies one coalesced root-resize projection after CodPlay has refreshed its presentation. */
@@ -1473,6 +1482,7 @@ export function createDecorEditorBridge(
     const selectionFrameActive = activeCreationMode() === null
       && editsItems(context.authoringMode)
       && (item === undefined ? context.authoringMode === null : !usesZonePlacement || context.editGesture === 'offset')
+      && !context.imageFraming
     // The live frame: the gesture preview when one runs, else the item's frame.
     const liveFrame = displayFramePx ?? frame
     const displayedFrame = selectionFrameActive ? liveFrame : null
@@ -1487,8 +1497,40 @@ export function createDecorEditorBridge(
       && context.scene !== null
       && item !== undefined
       && usesZonePlacement
+      && !context.imageFraming
     blockMoveControl?.setValue(zoneMoveActive ? liveFrame : null, zoneMoveActive)
+    const framingAvailable = item?.type === 'image'
+      && liveFrame !== null
+      && editsItems(context.authoringMode)
+      && activeCreationMode() === null
+      && !playbackActive()
+    imageFramingControl?.render(framingAvailable ? { frame: liveFrame, active: context.imageFraming } : null)
   }
+
+  /**
+   * The drag of a picture inside its frame goes through the decor circuit of the palette: it previews
+   * `object-position` as a field being changed, and commits it at the end of the interaction.
+   */
+  const framingDrag: FramingDrag = createFramingDrag({
+    read: () => {
+      const { scene, selection } = machine.getSnapshot().context
+      const target = scene === null ? null : resolveTarget(scene, selection, lastKnownTimelineMs)
+      const item = scene?.items.find((candidate) => candidate.id === target?.itemId)
+      const frame = displayFramePx ?? motionGeometry.get().selection?.geometry.frame ?? null
+      const image = item === undefined || sceneHost === null ? null : itemFrameNode(sceneHost, item.id)?.querySelector('img') ?? null
+      if (scene === null || item?.type !== 'image' || frame === null || image === null) return null
+      const position = controller.resolveField<string | undefined>(IMAGE_FRAMING_DECOR_PATH)
+      return {
+        frame,
+        natural: { width: image.naturalWidth, height: image.naturalHeight },
+        fit: (item.contentId === null ? undefined : scene.contents[item.contentId])?.mediaFit ?? DEFAULT_MEDIA_FIT,
+        position: position.kind === 'uniform' ? position.value : undefined,
+      }
+    },
+    write: (position) => controller.applyPathPatch(IMAGE_FRAMING_DECOR_PATH, position),
+    commit: () => controller.notifyInteractionEnd(),
+    abort: abortPhase,
+  })
 
   /** Creates the frame once a scene host exists and binds it to the decor-owned callbacks. */
   function mountSelectionFrame(host: HTMLElement): void {
@@ -1530,6 +1572,11 @@ export function createDecorEditorBridge(
       onGestureStart: () => zones.setBlockMoveGestureActive(true),
       onGestureEnd: () => zones.setBlockMoveGestureActive(false),
     })
+    imageFramingControl = createImageFramingControl(host, {
+      onToggle: () => actions.toggleImageFraming(),
+      onDrag: (delta) => framingDrag.move(delta),
+      onDragEnd: (apply) => framingDrag.end(apply),
+    })
     unsubscribeSelectionGeometry = motionGeometry.subscribe(({ selection }) => {
       syncControlSurfaces(selection?.geometry.frame ?? null)
     })
@@ -1553,6 +1600,7 @@ export function createDecorEditorBridge(
       const next = snapshot.context
       if (next.authoringMode === toolState.authoringMode
         && next.editGesture === toolState.editGesture
+        && next.imageFraming === toolState.imageFraming
         && next.zonesVisible === toolState.zonesVisible
         && next.hideZonesInBlockMode === toolState.hideZonesInBlockMode) return
       const authoringModeChanged = next.authoringMode !== toolState.authoringMode
@@ -1601,6 +1649,14 @@ export function createDecorEditorBridge(
       },
       onPathChange: commitMotionPath,
       onPathOrientationChange: commitMotionPathOrientation,
+      onEasingChange: (keyframeId, easing) => {
+        const itemId = machine.getSnapshot().context.selection.itemIds[0]
+        if (itemId !== undefined) actions.setSegmentEasing(itemId, keyframeId, easing)
+      },
+      onTransitionChange: (role, name) => {
+        const itemId = machine.getSnapshot().context.selection.itemIds[0]
+        if (itemId !== undefined) actions.setItemTransition(itemId, role, name)
+      },
     }, motionGeometry)
     syncToolState()
     if (activeCreationMode() !== null) {
@@ -1683,6 +1739,8 @@ export function createDecorEditorBridge(
     zones.unmount()
     blockMoveControl?.destroy()
     blockMoveControl = null
+    imageFramingControl?.destroy()
+    imageFramingControl = null
     selectionFrame?.destroy()
     selectionFrame = null
     motionOverlay?.destroy()
@@ -2068,6 +2126,7 @@ export function createDecorEditorBridge(
       capsuleDefinitionEditor?.setDisabled(true)
       selectionFrame?.setSuspended(true)
       blockMoveControl?.setValue(null)
+      imageFramingControl?.render(null)
       motionOverlay?.setSuspended(true)
       zones.syncVisibility()
       return

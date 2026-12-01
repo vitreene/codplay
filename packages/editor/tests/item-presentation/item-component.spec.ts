@@ -67,6 +67,18 @@ describe('Editor item presentation', () => {
     expect(middle.motionTransformStyle.transform).toBe('rotate(41deg) scale(0.9, 0.85)')
   })
 
+  it('keeps the scale an animation gives the item, on the anchor that carries its motion transform', () => {
+    const resting = { rotate: 15, scaleX: 1, scaleY: 1, [ITEM_MOTION_REFERENCE_ANGLE]: 15, [ITEM_MOTION_ROTATION_BASELINE]: 15 }
+    const zooming = projectItemStyle({ ...resting, scale: 2.125 }, 1)
+
+    // The individual `scale` applies before the rest of the transform, so it comes first; the frame is untouched.
+    expect(zooming.motionTransformStyle.transform).toBe('scale(2.125) rotate(0deg) scale(1, 1)')
+    expect(zooming.motionTransformStyle).not.toHaveProperty('scale')
+    expect(zooming.frameStyle).not.toHaveProperty('scale')
+    expect(zooming.visualStyle).not.toHaveProperty('scale')
+    expect(projectItemStyle(resting, 1).motionTransformStyle.transform).toBe('rotate(0deg) scale(1, 1)')
+  })
+
   it('keeps its border and padding inside each axis that fills its area', () => {
     const framed = { 'border-width': '0.6cqw', 'border-style': 'solid', padding: '1cqw' }
     const borders = projectItemStyle(framed, 1)

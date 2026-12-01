@@ -19,13 +19,21 @@ describe('motion-editor easing', () => {
     }
   })
 
-  it('rejects a custom easing that the runtime cannot consume', () => {
-    expect(() => resolveMotionEaseProgress({
-      kind: 'cubic-bezier',
-      p1x: 0.25,
-      p1y: 0.1,
-      p2x: 0.25,
-      p2y: 1,
-    }, 0.5)).toThrow(/inconnue/)
+  const bezier = { kind: 'cubic-bezier', p1x: 0.25, p1y: 0.1, p2x: 0.75, p2y: 1 } as const
+
+  it('writes a cubic Bézier in the spelling ACE reads', () => {
+    expect(normalizeMotionEasing(bezier)).toBe('cubicBezier(0.25,0.1,0.75,1)')
+  })
+
+  it('evaluates a cubic Bézier like the runtime ACE evaluator, at every sampled progress', () => {
+    const reference = parseEase('cubicBezier(0.25, 0.1, 0.75, 1)')
+    for (const progress of [0, 0.1, 0.37, 0.5, 0.9, 1]) {
+      expect(resolveMotionEaseProgress(bezier, progress)).toBe(reference(progress))
+    }
+    expect(resolveMotionEaseProgress(bezier, 0.5)).not.toBe(0.5)
+  })
+
+  it('rejects an easing name the runtime does not know', () => {
+    expect(() => resolveMotionEaseProgress('ease-wobble', 0.5)).toThrow(/inconnue/)
   })
 })

@@ -94,6 +94,8 @@ export const controllerMachine = setup({
       editGesture: ({ context, event }) => event.type !== 'SELECT_ITEM'
         ? context.editGesture
         : context.authoringMode === 'block' ? 'zone' : null,
+      // The framing of an image belongs to the item it was started on.
+      imageFraming: ({ context, event }) => event.type !== 'SELECT_ITEM' && context.imageFraming,
     }),
     /** Re-derives the keyframe only when an author seek or pause reaches its boundary. */
     normalizeSelectionAtTimeline: assign({
@@ -106,6 +108,7 @@ export const controllerMachine = setup({
     clearSelection: assign({
       selection: () => EMPTY_SELECTION,
       editGesture: ({ context }) => context.authoringMode === 'block' ? 'zone' : context.editGesture,
+      imageFraming: () => false,
     }),
 
     /** Keeps the selected zone id as transient app state, independent of document history. */
@@ -142,6 +145,14 @@ export const controllerMachine = setup({
         && editsItems(context.authoringMode)
         ? event.gesture
         : context.editGesture,
+    }),
+
+    /** Starts or ends the framing of the selected image; it needs exactly one selected item. */
+    setImageFraming: assign({
+      imageFraming: ({ context, event }) => event.type === 'SET_IMAGE_FRAMING'
+        && event.active
+        && editsItems(context.authoringMode)
+        && context.selection.itemIds.length === 1,
     }),
 
     enterCreateMode: assign({
@@ -304,6 +315,7 @@ export const controllerMachine = setup({
     hideZonesInBlockMode: false,
     openPanels: [],
     editGesture: null,
+    imageFraming: false,
     zonesVisible: false,
     creatingType: null,
     creatingPlacementMode: null,
@@ -324,6 +336,7 @@ export const controllerMachine = setup({
     CLEAR_SELECTION: { actions: ['clearSelection', 'emitSceneCommitted'] },
     TOGGLE_ZONES_VISIBLE: { actions: 'toggleZonesVisible' },
     SET_EDIT_GESTURE: { actions: 'setEditGesture' },
+    SET_IMAGE_FRAMING: { actions: 'setImageFraming' },
     OPEN_PANEL: { actions: 'openPanel' },
     CLOSE_PANEL: { actions: 'closePanel' },
     RUN_COMMAND: { actions: ['runCommand', 'emitSceneCommitted'] },

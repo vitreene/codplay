@@ -881,7 +881,7 @@ function buildLeafElement(
   if (item.type === 'image') {
     return {
       id: persoId, name: item.id, type: 'img',
-      initial: { ...clipToFrame(common), ...(content?.source === undefined ? {} : { src: content.source }), img: { style: mediaPartStyle(content) } },
+      initial: { ...clipToFrame(common), ...(content?.source === undefined ? {} : { src: content.source }), img: { style: { ...mediaPartStyle(content), ...IMAGE_FRAMING_STYLE } } },
       actions,
     }
   }
@@ -903,6 +903,13 @@ function buildLeafElement(
 
   return { id: persoId, name: item.id, type: 'tag', initial: { ...common, tag: 'div', ...(text === undefined ? {} : { content: text }) }, actions }
 }
+
+/**
+ * Lets an image take the `object-position` of its item: the decor animates that property on the
+ * item's visual root, from keyframe to keyframe, and the image follows it (the property is not
+ * inherited by default). Without a decor value the image is centered, as with the initial value.
+ */
+const IMAGE_FRAMING_STYLE = { 'object-position': 'inherit' } as const
 
 /**
  * Style of the native image or video inside its item: it fills the item's content box, whatever the

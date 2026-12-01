@@ -44,10 +44,10 @@ undo et redo propres).
   (`cubicBezier(x1, y1, x2, y2)`) : Editor n'en propose pas pour le moment, ce qui n'est pas
   la cause ici. Spec (`editor-v2-integration-spec.md`, `decor-style-interpolation-spec.md`)
   mise à jour **après** validation.
-- **Constat à corriger séparément :** `normalizeMotionEasing` (`motion-editor/easing.ts`)
-  écrit `cubic-bezier(...)`, graphie que `parseEase` refuse ; ACE attend `cubicBezier(...)`
-  (vérifié). `motion-easing-spec.md` attribue ce refus au runtime : à reprendre quand les
-  courbes personnalisées entreront dans Editor.
+- **Corrigé (1er déc.) :** `normalizeMotionEasing` (`motion-editor/easing.ts`) écrit
+  `cubicBezier(...)`, la graphie qu'ACE lit ; `tests/motion-editor/easing.spec.ts` et
+  `tests/builder-v2/build-scene.spec.ts`. `motion-easing-spec.md` affirme encore le refus du
+  Bézier par le runtime : à reprendre après validation (Safari).
 
 ## 1. Terminer l’intégration des zones et blocs
 

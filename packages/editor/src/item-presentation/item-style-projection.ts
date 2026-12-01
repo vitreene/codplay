@@ -260,7 +260,7 @@ export function projectItemStyle(
       || property === 'transform' || property === 'translate' || property === 'scale'
     if (splitMotionTransform && ['rotate', 'scaleX', 'scaleY', 'transform', 'translate', 'scale'].includes(property)) {
       if (property === 'transform-origin') frameStyle[property] = value
-      if (property === 'transform' || property === 'translate' || property === 'scale') motionTransformStyle[property] = value
+      if (property === 'transform' || property === 'translate') motionTransformStyle[property] = value
       continue
     }
     if (!ownsGeometry || property === 'width' || property === 'height') visualStyle[property] = value
@@ -273,12 +273,15 @@ export function projectItemStyle(
     const authoredTransform = typeof motionTransformStyle.transform === 'string'
       && motionTransformStyle.transform.trim() !== 'none'
       ? motionTransformStyle.transform.trim() : undefined
+    // The individual `scale` an animation gives the item (a zoom) is part of this transform: CSS applies
+    // it before the rest, and the transform service would otherwise compose it into a string that the
+    // component replaces by this one.
     motionTransformStyle.transform = [
+      style.scale === undefined ? undefined : `scale(${style.scale})`,
       `rotate(${rotate - rotationBaseline!}deg)`,
       `scale(${scaleX}, ${scaleY})`,
       authoredTransform,
     ].filter((transform): transform is string => transform !== undefined).join(' ')
-    if (style.scale !== undefined) motionTransformStyle.scale = style.scale
     motionTransformStyle['transform-origin'] = typeof style['transform-origin'] === 'string'
       ? style['transform-origin'] : '50% 50%'
     if (centersMotionOnAxis) {

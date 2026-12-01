@@ -48,7 +48,7 @@ describe('buildSceneDocV2 — current native editor increment', () => {
     scene.items[0]!.keyframes[1]!.transitionIn = {
       kind: 'interpolated',
       durationMs: 1000,
-      easing: { kind: 'cubic-bezier', p1x: 0.25, p1y: 0.1, p2x: 0.25, p2y: 1 },
+      easing: 'ease-wobble' as never,
     }
 
     expect(buildSceneDocV2(scene)).toMatchObject({
@@ -56,9 +56,25 @@ describe('buildSceneDocV2 — current native editor increment', () => {
       diagnostics: [{
         code: 'EDITOR_V2_EASING_UNSUPPORTED',
         level: 'error',
-        context: { itemId: 'item-1', keyframeId: 'kf-b', ease: 'cubic-bezier(0.25,0.1,0.25,1)' },
+        context: { itemId: 'item-1', keyframeId: 'kf-b', ease: 'ease-wobble' },
       }],
     })
+  })
+
+  it('builds a cubic Bézier easing, compiled by the real CodPlay builder in the ACE spelling', () => {
+    const scene = fixtureScene()
+    scene.items[0]!.keyframes[1]!.transitionIn = {
+      kind: 'interpolated',
+      durationMs: 1000,
+      easing: { kind: 'cubic-bezier', p1x: 0.25, p1y: 0.1, p2x: 0.25, p2y: 1 },
+    }
+    const built = buildSceneDocV2(scene)
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    expect(JSON.stringify(built.sceneDoc)).toContain('cubicBezier(0.25,0.1,0.25,1)')
+    const owner = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS })
+    expect(owner.build({ scene: built.sceneDoc }).ok).toBe(true)
+    owner.destroy()
   })
 
   it('keeps accepted easing aliases consumable by the real CodPlay builder', () => {

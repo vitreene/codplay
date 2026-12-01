@@ -38,10 +38,10 @@ function scene(): EditorScene {
 }
 
 describe('layers of the editing overlays', () => {
-  it('stacks, from back to front: the trajectory, the Selection Frame, then the actions on the trajectory', () => {
+  it('stacks, from back to front: the trajectory, the Selection Frame, then the actions on the trajectory, the curve handle last', () => {
     const layers = OVERLAY_LAYERS
-    expect([layers.motionOverlay, layers.selectionFrame, layers.orientationToggle, layers.motionControl].map(Number))
-      .toEqual([...[layers.motionOverlay, layers.selectionFrame, layers.orientationToggle, layers.motionControl].map(Number)].sort((a, b) => a - b))
+    const frontToBack = [layers.motionOverlay, layers.selectionFrame, layers.orientationToggle, layers.transitionControl, layers.imageFraming, layers.easingCursor, layers.motionControl].map(Number)
+    expect(frontToBack).toEqual([...frontToBack].sort((a, b) => a - b))
     expect(new Set(Object.values(layers)).size).toBe(Object.values(layers).length)
   })
 

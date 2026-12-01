@@ -1,7 +1,10 @@
 import type { Actor } from 'xstate'
 import { DocumentHistory, type DocumentHistoryState } from '../history/document-history'
 import { applyDefaultTextFontSize, applyDefaultZonePlacementStyle } from '../commands/default-decor-presets'
-import type { EditorScene, OffsetData, RootPlacementMode, ZoneRect } from '../commands/types'
+import { itemTransitionDurationMs, type ChoosableTransitionKey } from '../config/item-transitions'
+import { boundKeyframesOf } from '../../scene-bounds/scene-bounds'
+import type { Easing, EditorScene, OffsetData, RootPlacementMode, ZoneRect } from '../commands/types'
+import { sortPoseKeyframes } from '../bridges/decor-edit/decor-target'
 import type { StoredMedia } from '../media/media-types'
 import { createId } from '../commands/ids'
 import { creationPlace } from '../commands/item-creation/creation-place'
@@ -182,6 +185,45 @@ export class EditorActionsFacade {
     this.runCommand({ name: 'placeChildrenAutomatically', args: { itemId } })
   }
 
+  /**
+   * Gives an item its own entry (`intro`) or exit (`outro`) transition, or `null` to give the choice
+   * back to its capsule. The entry belongs to the intro keyframe and the exit to the outro one; an
+   * item without that keyframe is left as it is.
+   */
+  setItemTransition(itemId: string, role: 'intro' | 'outro', name: ChoosableTransitionKey | null): void {
+    const item = this.controller.getSnapshot().context.scene?.items.find((candidate) => candidate.id === itemId)
+    const keyframe = item === undefined ? undefined : boundKeyframesOf(item)[role]
+    if (keyframe === undefined) return
+    const transition = name === null ? null : { kind: 'named' as const, name, durationMs: itemTransitionDurationMs(name) }
+    this.runCommand(role === 'intro'
+      ? { name: 'setKeyframeTransitionIn', args: { itemId, keyframeId: keyframe.id, transition } }
+      : { name: 'setKeyframeTransitionOut', args: { itemId, keyframeId: keyframe.id, transition } })
+  }
+
+  /**
+   * Sets the curve of the segment that ends at `keyframeId`, given as the ACE string the easing cursor
+   * stands for. It is the `transitionIn` of that keyframe: an existing interpolated transition keeps its
+   * duration and direction; otherwise the curve lasts the whole segment. A keyframe that ends no
+   * segment is left as it is.
+   */
+  setSegmentEasing(itemId: string, keyframeId: string, easing: string): void {
+    const item = this.controller.getSnapshot().context.scene?.items.find((candidate) => candidate.id === itemId)
+    const poses = item === undefined ? [] : sortPoseKeyframes(item)
+    const index = poses.findIndex((keyframe) => keyframe.id === keyframeId)
+    const target = poses[index]
+    const source = poses[index - 1]
+    if (target === undefined || source === undefined) return
+    const current = target.transitionIn?.kind === 'interpolated' ? target.transitionIn : undefined
+    this.runCommand({
+      name: 'setKeyframeTransitionIn',
+      args: {
+        itemId,
+        keyframeId,
+        transition: { ...current, kind: 'interpolated', durationMs: current?.durationMs ?? target.timeMs - source.timeMs, easing: easing as Easing },
+      },
+    })
+  }
+
   /** Sets whether an item keeps its own rotation or follows its trajectory. */
   setItemRotationMode(args: CommandArgs<'setItemRotationMode'>): void {
     this.runCommand({ name: 'setItemRotationMode', args })
@@ -206,6 +248,11 @@ export class EditorActionsFacade {
   toggleOffsetGesture(): void {
     const gesture = this.controller.getSnapshot().context.editGesture === 'offset' ? 'zone' : 'offset'
     this.controller.send({ type: 'SET_EDIT_GESTURE', gesture })
+  }
+
+  /** Starts or ends the framing of the selected image (the position of the image in its frame). */
+  toggleImageFraming(): void {
+    this.controller.send({ type: 'SET_IMAGE_FRAMING', active: !this.controller.getSnapshot().context.imageFraming })
   }
 
   /** Shows or hides the zones while blocks are edited. */

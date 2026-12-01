@@ -58,6 +58,8 @@ export interface ControllerContext {
   hideZonesInBlockMode: boolean
   openPanels: EditPanel[]
   editGesture: 'zone' | 'offset' | null
+  /** Whether the selected image is being framed (its icon is the handle); never persisted. */
+  imageFraming: boolean
   zonesVisible: boolean
   /** Le type en cours de création pendant l'état `creating` — `null` en dehors de ce mode. */
   creatingType: ItemType | null
@@ -116,6 +118,7 @@ export type ControllerEvent =
   | { type: 'CLEAR_SELECTION' }
   | { type: 'TOGGLE_ZONES_VISIBLE' }
   | { type: 'SET_EDIT_GESTURE'; gesture: 'zone' | 'offset' | null }
+  | { type: 'SET_IMAGE_FRAMING'; active: boolean }
   | { type: 'OPEN_PANEL'; panel: EditPanel }
   | { type: 'CLOSE_PANEL'; panel: EditPanel }
   | { type: 'LOAD_SCENE'; sceneId: string }

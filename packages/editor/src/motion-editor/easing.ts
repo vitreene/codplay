@@ -11,7 +11,8 @@ export type MotionEasing = string | Readonly<{
 /** Converts the editor transition names to the ACE easing vocabulary used by the scene builder. */
 export function normalizeMotionEasing(easing: MotionEasing): string {
   if (typeof easing !== 'string') {
-    return `cubic-bezier(${easing.p1x},${easing.p1y},${easing.p2x},${easing.p2y})`
+    // ACE reads `cubicBezier(...)`; the CSS spelling `cubic-bezier(...)` is an unknown curve to it.
+    return `cubicBezier(${easing.p1x},${easing.p1y},${easing.p2x},${easing.p2y})`
   }
   return {
     linear: 'linear',

@@ -14,6 +14,9 @@ import {
 } from './geometry'
 import type { MotionGeometryStore, MotionGeometryProjection } from './geometry-store'
 import { OVERLAY_LAYERS } from '../app/config/overlay-layers'
+import { createEasingCursorView } from './easing-cursor/easing-cursor-view'
+import { createTransitionControls, type TransitionControlsCallbacks } from './item-transitions/transition-controls'
+import type { TransitionControlsState } from './item-transitions/transition-controls-state'
 
 export type MotionOverlayRole = 'source' | 'target'
 
@@ -39,6 +42,8 @@ export type MotionOverlaySegment = Readonly<{
   isTemporary?: boolean
   /** Eased progress of a potential waypoint in its original segment. */
   splitProgress?: number
+  /** The ACE string of the segment's own curve, absent while it keeps the default one. */
+  easing?: string
   /** Projects the future split while a CS pose gesture is still a snapshot preview. */
   posePreview?: boolean
 }>
@@ -73,9 +78,15 @@ export interface MotionOverlayCallbacks {
   onPathChange: (change: MotionPathChange) => void
   /** Called when the selected item's global orientation mode changes. */
   onPathOrientationChange?: (enabled: boolean) => void
+  /** Called when the author sets the curve of a segment with the easing cursor: the keyframe it ends at, and the ACE string. */
+  onEasingChange?: (keyframeId: string, easing: string) => void
+  /** Called when the author chooses an entry or exit transition for the selected item (`null`: the capsule's). */
+  onTransitionChange?: TransitionControlsCallbacks['onChange']
 }
 
 export interface MotionOverlayHandle {
+  /** Places the entry and exit transition controls of the selected item; null hides them. */
+  setTransitions: (state: TransitionControlsState | null) => void
   /** Suspends all artefacts during playback or host teardown. */
   setSuspended: (suspended: boolean) => void
   /** Removes all listeners and artefacts from the scene host. */
@@ -183,6 +194,12 @@ export function createMotionOverlay(
   orientationButton.appendChild(tangentIcon)
 
   host.append(root, control, orientationButton)
+  const easingCursor = createEasingCursorView(host, svg, {
+    onChange: (keyframeId, easing) => callbacks.onEasingChange?.(keyframeId, easing),
+  })
+  const transitionControls = createTransitionControls(host, {
+    onChange: (role, name) => callbacks.onTransitionChange?.(role, name),
+  })
 
   let selectionGeometry: MotionGeometryPose | null = null
   let segment: MotionOverlaySegment | null = null
@@ -453,6 +470,7 @@ export function createMotionOverlay(
     const renderedSegments = renderSegments()
     root.style.display = suspended ? 'none' : ''
     orientationButton.style.display = 'none'
+    easingCursor.render(null)
     renderInactivePaths(renderedSegments)
 
     const activeRenderedSegment = renderedSegments.find((candidate) => candidate.active !== false)
@@ -507,6 +525,13 @@ export function createMotionOverlay(
     // not itself the arc midpoint.
     control.style.left = `${displayControlPoint.x - 6}px`
     control.style.top = `${displayControlPoint.y - 6}px`
+    if (!suspended && !splitPreview && segment.targetKeyframeId !== undefined) {
+      easingCursor.render({
+        pointAt: (progress) => motionPathPointAtProgress(source, authoredControlPoint, target, progress),
+        targetKeyframeId: segment.targetKeyframeId,
+        easing: segment.easing,
+      })
+    }
     if (!suspended) {
       const aligned = segment.orientToPath === true
       orientationButton.setAttribute('aria-pressed', String(aligned))
@@ -619,6 +644,8 @@ export function createMotionOverlay(
   initialGhost.addEventListener('click', onInitialClick)
   const unsubscribeGeometry = geometry.subscribe((projection: MotionGeometryProjection) => {
     selectionGeometry = projection.selection?.geometry ?? null
+    // Without a selected item there is no end to attach the transition controls to.
+    if (projection.selection === null) transitionControls.set(null)
     ghosts = [...projection.ghosts]
     initialFrame = projection.initialGhost
     const activeIndex = projection.segments.findIndex((candidate) => candidate.active !== false)
@@ -631,12 +658,18 @@ export function createMotionOverlay(
   })
 
   return {
+    setTransitions(next): void {
+      transitionControls.set(next)
+    },
     setSuspended(next): void {
       suspended = next
+      transitionControls.setSuspended(next)
       render()
     },
     destroy(): void {
       unsubscribeGeometry()
+      easingCursor.destroy()
+      transitionControls.destroy()
       controlGesture?.unbind()
       controlGesture = null
       control.removeEventListener('dblclick', onDoubleClick)
