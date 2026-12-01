@@ -120,6 +120,17 @@ L’éditeur propose un bouton d’aperçu du graphe seul dans une modale access
 L’aperçu monte le balisage et la feuille de style retournés ensemble par le
 builder ; la palette SVG et les règles propres au tableau y sont donc actives.
 
+Les règles de présentation du Graphe ont une seule source dans
+[`statistical-graph-player.css`](../src/resources/bdcs/statistical-graph/reading/statistical-graph-player.css).
+La feuille auteur l’importe pour les éditeurs et leurs aperçus ; le lecteur la
+joint à sa feuille de scène via le module généré
+[`statistical-graph-player-css.generated.ts`](../src/resources/bdcs/statistical-graph/reading/statistical-graph-player-css.generated.ts).
+Le générateur
+[`generate-statistical-graph-player-css.mjs`](../scripts/generate-statistical-graph-player-css.mjs)
+maintient ce module à partir de la CSS canonique. Le paquet Sighty/SCORM reçoit
+ainsi les mêmes règles que la preview, sans dépendre de la CSS globale de
+l’éditeur ni maintenir une seconde copie.
+
 Dans les graphiques, les libellés denses sont espacés automatiquement : tous
 jusqu’à 10 entrées, un sur cinq jusqu’à 20, puis un sur dix, avec le dernier
 libellé conservé. Le tableau sémantique donne accès à toutes les données.

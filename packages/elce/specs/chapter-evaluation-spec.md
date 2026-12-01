@@ -71,6 +71,13 @@ choisit la branche. Sans Question dans le chapitre, Sighty n’envoie aucun
 événement de branche : les deux cartes restent détachées et les autres BDC de
 la page continuent de s’afficher.
 
+Dans la preview auteur, le choix Réussite ou Échec permet d’afficher directement
+la branche correspondante sur la page Résultat, sans créer ni enregistrer une
+réponse, un score ou une tentative. Automatique laisse la route utiliser le
+résultat réel. Ce réglage est propre à la session de preview ; il n’est pas
+fourni à la lecture exportée. Sans Question, aucune branche forcée ne monte une
+Carte.
+
 Dans l’éditeur, les panneaux des deux issues sont disposés l’un sous l’autre,
 Réussite puis Échec.
 
@@ -100,6 +107,11 @@ produit un résultat. La garde de score s’applique au départ de la dernière 
 d’un chapitre Évaluation. Les pages précédentes de ce chapitre restent
 franchissables après leurs conditions de page ; un chapitre sans Question ne
 reçoit pas de score et reste franchissable en prévisualisation auteur.
+L’accès auteur direct et l’émission de l’événement de branche pour la preview
+sont gérés dans
+[`learning-scenario-actions.ts`](../src/mods/learning/reading/learning-scenario-actions.ts) ;
+le choix de branche est conservé dans la session par
+[`learning-preview-session.ts`](../src/mods/learning/preview/learning-preview-session.ts).
 
 ## Preuves
 

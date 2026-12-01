@@ -48,7 +48,10 @@ Elcé est nommé `runtime/elce-engine.js`, avec son manifeste
 player et l’intégration Elcé ne sont pas recopiés dans les paquets enfants ;
 chaque paquet scène reste intégral et remplaçable.
 Les styles communs du lecteur restent sur la scène layout et les styles
-produits par un builder restent sur la scène de page qui les utilise.
+produits par un builder restent sur la scène de page qui les utilise. Les règles
+partagées du Graphe sont fournies à la feuille layout depuis leur CSS canonique
+de lecture ; elles sont transportées comme texte CSS de scène et compilées dans
+le paquet. L’export ne dépend pas des feuilles globales de l’application auteur.
 
 `elce-engine.js` ne contient que les capacités Elcé nécessaires au catalogue
 CodPlay, ici celles de Rive. `scroll-container`, sa progression et ses
@@ -70,6 +73,12 @@ fonction par identité avant de générer le module compact de chaque paquet.
 Pour les straps Elcé, les paramètres propres à la scène sont placés dans
 l’état compilé et lus par des fonctions top-level regroupées dans
 `builders/scene-functions/scene-functions.ts`.
+
+Les actions et gardes conservés par le scénario compact utilisent les fonctions
+top-level nommées exportées par
+[`scenario-functions.ts`](../src/builders/scenario/scenario-functions.ts). Les
+closures qui capturent un callback temporaire de preview auteur restent hors
+du scénario distribué.
 
 L’export fournit des ressources. Il n’appelle ni le loader ni
 `runtime.initialize()`, ne démarre pas la lecture et ne sérialise pas la

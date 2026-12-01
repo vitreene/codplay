@@ -88,13 +88,87 @@
   gap: 0.35rem;
 }
 
-.elce-popup-reader__test-setting select {
+.elce-popup-reader__test-choice {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.elce-popup-reader__test-choice > summary {
+  display: flex;
   min-height: 2.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
   border: 1px solid #687f7d;
   border-radius: 0.35rem;
-  padding-inline: 0.5rem;
   color: #263b3a;
   background: white;
+  cursor: pointer;
+  font: inherit;
+  list-style: none;
+  text-align: start;
+}
+
+.elce-popup-reader__test-choice > summary::-webkit-details-marker {
+  display: none;
+}
+
+.elce-popup-reader__test-choice > summary::after {
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: 0 0 auto;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  content: '';
+  transform: rotate(45deg) translateY(-0.1rem);
+}
+
+.elce-popup-reader__test-choice[open] > summary::after {
+  transform: rotate(225deg) translate(-0.1rem, -0.05rem);
+}
+
+.elce-popup-reader__test-choice-options {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + 0.15rem);
+  inset-inline: 0;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.25rem;
+  border: 1px solid #687f7d;
+  border-radius: 0.35rem;
+  background: white;
+  box-shadow: 0 0.35rem 0.9rem rgb(0 0 0 / 18%);
+}
+
+.elce-popup-reader__test-choice-options button {
+  min-height: 2.25rem;
+  border: 0;
+  border-radius: 0.25rem;
+  padding: 0.35rem 0.5rem;
+  text-align: start;
+}
+
+.elce-popup-reader__test-choice-options button[aria-pressed='true'] {
+  color: #fff;
+  background: #0b6ffb;
+}
+
+.elce-popup-reader__test-choice-options button[aria-pressed='false']:hover {
+  background: #e7eeed;
+}
+
+.elce-popup-reader__test-choice[open] > summary {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.elce-popup-reader__test-choice summary:focus-visible,
+.elce-popup-reader__test-choice-options button:focus-visible {
+  outline: 2px solid #005fcc;
+  outline-offset: 2px;
 }
 
 .elce-popup-reader .elce-player-menu-toggle svg,

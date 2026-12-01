@@ -25,6 +25,7 @@ import {
   type ViewportExpansionCarouselView,
 } from '../../../viewport-expansion/viewport-expansion-builder'
 import { ELCE_CAROUSEL_RUNTIME_KEY, selectCarouselCardStrap } from '../../../../builders/scene-functions/carousel'
+import { initializeViewportGestureCapture, trackViewportGesture } from '../../../../builders/scene-functions/viewport-expansion'
 import { appendClassToMarkupElement, sceneClassRule, sceneStyleClassName } from '../../../../builders/scene-style/scene-style-classes'
 import { appearanceClassNameForBdc } from '../../../../builders/scene-style/appearance-class-names'
 import type { ResourceInlineTextSceneFeature } from '../../../document/resource-inline-text-feature'
@@ -86,6 +87,7 @@ export class ElceCarouselSceneBuilder {
     const rootId = `${pageId}-${bdcId}`
     const capsulePartId = `${prefix}:carousel:capsule`
     const navigationPartId = `${prefix}:carousel:navigation`
+    const selectionEvent = `${prefix}:select-card`
     const diapoRootId = displayMode === 'scene' ? input.completionEventRootId ?? rootId : undefined
     const schedule = resolveCardSchedule({ ...input, content })
     const parentIntroRef = input.revelationSettings.defaults.intro
@@ -158,7 +160,9 @@ export class ElceCarouselSceneBuilder {
     const lastCardBdcId = capsuleResult.children.at(-1)?.id
     const cardMountTarget = diapoRootId ?? capsulePartId
     const mediaPersos = [...viewBuilds.values()].flatMap((build) => build.mediaPersos)
-    const contentPersos = [...viewBuilds.values()].flatMap((build) => build.contentPersos)
+    const contentPersos = [...viewBuilds.values()].flatMap((build) => build.contentPersos.map((perso) =>
+      addCarouselSwipeCapture(perso, selectionEvent),
+    ))
     const expandableViews: readonly ViewportExpansionCarouselView[] = schedule.flatMap((entry) => {
       const viewBuild = viewBuilds.get(entry.bdc.id)
       return viewBuild?.mediaPersos
@@ -170,7 +174,7 @@ export class ElceCarouselSceneBuilder {
       const viewBuild = viewBuilds.get(child.id)
       if (entry === undefined || viewBuild === undefined) throw new Error(`La vue Carousel ${child.id} est introuvable.`)
       return [
-        ...createCarouselCardPersos(prefix, cardMountTarget, child, entry.bdc, viewBuild, firstCardBdcId, displayMode === 'scene'),
+        ...createCarouselCardPersos(prefix, cardMountTarget, child, entry.bdc, viewBuild, firstCardBdcId, displayMode === 'scene', selectionEvent),
         ...(diapoRootId !== undefined && child.id === lastCardBdcId && pageCompletion === 'last-card'
           ? [createCarouselCompletionMarker(
             input.pageId,
@@ -182,7 +186,6 @@ export class ElceCarouselSceneBuilder {
           : []),
       ]
     })
-    const selectionEvent = `${prefix}:select-card`
     const storyId = input.storyId ?? `${pageId}-${bdcId}`
     const viewStraps = Object.assign({}, ...Array.from(viewBuilds.values(), (view) => view.straps))
     const viewListen = Array.from(viewBuilds.values()).flatMap((view) => view.listen)
@@ -467,6 +470,7 @@ function createCarouselCardPersos(
   cardBuild: CarouselViewBuild,
   firstCardBdcId: string | null,
   photoMediaRoot: boolean,
+  selectionEvent: string,
 ): readonly PersoDoc<string>[] {
   const selectedEvent = `${prefix}:card:${bdc.id}:selected`
   const unselectedEvent = `${prefix}:card:${bdc.id}:unselected`
@@ -528,9 +532,43 @@ function createCarouselCardPersos(
       },
       markup: cardBuild.markup,
     },
+    emit: createCarouselSwipeCapture(`${prefix}:card:${bdc.id}`, selectionEvent),
     actions,
   }
   return [cardRoot]
+}
+
+/** Adds the existing pointer-capture route that turns a horizontal swipe into Carousel selection. */
+function addCarouselSwipeCapture(perso: PersoDoc<string>, selectionEvent: string): PersoDoc<string> {
+  const pointerdown = perso.emit?.pointerdown
+  const swipeCapture = createCarouselSwipeCapture(perso.id, selectionEvent).pointerdown
+  return {
+    ...perso,
+    emit: {
+      ...perso.emit,
+      pointerdown: [
+        ...(pointerdown === undefined ? [] : Array.isArray(pointerdown) ? pointerdown : [pointerdown]),
+        swipeCapture,
+      ],
+    },
+  }
+}
+
+/** Builds one captured pointer gesture for a Carousel view root or text target. */
+function createCarouselSwipeCapture(persoId: string, selectionEvent: string): NonNullable<PersoDoc<string>['emit']> {
+  return {
+    pointerdown: {
+      event: { name: `${selectionEvent}:swipe-start:${persoId}`, visibility: 'story' },
+      capture: {
+        stateScope: 'story',
+        trackOn: ['pointermove'],
+        endOn: ['pointerup', 'pointercancel'],
+        initCaptureState: initializeViewportGestureCapture,
+        trackCommand: trackViewportGesture,
+        endEmit: { name: selectionEvent, data: { sourcePersoId: persoId }, visibility: 'story' },
+      },
+    },
+  }
 }
 
 /** Creates the CodPlay button that selects one Card BDC in either playback mode. */

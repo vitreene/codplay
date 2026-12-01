@@ -8,6 +8,7 @@ export const CAROUSEL_PLAYER_STYLE_RULES = [
   min-width: 0;
   overflow: hidden;
   container-type: inline-size;
+  touch-action: pan-y pinch-zoom;
 }`],
   [58, `
 
@@ -147,7 +148,7 @@ export const CAROUSEL_PLAYER_STYLE_RULES = [
 .elce-card--text-image.elce-card--image-position-center > .elce-carousel-text-image__content > .elce-card__meta:not(.elce-card__overline) {
   grid-row: 6;
 }
-}`],
+`],
   [79, `
 
 .elce-card--text-image > .elce-carousel-text-image__content > p,

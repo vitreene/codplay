@@ -29,16 +29,21 @@ describe('Elcé SCORM package runner', () => {
       'loader.mjs': strToU8('export async function loadSightyPackage() {}'),
     })
 
-    const result = await runElceScormPackage(sightyPackage, { version: '2004v4', monoSco: false })
+    const result = await runElceScormPackage(sightyPackage, {
+      title: 'Formation du document',
+      version: '2004v4',
+      monoSco: false,
+    })
     const files = unzipSync(result.archive)
     const manifest = strFromU8(files['imsmanifest.xml']!)
     const launcher = strFromU8(files['chapter-a.html']!)
 
     expect(result.packageCount).toBe(1)
+    expect(manifest).toContain('<title>Formation du document</title>')
     expect(manifest).toContain('<title>1. Lire une scène</title>')
     expect(manifest).toContain('href="chapter-a.html"')
     expect(manifest).not.toContain('<title>chapter-a</title>')
-    expect(launcher).toContain('<title id="scorm-title">chapter-label-fixture - 1. Lire une scène</title>')
+    expect(launcher).toContain('<title id="scorm-title">Formation du document - 1. Lire une scène</title>')
     expect(launcher).toContain('chapterScoIdentifiers: config.chapterScoIdentifiers')
   }, 60_000)
 })

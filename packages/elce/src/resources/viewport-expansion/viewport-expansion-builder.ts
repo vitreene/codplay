@@ -347,7 +347,7 @@ function createPointerGestureRule(sourceId: string, endEventName: string) {
     capture: {
       stateScope: 'story' as const,
       trackOn: ['pointermove'],
-      endOn: ['pointerup'],
+      endOn: ['pointerup', 'pointercancel'],
       initCaptureState: initializeViewportGestureCapture,
       trackCommand: trackViewportGesture,
       endEmit: { name: endEventName, data: { sourceId }, visibility: 'story' as const },

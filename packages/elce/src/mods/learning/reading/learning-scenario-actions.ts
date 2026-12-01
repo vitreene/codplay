@@ -56,7 +56,9 @@ export class LearningScenarioActions {
         && this.options.previewEvaluationResultBranch === undefined
         ? refreshEvaluationResultAction
         : this.createRefreshEvaluationResult(onTestStateChange),
-      [ELCE_SCENARIO_HANDLERS.APPLY_EVALUATION_RESULT_ACTION]: this.createApplyEvaluationResultAction(onTestStateChange),
+      [ELCE_SCENARIO_HANDLERS.APPLY_EVALUATION_RESULT_ACTION]: onTestStateChange === undefined
+        ? applyEvaluationResultAction
+        : this.createApplyEvaluationResultAction(onTestStateChange),
       [ELCE_SCENARIO_HANDLERS.NAVIGATE_SCORM_CHAPTER]: navigateScormChapterAction,
       [ELCE_SCENARIO_HANDLERS.SAVE_PROFILE_VALUES]: onTestStateChange === undefined
         ? saveProfileValuesAction
@@ -70,8 +72,8 @@ export class LearningScenarioActions {
   /** Builds the guards used by the scenario graph. */
   public guardHandlers() {
     return {
-      [ELCE_SCENARIO_HANDLERS.PAGE_ACCESS]: (input: SightyConditionContext<ElceSceneKey>) => this.pageAccessGuard(input),
-      [ELCE_SCENARIO_HANDLERS.PAGE_EXIT]: (input: SightyConditionContext<ElceSceneKey>) => this.pageExitGuard(input),
+      [ELCE_SCENARIO_HANDLERS.PAGE_ACCESS]: pageAccessGuard,
+      [ELCE_SCENARIO_HANDLERS.PAGE_EXIT]: pageExitGuard,
     }
   }
 
@@ -449,6 +451,11 @@ export class LearningScenarioActions {
   /** Reads Sighty's result state on page entry and sends it to the Result story. */
   public async refreshEvaluationResultAction(context: SightyActionContext<ElceSceneKey, ElceSlotName>): Promise<void> {
     await this.runRefreshEvaluationResult(context)
+  }
+
+  /** Applies the configured result action without preview-only state callbacks. */
+  public async applyEvaluationResultAction(context: SightyActionContext<ElceSceneKey, ElceSlotName>): Promise<void> {
+    await this.runApplyEvaluationResultAction(context)
   }
 
   /** Keeps evaluation result actions inside the existing Sighty scenario boundary. */
@@ -915,6 +922,11 @@ export function recordQuestionResultAction(input: SightyActionContext<ElceSceneK
 /** Delegates the public refreshEvaluationResultAction operation to the Learning action owner. */
 export function refreshEvaluationResultAction(input: SightyActionContext<ElceSceneKey, ElceSlotName>): Promise<void> {
   return learningScenarioActions.refreshEvaluationResultAction(input)
+}
+
+/** Delegates the exported evaluation result action to the Learning action owner. */
+export function applyEvaluationResultAction(input: SightyActionContext<ElceSceneKey, ElceSlotName>): Promise<void> {
+  return learningScenarioActions.applyEvaluationResultAction(input)
 }
 
 /** Delegates the public navigateScormChapterAction operation to the Learning action owner. */

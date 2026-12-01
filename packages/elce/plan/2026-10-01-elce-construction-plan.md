@@ -99,11 +99,11 @@ de code ou de contrat SCORM n’est réalisé par cette préparation.
 | 2 | Première lecture Flux dans Sighty/CodPlay | En cours | Une scène Flux réelle se lit via le scénario Sighty et son slot racine. Le scroll s’aligne par proximité sur le début de chaque BDC direct. Menu, lecture à la page courante, repère de fin, pages courtes et longues suivent les contrats de la démo 5. Un aller-retour A → B → A conserve chaque scène. |
 | 3 | Éditeur Flux, médias et ancres | En cours | Tiptap exporte le HTML statique. La barre d’ajout présente les icônes de création des BDC. Le BDC Texte initial peut être supprimé par commande ; ses BDC média ancrés sont également supprimés, tandis que les ressources restent au catalogue. Dépôt depuis fichier ou catalogue passe par les commandes existantes ; un dépôt crée un BDC unique et conserve le média réutilisable. Un import identique (même type et mêmes octets, vérifiés par SHA-256) réutilise une seule ressource média, même si le nom du fichier diffère ; un fichier différent reste une ressource distincte. Une image chargée réserve son ratio intrinsèque, une vidéo conserve le cadre configuré `16 / 9`, et le panneau d’édition s’affiche sur le cadre du média sélectionné. L’ancre reste visible à son point d’insertion, réserve l’espace du BDC sans casser le flux, et résiste à l’édition, au resize et au rechargement Safari. Les deux gestes de suppression — supprimer le BDC ou le rendre disponible — gardent leurs effets distincts. La preuve Safari reste à compléter pour le glisser-déposer physique, la réouverture et le déplacement d’un BDC, ainsi que le rendu persistant après l’effacement d’une ancre. La spécification note que l’éditeur utilise `contain` et le player `cover` ; réconcilier ce cadrage avec le comportement `cover` demandé avant de fermer la tranche. |
 | 4 | Quiz simple | En cours | L’icône Quiz utilise un symbole de liste de réponses, pas un point d’interrogation. Une page créée dans un chapitre Évaluation propose une Question par défaut ; chaque page Flux n’en contient qu’une et celle-ci peut être supprimée. En mode éditeur, l’illustration et la zone question-réponses sont côte à côte au rapport 25/75. Vrai/Faux, Choix et Choix multiple sont éditables et validés dans le player réel. Aucune correction avant validation ; la correction apparaît après validation comme dans la démo 5. La navigation de page attend les conditions configurées, sans exiger une réponse juste par défaut. |
-| 5 | Évaluation de chapitre | En cours — les Cartes enfants, leur édition via les champs Carte partagés, la projection lecteur et les migrations v18 sont écrites ; typecheck et build passent. Le compteur sous Message est confirmé dans l’éditeur. Les parcours comportementaux et la migration SQLite sur projet existant restent ouverts. Étendre « Test auteur » avec les deux parcours de consultation : visiteur et accès auteur, puis le choix Automatique/Réussite/Échec en accès auteur. Supprimer le suffixe « Texte court » des titres des branches. | Les pages restent des pages Flux ordinaires : une page créée dans un chapitre Évaluation reçoit une Question par défaut, supprimable comme les autres BDC. La barre de page offre une icône pour ajouter un BDC Résultat qui regroupe les issues Succès et Échec et rejoint Texte et Quiz. Il est relié à `EvaluationMachine` et au contexte Sighty existant. Le seuil POC reste 80 % ; les tentatives sont illimitées par défaut et la reprise porte toutes les Questions par défaut, avec l’option « erreurs seulement ». L’échec ne révèle pas les réponses. Si l’action Succès choisie est la relecture, elle ouvre toutes les Questions avec réponses données et attendues. Le BDC Résultat référence deux vrais BDC Carte enfants au preset Texte court, empilés dans l’éditeur ; leurs titres affichent seulement « Réussite » et « Échec ». Les branches portent le type d’action et son libellé ; le builder Carte partagé insère le bouton dans la Carte enfant lorsqu’une action est configurée. Le compteur de 250 caractères du message apparaît juste sous son textarea. À chaque issue, Sighty monte sa Carte et détache l’autre. Sans Question pendant la construction, aucune des deux Cartes ne s’affiche, mais les autres BDC de la page Résultat restent visibles. Les cinq variables sont proposées dans le message de chaque Carte. La preview auteur déjà existante doit permettre de choisir « Visiteur », qui applique les gardes de lecture habituelles, ou « Auteur », qui permet l’accès direct aux pages sans validation ni fin de page tout en conservant les contraintes de visibilité du profil sélectionné. Dans ce second parcours, le panneau « Test auteur » offre Automatique, Réussite ou Échec pour le BDC Résultat. Une issue forcée monte la branche par l’action Sighty existante, sans créer ni enregistrer une tentative, un score ou une réponse fictifs ; le réglage est temporaire à la session. Automatique conserve le résultat réel. Sans Question, même un choix forcé laisse les Cartes Résultat détachées. La lecture exportée conserve toujours les gardes normales. La validation doit couvrir champs et libellés, présence du bouton configuré, compteur sous le message, création/suppression en cascade, réussite 4/5, échec 3/5, reprise totale, reprise des seules erreurs, relecture après succès, variables et page Résultat sans Question avec un autre BDC, modes Visiteur/Auteur et profil, choix des trois issues sans écriture du résultat, export sans dérogation, ainsi que la migration du document et des projets SQLite existants. |
+| 5 | Évaluation de chapitre | En cours — les Cartes enfants, leur édition via les champs Carte partagés, la projection lecteur et les migrations v18 sont écrites ; typecheck et build passent. Le compteur sous Message est confirmé dans l’éditeur. Les parcours comportementaux et la migration SQLite sur projet existant restent ouverts. Le parcours « Test auteur » Visiteur/Auteur et le choix Automatique/Réussite/Échec en accès Auteur sont implémentés ; l’accès direct à Résultat et l’affichage de sa Carte Réussite avec son bouton sont vérifiés dans la preview à viewport mobile émulé. La suite d’acceptation complète reste ouverte. | Les pages restent des pages Flux ordinaires : une page créée dans un chapitre Évaluation reçoit une Question par défaut, supprimable comme les autres BDC. La barre de page offre une icône pour ajouter un BDC Résultat qui regroupe les issues Succès et Échec et rejoint Texte et Quiz. Il est relié à `EvaluationMachine` et au contexte Sighty existant. Le seuil POC reste 80 % ; les tentatives sont illimitées par défaut et la reprise porte toutes les Questions par défaut, avec l’option « erreurs seulement ». L’échec ne révèle pas les réponses. Si l’action Succès choisie est la relecture, elle ouvre toutes les Questions avec réponses données et attendues. Le BDC Résultat référence deux vrais BDC Carte enfants au preset Texte court, empilés dans l’éditeur ; leurs titres affichent seulement « Réussite » et « Échec ». Les branches portent le type d’action et son libellé ; le builder Carte partagé insère le bouton dans la Carte enfant lorsqu’une action est configurée. Le compteur de 250 caractères du message apparaît juste sous son textarea. À chaque issue, Sighty monte sa Carte et détache l’autre. Sans Question pendant la construction, aucune des deux Cartes ne s’affiche, mais les autres BDC de la page Résultat restent visibles. Les cinq variables sont proposées dans le message de chaque Carte. La preview auteur déjà existante doit permettre de choisir « Visiteur », qui applique les gardes de lecture habituelles, ou « Auteur », qui permet l’accès direct aux pages sans validation ni fin de page tout en conservant les contraintes de visibilité du profil sélectionné. Dans ce second parcours, le panneau « Test auteur » offre Automatique, Réussite ou Échec pour le BDC Résultat. Le menu du sélecteur Visiteur/Auteur reste ancré à son champ dans le panneau. Une issue forcée monte la branche par l’action Sighty existante, sans créer ni enregistrer une tentative, un score ou une réponse fictifs ; le réglage est temporaire à la session. Automatique conserve le résultat réel. Sans Question, même un choix forcé laisse les Cartes Résultat détachées. La lecture exportée conserve toujours les gardes normales. La validation doit couvrir champs et libellés, présence du bouton configuré, compteur sous le message, création/suppression en cascade, réussite 4/5, échec 3/5, reprise totale, reprise des seules erreurs, relecture après succès, variables et page Résultat sans Question avec un autre BDC, modes Visiteur/Auteur et profil, choix des trois issues sans écriture du résultat, export sans dérogation, ainsi que la migration du document et des projets SQLite existants. |
 | 6 | Acceptation de la première démonstration | En cours | Un auteur réalise le parcours complet sur ordinateur ; le player fonctionne sur mobile. Vérifier la persistance, la lecture courante, l’organisation, les ancres, les Questions, les transitions et les scénarios dans Safari. **Disposition actuelle :** « Prévisualiser » se trouve dans la barre de commandes au-dessus de la zone centrale, reste visible à toutes les largeurs et ouvre la popup active du POC ; le test du workspace vérifie son emplacement et son action. L’accès à la modale intégrée reste désactivé (tranche 9 ; comportement de la popup dans la [spécification de preview](../specs/player-preview-spec.md)). |
 | 7 | Refonte du BDC Carousel vers les BDC Carte | En cours — modèle v3, commandes, éditeur, builders, tests, player et nouveau document vérifiés le 6 octobre 2026. Le bandeau des réglages a reçu une correction CSS le 9 octobre : libellés au-dessus des champs, valeurs non compressées, chevrons reculés et défilement horizontal si nécessaire ; la durée par vue porte le libellé « Durée (sec.) ». Le contrôle visuel Brave reste en attente. Le POC v1/v2 est abandonné sans migration ; l’option de cadrage image et le multi-import restent à accepter dans le player réel. | Avant la Diapo, remplacer les vues embarquées par des BDC Carte identifiés, enfants ordonnés du BDC Carousel. Les quatre présentations actuelles deviennent des layouts d’un même BDC Carte. Le BDC conserve tous ses champs quand un layout les masque ; le changement de layout ne réinitialise aucune valeur. Le Carousel garde ses paramètres de lecture et la durée propre à chaque entrée de sa séquence. Sa liste d’enfants n’autorise que les BDC Carte dans cette tranche. Réorganiser le modèle, les commandes, l’éditeur et le builder sur ces propriétaires métier ; conserver le circuit CodPlay existant et ne pas ajouter de compatibilité locale pour l’ancien modèle de vues. Vérifier ajout, édition, suppression et réordonnancement des cartes, conservation de tous les champs lors des quatre changements de layout, import groupé depuis la zone image avec ordre et layout conservés, références média, modes manuel et automatique et rendu dans le player réel. Voir « Refonte Carousel vers BDC Carte » ci-dessous. |
 | 8 | Page Diapo | En cours — Carousel par défaut, alternatives Quiz/Carte autonome et signal de fin vérifiés dans le player réel et Brave. Réduction de la profondeur DOM du Carousel Diapo implémentée et vérifiée le 7 octobre 2026 : cinq éléments jusqu’à `img.cp-img-inner` dans Safari, navigation aux points, replay de page stable ; 160 tests, typecheck et build Elcé passent. La voix facultative et son effet sur les durées restent à traiter. Le BDC séquence réunissant plusieurs types reste une proposition à évaluer. | Ajouter le type de page sans défilement et son builder distinct. Une Diapo porte un seul BDC direct : la création propose un Carousel ; l’auteur peut le supprimer et le remplacer par un BDC Question/Quiz ou un BDC Carte autonome réutilisant le modèle Carte du Carousel. Le Carousel porte la séquence de ses cartes. Plusieurs contenus de types différents et leur temporalité ne sont pas simulés par une composition locale ; évaluer séparément la proposition de BDC séquence. La fin fonctionnelle de Diapo publie le même événement que la fin de défilement d’une Page : `elce:page:finished` avec `pageId`, visibilité `public`, par le marqueur `emit.observe` partagé avec Flux ou par l’action de validation du Quiz. Le traitement Sighty existant met à jour le verrouillage global de la navigation ; l’événement ne déclenche pas lui-même la navigation. La Diapo garde son affichage sans défilement. Ne pas utiliser `scene:end` pour cet achèvement et ne pas modifier CodPlay. Le comportement vocal et ses règles de répartition de durée restent à appliquer selon le plan ci-dessous. |
-| 9 | Acceptation finale du POC | En cours — fenêtre distincte, suivi automatique de l’éditeur, arrêt par navigation dans la preview et reprise par retour à la page éditée vérifiés dans Brave le 30 octobre ; médias, typecheck, 523 tests et build passent. Correction de la preview orpheline vérifiée le 26 octobre : elle ne charge plus le document local par défaut, termine l’état de chargement et demande de rouvrir depuis l’éditeur ; une nouvelle preview rend le document v7. Le même jour, Brave a vérifié la récupération après une session restée sans instantané malgré un éditeur ouvert : recliquer sur « Prévisualiser » réutilise la popup et charge la page active avec une nouvelle session. Le 26 octobre, le libellé « Test auteur » a aussi été réintégré à l’adaptation responsive : masqué sur mobile, visible sur ordinateur, sans débordement. La suite Elcé passe 483 tests sur 484 ; le test SQLite restant est bloqué par `listen EPERM`. Lors d’une sélection, Brave signale qu’un descendant garde le focus au moment où le tiroir reçoit `aria-hidden` ; ce transfert reste à corriger. L’incohérence ARIA observée au passage de 800 à 801 px est reportée à une évolution CodPlay indépendante de la matérialisation. L’intégration du focus reste en attente d’une décision sur l’état accessible du menu de bureau après retrait de son adaptateur impératif. | Rejouer les parcours auteur et player, y compris mobile, chargement après fermeture et lecture en fenêtre distincte. Conserver la modale intégrée désactivée afin de comparer les deux choix pendant le POC. La synchronisation automatique débrayable est appliquée et décrite dans la spécification preview ; conserver les autres acceptations de la tranche ouvertes. Définir comment le menu reste accessible sur ordinateur sans logique DOM impérative, puis appliquer les actions de focus CodPlay et rejouer les vérifications concernées, le typecheck, les tests, le build et le navigateur. Le défaut 800/801 reste différé ; ne pas le résoudre par un patch local Elcé ou HTML. Documenter seulement les comportements effectivement vérifiés. |
+| 9 | Acceptation finale du POC | En cours — la synchronisation débrayable et la preview en fenêtre distincte restent intégrées. Le menu latéral autonome hors CodPlay est accepté mais non appliqué. Le preview courant est orphelin et doit être rouvert depuis l’éditeur avant l’acceptation navigateur. | Rejouer les parcours auteur et player sur ordinateur et mobile, ainsi que la lecture réseau et exportée. Garder la modale intégrée désactivée pendant le POC. Appliquer le composant Sommaire Elcé décrit ci-dessus, puis vérifier contenus et gardes Sighty, ouvertures/fermetures, focus, navigation, seuils 800/801 et destruction. Maintenir la synchronisation débrayable selon la spécification preview. |
 
 **Alignement responsive des commandes de panneau — appliqué et vérifié le 2 novembre 2026.**
 Les commandes Scénario, Prévisualiser et Contenus restent respectivement dans
@@ -377,6 +377,25 @@ La vérification lecteur reste ouverte : confirmer les deux issues, les valeurs
 des variables, Recommencer/Relire et le cas sans Question avec un autre BDC sur
 la page Résultat. La spécification d’apparence attribue désormais au Résultat
 le rôle de surface Carte « Texte court ».
+
+### Décision acceptée — action de retour conditionnée par la page Sommaire
+
+Dans l’éditeur du BDC Résultat, proposer « Retour au menu » uniquement lorsque
+`document.data.summary.showAtRoot` est actif. Si une ancienne configuration
+contient déjà cette action alors que le Sommaire n’est plus une page, la garder
+visible comme sélection désactivée et ne pas réécrire le document. Appliquer la
+règle aux deux branches. Mettre à jour le rendu auteur dans
+`learning-page-editor.tsx` et `learning-evaluation-result-editor.tsx`, puis la
+spécification Évaluation après validation.
+
+**Acceptation :** avec et sans Sommaire racine, vérifier la liste des actions
+Réussite et Échec ; la sélection sauvegardée mais désormais indisponible reste
+identifiable et ne peut pas être choisie à nouveau. Vérifier le typecheck et le
+rendu auteur.
+
+**État :** le filtrage et la conservation d’une ancienne sélection désactivée
+sont implémentés ; le typecheck passe. La vérification du rendu auteur reste à
+faire.
 
 **Correction vérifiée le 8 octobre 2026 — tranche 3 :** la preview de Page A
 du Projet 1 réservait le bon ratio d’image, mais la règle `height:100%` de la
@@ -718,97 +737,65 @@ Safari MCP, le 25 octobre 2026, avait vérifié la prise en charge de `1cap` et 
   et le menu latéral restent visibles et le bouton mobile est masqué. Console
   sans erreur.
 
-### Sommaire responsive du player — décision acceptée, défaut détecté à la frontière
+### Sommaire responsive du player — composant Elcé hors CodPlay accepté, A relire
 
-- **Régression confirmée le 26 octobre 2026 — En cours ; décision utilisateur
-  appliquée dans la scène, acceptation navigateur restante.** Brave MCP, popup
-  locale de « Démo 5 — comparaison Elcé », à
-  1034 × 892 : le sommaire est visible, mais son unique
-  `.elce-player-menu-drawer` conserve `aria-hidden="true"`, `inert` et
-  `data-open="false"`. Les boutons « Distinguer les plans » et « Suivre le
-  regard » ne sont pas désactivés ; `elementFromPoint()` à leur centre cible
-  leur ancêtre, pas le bouton. La console ne signale aucune erreur. Le défaut
-  constaté concerne donc l'interaction sur ordinateur, au-delà de
-  l'incohérence ARIA 800/801 déjà suivie.
-  `elce-player-style.ts` force l'affichage au-dessus de 800 px ;
-  `summary-scene-builder.ts` déclarait aussi `inert` dans son HTML et ses actions
-  d'ouverture/fermeture. Sur instruction utilisateur, ces déclarations ont été
-  retirées ; le gestionnaire responsive conserve `inert` seulement pour le
-  tiroir mobile fermé. Le moment exact où il a été réappliqué dans la popup
-  observée reste à établir.
-  Les tests de composition consultés appellent directement `.click()` et ne
-  couvrent pas l'atteignabilité réelle des boutons dans le navigateur.
-  Acceptation restante :
-  clic réel sur une page autorisée dès le démarrage sur ordinateur, après
-  navigation et synchronisation ; parcours mobile ouvert/fermé, transitions
-  800/801 dans les deux sens, clavier et focus ; puis tests ciblés, typecheck,
-  suite Elcé, build et mise à jour de la spécification après vérification.
-- Décision validée le 5 octobre 2026 : à 800 px et en dessous, une icône ouvre
-  un tiroir latéral gauche superposé au contenu ; au-dessus, le sommaire reste
-  dans la colonne latérale. Le tiroir se ferme par son icône de fermeture, un
-  clic à l’extérieur, Échap ou le choix d’une page.
-- Précision acceptée le 5 octobre 2026 : le bouton reprend le fond du sommaire
-  (`#263b3a`) et CodPlay déclenche les animations d’entrée et de sortie par les
-  événements et actions de style de la scène. Le tiroir garde les événements de
-  navigation de page Sighty/CodPlay existants ; aucune navigation parallèle ni
-  animation pilotée par React n’est ajoutée.
-- Le sélecteur responsive reste dans la feuille du player pour fonctionner
-  dans une fenêtre de preview distincte. L’implémentation remplace le premier
-  montage en dialogue natif par le tiroir animé dans le circuit CodPlay ; les
-  états accessibles et le retour du focus restent synchronisés avec les
-  commandes.
-- Brave DevTools, le 5 octobre 2026, vérifie à 390 × 844 l’ouverture du tiroir,
-  la sélection de Page A et l’absence de débordement horizontal. À 800 × 900,
-  le tiroir s’ouvre, son animation de CodPlay est visible, puis Échap et le
-  bouton de fond le ferment et rendent le focus au bouton d’ouverture.
-- Écart détecté lors du passage de 800 à 801 px avec le tiroir fermé : le
-  bouton passe en `display: none` et le tiroir reste `data-open="false"`,
-  `aria-hidden="true"` et `inert`, mais le bouton porte
-  `aria-expanded="true"`. Cette incohérence garde l’acceptation en cours.
-- Lors de la sélection d’une page dans le tiroir, le navigateur émet aussi un
-  avertissement indiquant que le bouton de page garde le focus quand son
-  ancêtre reçoit `aria-hidden`. Le focus finit sur le bouton d’ouverture, mais
-  l’ordre de fermeture reste à corriger pour éviter cet état intermédiaire.
-- Précision acceptée le 5 octobre 2026, non appliquée : le bouton du menu, le
-  tiroir, ses commandes, le comportement responsive et la gestion du focus
-  doivent être portés par des persos, événements et actions CodPlay dans la
-  scène `layout`. Le tiroir ne doit pas être une scène séparée, et
-  `ElcePlayerComposition` ne doit pas en reprendre l’état accessible ou le
-  focus dans un adaptateur DOM impératif.
-- Direction validée le 5 octobre 2026, application en attente : le materializer
-  HTML reçoit `htmlElementMethod` dans les actions et appelle la méthode sur le
-  nœud courant sélectionné (`focus`, `blur`, `preventscroll`). La combinaison
-  `focus` avec `preventscroll` appelle
-  `htmlElement.focus({ preventScroll: true })`, et `preventscroll` seul est
-  invalide. Une action est exécutée une fois en lecture normale ; Seek et
-  reconstruction ne lancent pas ces méthodes, et un perso démonté est ignoré.
-  Les formes ambiguës ou répétées déclenchent un avertissement du compilateur
-  auteur hors du core CodPlay, puis sont ignorées. À l’ouverture, les attributs
-  précèdent le focus ; à la fermeture, le retour du focus précède
-  `aria-hidden`/`inert`. Elcé n’appelle aucune méthode DOM et n’ajoute pas de
-  scheduler RAF. La spécification Elcé sera mise à jour après validation réelle
-  de la projection. Le détail de réalisation est dans le
-  [plan de projection HTML](../../codplay/plan/node-method-capability-plan.md).
-- Décision du 6 octobre 2026 : aucun traitement media query n’est ajouté par
-  un patch local Elcé ni à la projection HTML dans cette tranche. L’évolution
-  est reportée à une prochaine version de CodPlay et devra être étudiée à une
-  frontière indépendante de la matérialisation, pertinente pour les cibles
-  HTML comme canvas. L’incohérence ARIA constatée au passage de 800 à 801 px
-  reste consignée comme travail différé et ne bloque pas la tranche actuelle.
-  Ne pas ajouter de capacité de breakpoint au travail de focus.
-- Précision utilisateur du 26 octobre 2026, appliquée : la scène ne déclare plus
-  `inert` dans son HTML ni dans ses actions d’ouverture et de fermeture. Le
-  gestionnaire existant l’ajoute seulement au tiroir mobile fermé et le retire
-  sur ordinateur. La popup observée gardait malgré tout `inert` sur ordinateur ;
-  le parcours navigateur doit confirmer qu’elle reste désormais interactive
-  au démarrage, après navigation et après synchronisation. La coordination
-  générale du focus responsive reste à accepter avant de la modifier.
-- Après correction, rejouer le typecheck, la suite Elcé, le build et le
-  parcours Brave sur les tailles concernées par le transfert de focus.
-  Confirmer l’animation, Échap, le clic extérieur, la sélection d’une page et
-  le retour du focus sans avertissement console avant d’enregistrer le
-  comportement dans la spécification. Le défaut 800/801 reste non résolu et
-  sera réexaminé avec l’évolution CodPlay indépendante de la matérialisation.
+- Décision utilisateur du 30 novembre 2026 : le Sommaire de lecture devient un
+  composant DOM Elcé autonome, en dehors des scènes et persos CodPlay. Sa
+  présentation et ses fonctionnalités restent identiques : panneau latéral sur
+  grand écran ; bouton et tiroir gauche sur mobile ; fermeture par commande,
+  clic extérieur, Échap ou sélection de page ; mêmes états accessibles et même
+  retour du focus.
+- Sighty reste la source des gardes, des routes et de l’état de lecture. Le
+  composant affiche les entrées et leurs états depuis la présentation existante
+  et demande la navigation par le circuit public Sighty existant ; il ne
+  recalcule pas les accès et ne crée pas de navigation parallèle. L’ouverture,
+  la fermeture, le responsive, l’animation et le focus relèvent du composant
+  Elcé. Aucun changement du core CodPlay n’est prévu.
+- Propriétaires à revoir : `learning-layout-scene-builder.ts`,
+  `learning-summary-scene-builder.ts`, `learning-menu-drawer.ts`,
+  `learning-presentation-service.ts`, `learning-player.ts` et les hôtes de
+  preview et de lecture exportée. Le composant doit être monté et détruit par
+  ces hôtes tout en gardant le runtime Sighty commun.
+- Exécution retenue dans Elcé :
+  1. Remplacer le tiroir, son bouton et ses commandes CodPlay par un composant
+     DOM dans `mods/learning/reading/`, monté dans les régions fixes du layout
+     par `LearningPlayer` et détruit avec lui. Le layout conserve ses hôtes
+     nommés ; le composant ne crée ni scène, ni perso, ni slot CodPlay.
+  2. Garder `LearningPresentationService` comme unique calcul des entrées,
+     états actifs et gardes Sighty. Le composant reçoit les états de cette
+     présentation par les événements publics Sighty déjà nommés
+     `PRESENTATION_MENU_PAGE_PREFIX`; ses clics appellent `runtime.dispatch`
+     avec `MENU_PREFIX` ou `MENU_SUMMARY`. Il ne décide jamais si une page est
+     accessible.
+  3. Retirer uniquement la scène persistante de tiroir, ses persos et ses
+     événements d’ouverture/fermeture ; conserver la scène Sommaire de contenu,
+     ses routes et les autres slots du lecteur. Retirer le correctif CSS
+     temporaire du tiroir CodPlay en même temps que son markup, puis appliquer
+     les règles responsive à la structure DOM du nouveau composant.
+  4. Exporter le composant comme module runtime Sighty additionnel en suivant
+     le contrat générique en relecture dans le
+     [plan Sighty](../../sighty/plan/2026-10-20-sighty-export-diffusion-plan.md).
+     Le lanceur SCORM et les hôtes Sighty Elcé utilisent ce même module.
+- Contrat à préserver : ordre, groupes, titres, liens de Sommaire, états
+  verrouillés/actifs et accès restent ceux de la projection actuelle ; seuil
+  mobile 800/801 px, fermeture au choix d’une page, clic extérieur ou fond, Échap,
+  boucle de focus et retour au déclencheur restent identiques.
+- Fichiers et acceptance path après validation du plan module : modifier les
+  deux scene builders, le scenario
+  builder/actions/types, la presentation service, le player, son style et le
+  packageur Sighty ; ajouter le module DOM dans le dossier reading. Vérifier la
+  présence et le montage du module dans le ZIP, puis les règles/états du menu,
+  l’ouverture, chaque fermeture, le focus, les deux côtés du seuil responsive
+  et le changement de route en preview locale, preview réseau et lecteur SCORM
+  exporté. Conserver le statut `En cours` jusqu’à ces preuves ; mettre à jour
+  `summary-profile-spec.md`, `flux-scene-builder-spec.md` et les spécifications
+  Sighty concernées seulement après validation.
+- Correctif temporaire dans `learning-layout-style.ts` pour l’actuel tiroir
+  CodPlay : le sélecteur d’ouverture doit battre celui qui le rend
+  `pointer-events: none`. Retirer ce correctif avec le markup du tiroir lors de
+  son remplacement. Le preview courant est orphelin (l’éditeur n’a pas transmis
+  le document) ; le clic réel reste à confirmer avant de mettre à jour la
+  spécification.
 
 ### Lecture dans une fenêtre distincte — tranche 9 en cours
 
@@ -881,9 +868,9 @@ Acceptation restante : vérifier les sorties sans contenu et les variantes
 avec texte, ancres, champs Tiptap et tableau ; contrôler l’export du scénario.
 Le plan reste `En cours` jusqu’à cette vérification.
 
-Avant de clore la tranche 9 : traiter l'écart `aria-expanded` et l'ordre du
-transfert de focus du sommaire décrits ci-dessus, puis rejouer leur acceptation
-responsive. Ces points restent indépendants de la synchronisation appliquée.
+Avant de clore la tranche 9 : réaliser le Sommaire responsive comme composant
+Elcé hors CodPlay selon la décision ci-dessus, puis rejouer son acceptation sur
+les hôtes locaux, réseau et exporté.
 
 ## BDC Carousel — périmètre en cours
 
@@ -899,6 +886,28 @@ responsive. Ces points restent indépendants de la synchronisation appliquée.
 - La preuve d’acceptation devra contrôler des instants intermédiaires des
   deux vues dans le player Elcé réel pour les quatre directions. La
   spécification du Carousel reste inchangée jusqu’à cette vérification.
+
+### Navigation tactile par glissement — acceptée, implémentée, validation en cours
+
+- Sur la vue active, un glissement horizontal vers la gauche avance d’une vue ;
+  vers la droite, il recule. Le geste réutilise la capture pointeur et le
+  sélecteur `selectCarouselCardStrap` existants. Les limites restent celles des
+  points (pas de bouclage) ; en mode automatique, une sélection acceptée arrête
+  le minutage comme un clic sur un point. Un geste vertical reste un défilement
+  et annule la capture sans sélectionner de vue.
+- Propriétaires : builder de scène Carousel, strap de sélection, raccord du
+  geste des médias avec l’agrandissement de viewport et styles player.
+- Validation effectuée dans le player réel avec viewport mobile émulé à
+  390 × 844 : deux directions, absence de bouclage aux limites, annulation
+  d’un geste vertical et départ du geste sur un média.
+- Retour auteur du 30 novembre 2026 : avec un pointeur classique, l’image démarre
+  son glissement natif au lieu de sélectionner une vue. Le builder Carte
+  désactive désormais ce glissement HTML sur l’image pour laisser la capture
+  pointeur existante du Carousel traiter le geste. La validation réelle du
+  pointeur et la confirmation du geste tactile restent à refaire ; le preview
+  courant ne reçoit plus son document de l’éditeur.
+- Reste à valider : le swipe arrête bien le minutage automatique, puis les deux
+  modes Manuel et Automatique dans l’acceptation responsive du player.
 
 ### Comportements retenus
 
@@ -1518,6 +1527,30 @@ dans une Section est également implémenté et vérifié ; ses contrats et preu
 figurent dans les spécifications du
 [Graphe](../specs/statistical-graph-spec.md) et des
 [ancres](../specs/anchor-spec.md).
+
+### Décision acceptée — lisibilité responsive du BDC Graphe
+
+Conserver toutes les catégories, séries, points et lignes de grille. Dans le
+graphe SVG, masquer un libellé de catégorie sur deux seulement lorsque
+l’espacement disponible ne permet plus de les distinguer, en gardant le premier
+et le dernier ; appliquer la même sélection aux libellés riches superposés.
+Pour les graduations verticales serrées, masquer une valeur sur deux en gardant
+les lignes de grille et les bornes. Réduire légèrement la taille des libellés
+dans ces cas, avec le plancher actuel `0.875rem`. Les noms affichés restent
+entiers ; la légende peut revenir à la ligne. Le tableau sémantique conserve
+toutes les données. Le builder Graphe et son CSS restent les seuls circuits à
+étendre.
+
+**Acceptation :** valider dans la lecture et l’aperçu Graphe étroit et large,
+avec libellés simples et riches, que l’espacement répond à la largeur, que les
+premier et dernier libellés restent visibles, qu’aucune ligne de grille ni
+aucune donnée n’est retirée, et que les noms de légende ne sont pas tronqués.
+Compléter le typecheck et la vérification visuelle avant de reporter le contrat
+dans la spécification Graphe.
+
+**État :** les règles responsives du builder et le CSS sont implémentés ; le
+typecheck passe. La page de lecture connectée ne contient pas de Graphe ; la
+validation dans un player avec Graphe et dans son aperçu auteur reste à faire.
 
 Le chantier actif rend tous les layouts Carte existants disponibles comme
 ancres. Pour rédiger une citation ou une exergue, le layout Texte court est le

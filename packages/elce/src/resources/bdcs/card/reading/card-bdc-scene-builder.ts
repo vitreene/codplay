@@ -330,6 +330,7 @@ function createCardImagePerso(
     initial: {
       src: source,
       alt: '',
+      attr: { draggable: false },
       className: imageFit === CARD_IMAGE_FIT.CONTAIN
         ? 'elce-carousel-media elce-carousel-media--contain'
         : 'elce-carousel-media',

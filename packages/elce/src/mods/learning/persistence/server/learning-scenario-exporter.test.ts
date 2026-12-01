@@ -234,7 +234,11 @@ describe('Elcé Sighty package export', () => {
     expect(mediaResource).toBeDefined()
     expect(strFromU8(files[`${pagePackageRoot}${mediaResource!.file}`]!)).toBe(strFromU8(imageBytes))
 
-    const scorm = await runElceScormPackage(zipBytes, { version: '1.2', monoSco: false })
+    const scorm = await runElceScormPackage(zipBytes, {
+      title: document.data.name,
+      version: '1.2',
+      monoSco: false,
+    })
     const scormFiles = unzipSync(scorm.archive)
     const scormManifest = strFromU8(scormFiles['imsmanifest.xml'] ?? new Uint8Array())
     expect(scorm.packageCount).toBe(1)

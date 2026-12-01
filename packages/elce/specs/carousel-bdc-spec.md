@@ -156,6 +156,19 @@ pendant la lecture automatique sélectionne cette vue et interrompt la
 progression temporisée de l’instance courante : la lecture se poursuit en mode
 manuel et les clics suivants peuvent sélectionner d’autres vues. Cette
 bascule de lecture n’écrit pas dans le `playbackMode` enregistré du Carousel.
+Sur un écran tactile, un glissement horizontal d’au moins 48 px CSS, plus ample
+que son déplacement vertical, sélectionne la vue suivante vers la gauche ou la
+précédente vers la droite. Il utilise la même sélection que les points : les
+limites ne bouclent pas et une sélection acceptée arrête la progression
+automatique de l’instance courante. Le défilement vertical et le pincement
+restent disponibles ; un geste vertical ou trop court ne sélectionne pas de
+vue. Les vues média transmettent le geste via la capture existante de
+l’agrandissement de viewport, même lorsque le média n’est pas agrandi. La
+capsule déclare `touch-action: pan-y pinch-zoom`. Le seuil et l’interprétation
+du geste résident dans [`carousel.ts`](../src/builders/scene-functions/carousel.ts)
+et [`viewport-expansion.ts`](../src/builders/scene-functions/viewport-expansion.ts) ;
+la capture des vues est composée dans
+[`carousel-scene-builder.ts`](../src/resources/bdcs/carousel/reading/carousel-scene-builder.ts).
 Dans l’éditeur, les réglages du Carousel restent sur une rangée unique.
 Les libellés sont espacés de `0.35rem` de leurs champs. La rangée des
 réglages garde `0.35rem` avant les onglets des vues ; les onglets ont

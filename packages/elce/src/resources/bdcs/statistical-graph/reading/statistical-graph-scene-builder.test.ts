@@ -294,7 +294,7 @@ describe('Statistical Graph scene builder', () => {
     const markup = builder.buildContent(createGraph(STATISTICAL_GRAPH_RENDERING.BAR, { categories, series, values }), 'statistical-graph-above-text', 'dense-graph').markup
 
     expect(markup.match(/<td id="dense-graph-accessible-cell-/g)).toHaveLength(1600)
-    expect(markup.match(/class="elce-statistical-graph__tick-label"/g)).toHaveLength(5)
+    expect(markup.match(/class="elce-statistical-graph__tick-label(?: [^"]*)?"/g)).toHaveLength(5)
     expect(markup.match(/class="elce-statistical-graph__legend-item"/g)).toHaveLength(5)
   })
 

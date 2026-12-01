@@ -54,6 +54,7 @@ export class ScormExportApiController {
 
     try {
       const result = await this.exportPackage(new Uint8Array(await packageValue.arrayBuffer()), {
+        title: documentNameValue,
         version: versionValue as ScormVersion,
         monoSco: monoScoValue === 'true',
       })

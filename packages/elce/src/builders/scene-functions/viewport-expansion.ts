@@ -1,13 +1,13 @@
 import type { StrapExecutionInput, StrapRuntimeOutput } from 'codplay/runtime/player'
 
 export const ELCE_VIEWPORT_EXPANSION_RUNTIME_KEY = 'elceViewportExpansionRuntime'
+export const CAROUSEL_SWIPE_THRESHOLD_PX = 48
 export const VIEWPORT_EXPANSION_SCROLL_LOCK_EVENT = 'elce:viewport-expansion:scroll-lock'
 export const VIEWPORT_EXPANSION_SCROLL_UNLOCK_EVENT = 'elce:viewport-expansion:scroll-unlock'
 export const VIEWPORT_EXPANSION_CONTENT_ATTR = 'data-elce-viewport-content'
 export const VIEWPORT_EXPANSION_SCROLL_LOCK_REQUEST_EVENT = 'elce:viewport-expansion:request-scroll-lock'
 export const VIEWPORT_EXPANSION_SCROLL_UNLOCK_REQUEST_EVENT = 'elce:viewport-expansion:request-scroll-unlock'
 
-const SWIPE_THRESHOLD_PX = 48
 const TAP_TOLERANCE_PX = 8
 
 type CarouselRuntimeConfiguration = Readonly<{
@@ -97,9 +97,9 @@ export function viewportExpansionStrap(input: StrapExecutionInput): StrapRuntime
   const captureState = asRecord(input.event.data?.captureState)
   const deltaX = readNumber(captureState.deltaX)
   const deltaY = readNumber(captureState.deltaY)
-  const horizontalSwipe = Math.abs(deltaX) >= SWIPE_THRESHOLD_PX && Math.abs(deltaX) > Math.abs(deltaY)
+  const horizontalSwipe = Math.abs(deltaX) >= CAROUSEL_SWIPE_THRESHOLD_PX && Math.abs(deltaX) > Math.abs(deltaY)
   if (horizontalSwipe) {
-    if (expandedContentId === undefined || configuration.carousel === undefined) return undefined
+    if (configuration.carousel === undefined) return undefined
     return {
       events: [{ name: configuration.carousel.selectionEvent, data: { direction: deltaX < 0 ? 'next' : 'previous' }, visibility: 'story' }],
     }

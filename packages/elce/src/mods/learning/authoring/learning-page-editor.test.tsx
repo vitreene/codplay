@@ -71,6 +71,8 @@ describe('Remix production page editor', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
+    const documentBeforeSummarySettings = controller.getSnapshot().context.document
+    actions.updateSummarySettings({ ...documentBeforeSummarySettings.data.summary, showAtRoot: true })
     const initialDocument = controller.getSnapshot().context.document
     const firstPage = initialDocument.pages[0]
     if (firstPage === undefined) throw new Error('The page editor fixture has no initial page.')

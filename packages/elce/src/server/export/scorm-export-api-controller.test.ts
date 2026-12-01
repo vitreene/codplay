@@ -32,7 +32,11 @@ describe('SCORM export API route', () => {
     expect(response.headers.get('X-Elce-Scorm-Filename')).toBe('Demo-5-comparaison-Elce-scorm-2026-10-22(2004v4).zip')
     expect(response.headers.get('X-Elce-Scorm-Package-Count')).toBe('1')
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(archive)
-    expect(exporter).toHaveBeenCalledWith(archive, { version: '2004v4', monoSco: false })
+    expect(exporter).toHaveBeenCalledWith(archive, {
+      title: 'Démo 5 — comparaison Elcé',
+      version: '2004v4',
+      monoSco: false,
+    })
   })
 
   it('rejects unsupported edition and mono-SCO values before packaging', async () => {
@@ -85,7 +89,11 @@ describe('SCORM export API route', () => {
     }))
 
     expect(response.status).toBe(200)
-    expect(exporter).toHaveBeenCalledWith(archive, { version: '1.2', monoSco: true })
+    expect(exporter).toHaveBeenCalledWith(archive, {
+      title: 'Formation test',
+      version: '1.2',
+      monoSco: true,
+    })
     expect(writes).not.toHaveBeenCalled()
   })
 })

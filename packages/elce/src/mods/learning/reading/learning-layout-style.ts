@@ -299,7 +299,9 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   [33, `
 
 .elce-player-navigation {
+  box-sizing: border-box;
   display: grid;
+  min-width: 0;
   min-height: 4rem;
   grid-template-columns: auto minmax(4rem, 1fr) auto;
   grid-template-areas: 'previous status next';
@@ -439,7 +441,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
     pointer-events: none;
   }
 
-  .elce-player-menu-drawer[data-open='true'] {
+  .elce-player-layout[data-menu-visible='true'] .elce-player-menu-drawer[data-open='true'] {
     pointer-events: auto;
   }
 

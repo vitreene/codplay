@@ -1,4 +1,5 @@
 import {
+  EVALUATION_RESULT_ACTION,
   EVALUATION_RESULT_BRANCH,
   EVALUATION_RESULT_CONFIG,
 } from '../evaluation/learning-evaluation-config'
@@ -30,6 +31,7 @@ export function renderRemixEvaluationResultEditor(
   onCardTextChange: (cardBdcId: string, field: ShortTextCardField, value: CardContent[ShortTextCardField]) => void,
   onOpenAppearanceTarget: (target: AppearanceTarget, triggerId: string) => void,
   textFieldFeature: LearningTextFieldFeature,
+  summaryPageAvailable: boolean,
 ): RemixNode {
   return <section
     id={`elce-evaluation-result-editor-${bdcId}`}
@@ -54,6 +56,7 @@ export function renderRemixEvaluationResultEditor(
         onCardTextChange,
         onOpenAppearanceTarget,
         textFieldFeature,
+        summaryPageAvailable,
       )),
     ]}
   </section>
@@ -69,6 +72,7 @@ function renderResultBranch(
   onCardTextChange: (cardBdcId: string, field: ShortTextCardField, value: CardContent[ShortTextCardField]) => void,
   onOpenAppearanceTarget: (target: AppearanceTarget, triggerId: string) => void,
   textFieldFeature: LearningTextFieldFeature,
+  summaryPageAvailable: boolean,
 ): RemixNode {
   const branchConfig = EVALUATION_RESULT_CONFIG[branch]
   const branchContent = content[branch]
@@ -111,7 +115,7 @@ function renderResultBranch(
       onChangeText: (field, value) => onCardTextChange(cardBdc.id, field, value),
       renderMessageField: (options) => textFieldFeature.renderEvaluationResult(options),
     })}
-    {renderActionSettings(resultBdcId, branch, branchContent.action, content, onChange)}
+    {renderActionSettings(resultBdcId, branch, branchContent.action, content, onChange, summaryPageAvailable)}
   </section>
 }
 
@@ -122,9 +126,11 @@ function renderActionSettings(
   action: EvaluationResultContent[EvaluationResultBranch]['action'],
   content: EvaluationResultContent,
   onChange: (content: EvaluationResultContent) => void,
+  summaryPageAvailable: boolean,
 ): RemixNode {
   const branchConfig = EVALUATION_RESULT_CONFIG[branch]
   const selectedAction = action?.type ?? ''
+  const unavailableMenuAction = !summaryPageAvailable && action?.type === EVALUATION_RESULT_ACTION.MENU
   return <div
     id={`elce-evaluation-result-action-fields-${resultBdcId}-${branch}`}
     className="elce-evaluation-result-editor__action"
@@ -150,7 +156,18 @@ function renderActionSettings(
           >
             Aucune action
           </option>,
-          ...resultService.actionsFor(branch).map((option) => <option
+          ...(unavailableMenuAction ? [<option
+            id={`elce-evaluation-result-action-option-${resultBdcId}-${branch}-${EVALUATION_RESULT_ACTION.MENU}-unavailable`}
+            key={`${EVALUATION_RESULT_ACTION.MENU}-unavailable`}
+            value={EVALUATION_RESULT_ACTION.MENU}
+            selected
+            disabled
+          >
+            Retour au menu (Sommaire non affiché)
+          </option>] : []),
+          ...resultService.actionsFor(branch)
+            .filter((option) => summaryPageAvailable || option.value !== EVALUATION_RESULT_ACTION.MENU)
+            .map((option) => <option
             id={`elce-evaluation-result-action-option-${resultBdcId}-${branch}-${option.value}`}
             key={option.value}
             value={option.value}

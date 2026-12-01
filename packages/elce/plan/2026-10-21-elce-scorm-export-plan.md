@@ -146,7 +146,7 @@ fonctionnalité Elcé.
 | Option source | Défaut ou comportement de référence | Décision de transposition Elcé |
 | --- | --- |
 | `--version` | `2004v4` ; valeurs : `1.2`, `2004v3`, `2004v4`, avec alias `2004.3`, `2004 3rd Edition`, `2004.4` et `2004 4th Edition`. Elles choisissent les arbres `scorm12edition`, `scorm20043rdedition` et `scorm20044thedition`. | Reprendre les trois versions et les alias source ; défaut `2004v4`. |
-| `--title` | Titre `titleApp` extrait de `content/xml/lang/fr.xml`. | Le titre exporté proviendra d’une propriété Elcé à définir ; cette propriété est à venir. |
+| `--title` | Titre `titleApp` extrait de `content/xml/lang/fr.xml`. | Le nom du document Elcé transmis par l’API ; il devient le titre de l’organisation SCORM affiché par la LMS. |
 | Option source `needSummary` | Faux ; implique l’inclusion du sommaire. Quand `monoSco` est faux, retire les chapitres d’évaluation comme SCO séparés et les fournit au sommaire pour la sélection de chapitre. | `false` masque par défaut l’accès au sommaire ; `true` l’affiche. Le LMS hôte peut gérer cet accès à la place du lecteur. Le choix utilise les réglages [`data.summary`](../specs/summary-profile-spec.md) existants. |
 | Option source `withSummary` | Faux ; ajoute l’entrée de sommaire et règle les objectifs et visibilités des SCO. | `false` n’ajoute pas de SCO sommaire ; `true` inclut le sommaire exporté. L’accès du lecteur suit l’option `needSummary` ou la gestion du LMS hôte. |
 | `--monoSco` | Faux ; la version 1.2 avec sommaire force ce mode. Seul, sans option de sommaire, il déclenche un package par SCO. | Reprendre les branches source : défaut faux, package multi-SCO ; vrai sans sommaire, un package par SCO ; sommaire en 1.2, SCO unique de sommaire forcé. En 2004, conserver les branches sommaire et mono-SCO de la source. |
@@ -787,6 +787,10 @@ sa confirmation dans un LMS réel reste requise.
    sont vérifiés par tests, XSD et inspection des ZIP. La reprise et les
    résultats séparés restent à valider dans un LMS réel.
 
+   - [x] Exporter le projet réel « Histoire de l’amiante », qui contient un
+     Graphe et un Carousel, par le circuit Sighty puis SCORM 2004v4 multi-SCO ;
+     la CSS compile et le packageur produit une archive avec ses médias.
+
    La branche
    2004v4 avec sommaire et SCO séparés garde la divergence de schéma source
    consignée ci-dessus. En mode
@@ -821,8 +825,48 @@ sa confirmation dans un LMS réel reste requise.
    restent à valider dans le navigateur.
   Ne pas modifier le document ni « Projet 1 »
    pour contourner cette erreur. Aucun des trois packages multi-SCO n’a encore
-   été importé dans un LMS qui conserve les écritures CMI. Le contrôle de
-   preview n’est pas un critère d’acceptation SCORM.
+   été importé dans un LMS qui conserve les écritures CMI. La preview n’est pas
+   une validation des écritures LMS ; elle sert de référence pour l’acceptation
+   du rendu visuel du SCORM.
+
+## Parité du rendu de lecture et SCORM
+
+**Décision acceptée :** l’export SCORM reproduit le rendu de la preview par le
+même scénario et les mêmes styles de lecteur. Une règle de présentation ne doit
+pas dépendre d’une CSS globale auteur ni être recopiée dans une seconde feuille.
+
+**Actions :** partager la feuille canonique de présentation du Graphe entre les
+éditeurs et le lecteur ; générer son transport TypeScript depuis le CSS source ;
+rendre le dimensionnement de la navigation autonome du reset global auteur.
+
+**Acceptation :** le SCORM réel contient le SVG et ses règles de présentation,
+et « Suivant » reste dans les limites du lecteur. Comparer preview et SCORM du
+même document à la même taille de viewport. Vérifier la compilation TypeScript,
+la compilation d’assets CSS et le paquet multi-SCO.
+
+**État :** le build, le typecheck et l’export SCORM 2004v4 multi-SCO du projet
+« Histoire de l’amiante » confirment la présence des styles SVG/table et du
+dimensionnement de navigation ; la comparaison visuelle dans le navigateur
+reste à produire.
+
+## Titre LMS du package
+
+**Décision acceptée :** le titre affiché par la LMS à l’import est le nom du
+document Elcé (`documentName`), jamais l’identifiant technique du scénario ou
+de sa version. Les titres des items de chapitre restent leurs noms auteur.
+
+**Actions :** transmettre `documentName` du formulaire à la CLI Elcé via
+`--title`, puis l’utiliser pour le titre de l’organisation dans
+`imsmanifest.xml` et pour le nom par défaut du package.
+
+**Acceptation :** l’export réel « Histoire de l’amiante » porte ce titre dans
+le manifeste SCORM et ne présente pas l’identifiant du scénario comme titre du
+package.
+
+**État :** implémenté dans `ScormExportApiController` et
+`runElceScormPackage`. L’archive réelle SCORM 2004v4 multi-SCO de
+« Histoire de l’amiante » porte ce nom dans le titre d’organisation et dans le
+titre du lanceur ; l’identifiant du projet n’est pas utilisé comme titre.
 
 ## Preuves à produire
 

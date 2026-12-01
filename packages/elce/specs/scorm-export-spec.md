@@ -18,6 +18,15 @@ technique du chapitre continue de déterminer le nom du lanceur et les
 identifiants stables du manifeste ; changer le libellé ne change donc pas
 l’identité LMS du chapitre.
 
+Le nom du document Elcé est transmis au packageur via `--title`. Il devient le
+titre de l’organisation dans `imsmanifest.xml`, que la LMS présente comme nom
+du package importé, ainsi que le préfixe du titre d’onglet du lanceur. Le titre
+de chaque item de chapitre conserve son nom auteur. Le runner reçoit ce titre
+depuis le champ `documentName` validé par
+[`ScormExportApiController`](../src/server/export/scorm-export-api-controller.ts)
+et le transmet à la CLI dans
+[`scorm-package-runner.ts`](../src/server/export/scorm-package-runner.ts).
+
 ## Nom du téléchargement
 
 L’API construit le nom de base à partir du nom du document, de l’édition,
@@ -50,10 +59,11 @@ ces en-têtes aux origines locales de l’éditeur.
 - [`project-application.test.tsx`](../src/app/remix/project-application.test.tsx)
   vérifie que le nom fourni par l’API est celui remis au téléchargement.
 - [`scorm-package-runner.test.ts`](../src/server/export/scorm-package-runner.test.ts)
-  génère un vrai package SCORM et vérifie le nom auteur du chapitre dans le
-  manifeste et le lanceur, tout en conservant le chemin technique fondé sur
-  son identifiant. Il vérifie aussi que le lanceur transmet au runtime la
-  table des identifiants SCORM des chapitres.
+  génère un vrai package SCORM et vérifie le titre du document au niveau de
+  l’organisation, le nom auteur du chapitre dans le manifeste et le lanceur,
+  ainsi que le chemin technique fondé sur son identifiant. Il vérifie aussi
+  que le lanceur transmet au runtime la table des identifiants SCORM des
+  chapitres.
 - [`learning-scenario-exporter.test.ts`](../src/mods/learning/persistence/server/learning-scenario-exporter.test.ts)
   enchaîne l’export Sighty Learning réel avec le packageur SCORM et ouvre le
   ZIP résultant pour vérifier les chapitres et leurs lanceurs. Le package

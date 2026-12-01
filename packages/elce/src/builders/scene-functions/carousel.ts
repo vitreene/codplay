@@ -3,6 +3,7 @@ import {
   carouselViewCollapsedEvent,
   carouselViewExpandedEvent,
   carouselViewportCurrentEvent,
+  CAROUSEL_SWIPE_THRESHOLD_PX,
 } from './viewport-expansion'
 
 export const ELCE_CAROUSEL_RUNTIME_KEY = 'elceCarouselRuntime'
@@ -24,7 +25,13 @@ export function selectCarouselCardStrap(input: StrapExecutionInput): StrapRuntim
   if (configuration === undefined) return undefined
 
   let selectedBdcId = typeof input.event.data?.cardBdcId === 'string' ? input.event.data.cardBdcId : undefined
-  const direction = input.event.data?.direction
+  const captureState = input.event.data?.captureState as Readonly<Record<string, unknown>> | undefined
+  const deltaX = readFiniteNumber(captureState?.deltaX)
+  const deltaY = readFiniteNumber(captureState?.deltaY)
+  const swipeDirection = Math.abs(deltaX) >= CAROUSEL_SWIPE_THRESHOLD_PX && Math.abs(deltaX) > Math.abs(deltaY)
+    ? deltaX < 0 ? 'next' : 'previous'
+    : undefined
+  const direction = input.event.data?.direction ?? swipeDirection
   if (selectedBdcId === undefined && (direction === 'previous' || direction === 'next')) {
     const activeBdcId = typeof input.state.activeCardBdcId === 'string' ? input.state.activeCardBdcId : undefined
     const currentViewIndex = configuration.views.findIndex((view) => view.bdcId === activeBdcId)
@@ -99,4 +106,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Checks a string list received from serialized scene state. */
 function isStringArray(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === 'string')
+}
+
+/** Reads a finite pointer displacement from a captured gesture. */
+function readFiniteNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }

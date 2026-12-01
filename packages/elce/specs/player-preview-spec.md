@@ -88,6 +88,25 @@ La popup auteur propose « Test auteur » pour ouvrir les réglages du profil et
 de la progression. Son icône Lucide List est la même que celle du bouton
 « Sommaire » dans l’éditeur.
 
+Ce panneau permet de choisir le parcours « Visiteur » ou « Auteur ». Visiteur
+conserve les gardes habituelles de lecture. Auteur donne accès directement aux
+pages, sans validation des Questions ni achèvement de page ; les contraintes de
+visibilité du profil restent appliquées lorsque « Appliquer le profil et ses
+filtres » est coché. En Auteur, si le document contient un BDC Résultat, le
+panneau propose aussi Automatique, Réussite et Échec. Le choix forcé ne crée ni
+réponse, ni score, ni tentative ; il ne sert qu’à afficher la branche du BDC
+Résultat dans cette session de preview. Le parcours Automatique garde le
+résultat réel. La diffusion et les exports ne reçoivent pas ces réglages de
+preview et conservent leurs gardes normales.
+
+Les choix Visiteur/Auteur et Automatique/Réussite/Échec s’ouvrent sous leur
+champ dans le panneau, afin que chaque menu reste attaché au réglage concerné.
+Le panneau et ses choix sont portés par
+[`popup-preview-window.tsx`](../src/core/preview/popup-preview-window.tsx) et
+[`popup-player.css`](../src/core/preview/popup-player.css) ; l’état de parcours
+et de branche est propre à la session dans
+[`learning-preview-session.ts`](../src/mods/learning/preview/learning-preview-session.ts).
+
 Chaque instantané appliqué monte une nouvelle composition sur la page
 transmise par l’éditeur. La navigation et l’historique restent
 propres à cette session. L’état du test —
@@ -177,6 +196,10 @@ servi par le routeur Elcé via le service d’assets Remix, qui le résout depui
 `/assets/elce/assets/fonts/`. Dans le package Sighty, l’exporteur copie les
 fichiers utilisés et leurs licences ; la feuille emploie `./fonts/` pour rester
 autonome après extraction.
+Le CSS de présentation d’une ressource peut être partagé avec son interface
+auteur ; sa source canonique est aussi jointe à la feuille de scène du lecteur.
+Le rendu de lecture et son export ne dépendent pas des feuilles globales de
+l’application d’édition.
 Les classes d’apparence sont lisibles, réutilisables et indépendantes des
 identifiants de cibles. Elles restent distinctes des classes de layout et de
 transition des builders. Les identifiants DOM et les cibles `data-part` ne

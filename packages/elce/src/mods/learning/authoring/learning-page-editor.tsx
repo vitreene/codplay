@@ -474,6 +474,7 @@ function renderBdcEditor(
         (cardBdcId, field, value) => cardEditorActions.setCardText(cardBdcId, field, value),
         state.onOpenAppearanceTarget,
         textFieldFeature,
+        view.documentModel.data.summary.showAtRoot,
       )
     }
     case BDC_TYPE.SUMMARY:
