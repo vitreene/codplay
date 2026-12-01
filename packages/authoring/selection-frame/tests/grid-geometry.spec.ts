@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  nearestTrackAnchor,
-  nearestTrackSpan,
-  parseResolvedTrackList,
-  trackAnchorPx,
-  trackIndexAtPx,
-  trackSpanPx,
-  uniformTrackGeometry
-} from '../src/grid-geometry'
+import { nearestTrackAnchor, nearestTrackSpan, parseResolvedTrackList, trackAnchorPx, trackIndexAtPx, trackSpanPx, uniformTrackGeometry, gridBackgroundImage } from '../src/grid-geometry'
 
 describe('parseResolvedTrackList', () => {
   it('parses a resolved px list', () => {
@@ -73,5 +65,43 @@ describe('uniformTrackGeometry', () => {
     })
     expect(geometry.cols).toEqual([100, 100, 100, 100])
     expect(geometry.rows).toEqual([100, 100])
+  })
+})
+
+describe('gridBackgroundImage — tracks and their gutters', () => {
+  const COLORS = { line: 'blue', majorLine: 'navy', gutter: 'orange' }
+
+  it('draws each gutter between two tracks, at its real proportion', () => {
+    // 3 columns of 80 px and 30 px gutters; 2 rows of 40 px and one 20 px gutter.
+    const [rows, columns, ...others] = gridBackgroundImage(uniformTrackGeometry({
+      rows: 2, cols: 3, localWidth: 300, localHeight: 100, columnGap: 30, rowGap: 20,
+    }), COLORS)
+    expect(others).toEqual([])
+    const percent = (px: number, total: number) => `${100 * px / total}%`
+    expect(columns).toBe('repeating-linear-gradient(to right, blue 0, blue 1px, transparent 1px, '
+      + `transparent calc(${percent(80, 300)} - 1px), blue calc(${percent(80, 300)} - 1px), blue ${percent(80, 300)}, `
+      + `orange ${percent(80, 300)}, orange ${percent(110, 300)})`)
+    expect(rows).toContain(`to bottom`)
+    expect(rows).toContain(`orange ${percent(40, 100)}, orange ${percent(60, 100)}`)
+  })
+
+  it('keeps plain lines, and one heavier line every ten tracks, without gutters', () => {
+    const layers = gridBackgroundImage(uniformTrackGeometry({
+      rows: 20, cols: 40, localWidth: 400, localHeight: 200, columnGap: 0, rowGap: 0,
+    }), COLORS)
+    expect(layers).toEqual([
+      'repeating-linear-gradient(to bottom, blue 0, blue 1px, transparent 1px, transparent 5%)',
+      'repeating-linear-gradient(to right, blue 0, blue 1px, transparent 1px, transparent 2.5%)',
+      'repeating-linear-gradient(to bottom, navy 0, navy 2px, transparent 2px, transparent 50%)',
+      'repeating-linear-gradient(to right, navy 0, navy 2px, transparent 2px, transparent 25%)',
+    ])
+  })
+
+  it('draws the gutter of a single axis only', () => {
+    const [rows, columns] = gridBackgroundImage(uniformTrackGeometry({
+      rows: 2, cols: 2, localWidth: 100, localHeight: 100, columnGap: 10, rowGap: 0,
+    }), COLORS)
+    expect(rows).not.toContain('orange')
+    expect(columns).toContain('orange')
   })
 })

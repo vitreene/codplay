@@ -23,7 +23,7 @@
  * par macro-cellule.
  */
 import { createActor } from 'xstate'
-import { trackIndexAtPx } from './grid-geometry'
+import { trackIndexAtPx, gridBackgroundImage, uniformTrackGeometry } from './grid-geometry'
 import type { GridTrackGeometry } from './grid-geometry'
 import { bindGestureSession } from './gesture-session'
 import { CHARACTERISTIC_POINTS, createHandleNode } from './handle-geometry'
@@ -31,6 +31,13 @@ import type { HandleId } from './handle-geometry'
 import { zoneMachine } from './zone-machine'
 import * as zoneModel from './zone-model'
 import type { Axis, ZoneDef, ZoneEditorState, ZoneGridModel } from './zone-model'
+
+/** Colors of the grid drawn under the zones. */
+const GRID_BACKGROUND_COLORS = {
+  line: 'rgba(74, 144, 217, 0.35)',
+  majorLine: 'rgba(74, 144, 217, 0.85)',
+  gutter: 'rgba(74, 144, 217, 0.3)',
+}
 
 /**
  * NEUTRALIZED for now (2026-07-09) — the background-gradient rewrite made the previous per-regime
@@ -225,28 +232,16 @@ export function createZoneEditorCore(options: ZoneEditorCoreOptions): ZoneEditor
   // ── grid rendering — un seul dégradé, jamais un nœud par cellule ────────────
 
   /**
-   * Renders the grid lines as a repeating gradient — one pair of `repeating-linear-gradient`
-   * layers, each with a step of `100%/tracks` on its own axis. Cost is O(1) regardless of the
-   * track count: this is the entire fix for the freeze (a per-cell/per-macro-cell DOM node was
-   * the actual cause, not the number of CSS tracks itself).
+   * Renders the grid and its gutters as repeating gradients (`gridBackgroundImage`). Cost is O(1)
+   * regardless of the track count: this is the entire fix for the freeze (a per-cell/per-macro-cell
+   * DOM node was the actual cause, not the number of CSS tracks itself). Before the surface can be
+   * measured, its tracks are drawn evenly.
    */
-  /** Every Nth line drawn heavier — a fine grid (100+ tracks) is illegible with every line the same weight. */
-  const MAJOR_LINE_EVERY = 10
-
   function renderGridBackground(): void {
-    const rowPct = 100 / state.grid.rows
-    const colPct = 100 / state.grid.cols
-    const lineColor = 'rgba(74, 144, 217, 0.35)'
-    const majorLineColor = 'rgba(74, 144, 217, 0.85)'
-    const majorRowPct = rowPct * MAJOR_LINE_EVERY
-    const majorColPct = colPct * MAJOR_LINE_EVERY
-    gridBackground.style.backgroundImage = [
-      // Major lines painted LAST (on top): every Nth track boundary, heavier weight.
-      `repeating-linear-gradient(to bottom, ${lineColor} 0, ${lineColor} 1px, transparent 1px, transparent ${rowPct}%)`,
-      `repeating-linear-gradient(to right, ${lineColor} 0, ${lineColor} 1px, transparent 1px, transparent ${colPct}%)`,
-      `repeating-linear-gradient(to bottom, ${majorLineColor} 0, ${majorLineColor} 2px, transparent 2px, transparent ${majorRowPct}%)`,
-      `repeating-linear-gradient(to right, ${majorLineColor} 0, ${majorLineColor} 2px, transparent 2px, transparent ${majorColPct}%)`
-    ].join(', ')
+    const geometry = containerTrackGeometry() ?? uniformTrackGeometry({
+      rows: state.grid.rows, cols: state.grid.cols, localWidth: 100, localHeight: 100, columnGap: 0, rowGap: 0,
+    })
+    gridBackground.style.backgroundImage = gridBackgroundImage(geometry, GRID_BACKGROUND_COLORS).join(', ')
   }
 
   /** Resolves which fine cell (1-based row/col) a container-local point falls into. */

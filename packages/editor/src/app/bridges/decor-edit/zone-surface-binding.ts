@@ -200,10 +200,11 @@ export class ZoneSurfaceBinding {
     const capsuleId = this.capsuleId(scene, selection)
     const grid = capsuleGridForScene(scene, capsuleId)
     const orientation = this.orientation(scene, capsuleId)
-    const gapWidth = this.pose(scene, capsuleId)?.localWidth ?? null
-    const gap = grid?.gap === undefined || gapWidth === null
+    // The scene root is the only cqw container: a gutter never depends on the width of its capsule.
+    const sceneWidth = this.host?.clientWidth ?? 0
+    const gap = grid?.gap === undefined || sceneWidth <= 0
       ? undefined
-      : { row: cqwToPx(grid.gap.row, gapWidth), col: cqwToPx(grid.gap.col, gapWidth) }
+      : { row: cqwToPx(grid.gap.row, sceneWidth), col: cqwToPx(grid.gap.col, sceneWidth) }
     return {
       grid: grid === null
         ? { ...ROOT_PLACEMENT_GRID['transform'] }

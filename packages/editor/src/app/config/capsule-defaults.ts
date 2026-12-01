@@ -17,3 +17,12 @@ export const FIXED_CHILD_DURATION_DEFAULT_MS = 2000
 
 /** Step of the duration and stagger fields of the Capsule tab. */
 export const CAPSULE_TIME_FIELD_STEP_MS = 100
+
+/** Step of the gutter fields of the Capsule tab, in cqw. */
+export const CAPSULE_GUTTER_STEP = 1
+
+/** Proportions of the grid preview for a capsule that is not rendered, in cqw (a full-width scene). */
+export const GRID_PREVIEW_DEFAULT_SIZE = { width: 100, height: 56.25 } as const
+
+/** Colors of the grid preview of the Capsule tab. */
+export const GRID_PREVIEW_COLORS = { line: '#64748b', majorLine: '#94a3b8', gutter: 'rgba(59, 130, 246, 0.45)' } as const

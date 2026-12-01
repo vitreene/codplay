@@ -1,4 +1,5 @@
 import {
+  DEFAULT_AUTO_CAPSULE_CONFIG,
   AutoCapsule,
   DEFAULT_AUTO_CAPSULE_EVENT_DEFINITIONS,
   EVENT_ACTION,
@@ -537,6 +538,14 @@ function buildPlacementTargetPerso(
   }
 }
 
+/**
+ * Names the gutters of a grid in its class. Capsule Automation names a grid by its type and size only:
+ * without this, the capsules of one size would all take the gutters of the last one.
+ */
+function gutterClassSuffix(gap: NonNullable<CapsuleDef['grid']>['gap']): string {
+  return gap === undefined ? '' : `-gap-${[gap.row, gap.col].map((value) => String(value).replace('.', '_')).join('-')}`
+}
+
 /** Builds one capsule level from the existing timing, placement and CSS domain services. */
 function resolveCapsule(
   items: Item[],
@@ -590,6 +599,12 @@ function resolveCapsule(
         defaults: transitionDefaults,
       },
       children,
+      config: {
+        naming: {
+          ...DEFAULT_AUTO_CAPSULE_CONFIG.naming,
+          buildGridClassName: (input) => `${DEFAULT_AUTO_CAPSULE_CONFIG.naming.buildGridClassName(input)}${gutterClassSuffix(grid.gap)}`,
+        },
+      },
     }, { autoResolveOnWrite: false })
     const result = autoCapsule.resolve()
     for (const diagnostic of result.diagnostics) {

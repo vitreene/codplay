@@ -1,6 +1,8 @@
 import { CAPSULE_TYPE } from '@codplay/capsule-automation'
 import type { CapsuleDef, CapsuleKind } from '../app/commands/types'
+import { CAPSULE_GUTTER_STEP } from '../app/config/capsule-defaults'
 import { effectiveCapsuleGrid, isManualCapsuleType } from './capsule-grid'
+import { capsuleGridPreview, type CapsuleSize } from './capsule-grid-preview'
 import { capsuleKindPlacesByRank, COLUMN_CAPSULE_KIND, EDITOR_CAPSULE_KINDS, isLineCapsuleKind } from './capsule-kinds'
 import { capsuleKindPatch } from './capsule-timing-rules'
 import { createCapsuleTimingSection } from './timing-section'
@@ -9,6 +11,8 @@ import './capsule-editor.css'
 export type CapsuleEditorSelection = Readonly<{
   itemId: string
   capsule: CapsuleDef
+  /** Size of the capsule on stage; absent when it is not rendered. */
+  size?: CapsuleSize
 }>
 
 export type CapsuleDefinitionEditorHandle = Readonly<{
@@ -48,7 +52,7 @@ export function mountCapsuleDefinitionEditor(
       return
     }
 
-    const { itemId, capsule } = selected
+    const { itemId, capsule, size } = selected
     fieldset.disabled = disabled
     const kind = capsule.kind
     const grid = effectiveCapsuleGrid(kind, capsule.grid)
@@ -100,7 +104,9 @@ export function mountCapsuleDefinitionEditor(
     preview.className = 'capsule-editor__grid-preview'
     preview.setAttribute('role', 'img')
     preview.setAttribute('aria-label', `Grille de ${grid.rows} lignes et ${grid.cols} colonnes`)
-    preview.style.backgroundSize = `${100 / grid.cols}% ${100 / grid.rows}%`
+    const { aspectRatio, layers } = capsuleGridPreview(grid, size)
+    preview.style.aspectRatio = aspectRatio
+    preview.style.backgroundImage = layers.join(', ')
     fieldset.appendChild(preview)
 
     // A row counts its cells on `cols`, a column on `rows`; its gutter runs along the line.
@@ -187,7 +193,7 @@ export function mountCapsuleDefinitionEditor(
     input.className = 'capsule-editor__number-field'
     input.type = 'number'
     input.min = '0'
-    input.step = '0.1'
+    input.step = String(CAPSULE_GUTTER_STEP)
     input.value = String(initialValue)
     input.setAttribute('aria-label', label)
     input.addEventListener('change', () => {

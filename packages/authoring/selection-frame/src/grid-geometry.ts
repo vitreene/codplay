@@ -75,6 +75,37 @@ export function uniformTrackGeometry(input: {
   }
 }
 
+/** Colors of a drawn grid: its tracks' edges, one edge in ten on a fine grid, and its gutters. */
+export type GridBackgroundColors = Readonly<{ line: string; majorLine: string; gutter: string }>
+
+/** Every Nth line is drawn heavier: a fine grid (100+ tracks) is illegible with even lines. */
+const MAJOR_LINE_EVERY = 10
+
+/**
+ * Background layers drawing a grid of uniform tracks, gutters included, whatever the size it is shown
+ * at. One repeated gradient per axis: its cost does not depend on the number of tracks.
+ */
+export function gridBackgroundImage(geometry: GridTrackGeometry, colors: GridBackgroundColors): string[] {
+  const axes = [
+    { direction: 'to bottom', tracks: geometry.rows, gap: geometry.rowGap },
+    { direction: 'to right', tracks: geometry.cols, gap: geometry.columnGap },
+  ].map(({ direction, tracks, gap }) => {
+    const total = trackSpanPx(tracks, gap, 1, tracks.length)
+    return { direction, gap, track: 100 * (tracks[0] ?? 0) / total, period: 100 * ((tracks[0] ?? 0) + gap) / total }
+  })
+  const lines = axes.map(({ direction, gap, track, period }) => {
+    const start = `repeating-linear-gradient(${direction}, ${colors.line} 0, ${colors.line} 1px, transparent 1px, `
+    if (gap <= 0) return `${start}transparent ${track}%)`
+    return `${start}transparent calc(${track}% - 1px), ${colors.line} calc(${track}% - 1px), ${colors.line} ${track}%, `
+      + `${colors.gutter} ${track}%, ${colors.gutter} ${period}%)`
+  })
+  // Gutters already separate the tracks of a coarse grid.
+  if (axes.some(({ gap }) => gap > 0)) return lines
+  return [...lines, ...axes.map(({ direction, period }) => (
+    `repeating-linear-gradient(${direction}, ${colors.majorLine} 0, ${colors.majorLine} 2px, transparent 2px, transparent ${period * MAJOR_LINE_EVERY}%)`
+  ))]
+}
+
 /** Local px position of the start edge of track `index1` (1-based). */
 export function trackAnchorPx(tracks: number[], gap: number, index1: number): number {
   let anchor = 0

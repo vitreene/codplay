@@ -150,6 +150,20 @@ recette complète capsule + zones. Contrats vérifiés : [intégration V2](../sp
      `item-presentation/item-component.spec.ts`, `app/capsule-exit-capture.spec.ts`.
      Safari à refaire aussi pour la sortie d’un item à bordure, mesurée avant ce
      changement.
+   - **Gouttières — fait, Safari et revue à faire** (utilisateur, 1er déc.). Lu dans
+     Safari : l’unité `cqw` est bien appliquée (2 → 16 px, 0,2 → 1,6 px pour une scène
+     de 802 px) ; le pas de 0,1 et des grilles dessinées sans gouttières cachaient
+     l’effet. (1) Pas de 1 (`CAPSULE_GUTTER_STEP`) ; une décimale peut encore être
+     saisie. (2) La grille sur la capsule sélectionnée (onglet Capsule, mode Zone,
+     zones affichées) et l’aperçu de l’onglet Capsule montrent les gouttières à
+     l’échelle, par le même dessin (`gridBackgroundImage`, `selection-frame`) ;
+     l’aperçu prend les proportions de la capsule affichée (`capsuleGridPreview`).
+     (3) L’éditeur convertit une gouttière d’après la largeur de la scène, seul
+     conteneur `cqw`, et non de la capsule : la case visée au dépôt pouvait être
+     fausse. (4) Deux capsules de même type et de même taille partageaient une classe
+     de grille, donc la gouttière de la dernière ; la classe nomme maintenant la
+     gouttière (`gutterClassSuffix`). Preuves : `capsule-editor/capsule-gutters.spec.ts`,
+     `grid-geometry.spec.ts` (`selection-frame`).
    - **Signalé, reporté par l’utilisateur (1er déc.) : CS absent.** Un item à la racine
      sans x, y, largeur et hauteur numériques (« Tangente », révision 25 de « Test
      swatch couleur (copie) ») n’a pas de CS. Lecture du code : `readLogicalFrame` rend

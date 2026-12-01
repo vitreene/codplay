@@ -38,6 +38,7 @@ export {
 } from './v2/affine-geometry'
 export type { SelectionFrameLinearMatrix, SelectionFramePoint } from './v2/affine-geometry'
 export { createZoneEditorV2 } from './zone-editor-v2'
+export { gridBackgroundImage, uniformTrackGeometry } from './grid-geometry'
 export type { ZoneEditorV2Options, ZoneEditorV2Pose } from './zone-editor-v2'
 export type { ZoneEditorHandle } from './zone-editor'
 export type { ZoneEditorState, ZoneGridModel, ZoneDef } from './zone-model'

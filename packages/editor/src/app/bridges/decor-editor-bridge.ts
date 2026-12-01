@@ -388,9 +388,16 @@ export function createDecorEditorBridge(
     const { scene, selection } = machine.getSnapshot().context
     if (scene === null || selection.itemIds.length !== 1) return null
     const item = scene.items.find((candidate) => candidate.id === selection.itemIds[0])
-    return item?.type === 'capsule' && item.capsule !== undefined
-      ? { itemId: item.id, capsule: item.capsule }
-      : null
+    if (item?.type !== 'capsule' || item.capsule === undefined) return null
+    const pose = sceneHost === null ? undefined : composeRenderedItem(sceneHost, item.id)?.pose
+    const rootWidth = sceneRootWidthPx()
+    return {
+      itemId: item.id,
+      capsule: item.capsule,
+      ...(pose === undefined || rootWidth === null ? {} : {
+        size: { width: pxToCqw(pose.localWidth, rootWidth), height: pxToCqw(pose.localHeight, rootWidth) },
+      }),
+    }
   }
 
   /** Mounts the Decor palette and, when its host is given, the capsule definition editor. */

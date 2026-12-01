@@ -63,14 +63,9 @@
 
 .capsule-editor__grid-preview {
   width: 100%;
-  aspect-ratio: 16 / 7;
   border: 1px solid var(--dedit-border, #374151);
   border-radius: 4px;
   background-color: #111827;
-  background-image:
-    linear-gradient(to right, #64748b 1px, transparent 1px),
-    linear-gradient(to bottom, #64748b 1px, transparent 1px);
-  background-repeat: repeat;
 }
 
 .capsule-editor__stepper {
