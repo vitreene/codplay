@@ -1,9 +1,16 @@
 import type { DecorEditorController } from './controller'
-import type { PanelField, PanelId, ZonePlacementField } from './palette-panel'
+import type { ActionField, PanelField, PanelId, ZonePlacementField } from './palette-panel'
 import { findPanel } from './palette-panel'
-import { cssColorToHex, hexToCssOklch } from './color-adapter'
+import { cssColorAlpha, cssColorToHex, hexToCssOklch } from './color-adapter'
 import { formatNumberForCssProperty, parseNumberFromCssValue } from './css-value-format'
-import { iconSvg } from './icons'
+import { buildPatchFromPath } from './path-patch'
+import { mergePatch } from './merge'
+import { iconSvg } from '../ui/icons'
+import { formatModifiedCount, formatPosition } from './identity-view'
+import { FONT_FAMILIES } from './fonts/font-catalogue'
+import { createFontPicker } from './fonts/font-picker'
+import { createTabStrip } from '../ui/tab-strip'
+import { createTile, setTileActive } from '../ui/tile'
 
 // ─── Palette container ────────────────────────────────────────────────────────
 //
@@ -19,6 +26,16 @@ export interface DecorEditorPaletteHandle {
 export function createDecorEditorPalette(controller: DecorEditorController): DecorEditorPaletteHandle {
   const el = document.createElement('div')
   el.classList.add('dedit-palette', 'dedit-palette--hidden')
+
+  // Where the item is edited (keyframe or instant), and how many properties changed there.
+  const position = document.createElement('div')
+  position.classList.add('dedit-position')
+  const where = document.createElement('span')
+  where.classList.add('dedit-position__where')
+  const modified = document.createElement('span')
+  modified.classList.add('dedit-position__modified')
+  position.append(where, modified)
+  el.appendChild(position)
 
   const tabs = document.createElement('div')
   tabs.classList.add('dedit-tabs')
@@ -51,9 +68,19 @@ export function createDecorEditorPalette(controller: DecorEditorController): Dec
     const multi = snapshot.context.items.length > 1
     const itemIds = snapshot.context.items.map(i => i.itemId).join(',')
 
+    // The position follows the selection: one item, where it is edited; several, nothing.
+    const [first] = snapshot.context.items
+    const known = first?.identity
+    position.hidden = known === undefined || multi
+    if (first !== undefined && known !== undefined) {
+      where.textContent = formatPosition(known, first.isTemporary === true)
+      modified.textContent = formatModifiedCount(first.modifiedProperties.length)
+    }
+
     const structureKey = `${itemIds}|${activePanelId}|${panelIds.join(',')}`
     if (structureKey !== lastStructureKey) {
       lastStructureKey = structureKey
+      el.querySelector('.font-picker')?.remove()
       renderTabs(tabs, config, panelIds, activePanelId, id => controller.selectPanel(id))
       currentUpdateValues = renderActivePanel(panel, controller, config, activePanelId, multi)
     }
@@ -80,18 +107,11 @@ function renderTabs(
   active: PanelId,
   onSelect: (panelId: PanelId) => void,
 ): void {
-  container.innerHTML = ''
-  for (const id of panelIds) {
+  const tabs = panelIds.flatMap(id => {
     const panelDef = findPanel(config, id)
-    if (!panelDef) continue
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.classList.add('dedit-tab')
-    if (id === active) btn.classList.add('dedit-tab--active')
-    btn.textContent = panelDef.label
-    btn.addEventListener('click', () => onSelect(id))
-    container.appendChild(btn)
-  }
+    return panelDef ? [{ id, label: panelDef.label, icon: panelDef.icon }] : []
+  })
+  container.replaceChildren(createTabStrip(tabs, active, onSelect))
 }
 
 type FieldUpdater = () => void
@@ -116,10 +136,49 @@ function renderActivePanel(
     return renderPresetListPanel(container, controller)
   }
 
-  const updates = panelDef.fields.map(field => field.kind === 'zone-placement'
-    ? renderZonePlacementField(container, controller, field, multi)
-    : renderField(container, controller, field, multi))
-  return () => updates.forEach(u => u())
+  // One group per section: its title, then its fields. A field without a section opens an untitled group.
+  let section: string | undefined | null = null
+  let group = container
+  const groups: HTMLElement[] = []
+  const needsPose = panelDef.needsPose === true
+  const resetUpdaters: FieldUpdater[] = []
+  const updates = panelDef.fields.map(field => {
+    if (field.section !== section) {
+      section = field.section
+      group = document.createElement('section')
+      group.classList.add('dedit-group')
+      container.appendChild(group)
+      groups.push(group)
+      if (section !== undefined) {
+        const heading = document.createElement('h3')
+        heading.classList.add('ui-section-title', 'dedit-section')
+        heading.textContent = section
+        const resetPaths = 'sectionReset' in field ? field.sectionReset : undefined
+        if (resetPaths === undefined) group.appendChild(heading)
+        else {
+          // The title, and at its right the RAZ of the section: it returns its values to inheritance.
+          const head = document.createElement('div')
+          head.classList.add('dedit-section-head')
+          const reset = createResetButton(controller, resetPaths, needsPose, multi)
+          head.append(heading, reset.button)
+          group.appendChild(head)
+          resetUpdaters.push(reset.update)
+        }
+      }
+    }
+    if (field.kind === 'zone-placement') return renderZonePlacementField(group, controller, field, multi)
+    if (field.kind === 'action') return renderActionField(group, controller, field, needsPose, multi)
+    return renderField(group, controller, needsPose ? { ...field, needsPose: true } : field, multi)
+  })
+  return () => {
+    updates.forEach(u => u())
+    resetUpdaters.forEach(u => u())
+    // A section whose fields the palette does not offer here shows no title either.
+    for (const each of groups) {
+      const rows = [...each.querySelectorAll<HTMLElement>('.dedit-field')]
+      each.hidden = rows.length > 0 && rows.every(row => row.hidden)
+    }
+  }
 }
 
 // ─── Generic field row (état mixte multi-sélection, marqueur d'écart) ──────────
@@ -136,8 +195,9 @@ function fieldRow(
   const row = document.createElement('div')
   row.classList.add('dedit-field')
 
+  let labelEl: HTMLSpanElement | null = null
   if (showLabel) {
-    const labelEl = document.createElement('span')
+    labelEl = document.createElement('span')
     labelEl.classList.add('dedit-field__label')
     labelEl.textContent = label
     row.appendChild(labelEl)
@@ -170,7 +230,10 @@ function fieldRow(
 
   return () => {
     updateControl()
-    control.classList.toggle('dedit-field__control--modified', controller.isPropertyModified(path))
+    const modified = controller.isPropertyModified(path)
+    control.classList.toggle('dedit-field__control--modified', modified)
+    // The amber dot after the label tells a value changed at this target.
+    labelEl?.classList.toggle('dedit-field__label--modified', modified)
     if (stripBtn) stripBtn.classList.toggle('dedit-strip-btn--hidden', !controller.hasOwnPatch(path))
   }
 }
@@ -188,7 +251,7 @@ function renderField(
     case 'number':
       return renderNumberField(container, controller, field, multi)
     case 'slider':
-      return renderSliderField(container, controller, field, multi)
+      return field.plain ? renderPlainSliderField(container, controller, field, multi) : renderSliderField(container, controller, field, multi)
     case 'boolean':
       return renderBooleanField(container, controller, field, multi)
     case 'select':
@@ -197,6 +260,8 @@ function renderField(
       return renderIconSelectField(container, controller, field, multi)
     case 'text':
       return renderTextField(container, controller, field, multi)
+    case 'font':
+      return renderFontField(container, controller, field, multi)
   }
 }
 
@@ -208,7 +273,8 @@ function renderZonePlacementField(
   multi: boolean,
 ): FieldUpdater {
   const row = document.createElement('label')
-  row.classList.add('dedit-field')
+  row.classList.add('dedit-field', 'dedit-field--switch')
+  row.title = field.help ?? ''
   const label = document.createElement('span')
   label.classList.add('dedit-field__label')
   label.textContent = field.label
@@ -217,6 +283,7 @@ function renderZonePlacementField(
   control.classList.add('dedit-field__control')
   const input = document.createElement('input')
   input.type = 'checkbox'
+  input.classList.add('dedit-switch')
   control.appendChild(input)
   row.appendChild(control)
   input.addEventListener('change', () => {
@@ -258,9 +325,17 @@ function renderColorField(
 ): FieldUpdater {
   const { path } = field
   return fieldRow(container, field.label, path, multi, controller, control => {
+    // The swatch button: the native input as the swatch, then the hex and the opacity; the whole label opens the picker.
+    const swatch = document.createElement('label')
+    swatch.classList.add('dedit-swatch')
     const input = document.createElement('input')
     input.type = 'color'
-    control.appendChild(input)
+    const hexText = document.createElement('span')
+    hexText.classList.add('dedit-swatch__hex')
+    const alphaText = document.createElement('span')
+    alphaText.classList.add('dedit-swatch__alpha')
+    swatch.append(input, hexText, alphaText)
+    control.appendChild(swatch)
 
     // Le picker natif émet 'input' en continu pendant le geste ; on applique le
     // patch sans jamais recréer cet <input> (cf commentaire dans render()) —
@@ -286,6 +361,8 @@ function renderColorField(
             : 'Aucune couleur définie dans Decor'
       input.setAttribute('aria-label', input.title)
       control.parentElement?.classList.toggle('dedit-field--mixed', state.kind === 'mixed')
+      hexText.textContent = state.kind === 'mixed' ? '—' : hasColor ? hex.slice(1).toUpperCase() : '—'
+      alphaText.textContent = state.kind === 'uniform' && hasColor ? `${Math.round(cssColorAlpha(state.value!) * 100)} %` : ''
       // The value is never rewritten under the author's picker; its state (set, unset, mixed)
       // always follows the edit, so a first color shows on the swatch as soon as on the item.
       if (document.activeElement === input) return
@@ -346,17 +423,26 @@ function renderSliderField(
   const max = field.max ?? 100
   const step = field.step ?? 1
   return fieldRow(container, field.label, path, multi, controller, control => {
+    // Label and pill on one line, the slider under them.
+    control.parentElement?.classList.add('dedit-field--slider')
     const input = document.createElement('input')
     input.type = 'range'
+    input.classList.add('ui-range')
     input.min = String(min)
     input.max = String(max)
     input.step = String(step)
     control.appendChild(input)
-    // The value read beside the slider, when the field gives a unit for it.
-    const readout = field.unit === undefined ? null : document.createElement('output')
-    if (readout !== null) control.appendChild(readout)
+    // The value read in a pill beside the slider, read-only: the slider sets it. No unit but the field's own.
+    const readout = document.createElement('output')
+    readout.classList.add('dedit-pill', 'ui-pill')
+    control.appendChild(readout)
+    // The filled part of the track follows the value (the track is drawn by `--fill`).
+    const showFill = (): void => {
+      input.style.setProperty('--fill', String((Number(input.value) - min) / (max - min)))
+    }
     const showValue = (): void => {
-      if (readout !== null) readout.textContent = `${input.value} ${field.unit}`
+      readout.textContent = field.unit === undefined ? input.value : `${input.value} ${field.unit}`
+      showFill()
     }
     input.addEventListener('input', () => {
       controller.applyPathPatch(path, formatNumberForCssProperty(cssProperty, Number(input.value)))
@@ -365,12 +451,168 @@ function renderSliderField(
     // Symétrique du picker couleur — 'change' est le seul signal natif de fin de geste sur un curseur.
     input.addEventListener('change', () => controller.notifyInteractionEnd())
     return () => {
+      // A value another field makes computed: the slider rests, and reads the computed value.
+      const when = field.automaticWhen === undefined ? undefined : controller.resolveField<boolean | undefined>(field.automaticWhen)
+      const automatic = when?.kind === 'uniform' && when.value === true
+      input.disabled = automatic
+      if (automatic) {
+        const css = controller.getAutoStyle()?.[cssProperty]
+        const computed = css === undefined ? undefined : parseNumberFromCssValue(cssProperty, String(css))
+        if (computed === undefined) return
+        input.value = String(computed)
+        readout.textContent = field.unit === undefined ? String(Number(computed.toFixed(2))) : `${Number(computed.toFixed(2))} ${field.unit}`
+        showFill()
+        return
+      }
       if (document.activeElement === input) return
       const state = controller.resolveField<string | undefined>(path)
       const parsed = state.kind === 'uniform' && state.value !== undefined ? parseNumberFromCssValue(cssProperty, state.value) : undefined
       const shown = parsed ?? (state.kind === 'uniform' ? field.fallback : undefined)
       if (shown !== undefined) input.value = String(shown)
       if (shown !== undefined) showValue()
+      if (state.kind === 'mixed') readout.textContent = '—'
+      control.parentElement?.classList.toggle('dedit-field--mixed', state.kind === 'mixed')
+    }
+  })
+}
+
+/** Whether the pose cannot be edited for what is shown, and the reason to give. */
+function poseLock(controller: DecorEditorController, needsPose: boolean): { locked: boolean; reason: string } {
+  const pose = controller.getPoseState()
+  return { locked: needsPose && pose?.editable !== true, reason: pose?.reason ?? 'Un seul élément à la fois' }
+}
+
+/** Returns properties to inheritance (their explicit values leave the decor), as one edit. */
+function resetPaths(controller: DecorEditorController, paths: readonly string[]): void {
+  for (const path of paths) controller.stripInherited(path)
+  controller.notifyInteractionEnd()
+}
+
+/** The RAZ button of a section: enabled when the item shown has a value of its own on one of the paths. */
+function createResetButton(
+  controller: DecorEditorController,
+  paths: readonly string[],
+  needsPose: boolean,
+  multi: boolean,
+): { button: HTMLButtonElement; update: FieldUpdater } {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.classList.add('dedit-raz')
+  button.textContent = 'RAZ'
+  button.title = 'Retirer les valeurs posées : elles reviennent à l’héritage'
+  button.addEventListener('click', () => resetPaths(controller, paths))
+  return {
+    button,
+    update: () => {
+      button.disabled = multi || poseLock(controller, needsPose).locked || !paths.some(path => controller.hasOwnPatch(path))
+    },
+  }
+}
+
+/** A button of the panel that is no property: stopping the item moving, or returning the whole pose to inheritance. */
+function renderActionField(
+  container: HTMLElement,
+  controller: DecorEditorController,
+  field: ActionField,
+  needsPose: boolean,
+  multi: boolean,
+): FieldUpdater {
+  const row = document.createElement('div')
+  row.classList.add('dedit-field', 'dedit-field--action')
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.classList.add('ui-outline-button')
+  button.textContent = field.label
+  button.addEventListener('click', () => {
+    if (field.action === 'remove-trajectory') controller.requestRemoveTrajectory()
+    else resetPaths(controller, field.paths ?? [])
+  })
+  row.appendChild(button)
+  container.appendChild(row)
+  return () => {
+    if (field.action === 'remove-trajectory') {
+      const moves = !multi && controller.getPoseState()?.trajectory === true
+      button.disabled = !moves
+      button.title = moves ? field.help ?? '' : 'Cet item ne se déplace pas'
+      return
+    }
+    const { locked, reason } = poseLock(controller, needsPose)
+    button.disabled = multi || locked || !(field.paths ?? []).some(path => controller.hasOwnPatch(path))
+    button.title = locked ? reason : field.help ?? ''
+  }
+}
+
+/**
+ * A slider on a plain number written as it is (a pose value): the slider sets it live, the pill takes it
+ * typed, and the field rests, with its reason, where the pose cannot be edited.
+ */
+function renderPlainSliderField(
+  container: HTMLElement,
+  controller: DecorEditorController,
+  field: PanelField,
+  multi: boolean,
+): FieldUpdater {
+  const { path } = field
+  const paths = [path, ...(field.mirrorPaths ?? [])]
+  const min = field.min ?? 0
+  const max = field.max ?? 100
+  const step = field.step ?? 1
+  const write = (value: number): void => {
+    controller.applyPatch(paths.reduce((patch, each) => mergePatch(patch, buildPatchFromPath(each, value)), {}))
+  }
+  const show = (value: number): string => String(Number(value.toFixed(2)))
+  return fieldRow(container, field.label, path, multi, controller, control => {
+    control.parentElement?.classList.add('dedit-field--slider')
+    const input = document.createElement('input')
+    input.type = 'range'
+    input.classList.add('ui-range')
+    input.min = String(min)
+    input.max = String(max)
+    input.step = String(step)
+    input.setAttribute('aria-label', field.label)
+    const pill = document.createElement('input')
+    pill.type = 'text'
+    pill.inputMode = 'decimal'
+    pill.classList.add('dedit-pill', 'ui-pill', 'ui-pill--input')
+    pill.setAttribute('aria-label', `${field.label}, valeur`)
+    control.append(input, pill)
+    const showFill = (): void => {
+      input.style.setProperty('--fill', String(Math.min(1, Math.max(0, (Number(input.value) - min) / (max - min)))))
+    }
+    input.addEventListener('input', () => {
+      write(Number(input.value))
+      pill.value = show(Number(input.value))
+      showFill()
+    })
+    // Symétrique du picker couleur — 'change' est le seul signal natif de fin de geste sur un curseur.
+    input.addEventListener('change', () => controller.notifyInteractionEnd())
+    pill.addEventListener('change', () => {
+      const typed = Number(pill.value.replace(',', '.'))
+      if (pill.value.trim() === '' || !Number.isFinite(typed)) {
+        pill.value = input.value === '' ? '' : show(Number(input.value))
+        return
+      }
+      write(typed)
+      input.value = String(typed)
+      pill.value = show(typed)
+      showFill()
+      controller.notifyInteractionEnd()
+    })
+    return () => {
+      const { locked, reason } = poseLock(controller, field.needsPose === true)
+      input.disabled = locked
+      pill.disabled = locked
+      control.parentElement!.title = locked ? reason : ''
+      if (document.activeElement === input || document.activeElement === pill) return
+      const state = controller.resolveField<number | undefined>(path)
+      const value = state.kind === 'uniform' ? state.value ?? field.fallback : undefined
+      pill.placeholder = '—'
+      if (value === undefined) pill.value = ''
+      else {
+        input.value = String(value)
+        pill.value = show(value)
+      }
+      showFill()
       control.parentElement?.classList.toggle('dedit-field--mixed', state.kind === 'mixed')
     }
   })
@@ -387,7 +629,7 @@ function renderBooleanField(
   field: PanelField,
   multi: boolean,
 ): FieldUpdater {
-  return field.icon
+  return field.icon || field.glyph
     ? renderIconToggleField(container, controller, field, multi)
     : renderCheckboxField(container, controller, field, multi)
 }
@@ -398,14 +640,18 @@ function renderIconToggleField(
   field: PanelField,
   multi: boolean,
 ): FieldUpdater {
-  const { path, icon } = field
+  const { path, icon, glyph } = field
   const trueValue: string | boolean = field.trueValue ?? true
   const falseValue: string | boolean = field.falseValue ?? false
   return fieldRow(container, field.label, path, multi, controller, control => {
     const btn = document.createElement('button')
     btn.type = 'button'
-    btn.classList.add('dedit-toggle-btn')
-    btn.innerHTML = iconSvg(icon!)
+    btn.classList.add('dedit-toggle-btn', 'ui-segmented__option')
+    if (glyph === undefined) btn.innerHTML = iconSvg(icon!)
+    else {
+      btn.textContent = glyph
+      if (field.glyphStyle !== undefined) btn.classList.add(`dedit-toggle-btn--${field.glyphStyle}`)
+    }
     btn.title = field.label
     control.appendChild(btn)
     btn.addEventListener('click', () => {
@@ -417,6 +663,7 @@ function renderIconToggleField(
     return () => {
       const state = controller.resolveField<string | boolean | undefined>(path)
       btn.classList.toggle('dedit-toggle-btn--active', state.kind === 'uniform' && state.value === trueValue)
+      btn.setAttribute('aria-pressed', String(state.kind === 'uniform' && state.value === trueValue))
       btn.classList.toggle('dedit-toggle-btn--mixed', state.kind === 'mixed')
     }
   }, false)
@@ -434,7 +681,10 @@ function renderCheckboxField(
   return fieldRow(container, field.label, path, multi, controller, control => {
     const input = document.createElement('input')
     input.type = 'checkbox'
+    input.classList.add('dedit-switch')
     control.appendChild(input)
+    control.parentElement?.classList.add('dedit-field--switch')
+    if (field.help !== undefined) control.parentElement!.title = field.help
     input.addEventListener('change', () => {
       controller.applyPathPatch(path, input.checked ? trueValue : falseValue)
       controller.notifyInteractionEnd()
@@ -466,7 +716,14 @@ function renderSelectField(
       optionEl.textContent = optionLabels[opt] ?? opt
       select.appendChild(optionEl)
     }
-    control.appendChild(select)
+    // The select as a button: its value (in its own font for a font), then a chevron.
+    const frame = document.createElement('div')
+    frame.classList.add('ui-select')
+    const chevron = document.createElement('span')
+    chevron.classList.add('ui-select__chevron')
+    chevron.innerHTML = iconSvg('chevron-down')
+    frame.append(select, chevron)
+    control.appendChild(frame)
     select.addEventListener('change', () => {
       if (select.value === '') return
       controller.applyPathPatch(path, select.value)
@@ -483,6 +740,66 @@ function renderSelectField(
   })
 }
 
+/**
+ * La fonte : un bouton qui la montre dans sa propre fonte, puis le sélecteur de polices, une couche
+ * sur la palette. Le choix écrit la même propriété que tout champ, par le même circuit.
+ */
+function renderFontField(
+  container: HTMLElement,
+  controller: DecorEditorController,
+  field: PanelField,
+  multi: boolean,
+): FieldUpdater {
+  const { path } = field
+  return fieldRow(container, field.label, path, multi, controller, control => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.classList.add('dedit-font-button')
+    const shown = document.createElement('span')
+    shown.classList.add('dedit-font-button__name')
+    const chevron = document.createElement('span')
+    chevron.classList.add('ui-select__chevron')
+    chevron.innerHTML = iconSvg('chevron-down')
+    button.append(shown, chevron)
+    control.appendChild(button)
+
+    const readFamily = (): string | undefined => {
+      const state = controller.resolveField<string | undefined>(path)
+      return state.kind === 'uniform' ? state.value : undefined
+    }
+    button.addEventListener('click', () => {
+      const palette = button.closest('.dedit-palette')
+      if (palette === null) return
+      const close = (): void => {
+        picker.remove()
+        button.focus()
+      }
+      const content = controller.resolveField<string | undefined>('text')
+      const picker = createFontPicker({
+        families: FONT_FAMILIES,
+        current: readFamily(),
+        sample: content.kind === 'uniform' ? content.value ?? '' : '',
+        onChoose: family => {
+          controller.applyPathPatch(path, family)
+          controller.notifyInteractionEnd()
+          close()
+        },
+        onClose: close,
+      })
+      palette.appendChild(picker)
+      picker.querySelector('input')?.focus()
+    })
+
+    return () => {
+      const state = controller.resolveField<string | undefined>(path)
+      const family = readFamily()
+      shown.textContent = state.kind === 'mixed' ? '—' : family ?? '—'
+      shown.style.fontFamily = family === undefined ? '' : `'${family}'`
+      control.parentElement?.classList.toggle('dedit-field--mixed', state.kind === 'mixed')
+    }
+  })
+}
+
 /** Groupe de boutons icônes sans label, exclusifs entre eux (ex. alignement gauche/centre/droite/justifié). */
 function renderIconSelectField(
   container: HTMLElement,
@@ -494,24 +811,44 @@ function renderIconSelectField(
   const options = field.iconOptions ?? []
   return fieldRow(container, field.label, path, multi, controller, control => {
     control.classList.add('dedit-icon-select')
+    // Options with a label are tiles in a grid; without, icon buttons in one segmented box.
+    const tiles = options.some(opt => opt.label !== undefined)
+    control.classList.toggle('dedit-icon-select--tiles', tiles)
+    control.classList.toggle('ui-tile-grid', tiles)
+    control.classList.toggle('ui-tile-grid--2', tiles && options.length === 2)
+    control.classList.toggle('ui-segmented', !tiles)
+    const choose = (value: string): void => {
+      controller.applyPathPatch(path, value)
+      controller.notifyInteractionEnd()
+    }
     const buttons = options.map(opt => {
+      // With a label the option is a tile (picto over label, as the tabs); without, an icon toggle.
+      if (opt.label !== undefined) {
+        const tile = createTile({ label: opt.label, icon: opt.icon }, () => choose(opt.value))
+        control.appendChild(tile)
+        return { btn: tile, value: opt.value, isTile: true }
+      }
       const btn = document.createElement('button')
       btn.type = 'button'
-      btn.classList.add('dedit-toggle-btn')
+      btn.classList.add('dedit-toggle-btn', 'ui-segmented__option')
       btn.innerHTML = iconSvg(opt.icon)
       btn.title = opt.value
-      btn.addEventListener('click', () => {
-        controller.applyPathPatch(path, opt.value)
-        controller.notifyInteractionEnd()
-      })
+      btn.addEventListener('click', () => choose(opt.value))
       control.appendChild(btn)
-      return { btn, value: opt.value }
+      return { btn, value: opt.value, isTile: false }
     })
     return () => {
       const state = controller.resolveField<string | undefined>(path)
-      for (const { btn, value } of buttons) {
-        btn.classList.toggle('dedit-toggle-btn--active', state.kind === 'uniform' && state.value === value)
-        btn.classList.toggle('dedit-toggle-btn--mixed', state.kind === 'mixed')
+      const current = state.kind === 'uniform' ? state.value ?? field.fallbackValue : undefined
+      for (const { btn, value, isTile } of buttons) {
+        if (isTile) {
+          setTileActive(btn, current === value)
+          btn.classList.toggle('ui-tile--mixed', state.kind === 'mixed')
+        } else {
+          btn.classList.toggle('dedit-toggle-btn--active', current === value)
+          btn.setAttribute('aria-pressed', String(current === value))
+          btn.classList.toggle('dedit-toggle-btn--mixed', state.kind === 'mixed')
+        }
       }
     }
   }, false)
@@ -525,8 +862,9 @@ function renderTextField(
 ): FieldUpdater {
   const { path } = field
   return fieldRow(container, field.label, path, multi, controller, control => {
-    const input = document.createElement('input')
-    input.type = 'text'
+    const input = document.createElement('textarea')
+    input.rows = 2
+    input.setAttribute('aria-label', field.label)
     control.appendChild(input)
     input.addEventListener('change', () => {
       controller.applyPathPatch(path, input.value)
@@ -539,7 +877,7 @@ function renderTextField(
       input.placeholder = state.kind === 'mixed' ? '(valeurs mixtes)' : ''
       control.parentElement?.classList.toggle('dedit-field--mixed', state.kind === 'mixed')
     }
-  })
+  }, false)
 }
 
 // ─── Custom code panel — cas spécial, pas une liste de PanelField (contrat de palette) ────

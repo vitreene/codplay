@@ -21,6 +21,16 @@ export const EDITOR_CAPSULE_KINDS: readonly CapsuleKind[] = [
   CAPSULE_TYPE.card,
 ]
 
+/** Author-facing name of each capsule kind. */
+export const CAPSULE_KIND_LABELS: Record<CapsuleKind, string> = {
+  [CAPSULE_TYPE.carousel]: 'Carrousel',
+  [CAPSULE_TYPE.rangee]: 'Rangée',
+  [COLUMN_CAPSULE_KIND]: 'Colonne',
+  [CAPSULE_TYPE.liste]: 'Liste',
+  [CAPSULE_TYPE.grille]: 'Grille',
+  [CAPSULE_TYPE.card]: 'Carte',
+}
+
 /** Reports a line capsule: a row or a column of cells. */
 export function isLineCapsuleKind(kind: CapsuleKind): kind is typeof CAPSULE_TYPE.rangee | typeof COLUMN_CAPSULE_KIND {
   return kind === CAPSULE_TYPE.rangee || kind === COLUMN_CAPSULE_KIND

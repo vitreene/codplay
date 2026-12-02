@@ -1,8 +1,10 @@
-/** Tabs of the left menu: the scene, the tools that create and undo, and the media bin. */
+import type { TabSpec } from '../../ui/tab-strip'
+
+/** Tabs of the left menu: the scenes, the creation of elements, and the media bin. */
 export const MENU_TABS = [
   { id: 'scene', label: 'Scène' },
-  { id: 'tools', label: 'Outils' },
+  { id: 'create', label: 'Créer' },
   { id: 'bin', label: 'Chutier' },
-] as const
+] as const satisfies readonly TabSpec[]
 
 export type MenuTabId = typeof MENU_TABS[number]['id']

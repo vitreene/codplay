@@ -1,4 +1,5 @@
 export { buildSceneDocV2 } from './build-scene'
+export type { AutoTextContext } from './auto-text/auto-text-style'
 export {
   computeStyleDiff,
   hasOffsetData,

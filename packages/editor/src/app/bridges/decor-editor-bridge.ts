@@ -79,6 +79,9 @@ import { resolveContentInsetsPx, type FrameBorderInsetsPx } from '../../motion-e
 import { OVERLAY_LAYERS } from '../config/overlay-layers'
 
 import type { Target } from './decor-edit/decor-target'
+import { itemIdentity } from './decor-edit/item-identity'
+import { poseEditState } from './decor-edit/pose-edit-state'
+import { autoTextItems, autoTextStyleAt } from '../../builder-v2/auto-text/with-auto-text-styles'
 import { inheritedBoundAt } from '../../scene-bounds/scene-bounds'
 import { resolveDecorationKeyframeAlignment, resolveTarget, sortPoseKeyframes, temporaryInsertionTimeMs } from './decor-edit/decor-target'
 import {
@@ -1881,6 +1884,11 @@ export function createDecorEditorBridge(
       ? null
       : { ...nextDisplayFrame, rotate: normalizeAngleDegrees(nextDisplayFrame.rotate ?? 0) }
     session.send({ type: 'GESTURE_RESET' })
+    // What the automatic size makes of the text here: the palette shows it where the size is no longer set.
+    const autoText = autoTextItems(scene).find((entry) => entry.item.id === item.id)
+    const autoStyle = autoText === undefined || rootWidth === null
+      ? undefined
+      : autoTextStyleAt(scene, item, autoText.text, targetKeyframeTimeMs ?? lastKnownTimelineMs, { referenceWidthPx: rootWidth }) ?? undefined
     controller.attachItems([
       {
         itemId: target.itemId,
@@ -1890,6 +1898,9 @@ export function createDecorEditorBridge(
         patch,
         isTemporary: target.isTemporary,
         modifiedProperties: [...modifiedProperties.keys()],
+        identity: itemIdentity(item, target.keyframeId, lastKnownTimelineMs),
+        pose: poseEditState(scene, item, target),
+        ...(autoStyle === undefined ? {} : { autoStyle }),
       },
     ])
     syncMotionOverlay()
@@ -1978,6 +1989,13 @@ export function createDecorEditorBridge(
 
   const unsubscribeInteractionEnd = controller.onInteractionEnd(() => {
     flushNow()
+  })
+
+  // The pose tab asks to stop the item moving: the document writes it, by the facade, in one Undo step.
+  const unsubscribeRemoveTrajectoryRequest = controller.onRemoveTrajectoryRequest(() => {
+    const { scene, selection } = machine.getSnapshot().context
+    const itemId = scene === null ? undefined : resolveTarget(scene, selection, lastKnownTimelineMs)?.itemId
+    if (itemId !== undefined) actions.removeTrajectory(itemId)
   })
 
   const unsubscribeZonePlacementRequest = controller.onZonePlacementRequest((useZone) => {
@@ -2192,6 +2210,7 @@ export function createDecorEditorBridge(
       unsubscribeDecorChange()
       unsubscribeInteractionEnd()
       unsubscribeZonePlacementRequest()
+      unsubscribeRemoveTrajectoryRequest()
       // One teardown path for everything mounted on the scene host, zone editor and tool state included.
       unmountSelectionFrame()
       mountHandle?.destroy()

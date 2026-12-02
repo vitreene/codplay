@@ -1,11 +1,16 @@
 import { CAPSULE_TYPE } from '@codplay/capsule-automation'
 import type { CapsuleDef, CapsuleKind } from '../app/commands/types'
-import { CAPSULE_GUTTER_STEP } from '../app/config/capsule-defaults'
+import { CAPSULE_GRID_PREVIEW_VISIBLE, CAPSULE_GUTTER_STEP } from '../app/config/capsule-defaults'
 import { effectiveCapsuleGrid, isManualCapsuleType } from './capsule-grid'
 import { capsuleGridPreview, type CapsuleSize } from './capsule-grid-preview'
-import { capsuleKindPlacesByRank, COLUMN_CAPSULE_KIND, EDITOR_CAPSULE_KINDS, isLineCapsuleKind } from './capsule-kinds'
+import { CAPSULE_KIND_LABELS, capsuleKindPlacesByRank, COLUMN_CAPSULE_KIND, EDITOR_CAPSULE_KINDS, isLineCapsuleKind } from './capsule-kinds'
 import { capsuleKindPatch } from './capsule-timing-rules'
 import { createCapsuleTimingSection } from './timing-section'
+import type { IconName } from '../ui/icons'
+import { createTabStrip } from '../ui/tab-strip'
+import { createTile, setTileActive } from '../ui/tile'
+import { createPanelBody, createSection, createSliderField } from '../ui/fields'
+import { iconSvg } from '../ui/icons'
 import './capsule-editor.css'
 
 export type CapsuleEditorSelection = Readonly<{
@@ -21,14 +26,26 @@ export type CapsuleDefinitionEditorHandle = Readonly<{
   destroy(): void
 }>
 
-const CAPSULE_KIND_LABELS: Record<CapsuleKind, string> = {
-  [CAPSULE_TYPE.carousel]: 'Carrousel',
-  [CAPSULE_TYPE.rangee]: 'Rangée',
-  [COLUMN_CAPSULE_KIND]: 'Colonne',
-  [CAPSULE_TYPE.liste]: 'Liste',
-  [CAPSULE_TYPE.grille]: 'Grille',
-  [CAPSULE_TYPE.card]: 'Carte',
+/** The picto of each kind, on its tile. */
+const CAPSULE_KIND_ICONS: Record<CapsuleKind, IconName> = {
+  [CAPSULE_TYPE.carousel]: 'carousel',
+  [CAPSULE_TYPE.rangee]: 'row',
+  [COLUMN_CAPSULE_KIND]: 'column',
+  [CAPSULE_TYPE.liste]: 'lines',
+  [CAPSULE_TYPE.grille]: 'capsule',
+  [CAPSULE_TYPE.card]: 'card',
 }
+
+type CapsuleTab = 'grid' | 'timing'
+
+const CAPSULE_TABS = [
+  { id: 'grid', label: 'Grille', icon: 'capsule' },
+  { id: 'timing', label: 'Lecture', icon: 'play' },
+] as const
+
+/** Tracks a grid may have, and the widest gutter its slider offers (cqw); a stored gutter beyond it stays reachable. */
+const MAX_TRACKS = 32
+const MAX_GUTTER = 10
 
 /** Mounts controls for the selected capsule's static CapsuleDef in the existing Decor region. */
 export function mountCapsuleDefinitionEditor(
@@ -42,6 +59,7 @@ export function mountCapsuleDefinitionEditor(
   fieldset.id = 'capsule-definition-editor'
   container.appendChild(fieldset)
   let disabled = false
+  let tab: CapsuleTab = 'grid'
 
   /** Rebuilds the capsule controls from the document-owned definition. */
   function render(): void {
@@ -54,165 +72,98 @@ export function mountCapsuleDefinitionEditor(
 
     const { itemId, capsule, size } = selected
     fieldset.disabled = disabled
+    fieldset.replaceChildren(createTabStrip(CAPSULE_TABS, tab, (id) => {
+      tab = id as CapsuleTab
+      render()
+    }))
+
+    if (tab === 'timing') {
+      fieldset.appendChild(createPanelBody(createCapsuleTimingSection(capsule, (patch) => onPatch(itemId, patch))))
+      return
+    }
+
+    fieldset.appendChild(createPanelBody([createKindSection(itemId, capsule), ...createGridSection(itemId, capsule, size)]))
+  }
+
+  /** The kind is a choice among six tiles: its picto over its name, the chosen one marked. */
+  function createKindSection(itemId: string, capsule: CapsuleDef): HTMLElement {
+    const kinds = document.createElement('div')
+    kinds.className = 'capsule-editor__kinds ui-tile-grid'
+    kinds.setAttribute('role', 'group')
+    kinds.setAttribute('aria-label', 'Type de capsule')
+    for (const capsuleKind of EDITOR_CAPSULE_KINDS) {
+      const tile = createTile({ label: CAPSULE_KIND_LABELS[capsuleKind], icon: CAPSULE_KIND_ICONS[capsuleKind] }, () => {
+        onPatch(itemId, capsuleKindPatch(capsule, capsuleKind))
+      })
+      tile.dataset.capsuleKind = capsuleKind
+      setTileActive(tile, capsuleKind === capsule.kind)
+      kinds.appendChild(tile)
+    }
+    return createSection('Type', [kinds])
+  }
+
+  /** What shapes the grid: its preview, its tracks and gutters, and the return to the automatic places. */
+  function createGridSection(itemId: string, capsule: CapsuleDef, size: CapsuleSize | undefined): HTMLElement[] {
     const kind = capsule.kind
     const grid = effectiveCapsuleGrid(kind, capsule.grid)
-    fieldset.replaceChildren()
+    const controls: HTMLElement[] = []
 
-    const legend = document.createElement('legend')
-    legend.id = 'capsule-editor-title'
-    legend.textContent = 'Capsule'
-    fieldset.appendChild(legend)
+    if (isManualCapsuleType(kind)) {
+      if (CAPSULE_GRID_PREVIEW_VISIBLE) {
+        const preview = document.createElement('div')
+        preview.className = 'capsule-editor__grid-preview'
+        preview.setAttribute('role', 'img')
+        preview.setAttribute('aria-label', `Grille de ${grid.rows} lignes et ${grid.cols} colonnes`)
+        const { aspectRatio, layers } = capsuleGridPreview(grid, size)
+        preview.style.aspectRatio = aspectRatio
+        preview.style.backgroundImage = layers.join(', ')
+        controls.push(preview)
+      }
 
-    const kindLabel = document.createElement('label')
-    kindLabel.className = 'capsule-editor__field'
-    kindLabel.textContent = 'Type de capsule'
-    const kindSelect = document.createElement('select')
-    kindSelect.id = 'capsule-editor-kind'
-    kindSelect.setAttribute('aria-label', 'Type de capsule')
-    for (const capsuleKind of EDITOR_CAPSULE_KINDS) {
-      const option = document.createElement('option')
-      option.value = capsuleKind
-      option.textContent = CAPSULE_KIND_LABELS[capsuleKind]
-      option.selected = capsuleKind === kind
-      kindSelect.appendChild(option)
+      const rowGap = grid.gap?.row ?? 0
+      const colGap = grid.gap?.col ?? 0
+      const gutter = (label: string, value: number, patch: (gap: number) => NonNullable<CapsuleDef['grid']>['gap']) => createSliderField({
+        label, value, min: 0, max: Math.max(MAX_GUTTER, value), step: CAPSULE_GUTTER_STEP,
+        onCommit: (gap) => onPatch(itemId, { grid: gridPatch(capsule, { gap: patch(gap) }) }),
+      })
+      const tracks = (label: string, axis: 'rows' | 'cols') => createSliderField({
+        label, value: grid[axis], min: 1, max: Math.max(MAX_TRACKS, grid[axis]), step: 1,
+        onCommit: (count) => onPatch(itemId, { grid: gridPatch(capsule, { [axis]: count }) }),
+      })
+      // A row counts its cells on `cols`, a column on `rows`; its gutter runs along the line.
+      if (isLineCapsuleKind(kind)) {
+        const axis = kind === CAPSULE_TYPE.rangee ? 'cols' : 'rows'
+        controls.push(tracks('Cases', axis))
+        controls.push(axis === 'cols' ? gutter('Gouttière', colGap, (col) => ({ row: rowGap, col })) : gutter('Gouttière', rowGap, (row) => ({ row, col: colGap })))
+      } else {
+        controls.push(tracks('Lignes', 'rows'), tracks('Colonnes', 'cols'))
+        if (grid.rows <= MAX_TRACKS && grid.cols <= MAX_TRACKS) {
+          controls.push(gutter('Gouttière horizontale', colGap, (col) => ({ row: rowGap, col })), gutter('Gouttière verticale', rowGap, (row) => ({ row, col: colGap })))
+        }
+      }
     }
-    kindSelect.addEventListener('change', () => {
-      onPatch(itemId, capsuleKindPatch(capsule, kindSelect.value as CapsuleKind))
-    })
-    kindLabel.appendChild(kindSelect)
-    fieldset.appendChild(kindLabel)
-    fieldset.append(...createCapsuleTimingSection(capsule, (patch) => onPatch(itemId, patch)))
 
     if (capsuleKindPlacesByRank(kind)) {
       const button = document.createElement('button')
       button.type = 'button'
-      button.className = 'capsule-editor__control-button'
-      button.textContent = 'Replacer automatiquement'
+      button.className = 'ui-outline-button'
+      button.innerHTML = `${iconSvg('refresh')}Replacer automatiquement`
       button.title = 'Retire les cases choisies : chaque élément reprend la case de son ordre'
       button.addEventListener('click', () => onPlaceAutomatically(itemId))
-      fieldset.appendChild(button)
+      controls.push(button)
     }
-
-    if (!isManualCapsuleType(kind)) return
-
-    const gridLabel = document.createElement('p')
-    gridLabel.className = 'capsule-editor__label'
-    gridLabel.textContent = 'Grille'
-    fieldset.appendChild(gridLabel)
-
-    const preview = document.createElement('div')
-    preview.className = 'capsule-editor__grid-preview'
-    preview.setAttribute('role', 'img')
-    preview.setAttribute('aria-label', `Grille de ${grid.rows} lignes et ${grid.cols} colonnes`)
-    const { aspectRatio, layers } = capsuleGridPreview(grid, size)
-    preview.style.aspectRatio = aspectRatio
-    preview.style.backgroundImage = layers.join(', ')
-    fieldset.appendChild(preview)
-
-    // A row counts its cells on `cols`, a column on `rows`; its gutter runs along the line.
-    if (isLineCapsuleKind(kind)) {
-      const axis = kind === CAPSULE_TYPE.rangee ? 'cols' : 'rows'
-      fieldset.appendChild(createTrackControl('Cases', grid[axis], (cells) => {
-        onPatch(itemId, { grid: gridPatch(capsule, { [axis]: cells }) })
-      }))
-      const rowGap = grid.gap?.row ?? 0
-      const colGap = grid.gap?.col ?? 0
-      fieldset.appendChild(createGapControl('Gouttière', axis === 'cols' ? colGap : rowGap, (value) => {
-        const gap = axis === 'cols' ? { row: rowGap, col: value } : { row: value, col: colGap }
-        onPatch(itemId, { grid: gridPatch(capsule, { gap }) })
-      }))
-      return
-    }
-
-    fieldset.appendChild(createTrackControl('Lignes', grid.rows, (rows) => {
-      onPatch(itemId, { grid: gridPatch(capsule, { rows }) })
-    }))
-    fieldset.appendChild(createTrackControl('Colonnes', grid.cols, (cols) => {
-      onPatch(itemId, { grid: gridPatch(capsule, { cols }) })
-    }))
-
-    if (grid.rows <= 32 && grid.cols <= 32) {
-      const rowGap = grid.gap?.row ?? 0
-      const colGap = grid.gap?.col ?? 0
-      fieldset.appendChild(createGapControl('Gouttière verticale', rowGap, (value) => {
-        onPatch(itemId, { grid: gridPatch(capsule, { gap: { row: value, col: colGap } }) })
-      }))
-      fieldset.appendChild(createGapControl('Gouttière horizontale', colGap, (value) => {
-        onPatch(itemId, { grid: gridPatch(capsule, { gap: { row: rowGap, col: value } }) })
-      }))
-    }
+    return controls.length === 0 ? [] : [createSection('Grille', controls)]
   }
 
   /** Applies a one-track change with the capsule's current dimensions and gaps. */
   function gridPatch(capsule: CapsuleDef, change: Partial<NonNullable<CapsuleDef['grid']>>): NonNullable<CapsuleDef['grid']> {
     const current = effectiveCapsuleGrid(capsule.kind, capsule.grid)
     const next = { ...current, ...change }
-    if (next.rows > 32 || next.cols > 32) return { rows: next.rows, cols: next.cols }
+    if (next.rows > MAX_TRACKS || next.cols > MAX_TRACKS) return { rows: next.rows, cols: next.cols }
     const gap = next.gap
     return gap === undefined || gap.row === 0 && gap.col === 0
       ? { rows: next.rows, cols: next.cols }
       : { rows: next.rows, cols: next.cols, gap }
-  }
-
-  /** Creates a row control with add/remove buttons and a direct track-count input. */
-  function createTrackControl(label: string, initialValue: number, onChange: (value: number) => void): HTMLElement {
-    const row = document.createElement('div')
-    row.className = 'capsule-editor__field capsule-editor__track-field'
-    const caption = document.createElement('span')
-    caption.textContent = label
-    row.appendChild(caption)
-    const controls = document.createElement('span')
-    controls.className = 'capsule-editor__stepper'
-    const input = document.createElement('input')
-    input.type = 'number'
-    input.min = '1'
-    input.step = '1'
-    input.value = String(initialValue)
-    input.setAttribute('aria-label', label)
-    input.addEventListener('change', () => {
-      const value = Math.max(1, Math.floor(Number(input.value)))
-      if (Number.isFinite(value)) onChange(value)
-    })
-    controls.appendChild(createStepButton(`Retirer une piste : ${label.toLowerCase()}`, '−', () => {
-      onChange(Math.max(1, initialValue - 1))
-    }))
-    controls.appendChild(input)
-    controls.appendChild(createStepButton(`Ajouter une piste : ${label.toLowerCase()}`, '+', () => {
-      onChange(initialValue + 1)
-    }))
-    row.appendChild(controls)
-    return row
-  }
-
-  /** Creates a gutter field; the author edits a unitless number, stored in cqw. */
-  function createGapControl(label: string, initialValue: number, onChange: (value: number) => void): HTMLElement {
-    const row = document.createElement('label')
-    row.className = 'capsule-editor__field'
-    row.textContent = label
-    const input = document.createElement('input')
-    input.className = 'capsule-editor__number-field'
-    input.type = 'number'
-    input.min = '0'
-    input.step = String(CAPSULE_GUTTER_STEP)
-    input.value = String(initialValue)
-    input.setAttribute('aria-label', label)
-    input.addEventListener('change', () => {
-      const value = Number(input.value)
-      if (Number.isFinite(value) && value >= 0) onChange(value)
-    })
-    row.appendChild(input)
-    return row
-  }
-
-  /** Creates one compact button used to add or remove a grid track. */
-  function createStepButton(label: string, text: string, onClick: () => void): HTMLButtonElement {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.textContent = text
-    button.setAttribute('aria-label', label)
-    button.title = label
-    button.addEventListener('click', onClick)
-    return button
   }
 
   render()

@@ -7,38 +7,35 @@ import type { PaletteConfig } from './palette-panel'
  * l'exemple de référence du moteur de panneaux. Un exemple d'usage, pas une norme imposée par dedit —
  * `style` est une carte OUVERTE de propriétés CSS (modèle du décor).
  */
-const FONT_FAMILIES = [
-  'Inter', 'Roboto', 'Open Sans', 'Lato', 'Montserrat',
-  'Merriweather', 'Playfair Display', 'Source Serif Pro', 'PT Serif', 'Lora',
-]
-
 export const DEFAULT_PALETTE: PaletteConfig = {
   panels: [
     {
       id: 'shape',
       label: 'Forme',
+      icon: 'shape',
       fields: [
-        { kind: 'zone-placement', label: 'Placement par zone' },
-        { path: 'style.background-color', kind: 'color', label: 'Fond' },
-        { path: 'style.border-color', kind: 'color', label: 'Bord' },
-        { path: 'style.border-width', kind: 'number', label: 'Épaisseur' },
-        { path: 'style.border-radius', kind: 'number', label: 'Rayon' },
-        { path: 'style.padding', kind: 'number', label: 'Padding' },
-        { path: 'style.opacity', kind: 'slider', label: 'Opacité', min: 0, max: 100, step: 5, fallback: 100, unit: '%' },
+        { kind: 'zone-placement', label: 'Placement par zone', section: 'Placement', help: 'La capsule place l’élément dans sa cellule' },
+        { path: 'style.background-color', kind: 'color', label: 'Fond', section: 'Remplissage' },
+        { path: 'style.border-color', kind: 'color', label: 'Couleur', section: 'Bordure' },
+        { path: 'style.border-width', kind: 'slider', label: 'Épaisseur', min: 0, max: 20, step: 0.1, fallback: 0, section: 'Bordure' },
+        { path: 'style.border-radius', kind: 'slider', label: 'Rayon', min: 0, max: 40, step: 0.5, fallback: 0, section: 'Bordure' },
+        { path: 'style.padding', kind: 'slider', label: 'Padding', min: 0, max: 40, step: 0.5, fallback: 0, section: 'Espacement et apparence' },
+        { path: 'style.opacity', kind: 'slider', label: 'Opacité', min: 0, max: 100, step: 5, fallback: 100, unit: '%', section: 'Espacement et apparence' },
       ],
     },
     {
-      id: 'typo',
-      label: 'Typo',
+      // Style and colour first, then the content, then the font and its size (U-8).
+      id: 'text',
+      label: 'Texte',
+      icon: 'type',
       fields: [
-        { path: 'style.font-family', kind: 'select', label: 'Fonte', options: FONT_FAMILIES },
-        { path: 'style.font-size', kind: 'slider', label: 'Taille', min: 1, max: 20, step: 0.5 },
-        { path: 'style.font-weight', kind: 'boolean', label: 'B', icon: 'bold', trueValue: 'bold', falseValue: 'normal' },
-        { path: 'style.font-style', kind: 'boolean', label: 'I', icon: 'italic', trueValue: 'italic', falseValue: 'normal' },
+        { path: 'style.font-weight', kind: 'boolean', label: 'B', glyph: 'B', glyphStyle: 'bold', trueValue: 'bold', falseValue: 'normal', section: 'Style' },
+        { path: 'style.font-style', kind: 'boolean', label: 'I', glyph: 'I', glyphStyle: 'italic', trueValue: 'italic', falseValue: 'normal', section: 'Style' },
         {
           path: 'style.text-align',
           kind: 'icon-select',
           label: 'Alignement',
+          section: 'Style',
           iconOptions: [
             { value: 'left', icon: 'align-left' },
             { value: 'center', icon: 'align-center' },
@@ -46,36 +43,56 @@ export const DEFAULT_PALETTE: PaletteConfig = {
             { value: 'justify', icon: 'align-justify' },
           ],
         },
-        { path: 'style.color', kind: 'color', label: 'Texte' },
-        { path: 'textAutoSize.enabled', kind: 'boolean', label: 'Auto' },
+        { path: 'style.color', kind: 'color', label: 'Couleur', section: 'Style' },
+        { path: 'text', kind: 'text', label: 'Texte', section: 'Contenu' },
+        { path: 'style.font-family', kind: 'font', label: 'Fonte', section: 'Police' },
+        { path: 'style.font-size', kind: 'slider', label: 'Taille', min: 1, max: 20, step: 0.5, section: 'Police', automaticWhen: 'textAutoSize.enabled' },
+        { path: 'textAutoSize.enabled', kind: 'boolean', label: 'Taille automatique', section: 'Police', help: 'Le texte s’adapte à son cadre' },
       ],
-    },
-    {
-      id: 'content',
-      label: 'Contenu',
-      fields: [{ path: 'text', kind: 'text', label: 'Texte' }],
     },
     {
       id: 'media',
       label: 'Média',
+      icon: 'image',
       fields: [{
         path: 'mediaFit',
-        kind: 'select',
+        kind: 'icon-select',
         label: 'Cadrage',
-        options: ['cover', 'contain'],
-        optionLabels: { cover: 'Couvrir', contain: 'Contenir' },
+        section: 'Cadrage',
+        fallbackValue: 'cover',
+        iconOptions: [
+          { value: 'cover', icon: 'fit-cover', label: 'Couvrir' },
+          { value: 'contain', icon: 'fit-contain', label: 'Contenir' },
+        ],
       }],
     },
-    { id: 'custom', label: 'Custom', kind: 'custom-code' },
-    { id: 'presets', label: 'Presets', kind: 'preset-list' },
+    {
+      // The pose of the item: position, size, rotation and scale, in the numbers the frame writes.
+      id: 'pose',
+      label: 'Pose',
+      icon: 'move',
+      needsPose: true,
+      fields: [
+        { path: 'offset.translate.x', kind: 'slider', label: 'X', min: -50, max: 150, step: 0.5, plain: true, editable: true, section: 'Position', sectionReset: ['offset.translate.x', 'offset.translate.y'] },
+        { path: 'offset.translate.y', kind: 'slider', label: 'Y', min: -50, max: 150, step: 0.5, plain: true, editable: true, section: 'Position' },
+        { path: 'offset.width', kind: 'slider', label: 'Largeur', min: 0, max: 200, step: 0.5, plain: true, editable: true, section: 'Taille', sectionReset: ['offset.width', 'offset.height'] },
+        { path: 'offset.height', kind: 'slider', label: 'Hauteur', min: 0, max: 200, step: 0.5, plain: true, editable: true, section: 'Taille' },
+        { path: 'offset.rotate', kind: 'slider', label: 'Angle', min: -180, max: 180, step: 1, plain: true, editable: true, unit: '°', fallback: 0, section: 'Rotation', sectionReset: ['offset.rotate'] },
+        { path: 'offset.scale.x', kind: 'slider', label: 'Échelle', min: 0, max: 4, step: 0.05, plain: true, editable: true, fallback: 1, mirrorPaths: ['offset.scale.y'], section: 'Échelle', sectionReset: ['offset.scale.x', 'offset.scale.y'] },
+        { kind: 'action', action: 'reset-pose', label: 'Tout remettre à zéro', section: 'Remise à zéro', paths: ['offset.translate.x', 'offset.translate.y', 'offset.width', 'offset.height', 'offset.rotate', 'offset.scale.x', 'offset.scale.y'] },
+        { kind: 'action', action: 'remove-trajectory', label: 'Retirer la trajectoire', section: 'Trajectoire', help: 'L’item ne se déplace plus : chaque position reprend celle du premier keyframe' },
+      ],
+    },
+    { id: 'custom', label: 'CSS', icon: 'code', kind: 'custom-code' },
+    { id: 'presets', label: 'Presets', icon: 'star', kind: 'preset-list' },
   ],
   panelsByItemType: {
-    bloc: ['shape', 'custom', 'presets'],
-    text: ['shape', 'typo', 'content', 'custom', 'presets'],
-    image: ['shape', 'media', 'custom', 'presets'],
-    media: ['shape', 'custom', 'presets'],
-    video: ['shape', 'media', 'custom', 'presets'],
-    capsule: ['shape', 'custom', 'presets'],
+    bloc: ['shape', 'pose', 'presets', 'custom'],
+    text: ['shape', 'text', 'pose', 'presets', 'custom'],
+    image: ['shape', 'media', 'pose', 'presets', 'custom'],
+    media: ['shape', 'pose', 'presets', 'custom'],
+    video: ['shape', 'media', 'pose', 'presets', 'custom'],
+    capsule: ['shape', 'pose', 'presets', 'custom'],
   },
 }
 

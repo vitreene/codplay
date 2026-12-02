@@ -1,4 +1,5 @@
 import type { MachineContext } from '../machine'
+import { itemDisplayLabel } from '../../app/commands/item-label'
 import type { Item, MarkerTrack } from '../types'
 import { childrenInFrontOrder, childrenOf, getTrackRowHeight } from '../utils'
 import { resolveTrackDrop, type TrackDropMode, type TrackMovePlacement } from '../tree-reorder'
@@ -200,16 +201,6 @@ function buildMarkerTrackLabelRow(
   return row
 }
 
-/** Libellé d'affichage — `Item.label` si posé, sinon dérivé (texte tronqué, source, badge de type). Document-model §"Item.label est un libellé d'affichage, pas du contenu". */
-function displayLabel(item: Item, ctx: MachineContext): string {
-  if (item.label) return item.label
-  if (item.type === 'capsule') return item.capsule?.kind ?? 'capsule'
-  const content = item.contentId ? ctx.scene.contents[item.contentId] : undefined
-  if (content?.text) return content.text.length > 24 ? `${content.text.slice(0, 24)}…` : content.text
-  if (content?.source) return content.source.split('/').pop() ?? content.source
-  return item.type
-}
-
 function buildLabelRow(
   item: Item,
   depth: number,
@@ -252,7 +243,7 @@ function buildLabelRow(
 
   const name = document.createElement('span')
   name.classList.add('seq-label-row__name')
-  name.textContent = displayLabel(item, ctx)
+  name.textContent = itemDisplayLabel(item, ctx.scene.contents)
   row.appendChild(name)
 
   if (item.type === 'capsule') {

@@ -8,7 +8,7 @@ import type { FieldState } from './field-state'
 import { hasExplicitPlacementGeometry } from '../app/commands/offset-placement'
 import { buildPatchFromPath } from './path-patch'
 import type {
-  DecorPatch, DecorPreset, ItemType, ResolvedDecor,
+  DecorPatch, DecorPreset, ItemIdentity, ItemPoseState, ItemType, ResolvedDecor,
 } from './types'
 
 // ─── Public snapshot type ────────────────────────────────────────────────────
@@ -39,6 +39,9 @@ export interface AttachItemInput {
   isTemporary?: boolean
   /** Property paths changed by the user for the currently displayed target. */
   modifiedProperties?: readonly string[]
+  identity?: ItemIdentity
+  pose?: ItemPoseState
+  autoStyle?: Readonly<Record<string, string | number>>
 }
 
 // ─── Controller ──────────────────────────────────────────────────────────────
@@ -49,6 +52,7 @@ export class DecorEditorController {
   private decorChangeCallbacks = new Set<(entries: DecorChangeEntry[]) => void>()
   private interactionEndCallbacks = new Set<() => void>()
   private zonePlacementCallbacks = new Set<(useZone: boolean) => void>()
+  private removeTrajectoryCallbacks = new Set<() => void>()
 
   constructor(catalogs: DecorEditorCatalogs) {
     this.catalogs = catalogs
@@ -101,6 +105,9 @@ export class DecorEditorController {
         patch: input.patch,
         isTemporary: input.isTemporary,
         modifiedProperties: input.modifiedProperties,
+        identity: input.identity,
+        pose: input.pose,
+        autoStyle: input.autoStyle,
       })),
       initialPanelId,
     })
@@ -231,6 +238,29 @@ export class DecorEditorController {
    * DONNÉE ; le rendu décide seul comment le signaler visuellement. Toujours faux en multi-
    * sélection (même garde que `hasOwnPatch`).
    */
+  /** What the pose tab can do for the single item shown: edit here or not, and whether the item moves. */
+  getPoseState(): ItemPoseState | undefined {
+    const items = this.getItems()
+    return items.length === 1 ? items[0]!.pose : undefined
+  }
+
+  /** Asks the host to stop the item moving; the palette writes no document itself. */
+  requestRemoveTrajectory(): void {
+    for (const callback of this.removeTrajectoryCallbacks) callback()
+  }
+
+  /** The host listens to the request to remove the trajectory of the item shown. */
+  onRemoveTrajectoryRequest(callback: () => void): Unsubscribe {
+    this.removeTrajectoryCallbacks.add(callback)
+    return () => this.removeTrajectoryCallbacks.delete(callback)
+  }
+
+  /** The style the automatic text size computes for the single item shown, when it has one. */
+  getAutoStyle(): Readonly<Record<string, string | number>> | undefined {
+    const items = this.getItems()
+    return items.length === 1 ? items[0]!.autoStyle : undefined
+  }
+
   isTemporary(): boolean {
     const items = this.getItems()
     return items.length === 1 && items[0]!.isTemporary === true

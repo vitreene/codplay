@@ -104,8 +104,9 @@ export function createTransitionControls(host: HTMLElement, callbacks: Transitio
       if (control === null) continue
       const { anchor } = control
       const size = TRANSITION_CONTROL_SIZE_PX
+      // On the line of the point: the entry to its left, the exit to its right, each centered on it.
       element.style.left = `${role === 'intro' ? anchor.x - TRANSITION_CONTROL_OFFSET_PX - size : anchor.x + TRANSITION_CONTROL_OFFSET_PX}px`
-      element.style.top = `${role === 'intro' ? anchor.y - TRANSITION_CONTROL_OFFSET_PX - size : anchor.y + TRANSITION_CONTROL_OFFSET_PX}px`
+      element.style.top = `${anchor.y - size / 2}px`
       element.dataset.explicit = String(control.value !== null)
       element.style.color = control.value === null ? '#e5e7eb' : '#ff6d00'
       if (doc.activeElement !== select) select.value = control.value ?? ''

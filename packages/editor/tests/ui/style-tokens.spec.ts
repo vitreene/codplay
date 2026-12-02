@@ -9,6 +9,8 @@ const SHEETS = [
   'decor-editor/decor-editor.css',
   'capsule-editor/capsule-editor.css',
   'app/media/media-bin.css',
+  'ui/ui.css',
+  'decor-editor/fonts/font-picker.css',
 ]
 const TOKENS = 'ui/style-tokens.css'
 const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\(/

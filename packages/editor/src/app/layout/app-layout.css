@@ -2,7 +2,7 @@
 :root {
   color-scheme: dark;
   --app-bg: var(--editor-neutral-900);
-  --app-border: var(--editor-neutral-800);
+  --app-border: var(--editor-neutral-700);
   --app-text: var(--editor-neutral-50);
   --app-text-muted: var(--editor-neutral-400);
   --app-scene-outline: var(--editor-neutral-500);
@@ -10,13 +10,16 @@
   --app-min-timeline-height: 160px;
   --app-timeline-resizer-height: 8px;
   --app-timeline-height: 160px;
+  --app-top-bar-height: 3rem;
+  --app-menu-button-height: 2rem;
 
   --app-failure-bg: var(--editor-red-900);
   --app-failure-border: var(--editor-red-400);
   --app-layer-failure: 10000;
+  --app-layer-menu: 1000;
 
   --app-font: ui-sans-serif, system-ui, sans-serif;
-  --app-font-size: 13px;
+  --app-font-size: 0.8125rem;
 }
 
 html,
@@ -30,13 +33,15 @@ body,
 /* ── Grille de page ─────────────────────────────────────────────────────── */
 .app-layout {
   display: grid;
-  grid-template-columns: 220px 1fr 280px;
+  grid-template-columns: 16rem 1fr 20rem;
   grid-template-rows:
+    var(--app-top-bar-height)
     minmax(var(--app-min-scene-height), 1fr)
     var(--app-timeline-resizer-height)
     minmax(var(--app-min-timeline-height), var(--app-timeline-height))
     auto;
   grid-template-areas:
+    'top    top   top'
     'menu   scene panel'
     'timeline-resizer timeline-resizer timeline-resizer'
     'timeline timeline timeline'
@@ -115,48 +120,226 @@ body,
   grid-area: telco;
 }
 
-/* ── Menu auteur et contrôles temporaires ─────────────────────────────────── */
+/* ── Barre du haut ──────────────────────────────────────────────────────── */
+.editor-top-bar {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0 0.75rem;
+  background: var(--editor-surface-header);
+  border-bottom: 1px solid var(--editor-neutral-700);
+}
+
+.editor-top-bar__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  flex: none;
+  font-weight: 600;
+}
+
+.editor-top-bar__logo {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.4375rem;
+  background: var(--editor-accent-500);
+  color: var(--editor-on-accent);
+}
+
+.editor-top-bar__logo svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
+  stroke: none;
+}
+
+.editor-top-bar__menus {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+
+.editor-top-bar__scene {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.editor-top-bar__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.editor-top-bar__scene #editor-persistence-status,
+.editor-top-bar__scene #editor-ephemeral-media-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--editor-neutral-500);
+  font-size: 0.75rem;
+}
+
+.editor-persistence-status__dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--editor-green-500);
+}
+
+.editor-persistence-status--warning .editor-persistence-status__dot {
+  background: var(--editor-amber-500);
+}
+
+.editor-persistence-status--error .editor-persistence-status__dot {
+  background: var(--editor-red-400);
+}
+
+.editor-top-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+}
+
+/* ── Menus déroulants de la barre du haut ───────────────────────────────── */
+.editor-menu {
+  position: relative;
+}
+
+.editor-menu__button {
+  height: var(--app-menu-button-height);
+  padding: 0 0.625rem;
+  background: transparent;
+  border: 0;
+  border-radius: var(--editor-radius-md);
+  color: var(--editor-neutral-400);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+}
+
+.editor-menu__button:hover,
+.editor-menu__button--open {
+  background: var(--editor-surface-selected);
+  color: var(--editor-neutral-50);
+}
+
+.editor-menu__button:focus-visible,
+.editor-menu__item:focus-visible {
+  outline: 2px solid var(--editor-accent-500);
+  outline-offset: -2px;
+}
+
+.editor-menu__popup {
+  position: absolute;
+  /* Sous la barre, quelle que soit sa hauteur : le jeu entre le bouton et la barre, plus un espace. */
+  top: calc(100% + (var(--app-top-bar-height) - var(--app-menu-button-height)) / 2 + 0.375rem);
+  left: 0;
+  z-index: var(--app-layer-menu);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 15rem;
+  padding: 0.375rem;
+  background: var(--editor-surface-popup);
+  border: 1px solid var(--editor-neutral-600);
+  border-radius: var(--editor-radius-xl);
+  box-shadow: 0 1.125rem 2.5rem var(--editor-shadow-popup);
+}
+
+.editor-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  height: 2rem;
+  padding: 0 0.5rem;
+  background: transparent;
+  border: 0;
+  border-radius: var(--editor-radius-md);
+  color: var(--editor-neutral-50);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.editor-menu__item:hover:not(:disabled) {
+  background: var(--editor-surface-selected);
+}
+
+.editor-menu__item:disabled {
+  color: var(--editor-text-disabled);
+  cursor: not-allowed;
+}
+
+.editor-menu__item--danger:not(:disabled) {
+  color: var(--editor-red-200);
+}
+
+.editor-menu__icon {
+  display: inline-flex;
+  width: 1rem;
+  height: 1rem;
+}
+
+.editor-menu__icon svg {
+  width: 100%;
+  height: 100%;
+  stroke-width: 1.7;
+}
+
+.editor-menu__label {
+  flex: 1;
+}
+
+.editor-menu__keys {
+  color: var(--editor-neutral-500);
+  font-size: var(--editor-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.editor-menu__item:disabled .editor-menu__keys {
+  color: var(--editor-text-disabled);
+}
+
+.editor-menu__separator {
+  height: 1px;
+  margin: 0.375rem 0.25rem;
+  background: var(--editor-separator);
+}
+
+/* ── Menu gauche ────────────────────────────────────────────────────────── */
 .app-demo-content {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  padding: 1rem;
+  padding: 0;
   width: 100%;
   box-sizing: border-box;
   min-width: 0;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
-.editor-menu-section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  min-width: 0;
+/* Les onglets du menu gauche : libellé seul, sur toute la largeur. */
+.editor-menu-tabs {
+  padding: 0 0.5rem;
+  border-bottom: 1px solid var(--editor-neutral-700);
 }
 
-.editor-menu-group {
-  box-sizing: border-box;
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
-
-.editor-menu-group > legend {
-  margin: 0;
-  padding: 0;
-  font: inherit;
-  font-weight: 600;
-}
-
-.editor-menu-group > :not(legend) {
-  margin-block-start: 0.5rem;
-}
-
-.editor-menu-section h2,
-.editor-menu-section h3,
-.editor-menu-section p {
-  margin: 0;
+.editor-menu-tabs .ui-tab {
+  flex: 1;
+  padding: 0.75rem 0;
+  font-size: 0.75rem;
 }
 
 .editor-menu-actions {
@@ -164,45 +347,145 @@ body,
   gap: 0.4rem;
 }
 
-.editor-menu-section > button {
-  width: 100%;
+.editor-menu-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  min-width: 0;
 }
 
-.editor-menu-button,
-.editor-menu-select {
-  box-sizing: border-box;
-  min-height: 2.25rem;
-  padding: 6px 10px;
-  color: var(--app-text);
-  background: var(--editor-neutral-900);
-  border: 1px solid var(--app-border);
-  border-radius: var(--editor-radius-sm);
-  font: inherit;
+
+.editor-menu-hint {
+  margin: 0;
+  color: var(--app-text-muted);
 }
 
-.editor-menu-button {
+/* Le bouton principal d'un onglet : Nouvelle scène. */
+.editor-menu-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: var(--editor-accent-500);
+  border: 0;
+  border-radius: 7px;
+  color: var(--editor-on-accent);
   cursor: pointer;
+  font: inherit;
+  font-weight: 600;
 }
 
-.editor-menu-button:hover:not(:disabled),
-.editor-menu-select:hover:not(:disabled) {
-  border-color: var(--editor-neutral-600);
-}
-
-.editor-menu-button:focus-visible,
-.editor-menu-select:focus-visible {
-  outline: 2px solid var(--editor-accent-500);
-  outline-offset: 2px;
-}
-
-.editor-menu-button:disabled,
-.editor-menu-select:disabled {
+.editor-menu-primary:disabled {
   cursor: not-allowed;
   opacity: 0.65;
 }
 
-.editor-menu-select {
+.editor-menu-primary:focus-visible {
+  outline: 2px solid var(--editor-neutral-50);
+  outline-offset: 2px;
+}
+
+.editor-menu-primary__icon {
+  display: inline-flex;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.editor-menu-primary__icon svg {
   width: 100%;
+  height: 100%;
+  stroke-width: 2.4;
+}
+
+/* La recherche d'une scène : champ avec sa loupe. */
+.editor-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.editor-search__icon {
+  position: absolute;
+  left: 0.625rem;
+  display: inline-flex;
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--editor-neutral-500);
+  pointer-events: none;
+}
+
+.editor-search__icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.editor-search__field {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.5rem 0.625rem 0.5rem 1.875rem;
+  background: var(--editor-surface-control);
+  border: 1px solid var(--editor-neutral-700);
+  border-radius: var(--editor-radius-md);
+  color: var(--app-text);
+  font: inherit;
+  font-size: 0.75rem;
+}
+
+.editor-search__field:focus-visible {
+  outline: 2px solid var(--editor-accent-500);
+  outline-offset: -2px;
+}
+
+/* La liste des scènes : la courante est en surbrillance. */
+.editor-scene-list {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-height: 0;
+  margin: 0;
+  overflow-y: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.editor-scene-option {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.5rem;
+  overflow: hidden;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--editor-radius-lg);
+  color: var(--app-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-scene-option:hover:not(:disabled) {
+  background: var(--editor-surface-selected);
+}
+
+.editor-scene-option:focus-visible {
+  outline: 2px solid var(--editor-accent-500);
+  outline-offset: -2px;
+}
+
+.editor-scene-option--current {
+  background: color-mix(in srgb, var(--editor-accent-500) 15%, transparent);
+  border-color: var(--editor-accent-500);
+}
+
+.editor-scene-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
 }
 
 .editor-menu-actions > button {
@@ -255,8 +538,68 @@ body,
    palette's internal controls or the scene/timeline geometry. */
 .app-region-content--decor-editor {
   box-sizing: border-box;
-  padding: 1rem;
+  padding: 0;
   overflow: auto;
+}
+
+/* The tools above the inspector keep a margin; the rest of the panel runs edge to edge. */
+.editor-authoring-tools {
+  margin: 1rem 1rem 0;
+}
+
+/* The head of the inspector: a glyph, the type of what is edited, its name. */
+.editor-inspector-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+}
+
+.editor-inspector-header__glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 2.25rem;
+  height: 2.25rem;
+  background: var(--editor-surface-info);
+  border: 1px solid var(--editor-neutral-700);
+  border-radius: var(--editor-radius-md);
+  color: var(--editor-accent-400);
+}
+
+.editor-inspector-header__glyph svg {
+  width: var(--editor-icon-size);
+  height: var(--editor-icon-size);
+  stroke-width: 1.8;
+}
+
+.editor-inspector-header__glyph--serif {
+  color: var(--editor-glyph);
+  font-family: Georgia, serif;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.editor-inspector-header__text {
+  min-width: 0;
+}
+
+.editor-inspector-header__title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.editor-inspector-header__subtitle {
+  overflow: hidden;
+  color: var(--editor-neutral-500);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Décor | Capsule: the choice of the panel, under the head. */
+.editor-inspector-switch {
+  padding: 0 1rem 0.875rem;
 }
 
 /* ── Arrêt sur commande refusée ─────────────────────────────────────────── */
@@ -274,7 +617,7 @@ body,
   max-width: 32rem;
   padding: 1rem 1.25rem;
   border: 1px solid var(--app-failure-border);
-  border-radius: 6px;
+  border-radius: 0.375rem;
   background: var(--app-failure-bg);
   color: var(--app-text);
   font: var(--app-font-size) var(--app-font);
@@ -300,42 +643,20 @@ body,
   outline-offset: -2px;
 }
 
-/* ── Onglets du menu : scène, outils, chutier ─────────────────────────────── */
-.editor-menu-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--app-border);
-}
-
-.editor-menu-tab {
-  flex: 1;
-  padding: 6px 4px;
-  color: var(--app-text-muted);
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  font: inherit;
-}
-
-.editor-menu-tab:hover {
-  color: var(--app-text);
-}
-
-.editor-menu-tab:focus-visible {
-  outline: 2px solid var(--editor-accent-500);
-  outline-offset: -2px;
-}
-
-.editor-menu-tab--active {
-  color: var(--app-text);
-  border-bottom-color: var(--editor-accent-500);
-}
-
 .editor-menu-panel {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.75rem;
+  min-height: 0;
   min-width: 0;
+  overflow-y: auto;
+  padding: 0.75rem;
+}
+
+/* L'onglet Scène : le bouton et la recherche restent en place, seule la liste défile. */
+.editor-menu-panel--list {
+  overflow-y: hidden;
 }
 
 /* `display: flex` above would otherwise win over the `hidden` attribute. */

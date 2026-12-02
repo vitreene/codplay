@@ -53,7 +53,12 @@ describe('framing field of the Décor', () => {
     expect(panelsForType('video', DEFAULT_PALETTE)).toContain('media')
     for (const type of ['bloc', 'text', 'capsule'] as const) expect(panelsForType(type, DEFAULT_PALETTE)).not.toContain('media')
     expect(DEFAULT_PALETTE.panels.find((panel) => panel.id === 'media')).toMatchObject({
-      fields: [{ path: 'mediaFit', kind: 'select', options: ['cover', 'contain'], optionLabels: { cover: 'Couvrir', contain: 'Contenir' } }],
+      fields: [{
+        path: 'mediaFit',
+        kind: 'icon-select',
+        fallbackValue: 'cover',
+        iconOptions: [{ value: 'cover', label: 'Couvrir' }, { value: 'contain', label: 'Contenir' }],
+      }],
     })
   })
 
@@ -106,30 +111,31 @@ describe('framing field of the Décor', () => {
       vi.unstubAllGlobals()
     })
 
-    const select = () => panel.querySelector<HTMLSelectElement>('[data-decor-property-path="mediaFit"] select')
-    const tabs = () => [...panel.querySelectorAll('.dedit-tab')].map((tab) => tab.textContent)
+    const tiles = () => [...panel.querySelectorAll<HTMLButtonElement>('[data-decor-property-path="mediaFit"] .ui-tile')]
+    const tile = (label: string) => tiles().find((candidate) => candidate.textContent === label)!
+    const tabs = () => [...panel.querySelectorAll('.ui-tab')].map((tab) => tab.textContent)
     /** Selects an item at 0 s and, when it has one, opens its Média tab. */
     const select_ = async (itemId: string) => {
       actor.send({ type: 'SELECT_ITEM', itemIds: [itemId] })
       actor.send({ type: 'SEEK', timelineMs: 0 })
       await waitTurns()
-      ;[...panel.querySelectorAll<HTMLElement>('.dedit-tab')].find((tab) => tab.textContent === 'Média')?.click()
+      ;[...panel.querySelectorAll<HTMLElement>('.ui-tab')].find((tab) => tab.textContent === 'Média')?.click()
       await waitTurns()
     }
 
     it('offers Couvrir and Contenir for the image, preselected on Couvrir, and nothing for a text', async () => {
       await select_('words')
       expect(tabs()).not.toContain('Média')
-      expect(select()).toBeNull()
+      expect(tiles()).toHaveLength(0)
       await select_('picture')
-      expect([...select()!.options].map((option) => [option.value, option.textContent])).toEqual([['', '—'], ['cover', 'Couvrir'], ['contain', 'Contenir']])
-      expect(select()!.value).toBe('cover')
+      expect(tiles().map((candidate) => candidate.textContent)).toEqual(['Couvrir', 'Contenir'])
+      expect(tile('Couvrir').classList.contains('ui-tile--active')).toBe(true)
+      expect(tile('Contenir').classList.contains('ui-tile--active')).toBe(false)
     })
 
     it('holds the choice for the whole item, in its content, as one Undo step, and the image follows it', async () => {
       await select_('picture')
-      select()!.value = 'contain'
-      select()!.dispatchEvent(new Event('change', { bubbles: true }))
+      tile('Contenir').click()
       await waitTurns()
 
       const committed = actor.getSnapshot().context.scene!

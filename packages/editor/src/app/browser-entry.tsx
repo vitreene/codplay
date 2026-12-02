@@ -3,6 +3,7 @@ import { createActor } from 'xstate'
 import { createEmptyEditorScene } from './scenes/editor-scene'
 import { controllerMachine } from './controller/controller-machine'
 import { EditorActionsFacade } from './facades/editor-actions-facade'
+import { installFonts } from '../decor-editor/fonts/font-catalogue'
 import { MediaCatalogue } from './media/media-catalogue'
 import { readMediaSize } from './media/media-size'
 import { EditorScenePersistence } from './persistence/editor-scene-persistence'
@@ -10,6 +11,7 @@ import { createEditorSpaRouter } from './remix/editor-spa-router'
 
 /** Creates and disposes the single editor actor, persistence adapter, and Remix SPA runtime. */
 async function startEditor(): Promise<void> {
+  installFonts()
   const persistence = new EditorScenePersistence()
   const persistedScene = await persistence.open()
   const controller = createActor(controllerMachine)

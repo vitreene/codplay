@@ -61,20 +61,27 @@ import {
   type StyleDefaultRequest,
   type BuilderDiagnostic,
 } from './types'
+import { withAutoTextStyles } from './auto-text/with-auto-text-styles'
+import type { AutoTextContext } from './auto-text/auto-text-style'
 
 /** Builds the native V2 SceneDoc for the currently supported editor scene slice. */
 export function buildSceneDocV2(
   scene: EditorScene,
   styleDefaultsByItem: ReadonlyMap<string, StyleDefaultCapture> = new Map(),
   projection?: MotionProjection,
+  autoText?: AutoTextContext,
 ): BuildSceneV2Result {
   // Unavailable keyframes (outside their item's window, B-9) stay in the document, not in the build.
   // A linked bound takes its resolved instant, never the one a document may have stored (B-15).
-  const compilationScene = withAvailableKeyframes(syncLinkedBoundTimes({ ...scene, items: itemsForCompilation(scene.items) }))
-  const diagnostics = validateSceneInput(compilationScene)
+  const authoredScene = withAvailableKeyframes(syncLinkedBoundTimes({ ...scene, items: itemsForCompilation(scene.items) }))
+  const diagnostics = validateSceneInput(authoredScene)
   if (diagnostics.some((diagnostic) => diagnostic.level === 'error')) {
     return failure(diagnostics)
   }
+  // The texts that ask for an automatic size get it in their decor states, for this compilation only.
+  const sized = autoText === undefined ? undefined : withAutoTextStyles(authoredScene, autoText)
+  const compilationScene = sized?.scene ?? authoredScene
+  diagnostics.push(...(sized?.diagnostics ?? []))
 
   const rootItems = childrenOf(compilationScene.items, null)
   const rootCapsule = compilationScene.rootCapsule

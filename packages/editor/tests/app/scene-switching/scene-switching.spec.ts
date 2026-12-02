@@ -13,6 +13,7 @@ import { EditorCoordinationBridge } from '../../../src/app/bridges/editor-coordi
 import { EditorPlayerCommandFacade } from '../../../src/app/commands/editor-player-command-facade'
 import { EditorActionsFacade } from '../../../src/app/facades/editor-actions-facade'
 import { EditorMenuRegion } from '../../../src/app/layout/editor-menu-region'
+import { EditorTopBar } from '../../../src/app/layout/editor-top-bar'
 import { EditorScenePersistence } from '../../../src/app/persistence/editor-scene-persistence'
 import { MediaCatalogue } from '../../../src/app/media/media-catalogue'
 import type { EditorScene } from '../../../src/app/commands/types'
@@ -86,15 +87,22 @@ describe('scene catalogue switching', () => {
     await database.close()
   })
 
-  /** Renders the menu from the same controller and persistence snapshots as AppLayout. */
+  /** Renders the top bar and the menu from the same controller and persistence snapshots as AppLayout. */
   function menu() {
-    return jsx(EditorMenuRegion, {
-      controller: actor,
-      actions,
-      persistence,
-      media: new MediaCatalogue({ fetch: async () => Response.json({ media: [] }), readSize: async () => null, ensureSceneSaved: async () => undefined }),
-      scene: actor.getSnapshot().context.scene,
-      history: actions.getHistoryState(),
+    const scene = actor.getSnapshot().context.scene
+    const media = new MediaCatalogue({ fetch: async () => Response.json({ media: [] }), readSize: async () => null, ensureSceneSaved: async () => undefined })
+    return jsx('div', {
+      children: [
+        jsx(EditorTopBar, { controller: actor, actions, persistence, media, scene, history: actions.getHistoryState() }),
+        jsx(EditorMenuRegion, {
+          controller: actor,
+          actions,
+          persistence,
+          media,
+          scene,
+          getAuthorTimeMs: () => 0,
+        }),
+      ],
     })
   }
 
@@ -117,29 +125,35 @@ describe('scene catalogue switching', () => {
     }
   }
 
-  /** Sends the selector's actual change event through its mounted Remix handler. */
+  const sceneOptions = () => [...view.container.querySelectorAll<HTMLButtonElement>('#editor-scene-list button')]
+
+  /** Clicks the scene's row of the list, as the author does. */
   function chooseScene(sceneId: string): void {
-    const picker = view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')!
-    picker.value = sceneId
-    picker.dispatchEvent(new Event('change', { bubbles: true }))
+    view.container.querySelector<HTMLButtonElement>(`#editor-scene-option-${sceneId}`)!.click()
     view.root.flush()
   }
 
-  it('keeps the native selector aligned with the loaded scene across renders and return visits', async () => {
-    expect(view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')?.value).toBe('beta')
+  /** The scene the list highlights as the current one. */
+  const currentScene = () => sceneOptions().find((option) => option.getAttribute('aria-current') === 'true')?.id.replace('editor-scene-option-', '')
+
+  /** Whether the whole list refuses a choice. */
+  const listDisabled = () => sceneOptions().every((option) => option.disabled)
+
+  it('keeps the list on the loaded scene across renders and return visits', async () => {
+    expect(currentScene()).toBe('beta')
     chooseScene('alpha')
     await expect.poll(() => actor.getSnapshot().context.currentSceneId).toBe('alpha')
     await persistence.flush()
     view.root.flush()
 
-    expect(view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')?.value).toBe('alpha')
+    expect(currentScene()).toBe('alpha')
     expect(await repository.findActiveSceneId()).toBe('alpha')
 
     chooseScene('beta')
     await expect.poll(() => actor.getSnapshot().context.currentSceneId).toBe('beta')
     await persistence.flush()
     view.root.flush()
-    expect(view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')?.value).toBe('beta')
+    expect(currentScene()).toBe('beta')
     expect(await repository.findActiveSceneId()).toBe('beta')
   })
 
@@ -164,7 +178,7 @@ describe('scene catalogue switching', () => {
       await Promise.resolve()
       expect(actor.getSnapshot().context.currentSceneId).toBe('beta')
       expect(requests).not.toContain('GET /api/scenes/alpha')
-      expect(view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')?.disabled).toBe(true)
+      expect(listDisabled()).toBe(true)
     } finally {
       pendingEdit.unsubscribe()
       releaseWrite()
@@ -196,10 +210,10 @@ describe('scene catalogue switching', () => {
     expect(actor.getSnapshot().context.currentSceneId).toBe('beta')
     expect(actor.getSnapshot().context.scene?.decors.root?.style?.color).toBe('gold')
     expect(requests).not.toContain('GET /api/scenes/alpha')
-    expect(view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')?.value).toBe('beta')
+    expect(currentScene()).toBe('beta')
   })
 
-  it('keeps the selector on the current scene when a choice is refused again after a save already in error', async () => {
+  it('keeps the list on the current scene when a choice is refused again after a save already in error', async () => {
     await repository.saveScene(sceneFixture('beta', 'Beta elsewhere'), 0)
     actions.runCommand({ name: 'setDecor', args: { decorId: 'root', patch: { style: { color: 'gold' } } } })
     chooseScene('alpha')
@@ -214,7 +228,7 @@ describe('scene catalogue switching', () => {
     view.root.flush()
 
     expect(actor.getSnapshot().context.currentSceneId).toBe('beta')
-    expect(view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')?.value).toBe('beta')
+    expect(currentScene()).toBe('beta')
   })
 
   it('waits for activation before allowing another catalogue change', async () => {
@@ -232,7 +246,7 @@ describe('scene catalogue switching', () => {
       chooseScene('alpha')
       await activationStarted
       view.root.flush()
-      expect(view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')?.disabled).toBe(true)
+      expect(listDisabled()).toBe(true)
       chooseScene('beta')
       expect(actor.getSnapshot().context.currentSceneId).toBe('alpha')
     } finally {
@@ -241,7 +255,7 @@ describe('scene catalogue switching', () => {
 
     await expect.poll(async () => {
       view.root.flush()
-      return view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')?.disabled
+      return listDisabled()
     }).toBe(false)
     expect(await repository.findActiveSceneId()).toBe('alpha')
   })
@@ -294,7 +308,9 @@ describe('scene catalogue switching', () => {
 
     try {
       view.root.flush()
-      view.container.querySelector<HTMLButtonElement>('#editor-delete-scene')!.click()
+      view.container.querySelector<HTMLButtonElement>('#editor-menu-file')!.click()
+      view.root.flush()
+      view.container.querySelector<HTMLButtonElement>('#editor-menu-item-delete-scene')!.click()
       await expect.poll(() => actor.getSnapshot().context.currentSceneId).toBe('alpha')
       await expect.poll(() => actor.getSnapshot().value).toBe('idle')
 
@@ -304,5 +320,41 @@ describe('scene catalogue switching', () => {
     } finally {
       playback.destroy()
     }
+  })
+
+  /** Types in the scene search, as the author does. */
+  function search(text: string): void {
+    const field = view.container.querySelector<HTMLInputElement>('#editor-scene-search')!
+    field.value = text
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    view.root.flush()
+  }
+
+  it('lists only the scenes whose title matches the search, ignoring case and accents', () => {
+    search('ALP')
+    expect(sceneOptions().map((option) => option.textContent)).toEqual(['Alpha'])
+    search('')
+    expect(sceneOptions().map((option) => option.textContent)).toEqual(['Alpha', 'Beta'])
+  })
+
+  it('says so when no scene matches, and keeps the current scene highlighted among the matches', () => {
+    search('zzz')
+    expect(sceneOptions()).toEqual([])
+    expect(view.container.querySelector('#editor-scene-empty')?.textContent).toBe('Aucun résultat')
+    search('bet')
+    expect(currentScene()).toBe('beta')
+  })
+
+  it('switches to a scene chosen among the search results', async () => {
+    search('alp')
+    chooseScene('alpha')
+    await expect.poll(() => actor.getSnapshot().context.currentSceneId).toBe('alpha')
+  })
+
+  it('creates a new scene by one entry of the facade, from the button of the Scene tab', () => {
+    const before = actor.getSnapshot().context.currentSceneId
+    view.container.querySelector<HTMLButtonElement>('#editor-create-scene')!.click()
+    view.root.flush()
+    expect(actor.getSnapshot().context.currentSceneId).not.toBe(before)
   })
 })

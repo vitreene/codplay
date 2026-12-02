@@ -25,14 +25,17 @@ describe('transition controls of an item', () => {
   const control = (role: 'intro' | 'outro') => host.querySelector<HTMLElement>(`[data-item-transition="${role}"]`)
   const select = (role: 'intro' | 'outro') => control(role)!.querySelector('select')!
 
-  it('puts the entry control before the start of the trajectory and the exit control after its end, even on one point', () => {
+  it('puts the entry control to the left of the start of the trajectory and the exit control to the right of its end, on the line of the point, even on one point', () => {
     controls.set({ intro: { anchor: { x: 100, y: 80 }, value: null }, outro: { anchor: { x: 100, y: 80 }, value: null } })
     const [introLeft, introTop, outroLeft, outroTop] = [control('intro')!.style.left, control('intro')!.style.top, control('outro')!.style.left, control('outro')!.style.top].map(Number.parseFloat)
-    // Same anchor: the two controls never overlap, the entry is up-left and the exit down-right.
-    expect(introLeft).toBeLessThan(100)
-    expect(introTop).toBeLessThan(80)
+    const size = Number.parseFloat(control('intro')!.style.width)
+    // Same anchor: the two controls never overlap, one on each side of the point, both centered on its line.
+    expect(introLeft + size).toBeLessThan(100)
     expect(outroLeft).toBeGreaterThan(100)
-    expect(outroTop).toBeGreaterThan(80)
+    expect(introTop + size / 2).toBe(80)
+    expect(outroTop + size / 2).toBe(80)
+    // And as far from the point on one side as on the other.
+    expect(100 - (introLeft + size)).toBe(outroLeft - 100)
   })
 
   it('lies above the Selection Frame and below the curve handle, and can be grabbed', () => {

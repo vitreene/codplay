@@ -26,7 +26,7 @@ export function itemTransitionDurationMs(name: ChoosableTransitionKey): number {
 /** Size of the control that opens the choice, in scene pixels. */
 export const TRANSITION_CONTROL_SIZE_PX = 22
 
-/** Gap between a trajectory end and its control: the entry goes up-left, the exit down-right. */
+/** Gap between a trajectory end and its control: the entry sits to its left, the exit to its right, on its line. */
 export const TRANSITION_CONTROL_OFFSET_PX = 8
 
 /** Labels and titles of the two controls. */

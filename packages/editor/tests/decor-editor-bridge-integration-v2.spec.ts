@@ -1371,12 +1371,14 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     expect(initialFrame!.style.height).toBe('160px')
 
     const borderWidthInput = decorPanel.querySelector<HTMLInputElement>(
-      '[data-decor-property-path="style.border-width"] input[type="number"]',
+      '[data-decor-property-path="style.border-width"] input[type="range"]',
     )
     expect(borderWidthInput).not.toBeNull()
     expect(borderWidthInput!.value).toBe('2.4')
 
+    // A slider sets its value while it moves ('input') and ends the gesture on release ('change').
     borderWidthInput!.value = '20'
+    borderWidthInput!.dispatchEvent(new Event('input', { bubbles: true }))
     borderWidthInput!.dispatchEvent(new Event('change', { bubbles: true }))
     await waitTurns(24)
 
@@ -1624,10 +1626,12 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     expect(Number.parseFloat(targetGhost!.style.height)).toBeCloseTo(192, 6)
 
     const borderWidthInput = decorPanel.querySelector<HTMLInputElement>(
-      '[data-decor-property-path="style.border-width"] input[type="number"]',
+      '[data-decor-property-path="style.border-width"] input[type="range"]',
     )
     expect(borderWidthInput).not.toBeNull()
+    // A slider sets its value while it moves ('input') and ends the gesture on release ('change').
     borderWidthInput!.value = '20'
+    borderWidthInput!.dispatchEvent(new Event('input', { bubbles: true }))
     borderWidthInput!.dispatchEvent(new Event('change', { bubbles: true }))
     await waitTurns(24)
 
@@ -2774,11 +2778,11 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     actor.send({ type: 'SEEK', timelineMs: 0 })
     await waitTurns()
 
-    const contentTab = [...decorPanel.querySelectorAll<HTMLButtonElement>('.dedit-tab')].find((tab) => tab.textContent === 'Contenu')
+    const contentTab = [...decorPanel.querySelectorAll<HTMLButtonElement>('.ui-tab')].find((tab) => tab.textContent === 'Texte')
     expect(contentTab).toBeDefined()
     contentTab!.click()
     await waitTurns()
-    const textInput = decorPanel.querySelector<HTMLInputElement>('[data-decor-property-path="text"] input')
+    const textInput = decorPanel.querySelector<HTMLTextAreaElement>('[data-decor-property-path="text"] textarea')
     expect(textInput).not.toBeNull()
     textInput!.value = 'Texte modifié'
     textInput!.dispatchEvent(new Event('change', { bubbles: true }))

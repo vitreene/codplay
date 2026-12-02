@@ -94,5 +94,21 @@ export interface DecorPreset {
 
 // ─── Selection Frame value (px, interface de decor-editor) ───────────────
 
+/** Where the palette edits: the keyframe it edits, or the playhead instant of a temporary decor. */
+export interface ItemIdentity {
+  /** 1-based rank of the edited keyframe among the item's keyframes, by time; null when the target is no keyframe. */
+  keyframeNumber: number | null
+  timeMs: number
+}
+
+/** What the pose tab can do for the item shown: edit the pose here (or why not), and whether the item moves. */
+export interface ItemPoseState {
+  editable: boolean
+  /** Why the pose cannot be edited here; null when it can. */
+  reason: string | null
+  /** The item moves: its poses are at different places, or a segment follows a curve. */
+  trajectory: boolean
+}
+
 export type SelectionFrameValue = SelectionFrameV2Value
 export type Unsubscribe = () => void

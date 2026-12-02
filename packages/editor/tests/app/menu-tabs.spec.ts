@@ -37,7 +37,6 @@ describe('tabs of the editor menu', () => {
       persistence: new EditorScenePersistence(),
       media: new MediaCatalogue({ fetch: async () => Response.json({ media: [] }), readSize: async () => null, ensureSceneSaved: async () => undefined }),
       scene: controller.getSnapshot().context.scene,
-      history: actions.getHistoryState(),
     }))
     view.root.flush()
     views.push(view)
@@ -50,23 +49,25 @@ describe('tabs of the editor menu', () => {
     view.root.flush()
   }
 
-  it('separates the scene, the tools and the media bin, and opens on the scene', () => {
+  it('separates the scenes, the creation and the media bin, and opens on the scenes', () => {
     const view = mountMenu()
-    expect(tabs(view).map((tab) => [tab.textContent, tab.getAttribute('aria-selected')])).toEqual([['Scène', 'true'], ['Outils', 'false'], ['Chutier', 'false']])
+    expect(tabs(view).map((tab) => [tab.textContent, tab.getAttribute('aria-selected')])).toEqual([['Scène', 'true'], ['Créer', 'false'], ['Chutier', 'false']])
     expect(visiblePanels(view)).toEqual(['editor-menu-panel-scene'])
     const inside = (panel: string, selector: string) => view.container.querySelector(`#editor-menu-panel-${panel} ${selector}`) !== null
-    expect(inside('scene', '#editor-scene-picker')).toBe(true)
-    expect(inside('tools', '#editor-undo')).toBe(true)
-    expect(inside('tools', '#editor-create-block')).toBe(true)
-    expect(inside('tools', '#editor-create-capsule')).toBe(true)
+    expect(inside('scene', '#editor-scene-list')).toBe(true)
+    expect(inside('scene', '#editor-create-scene')).toBe(true)
+    expect(inside('create', '#editor-create-block')).toBe(true)
+    expect(inside('create', '#editor-create-text')).toBe(true)
+    expect(inside('create', '#editor-create-capsule')).toBe(true)
     expect(inside('bin', '#editor-media-bin')).toBe(true)
     expect(inside('scene', '#editor-create-block')).toBe(false)
+    expect(view.container.querySelector('#editor-undo')).toBeNull()
   })
 
   it('shows the panel of the chosen tab only', () => {
     const view = mountMenu()
-    choose(view, 'tools')
-    expect(visiblePanels(view)).toEqual(['editor-menu-panel-tools'])
+    choose(view, 'create')
+    expect(visiblePanels(view)).toEqual(['editor-menu-panel-create'])
     expect(tabs(view).map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false'])
     choose(view, 'bin')
     expect(visiblePanels(view)).toEqual(['editor-menu-panel-bin'])
@@ -76,8 +77,15 @@ describe('tabs of the editor menu', () => {
     const view = mountMenu()
     choose(view, 'bin')
     const bin = view.container.querySelector('#editor-media-bin')
-    choose(view, 'tools')
+    choose(view, 'create')
     choose(view, 'bin')
     expect(view.container.querySelector('#editor-media-bin')).toBe(bin)
+  })
+
+  it('offers the three creations as tiles, a picto over a label', () => {
+    const view = mountMenu()
+    const tiles = [...view.container.querySelectorAll<HTMLButtonElement>('#editor-item-actions .ui-tile')]
+    expect(tiles.map((tile) => tile.querySelector('.ui-tile__label')?.textContent)).toEqual(['Bloc', 'Texte', 'Capsule'])
+    expect(tiles.every((tile) => tile.querySelector('.ui-tile__icon svg') !== null)).toBe(true)
   })
 })

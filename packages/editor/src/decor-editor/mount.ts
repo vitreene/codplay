@@ -44,21 +44,18 @@ export function mountDecorEditor(
   }
 }
 
-/** Groups the three unlabeled typography controls into the compact toolbar row. */
+/** In a section, groups the three unlabeled icon controls (bold, italic, alignment) into one row of two boxes. */
 function groupTypoIconFields(paletteEl: HTMLElement): void {
-  const panel = paletteEl.querySelector('.dedit-panel')
-  if (!panel) return
-  const rows = Array.from(panel.querySelectorAll<HTMLElement>(':scope > .dedit-field'))
-  const unlabeled = rows.filter((row) => !row.querySelector('.dedit-field__label'))
-  if (unlabeled.length < 3) return
-
-  const [bold, italic, align] = unlabeled
-  if (!bold || !italic || !align) return
-  const wrapper = document.createElement('div')
-  wrapper.classList.add('dedit-icon-row')
-  bold.before(wrapper)
-  wrapper.append(bold, italic)
-  const separator = document.createElement('div')
-  separator.classList.add('dedit-icon-row__separator')
-  wrapper.append(separator, align)
+  for (const group of paletteEl.querySelectorAll<HTMLElement>('.dedit-panel .dedit-group')) {
+    const rows = Array.from(group.querySelectorAll<HTMLElement>(':scope > .dedit-field'))
+    const [bold, italic, align] = rows.filter((row) => !row.querySelector('.dedit-field__label'))
+    if (!bold || !italic || !align) continue
+    const wrapper = document.createElement('div')
+    wrapper.classList.add('dedit-icon-row')
+    const toggles = document.createElement('div')
+    toggles.classList.add('dedit-segmented', 'ui-segmented')
+    bold.before(wrapper)
+    toggles.append(bold, italic)
+    wrapper.append(toggles, align)
+  }
 }

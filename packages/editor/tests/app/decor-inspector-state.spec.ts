@@ -5,6 +5,7 @@ import type { EditorScene } from '../../src/app/commands/types'
 import {
   authoringToolsState,
   defaultInspectorPanel,
+  inspectorHeader,
   rootSettingsState,
   scenePanelTarget,
 } from '../../src/app/layout/decor-inspector/decor-inspector-state'
@@ -76,3 +77,27 @@ describe('Decor inspector display rules', () => {
     expect(rootSettingsState(inspectorScene(), false, true).modes.every((mode) => mode.disabled)).toBe(true)
   })
 })
+
+describe('inspectorHeader', () => {
+  const scene = inspectorScene()
+  const selection = (...itemIds: string[]) => ({ itemIds, anchorId: null } as never)
+
+  it('names the scene when nothing is selected', () => {
+    expect(inspectorHeader(scene, selection())).toMatchObject({ title: 'Scène', subtitle: 'Inspector' })
+  })
+
+  it('names one item by its type, and by its label', () => {
+    expect(inspectorHeader(scene, selection('zoned'))).toMatchObject({ title: 'Bloc', subtitle: 'bloc' })
+  })
+
+  it('names a capsule by its children and its grid', () => {
+    expect(inspectorHeader(scene, selection('capsule'))).toMatchObject({ title: 'Capsule', subtitle: '0 élément · Grille 1 × 1' })
+  })
+
+  it('names several items by their count, and has nothing without a scene or for an unknown item', () => {
+    expect(inspectorHeader(scene, selection('zoned', 'capsule'))).toMatchObject({ title: 'Sélection', subtitle: '2 éléments' })
+    expect(inspectorHeader(null, selection())).toBeNull()
+    expect(inspectorHeader(scene, selection('missing'))).toBeNull()
+  })
+})
+

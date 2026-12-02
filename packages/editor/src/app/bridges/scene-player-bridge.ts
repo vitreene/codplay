@@ -2,6 +2,7 @@ import type { Actor } from 'xstate'
 import { CodPlay } from 'codplay'
 import type { CodPlayInstance } from 'codplay'
 import { buildSceneDocV2 } from '../../builder-v2'
+import { autoTextFontFaces } from '../../builder-v2/auto-text/auto-text-fonts'
 import type { StyleDefaultCapture, StyleDefaultRequest } from '../../builder-v2/types'
 import { EDITOR_ENGINE_OPTIONS } from '../../item-presentation/engine-options'
 import type { EditorScene } from '../commands/types'
@@ -9,9 +10,10 @@ import type { controllerMachine } from '../controller/controller-machine'
 import type { BridgeHandle } from './types'
 import type { EditorCoordinationBridge } from './editor-coordination-bridge'
 import { isSameAuthorTime } from '../config/author-time'
+import { SCENE_ASPECT } from '../config/scene-aspect-ratio'
 
-// Temporary until document settings persist a configurable scene aspect ratio.
-const TEMP_SCENE_ASPECT_RATIO = '16 / 9'
+// The scene frame's ratio, shared with the Builder's block sizes, until it becomes a document setting.
+const TEMP_SCENE_ASPECT_RATIO = `${SCENE_ASPECT.width} / ${SCENE_ASPECT.height}`
 
 /** Seeks the staged native instance to each requested item pose and captures its CSS defaults. */
 async function measureInitialStyleDefaults(
@@ -150,7 +152,11 @@ export function createScenePlayerBridge(
       rootWidthPx: mountTarget.getBoundingClientRect().width,
       pixelRatio: mountTarget.ownerDocument.defaultView?.devicePixelRatio ?? 1,
     }
-    const initialResult = buildSceneDocV2(scene, new Map(), projection)
+    // The automatic text sizes are measured at the width of the render frame, in fonts that must be loaded.
+    const autoText = { referenceWidthPx: projection.rootWidthPx }
+    await Promise.all(autoTextFontFaces(scene).map((face) => document.fonts.load(face)))
+    if (revision !== rebuildRevision) return
+    const initialResult = buildSceneDocV2(scene, new Map(), projection, autoText)
     if (!initialResult.ok) {
       console.error('[scenePlayer bridge] V2 scene build failed', initialResult.diagnostics)
       return
@@ -243,7 +249,7 @@ export function createScenePlayerBridge(
         return
       }
 
-      const measuredResult = buildSceneDocV2(scene, measuredDefaults, projection)
+      const measuredResult = buildSceneDocV2(scene, measuredDefaults, projection, autoText)
       if (!measuredResult.ok) {
         if (revision === rebuildRevision) restoreStyleSheet(previousStyleSheet)
         releaseResourceUrls(stagedResourceUrls)

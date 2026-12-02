@@ -106,7 +106,9 @@ de sélection est masqué pendant le mode.
 
 1. Deux boutons-icône dans l'overlay de trajectoire (`motion-editor/overlay.ts`), à l'ancre
    du premier et du dernier KF de pose, au-dessus du cadre ; sans trajectoire, aux coins du
-   cadre de l'item. Chacun ouvre un `<select>` : « Par défaut (capsule) » et les
+   cadre de l'item. Placement (utilisateur, 2 déc.) : sur la ligne de l'ancre, l'entrée à sa gauche et la sortie à sa
+   droite, chacune centrée sur l'ancre, à égale distance ; de part et d'autre du point d'un item qui ne bouge pas.
+   Chacun ouvre un `<select>` : « Par défaut (capsule) » et les
    `TransitionKey`.
 2. Écriture par `EditorActionsFacade` : `setKeyframeTransitionIn/Out` sur la borne ; durée de
    la définition par défaut (`cut` : 0) ; « par défaut » retire la transition.
@@ -121,6 +123,13 @@ transition (zoom) était perdu sur un item à trajectoire courbe, dont la transf
 répartie entre cadre et ancre (`projectItemStyle` le replie désormais dans le `transform` de
 l'ancre, `item-component.ts` ne le passe plus à part). Preuves : `tests/item-transitions/`,
 `tests/app/editor-actions-transition.spec.ts`, `tests/item-presentation/named-transition-render.spec.ts`.
+
+**Piste en réflexion (utilisateur, 2 déc., rien de décidé).** La scène est trop chargée d'icônes : les contrôles de
+transition d'entrée et de sortie auraient peut-être leur place dans la timeline (les bornes intro et outro de la
+bande de l'item) plutôt que sur l'item, et les actions de mouvement (tangente, adoucissement, retrait de la
+trajectoire) pourraient se regrouper dans un menu unique plutôt que se disperser. À reprendre quand
+l'utilisateur aura tranché. Le retrait de la trajectoire est décidé ailleurs : [plan des
+transformations](./2026-12-02-transformations-plan.md) (X-4), dans le Décor, sans icône ni menu.
 
 Acceptation : icônes présentes avec et sans trajectoire, et au-dessus du cadre ; la
 transition choisie change les actions d'entrée du Builder ; un Undo ; rechargement ; Safari.

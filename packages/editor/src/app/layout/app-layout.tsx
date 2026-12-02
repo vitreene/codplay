@@ -9,6 +9,7 @@ import { EditorCoordinationBridge } from '../bridges/editor-coordination-bridge'
 import { createSceneSelectionHandler } from '../bridges/scene-selection'
 import type { EditorScenePersistence } from '../persistence/editor-scene-persistence'
 import type { MediaCatalogue } from '../media/media-catalogue'
+import { EditorTopBar } from './editor-top-bar'
 import { EditorMenuRegion } from './editor-menu-region'
 import { SequenceEditorRegion } from './sequence-editor-region'
 import { ScenePlayerRegion } from './scene-player-region'
@@ -53,8 +54,8 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
   let timelineResizeObserver: ResizeObserver | null = null
 
   /** Computes the space left after the ratio-constrained scene and clamps a track height. */
-  const timelineHeightBounds = (layout: HTMLElement, scene: HTMLElement, resizer: HTMLElement, telco: HTMLElement) => {
-    const availableHeight = layout.clientHeight - resizer.offsetHeight - telco.offsetHeight
+  const timelineHeightBounds = (layout: HTMLElement, scene: HTMLElement, resizer: HTMLElement, telco: HTMLElement, topBar: HTMLElement) => {
+    const availableHeight = layout.clientHeight - topBar.offsetHeight - resizer.offsetHeight - telco.offsetHeight
     const maximum = Math.max(MIN_TIMELINE_HEIGHT, availableHeight - MIN_SCENE_HEIGHT)
     const aspectRatio = getComputedStyle(scene.firstElementChild ?? scene).aspectRatio
     const [aspectWidth, aspectHeight] = aspectRatio.split('/').map(Number.parseFloat)
@@ -72,9 +73,10 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
     const scene = document.getElementById('editor-scene-region')
     const resizer = document.getElementById('editor-timeline-resizer')
     const telco = document.getElementById('editor-telco-region')
+    const topBar = document.getElementById('editor-top-bar')
     if (!(layout instanceof HTMLElement) || !(scene instanceof HTMLElement)
-      || !(resizer instanceof HTMLElement) || !(telco instanceof HTMLElement)) return
-    const bounds = timelineHeightBounds(layout, scene, resizer, telco)
+      || !(resizer instanceof HTMLElement) || !(telco instanceof HTMLElement) || !(topBar instanceof HTMLElement)) return
+    const bounds = timelineHeightBounds(layout, scene, resizer, telco, topBar)
     const height = Math.round(Math.max(MIN_TIMELINE_HEIGHT, Math.min(bounds.maximum, requestedHeight)))
     layout.style.setProperty('--app-timeline-height', `${height}px`)
     resizer.setAttribute('aria-valuemin', String(MIN_TIMELINE_HEIGHT))
@@ -93,9 +95,10 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
     const scene = document.getElementById('editor-scene-region')
     const resizer = document.getElementById('editor-timeline-resizer')
     const telco = document.getElementById('editor-telco-region')
+    const topBar = document.getElementById('editor-top-bar')
     if (!(layout instanceof HTMLElement) || !(scene instanceof HTMLElement)
-      || !(resizer instanceof HTMLElement) || !(telco instanceof HTMLElement)) return
-    const bounds = timelineHeightBounds(layout, scene, resizer, telco)
+      || !(resizer instanceof HTMLElement) || !(telco instanceof HTMLElement) || !(topBar instanceof HTMLElement)) return
+    const bounds = timelineHeightBounds(layout, scene, resizer, telco, topBar)
     setTimelineHeight(preferredTimelineHeight ?? bounds.automaticHeight, false)
   }
 
@@ -201,6 +204,14 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
   }, { once: true })
 
   return () => <div id="editor-app-layout" className="app-layout">
+    <EditorTopBar
+      controller={controller}
+      actions={actions}
+      persistence={persistence}
+      media={media}
+      scene={snapshot.context.scene}
+      history={history}
+    />
     <section id="editor-menu-region" className="app-region app-region--menu">
       <EditorMenuRegion
         controller={controller}
@@ -208,7 +219,6 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
         persistence={persistence}
         media={media}
         scene={snapshot.context.scene}
-        history={history}
         getAuthorTimeMs={() => coordination.getAuthorTimeMs()}
       />
     </section>

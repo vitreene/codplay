@@ -60,7 +60,7 @@ describe('media bin', () => {
 
   it('lists every media by kind, whatever the scene, without the Scène / Tous choice for now', () => {
     mount('scene-a')
-    expect([...view!.container.querySelectorAll('.editor-media-group__title')].map((node) => node.textContent)).toEqual(['Images', 'Vidéos', 'Sons'])
+    expect([...view!.container.querySelectorAll('.editor-media-group .ui-section-title')].map((node) => node.textContent)).toEqual(['Images', 'Vidéos', 'Sons'])
     expect(rowNames()).toEqual(['a.png', 'c.png', 'b.mp4', 'd.mp3'])
     expect(view!.container.querySelector('#editor-media-scope')).toBeNull()
     mount('scene-b')
@@ -121,10 +121,53 @@ describe('media bin', () => {
     expect(view!.container.querySelector('#editor-media-errors')).toBeNull()
   })
 
+  it('shows a file being imported in its own box, until it is stored', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    catalogue = new MediaCatalogue({
+      fetch: async (input, init) => {
+        const url = new URL(input, 'http://editor.test')
+        if (init?.method !== 'POST') return Response.json({ media: KNOWN })
+        await gate
+        return Response.json({ media: media('m-new', url.searchParams.get('name')!, 'image', ['scene-a']), created: true }, { status: 201 })
+      },
+      readSize: async () => ({ width: 160, height: 90 }),
+      ensureSceneSaved: async () => undefined,
+    })
+    await catalogue.open()
+    mount('scene-a')
+    const done = catalogue.importFiles('scene-a', [new File(['x'], 'new.png', { type: 'image/png' })])
+    // The file is registered once the scene is saved: a few turns of the event loop.
+    for (let turn = 0; turn < 5; turn += 1) await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    view!.root.flush()
+    expect(text('#editor-media-pending-0 .editor-media-pending__name')).toBe('Import de new.png')
+    release()
+    await done
+    view!.root.flush()
+    expect(view!.container.querySelector('#editor-media-pending-0')).toBeNull()
+    expect(rowNames()).toContain('new.png')
+  })
+
   it('says why the catalogue could not be loaded', async () => {
     catalogue = new MediaCatalogue({ fetch: async () => Response.json({ error: 'boom' }, { status: 500 }), readSize: async () => null, ensureSceneSaved: async () => undefined })
     await catalogue.open()
     mount('scene-a')
     expect(text('#editor-media-load-error')).toBe('Catalogue des médias indisponible (boom)')
+  })
+
+  it('draws the import button, a count per kind and the size of an image', async () => {
+    catalogue = new MediaCatalogue({
+      fetch: async () => Response.json({ media: [{ ...media('m-one', 'one.png', 'image', ['scene-a']), width: 4032, height: 3024 }, { ...media('m-two', 'two.svg', 'image', ['scene-a']), mimeType: 'image/svg+xml' }] }),
+      readSize: async () => null,
+      ensureSceneSaved: async () => undefined,
+    })
+    await catalogue.open()
+    mount('scene-a')
+    expect(text('#editor-media-import-label')).toBe('Importer des médias')
+    expect(view!.container.querySelector('#editor-media-import-drop .editor-media-import__icon svg')).not.toBeNull()
+    expect(text('#editor-media-group-image-title')).toBe('Images')
+    expect(text('#editor-media-group-image-count')).toBe('2')
+    expect(text('#editor-media-meta-m-one')).toBe('4032 × 3024')
+    expect(text('#editor-media-meta-m-two')).toBe('SVG')
   })
 })

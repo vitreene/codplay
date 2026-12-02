@@ -7,6 +7,8 @@ import type { Easing, EditorScene, OffsetData, RootPlacementMode, ZoneRect } fro
 import { sortPoseKeyframes } from '../bridges/decor-edit/decor-target'
 import type { StoredMedia } from '../media/media-types'
 import { createId } from '../commands/ids'
+import { createEmptyEditorScene } from '../scenes/editor-scene'
+import { removeTrajectoryCommands } from '../commands/item-trajectory'
 import { creationPlace } from '../commands/item-creation/creation-place'
 import type { controllerMachine } from '../controller/controller-machine'
 import type { AuthoringMode, Command } from '../controller/types'
@@ -46,6 +48,11 @@ export class EditorActionsFacade {
   /** Loads a document through the central controller and its existing module bridges. */
   loadScene(scene: EditorScene): void {
     this.controller.send({ type: 'SCENE_LOADED', scene: withSceneDefaults(scene) })
+  }
+
+  /** Starts a new, empty scene: the single entry of « Nouvelle scène », whichever place offers it. */
+  createScene(): void {
+    this.loadScene(createEmptyEditorScene())
   }
 
   /** Replaces the current scene with a saved one, once pending writes have reached SQLite. */
@@ -168,6 +175,14 @@ export class EditorActionsFacade {
   /** Commits one Decor edit (palette, Selection Frame gesture, motion path, zone placement) as one Undo step. */
   commitDecorEdit(commands: Command[]): void {
     this.runTransaction(commands)
+  }
+
+  /** Stops an item moving: its later positions take the first one and its curves go, as one Undo step. */
+  removeTrajectory(itemId: string): void {
+    const scene = this.controller.getSnapshot().context.scene
+    if (scene === null) return
+    const commands = removeTrajectoryCommands(scene, itemId)
+    if (commands.length > 0) this.runTransaction(commands)
   }
 
   /** Abandons the current Decor edit phase without committing it. */

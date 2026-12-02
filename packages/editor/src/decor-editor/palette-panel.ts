@@ -1,5 +1,5 @@
 import type { ItemType } from './types'
-import type { IconName } from './icons'
+import type { IconName } from '../ui/icons'
 
 // ─── Panel configuration — fournie par l'hôte, jamais câblée en dur dans dedit ────
 //
@@ -9,11 +9,13 @@ import type { IconName } from './icons'
 
 export type PanelId = string
 
-export type PanelFieldKind = 'color' | 'number' | 'slider' | 'boolean' | 'select' | 'icon-select' | 'text'
+export type PanelFieldKind = 'color' | 'number' | 'slider' | 'boolean' | 'select' | 'icon-select' | 'text' | 'font'
 
 export interface IconOption {
   value: string
   icon: IconName
+  /** Libellé sous le picto : l'option devient une tuile (picto 18 px, libellé 11 px). */
+  label?: string
 }
 
 export interface PanelField {
@@ -25,7 +27,7 @@ export interface PanelField {
   options?: string[]
   /** Pour kind: 'select' uniquement — libellé affiché d'une option dont la valeur n'est pas lisible telle quelle. */
   optionLabels?: Record<string, string>
-  /** Pour kind: 'icon-select' uniquement — boutons icônes sans label (ex. alignement). */
+  /** Pour kind: 'icon-select' uniquement — boutons icônes, sans label (ex. alignement) ou en tuiles avec `label`. */
   iconOptions?: IconOption[]
   /**
    * Pour kind: 'boolean' uniquement — valeur écrite pour actif/inactif. Le plus souvent
@@ -37,6 +39,9 @@ export interface PanelField {
   falseValue?: string | boolean
   /** Pour kind: 'boolean' uniquement — icône affichée à la place du label texte (ex. B/I). */
   icon?: IconName
+  /** Pour kind: 'boolean' uniquement — lettre affichée à la place de l'icône (gras : B, italique : I), `glyphStyle` en précise la fonte. */
+  glyph?: string
+  glyphStyle?: 'bold' | 'italic'
   /** Pour kind: 'slider' uniquement — bornes de la plage (valeurs saisies, avant échelle). */
   min?: number
   max?: number
@@ -45,23 +50,56 @@ export interface PanelField {
   fallback?: number
   /** Pour kind: 'slider' uniquement — unité affichée après la valeur lue à côté du curseur (ex. "%"). */
   unit?: string
+  /** Titre de section affiché avant ce champ quand il diffère de celui du champ précédent. */
+  section?: string
+  /** Aide du champ, en `title` (aucune phrase d'aide sous l'action). */
+  help?: string
+  /** Pour kind: 'slider' uniquement — la valeur est un nombre simple écrit tel quel à `path` (un module hors `style`, comme `offset`). */
+  plain?: boolean
+  /** Pour kind: 'slider' uniquement — la pastille de valeur se tape : le curseur règle, la saisie aussi. */
+  editable?: boolean
+  /** Pour kind: 'slider' uniquement — autres chemins écrits avec la même valeur (l'échelle uniforme écrit `scale.x` et `scale.y`). */
+  mirrorPaths?: string[]
+  /** Sur le premier champ d'une section — chemins que le « RAZ » de la section retire du décor. */
+  sectionReset?: string[]
+  /** Le champ ne se règle que sur un keyframe de pose (ou l'état initial) ; grisé ailleurs, avec la raison. */
+  needsPose?: boolean
+  /** Pour kind: 'slider' uniquement — chemin d'un champ booléen qui, actif, fait calculer cette valeur : le curseur est grisé et lit la valeur calculée. */
+  automaticWhen?: string
+  /** Pour kind: 'icon-select' uniquement — option montrée active tant que la propriété n'est pas posée (sa valeur par défaut). */
+  fallbackValue?: string
 }
 
 /** Zone placement selector whose state is derived from Decor, not stored as a second mode field. */
 export interface ZonePlacementField {
   kind: 'zone-placement'
   label: string
+  section?: string
+  help?: string
 }
 
-export type PaletteField = PanelField | ZonePlacementField
+/** An action of the panel rather than a property: a button that asks the host, or returns properties to inheritance. */
+export interface ActionField {
+  kind: 'action'
+  label: string
+  action: 'remove-trajectory' | 'reset-pose'
+  section?: string
+  help?: string
+  /** For `reset-pose`: the paths returned to inheritance. */
+  paths?: string[]
+  /** Section reset button for the section this action opens, as on a field. */
+  sectionReset?: string[]
+}
+
+export type PaletteField = PanelField | ZonePlacementField | ActionField
 
 export type PalettePanel =
-  | { id: PanelId; label: string; kind?: undefined; fields: PaletteField[] }
+  | { id: PanelId; label: string; icon?: IconName; kind?: undefined; fields: PaletteField[]; needsPose?: boolean }
   /** Cas spécial : mini-éditeur de code libre (contrat de palette), un seul contrôle, pas une liste de champs. */
-  | { id: PanelId; label: string; kind: 'custom-code' }
+  | { id: PanelId; label: string; icon?: IconName; kind: 'custom-code' }
   /** Cas spécial : liste des presets du catalogue (contrat de palette) — une action (fusion d'un
    *  patch complet), pas une propriété à éditer, donc pas un PanelField classique. */
-  | { id: PanelId; label: string; kind: 'preset-list' }
+  | { id: PanelId; label: string; icon?: IconName; kind: 'preset-list' }
 
 export interface PaletteConfig {
   panels: PalettePanel[]

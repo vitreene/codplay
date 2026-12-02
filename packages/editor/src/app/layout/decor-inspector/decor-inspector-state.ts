@@ -4,6 +4,12 @@ import { canSetRootPlacementMode, rootPlacementModeForScene } from '../../comman
 import { resolveTarget } from '../../bridges/decor-edit/decor-target'
 import { itemPlacedByCapsule } from '../../bridges/decor-edit/decor-patches'
 import { editsItems } from '../../controller/authoring-mode'
+import { itemDisplayLabel } from '../../commands/item-label'
+import { childrenOf } from '../../../scene-bounds/scene-bounds'
+import { CAPSULE_KIND_LABELS } from '../../../capsule-editor/capsule-kinds'
+import { effectiveCapsuleGrid } from '../../../capsule-editor/capsule-grid'
+import { ITEM_TYPE_PRESENTATION } from '../../../decor-editor/identity-view'
+import type { IconName } from '../../../ui/icons'
 
 /**
  * Display rules of the Decor inspector region: which panel shows, which tools are available and
@@ -56,6 +62,28 @@ export function authoringToolsState(context: ControllerContext, locked: boolean,
     offsetTool: editsItems(context.authoringMode) && usesZone ? { pressed: context.editGesture === 'offset' } : null,
     zonesHiddenInBlockMode: context.authoringMode === 'block' ? context.hideZonesInBlockMode : null,
   }
+}
+
+/** What the head of the inspector says: the picto or glyph of what is edited, its type, and its name or contents. */
+export type InspectorHeader = Readonly<{ icon?: IconName; glyph?: string; title: string; subtitle: string }>
+
+/**
+ * The head of the inspector: one item by its type and label (a capsule by its children and grid), a
+ * selection by its count, the scene itself when nothing is selected.
+ */
+export function inspectorHeader(scene: EditorScene | null, selection: ControllerContext['selection']): InspectorHeader | null {
+  if (scene === null) return null
+  const [first, ...others] = selection.itemIds
+  if (first === undefined) return { icon: 'capsule', title: 'Scène', subtitle: scene.meta.title }
+  if (others.length > 0) return { icon: 'block', title: 'Sélection', subtitle: `${selection.itemIds.length} éléments` }
+  const item = scene.items.find((candidate) => candidate.id === first)
+  if (item === undefined) return null
+  const presentation = ITEM_TYPE_PRESENTATION[item.type]
+  const glyph = presentation.glyph === undefined ? { icon: presentation.icon } : { glyph: presentation.glyph }
+  if (item.capsule === undefined) return { ...glyph, title: presentation.label, subtitle: itemDisplayLabel(item, scene.contents) }
+  const grid = effectiveCapsuleGrid(item.capsule.kind, item.capsule.grid)
+  const count = childrenOf(scene.items, item.id).length
+  return { ...glyph, title: presentation.label, subtitle: `${count} élément${count > 1 ? 's' : ''} · ${CAPSULE_KIND_LABELS[item.capsule.kind]} ${grid.rows} × ${grid.cols}` }
 }
 
 /** Root placement buttons and the zone visibility toggle of the scene settings. */

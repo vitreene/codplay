@@ -31,18 +31,33 @@ function mountTab(capsule: CapsuleDef) {
     actor.send({ type: 'RUN_COMMAND', command: { name: 'setCapsuleDef', args: { itemId, patch } } })
     editor.render()
   }, (itemId) => actor.send({ type: 'RUN_COMMAND', command: { name: 'placeChildrenAutomatically', args: { itemId } } }))
-  /** Changes one labelled control as the author does. */
-  const change = (label: string, value: string) => {
-    const control = host.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`)!
-    control.value = value
-    control.dispatchEvent(new Event('change', { bubbles: true }))
+  const openTab = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('.ui-tab')].find((tab) => tab.textContent === label)!.click()
+  /** Chooses a kind on its tile of the Grille tab, as the author does. */
+  const chooseKind = (kind: string) => {
+    openTab('Grille')
+    host.querySelector<HTMLButtonElement>(`[data-capsule-kind="${kind}"]`)!.click()
   }
-  const labels = () => [...host.querySelectorAll('[aria-label]')].map((control) => control.getAttribute('aria-label'))
+  /** Changes one labelled control of the Lecture tab as the author does: a click on an option of a choice, or a typed value. */
+  const change = (label: string, value: string) => {
+    openTab('Lecture')
+    const control = host.querySelector<HTMLInputElement | HTMLSelectElement | HTMLElement>(`[aria-label="${label}"]`)!
+    if (control.getAttribute('role') === 'group') {
+      control.querySelector<HTMLButtonElement>(`[data-value="${value}"]`)!.click()
+      return
+    }
+    const field = control as HTMLInputElement | HTMLSelectElement
+    field.value = value
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  const labels = () => {
+    openTab('Lecture')
+    return [...host.querySelectorAll('[aria-label]')].map((control) => control.getAttribute('aria-label'))
+  }
   const boundsOf = (id: string) => {
     const node = resolveSceneBounds(sceneOf()).nodes.get(id)!
     return [node.intro.timeMs, node.outro.timeMs]
   }
-  return { host, change, labels, capsuleOf, sceneOf, boundsOf, run }
+  return { host, change, chooseKind, openTab, labels, capsuleOf, sceneOf, boundsOf, run }
 }
 
 const SEQUENTIAL: CapsuleDef = { kind: 'grille', distribution: { mode: 'sequential' } }
@@ -73,7 +88,7 @@ describe('Capsule tab — how its content is shown over time', () => {
     expect(labels()).not.toContain('Durée de chaque élément (ms)')
     expect(labels()).not.toContain('Décalage d’entrée (ms)')
 
-    change('Durée des éléments', 'fixed')
+    change('Durée de chaque élément', 'fixed')
     expect(capsuleOf().distribution).toEqual({ mode: 'sequential', childDurationMs: 2000 })
     const duration = host.querySelector<HTMLInputElement>('[aria-label="Durée de chaque élément (ms)"]')!
     // Arrow steps are counted from the minimum: 2000 must be one of them.
@@ -81,7 +96,7 @@ describe('Capsule tab — how its content is shown over time', () => {
     change('Durée de chaque élément (ms)', '1500')
     expect([boundsOf('a'), boundsOf('b')]).toEqual([[0, 1500], [1500, 3000]])
 
-    change('Durée des éléments', 'automatic')
+    change('Durée de chaque élément', 'automatic')
     expect(capsuleOf().distribution).toEqual({ mode: 'sequential' })
     expect([boundsOf('a'), boundsOf('b')]).toEqual([[0, 2500], [2500, 5000]])
   })
@@ -89,7 +104,7 @@ describe('Capsule tab — how its content is shown over time', () => {
   it('staggers the entries and the exits separately', () => {
     const { change, labels, boundsOf } = mountTab(SEQUENTIAL)
     change('Répartition', 'stagger')
-    expect(labels()).not.toContain('Durée des éléments')
+    expect(labels()).not.toContain('Durée de chaque élément')
     expect([boundsOf('a'), boundsOf('b')]).toEqual([[0, 5000], [0, 5000]])
     change('Décalage d’entrée (ms)', '500')
     change('Décalage de sortie (ms)', '400')
@@ -97,14 +112,15 @@ describe('Capsule tab — how its content is shown over time', () => {
   })
 
   it('shows its children one after the other once it becomes a carousel', () => {
-    const { host, change, capsuleOf } = mountTab({ kind: 'grille', distribution: { mode: 'stagger', staggerInMs: 500, staggerOutMs: 0 } })
-    change('Type de capsule', 'carousel')
+    const { host, openTab, capsuleOf, chooseKind } = mountTab({ kind: 'grille', distribution: { mode: 'stagger', staggerInMs: 500, staggerOutMs: 0 } })
+    chooseKind('carousel')
     expect(capsuleOf()).toMatchObject({ kind: 'carousel', distribution: { mode: 'sequential' } })
-    expect([...host.querySelector<HTMLSelectElement>('[aria-label="Répartition"]')!.options].map((option) => option.value)).toEqual(['sequential'])
+    openTab('Lecture')
+    expect([...host.querySelectorAll<HTMLButtonElement>('[aria-label="Répartition"] [data-value]')].map((option) => option.dataset.value)).toEqual(['sequential'])
   })
 
   it('sets the default transitions of the children, compiles them, then returns to the kind default', () => {
-    const { change, labels, capsuleOf, sceneOf } = mountTab(SEQUENTIAL)
+    const { change, labels, capsuleOf, sceneOf, chooseKind } = mountTab(SEQUENTIAL)
     change('Transition d’entrée', 'zoom')
     change('Transition de sortie', 'swipe-left')
     const build = buildSceneDocV2(sceneOf())
@@ -114,33 +130,41 @@ describe('Capsule tab — how its content is shown over time', () => {
 
     change('Transition d’entrée', '')
     expect(Object.hasOwn(capsuleOf(), 'defaultTransitionIn')).toBe(false)
-    change('Type de capsule', 'rangee')
+    chooseKind('rangee')
     expect(labels()).toContain('Transition d’entrée')
     expect(labels()).not.toContain('Transition de sortie')
   })
 
   it('places the children automatically again, for the kinds that place them in several cells', () => {
-    const { host, change, sceneOf, run } = mountTab(SEQUENTIAL)
+    const { host, change, sceneOf, run, chooseKind } = mountTab(SEQUENTIAL)
     const button = () => [...host.querySelectorAll('button')].find((candidate) => candidate.textContent === 'Replacer automatiquement')
     const decorId = sceneOf().items.find((item) => item.id === 'a')!.initialDecorId
-    change('Type de capsule', 'rangee')
+    chooseKind('rangee')
     expect(button()).toBeDefined()
-    change('Type de capsule', 'card')
+    chooseKind('card')
     expect(button()).toBeUndefined()
-    change('Type de capsule', 'grille')
+    chooseKind('grille')
     run({ type: 'RUN_TRANSACTION', commands: [{ name: 'setDecor', args: { decorId, patch: { cell: { row: 2, col: 2 } } } }] })
     expect(sceneOf().decors[decorId]!.cell).toEqual({ row: 2, col: 2 })
     button()!.click()
     expect(Object.hasOwn(sceneOf().decors[decorId]!, 'cell')).toBe(false)
   })
 
-  it('ignores a negative stagger and a duration that is not positive', () => {
+  it('keeps a stagger and a duration within what their sliders allow: never negative, never below one step', () => {
     const fixed = mountTab({ kind: 'grille', distribution: { mode: 'sequential', childDurationMs: 2000 } })
     fixed.change('Durée de chaque élément (ms)', '0')
-    expect(fixed.capsuleOf().distribution.childDurationMs).toBe(2000)
+    expect(fixed.capsuleOf().distribution.childDurationMs).toBe(100)
     document.body.replaceChildren()
     const staggered = mountTab({ kind: 'grille', distribution: { mode: 'stagger', staggerInMs: 300, staggerOutMs: 0 } })
     staggered.change('Décalage d’entrée (ms)', '-100')
-    expect(staggered.capsuleOf().distribution.staggerInMs).toBe(300)
+    expect(staggered.capsuleOf().distribution.staggerInMs).toBe(0)
+  })
+
+  it('shows a time as a slider with its value and its unit in a pill, never a native number field', () => {
+    const { host, openTab } = mountTab({ kind: 'grille', distribution: { mode: 'stagger', staggerInMs: 300, staggerOutMs: 0 } })
+    openTab('Lecture')
+    expect(host.querySelector('input[type="number"]')).toBeNull()
+    const slider = host.querySelector<HTMLInputElement>('input[type="range"][aria-label="Décalage d’entrée (ms)"]')!
+    expect(slider.parentElement!.querySelector('.ui-pill')!.textContent).toBe('300 ms')
   })
 })

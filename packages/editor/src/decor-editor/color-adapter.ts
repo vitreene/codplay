@@ -42,6 +42,17 @@ export function cssOklchComponentsToHex(l: number, c: number, h: number): string
   return ColorCtor({ okl: l * 100, okc: c * 100, okh: h }, 'oklch').hex()
 }
 
+/** The opacity of a stored CSS color, 0 to 1: the `/ A` of `oklch(L C H / A)`, or what `color` reads; 1 when none. */
+export function cssColorAlpha(value: string): number {
+  const oklch = value.match(/oklch\([^)]*\/\s*([\d.]+)\s*\)/i)
+  if (oklch) return Number(oklch[1])
+  try {
+    return new Color(value).alpha()
+  } catch {
+    return 1
+  }
+}
+
 /** Converts a displayed CSS color to the native color input format when the format is supported. */
 export function cssColorToHex(value: string): string | null {
   const oklch = value.match(/oklch\(\s*([\d.+-]+)\s+([\d.+-]+)\s+([\d.+-]+)(?:\s*\/\s*[\d.+-]+)?\s*\)/i)

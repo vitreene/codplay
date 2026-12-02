@@ -6,9 +6,11 @@ import type { controllerMachine } from '../controller/controller-machine'
 import type { EditorActionsFacade } from '../facades/editor-actions-facade'
 import { AuthoringTools } from './decor-inspector/authoring-tools'
 import { RootSettings } from './decor-inspector/root-settings'
+import { InspectorHeader } from './decor-inspector/inspector-header'
 import {
   authoringToolsState,
   defaultInspectorPanel,
+  inspectorHeader,
   rootSettingsState,
   scenePanelTarget,
   type InspectorPanel,
@@ -84,20 +86,27 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
     return <div id={handle.id} className="app-region-content app-region-content--decor-editor">
       <div id="editor-decor-tabs-host" className="editor-decor-tabs">
         <AuthoringTools state={authoringToolsState(context, locked, coordination.getAuthorTimeMs())} actions={actions} />
-        <div id="editor-decor-tabs" className="dedit-tabs" hidden={panelTarget === null}>
-          <button
-            id="editor-decor-tab"
-            type="button"
-            className={shown === 'decor' ? 'dedit-tab dedit-tab--active' : 'dedit-tab'}
-            hidden={rootSelected}
-            mix={on('click', () => selectPanel('decor'))}
-          >Décor</button>
-          <button
-            id="editor-scene-panel-tab"
-            type="button"
-            className={shown === 'capsule' ? 'dedit-tab dedit-tab--active' : 'dedit-tab'}
-            mix={on('click', () => selectPanel('capsule'))}
-          >{rootSelected ? 'Scène' : 'Capsule'}</button>
+        <InspectorHeader header={inspectorHeader(context.scene, context.selection)} />
+        <div id="editor-decor-tabs" className="editor-inspector-switch" hidden={panelTarget === null || rootSelected}>
+          <div className="ui-choice" role="tablist" aria-label="Panneau">
+            <button
+              id="editor-decor-tab"
+              type="button"
+              role="tab"
+              aria-selected={shown === 'decor'}
+              className="ui-choice__option"
+              hidden={rootSelected}
+              mix={on('click', () => selectPanel('decor'))}
+            >Décor</button>
+            <button
+              id="editor-scene-panel-tab"
+              type="button"
+              role="tab"
+              aria-selected={shown === 'capsule'}
+              className="ui-choice__option"
+              mix={on('click', () => selectPanel('capsule'))}
+            >{rootSelected ? 'Scène' : 'Capsule'}</button>
+          </div>
         </div>
         <div id="editor-decor-content" hidden={shown !== 'decor'}>
           <div id={DECOR_PALETTE_HOST_ID} data-rmx-preserve-dom />

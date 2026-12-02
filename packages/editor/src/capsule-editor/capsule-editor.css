@@ -1,98 +1,31 @@
+/* ── Définition d'une capsule : onglets Grille et Lecture, d'après les maquettes `Capsule` ── */
 .capsule-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: block;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
   margin: 0;
-  padding: 12px;
-  color: var(--dedit-text, var(--editor-neutral-50));
-  background: var(--dedit-bg, var(--editor-neutral-800));
-  border: 1px solid var(--dedit-border, var(--editor-neutral-700));
-  border-radius: var(--dedit-radius, 8px);
+  padding: 0;
+  color: var(--editor-neutral-50);
+  border: 0;
   font: inherit;
 }
 
-.capsule-editor__field {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--dedit-text-muted, var(--editor-neutral-400));
+/* Les deux onglets se partagent la largeur, entre deux filets. */
+.capsule-editor .ui-tab-strip {
+  border-top: 1px solid var(--editor-neutral-700);
+  border-bottom: 1px solid var(--editor-neutral-700);
 }
 
-.capsule-editor__field select,
-.capsule-editor__field input {
-  min-width: 0;
-  box-sizing: border-box;
-  padding: 5px 7px;
-  color: var(--dedit-text, var(--editor-neutral-50));
-  background: var(--editor-neutral-900);
-  border: 1px solid var(--dedit-border, var(--editor-neutral-700));
-  border-radius: var(--editor-radius-sm);
-  font: inherit;
-}
-
-.capsule-editor__field select {
-  width: 56%;
-}
-
-.capsule-editor__control-button {
-  padding: 6px 10px;
-  color: var(--dedit-text, var(--editor-neutral-50));
-  background: var(--editor-neutral-900);
-  border: 1px solid var(--dedit-border, var(--editor-neutral-700));
-  border-radius: var(--editor-radius-sm);
-  cursor: pointer;
-}
-
-.capsule-editor__control-button[aria-pressed='true'] {
-  border-color: var(--dedit-accent, var(--editor-accent-500));
-}
-
-.capsule-editor__control-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.65;
-}
-
-.capsule-editor__label {
-  margin: 0;
-  color: var(--dedit-text-muted, var(--editor-neutral-400));
+.capsule-editor .ui-tab {
+  flex: 1;
 }
 
 .capsule-editor__grid-preview {
   width: 100%;
-  border: 1px solid var(--dedit-border, var(--editor-neutral-700));
-  border-radius: var(--editor-radius-sm);
-  background-color: var(--editor-neutral-900);
-}
-
-.capsule-editor__stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.capsule-editor__stepper input {
-  width: 68px;
-  text-align: center;
-}
-
-.capsule-editor__number-field {
-  width: 82px;
-  text-align: right;
-}
-
-.capsule-editor__stepper button {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  color: var(--dedit-text, var(--editor-neutral-50));
-  background: var(--editor-neutral-900);
-  border: 1px solid var(--dedit-border, var(--editor-neutral-700));
-  border-radius: var(--editor-radius-sm);
-  cursor: pointer;
+  border: 1px solid var(--editor-neutral-700);
+  border-radius: var(--editor-radius-md);
+  background-color: var(--editor-surface-control);
 }
 
 .capsule-editor:disabled {

@@ -1,5 +1,5 @@
 import { setup, assign } from 'xstate'
-import type { DecorPatch, ItemType, ResolvedDecor } from './types'
+import type { DecorPatch, ItemIdentity, ItemPoseState, ItemType, ResolvedDecor } from './types'
 import type { PanelId } from './palette-panel'
 import { mergePatch, resolveDecor } from './merge'
 import { stripInherited } from './strip-inherited'
@@ -20,6 +20,10 @@ export interface AttachedItem {
   isTemporary?: boolean
   /** Property paths changed by the user for the currently displayed target. */
   modifiedProperties: string[]
+  identity?: ItemIdentity
+  pose?: ItemPoseState
+  /** Style the automatic text size computes for this target (`font-size` in cqw…), when the item asks for it. */
+  autoStyle?: Readonly<Record<string, string | number>>
 }
 
 export interface DecorEditorMachineContext {
@@ -41,6 +45,9 @@ export interface AttachItemEntry {
   isTemporary?: boolean
   /** Initial property paths changed by the user for the currently displayed target. */
   modifiedProperties?: readonly string[]
+  identity?: ItemIdentity
+  pose?: ItemPoseState
+  autoStyle?: Readonly<Record<string, string | number>>
 }
 
 // ─── Events ──────────────────────────────────────────────────────────────────
@@ -65,6 +72,9 @@ function toAttachedItems(entries: AttachItemEntry[]): AttachedItem[] {
     patch: e.patch,
     isTemporary: e.isTemporary,
     modifiedProperties: [...(e.modifiedProperties ?? [])],
+    identity: e.identity,
+    pose: e.pose,
+    autoStyle: e.autoStyle,
   }))
 }
 

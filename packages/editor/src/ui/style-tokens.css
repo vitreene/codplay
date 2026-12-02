@@ -4,34 +4,72 @@
  * redefines the values here (colours stay out of the sheets).
  */
 :root {
-  /* Neutral scale, from the darkest surface to the lightest text. */
-  --editor-neutral-900: #111827;
-  --editor-neutral-800: #1f2937;
-  --editor-neutral-700: #374151;
-  --editor-neutral-600: #4b5563;
-  --editor-neutral-500: #6b7280;
-  --editor-neutral-400: #9ca3af;
+  /*
+   * Neutral scale, from the darkest surface to the lightest text, with the values of the design
+   * canvases (Panneaux Editor): window, panels, borders, strong borders, dim, muted and main text.
+   */
+  --editor-neutral-900: #0e1117;
+  --editor-neutral-800: #141922;
+  --editor-neutral-700: #232a36;
+  --editor-neutral-600: #2f3847;
+  --editor-neutral-500: #7f8a9a;
+  --editor-neutral-400: #a3adbb;
   --editor-neutral-300: #ddd;
-  --editor-neutral-50: #f9fafb;
+  --editor-neutral-50: #e7ebf2;
   --editor-white: #fff;
 
-  /* Accent (selection, focus) and its lighter shade. */
-  --editor-accent-500: #3b82f6;
-  --editor-accent-400: #60a5fa;
+  /* The other surfaces and lines of the canvases. */
+  --editor-surface-scene: #0a0d12;
+  --editor-surface-header: #121720;
+  --editor-surface-control: #0f131a;
+  --editor-surface-info: #10151d;
+  --editor-surface-popup: #1a202b;
+  --editor-surface-picker: #171c26;
+  --editor-surface-selected: #232b39;
+  --editor-border-dashed: #323b4a;
+  --editor-separator: #2a3240;
+  --editor-text-disabled: #5b6678;
+  --editor-track: #262d39;
+  --editor-glyph: #e9dfc8;
+  --editor-thumb: #f4f6fa;
+  --editor-checker-a: #3a4252;
+  --editor-checker-b: #2a3140;
+  --editor-inset-line: rgb(255 255 255 / 0.12);
+  --editor-border-thumb: rgb(255 255 255 / 0.14);
+  --editor-surface-danger: #3b1d1d;
+  --editor-border-danger: #7a3434;
+
+  /* Accent (selection, focus), its text shade, and the text drawn on an accent surface. */
+  --editor-accent-500: #4c8df6;
+  --editor-accent-400: #9dc0fa;
+  --editor-on-accent: #0b1220;
 
   /* Amber (modified value, warning). */
-  --editor-amber-500: #f59e0b;
+  --editor-amber-500: #f2a33a;
   --editor-amber-400: #fbbf24;
+
+  /* Green (saved). */
+  --editor-green-500: #4cc38a;
 
   /* Red (error, deletion). */
   --editor-red-400: #f87171;
   --editor-red-300: #fca5a5;
+  --editor-red-200: #f4a3a3;
+  --editor-red-100: #f4b4b4;
   --editor-red-900: #7f1d1d;
 
   /* Translucent black over the scene: backdrop and shadow. */
   --editor-scrim: rgb(0 0 0 / 0.6);
   --editor-shadow: rgb(0 0 0 / 0.4);
+  --editor-shadow-popup: rgb(0 0 0 / 0.5);
 
-  --editor-radius-sm: 4px;
-  --editor-text-xs: 11px;
+  --editor-radius-sm: 0.25rem;
+  --editor-radius-md: 0.375rem;
+  --editor-radius-lg: 0.5rem;
+  --editor-radius-xl: 0.625rem;
+  --editor-radius-pill: 999px;
+  --editor-text-xs: 0.6875rem;
+
+  /* One pictogram size for the tabs and every tile (U-5). */
+  --editor-icon-size: 1.125rem;
 }

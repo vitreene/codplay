@@ -4,27 +4,26 @@
   --dedit-border: var(--editor-neutral-700);
   --dedit-text: var(--editor-neutral-50);
   --dedit-text-muted: var(--editor-neutral-400);
+  --dedit-text-dim: var(--editor-neutral-500);
   --dedit-accent: var(--editor-accent-500);
-  --dedit-mixed-bg: var(--editor-neutral-700);
-  --dedit-modified-outline: var(--editor-amber-500);
+  --dedit-control-bg: var(--editor-surface-control);
+  --dedit-selected-bg: var(--editor-surface-selected);
+  --dedit-modified: var(--editor-amber-500);
 
   --dedit-font: ui-sans-serif, system-ui, sans-serif;
-  --dedit-font-size: 12px;
-  --dedit-radius: 8px;
+  --dedit-font-size: 0.75rem;
+  --dedit-thumb-size: 0.875rem;
 }
 
-/* ── Palette ────────────────────────────────────────────────────────────── */
+/* ── Palette : le panneau de droite, à fleur de page ─────────────────────── */
 .dedit-palette {
   position: relative;
   width: 100%;
   box-sizing: border-box;
   background: var(--dedit-bg);
   color: var(--dedit-text);
-  border: 1px solid var(--dedit-border);
-  border-radius: var(--dedit-radius);
   font-family: var(--dedit-font);
   font-size: var(--dedit-font-size);
-  box-shadow: 0 4px 16px var(--editor-shadow);
   user-select: none;
   z-index: var(--dedit-layer-palette, 100);
 }
@@ -39,41 +38,77 @@
   background: var(--editor-neutral-700);
 }
 
-/* ── Family tabs ────────────────────────────────────────────────────────── */
-.dedit-tabs {
+/* ── Position : où l'élément est édité (keyframe ou instant) ─────────────── */
+.dedit-position[hidden] {
+  display: none;
+}
+
+.dedit-position {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 1rem;
+  background: var(--editor-surface-info);
+  border-top: 1px solid var(--dedit-border);
   border-bottom: 1px solid var(--dedit-border);
-  overflow-x: auto;
 }
 
-.dedit-tab {
-  flex: none;
-  padding: 6px 10px;
-  background: none;
-  border: none;
+.dedit-position__where {
   color: var(--dedit-text-muted);
-  cursor: pointer;
-  font-size: var(--dedit-font-size);
 }
 
-.dedit-tab--active {
-  color: var(--dedit-text);
-  border-bottom: 2px solid var(--dedit-accent);
+.dedit-position__modified {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--dedit-modified);
 }
 
-/* ── Panel ──────────────────────────────────────────────────────────────── */
+.dedit-position__modified:not(:empty)::before {
+  content: '';
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--dedit-modified);
+}
+
+/* ── Onglets des familles : toute la largeur ─────────────────────────────── */
+.dedit-tabs {
+  border-bottom: 1px solid var(--dedit-border);
+}
+
+.dedit-tabs .ui-tab {
+  flex: 1;
+}
+
+/* ── Panneau : des sections, chacune son titre puis ses propriétés ───────── */
 .dedit-panel {
-  padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 1.375rem;
+  padding: 1rem;
 }
 
+.dedit-group[hidden] {
+  display: none;
+}
+
+.dedit-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.dedit-section {
+  margin: 0;
+}
+
+/* ── Une propriété : son libellé, puis son contrôle ──────────────────────── */
 .dedit-field {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 0.75rem;
 }
 
 /* A field the palette does not offer for the current item stays out of the layout. */
@@ -82,82 +117,129 @@
 }
 
 .dedit-field__label {
-  color: var(--dedit-text-muted);
+  display: flex;
+  align-items: center;
   flex: none;
+  gap: 0.375rem;
+  color: var(--dedit-text-muted);
+}
+
+/* Un point ambre après le libellé : la valeur a changé à ce décor. */
+.dedit-field__label--modified::after {
+  content: '';
+  width: 0.3125rem;
+  height: 0.3125rem;
+  border-radius: 50%;
+  background: var(--dedit-modified);
 }
 
 .dedit-field__control {
+  display: flex;
   flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.dedit-field__control input[type="number"],
+.dedit-field__control textarea {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.625rem;
+  background: var(--dedit-control-bg);
+  border: 1px solid var(--dedit-border);
+  border-radius: var(--editor-radius-md);
+  color: var(--dedit-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.dedit-field__control textarea {
+  resize: none;
+}
+
+/* ── Couleur : le bouton pastille, le sélecteur natif comme pastille ─────── */
+.dedit-swatch {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-/* Immediate indication of a value changed at the current Decor target. The registry drives this
-   class; the palette background remains an independent temporary-state signal. */
-.dedit-field__control--modified {
-  outline: 2px solid var(--dedit-modified-outline);
-  outline-offset: 2px;
-  border-radius: var(--editor-radius-sm);
-}
-
-.dedit-field__control input[type="text"],
-.dedit-field__control input[type="number"],
-.dedit-field__control select {
-  flex: 1;
-  min-width: 0;
-  background: var(--dedit-mixed-bg);
+  gap: 0.5rem;
+  padding: 0.1875rem 0.625rem 0.1875rem 0.25rem;
+  background: var(--dedit-control-bg);
   border: 1px solid var(--dedit-border);
-  border-radius: var(--editor-radius-sm);
-  color: var(--dedit-text);
-  font-size: var(--dedit-font-size);
-  padding: 3px 6px;
+  border-radius: var(--editor-radius-md);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
 }
 
-.dedit-field__control input[type="color"][data-color-state="unset"],
-.dedit-field__control input[type="color"][data-color-state="mixed"] {
+.dedit-swatch input[type="color"] {
   -webkit-appearance: none;
   appearance: none;
-  border: 1px solid var(--dedit-border);
-  border-radius: 999px;
-  padding: 4px;
-  background-image: repeating-conic-gradient(var(--editor-neutral-300) 0% 25%, var(--editor-white) 0% 50%);
-  background-size: 8px 8px;
+  width: 1.375rem;
+  height: 1.375rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0.3125rem;
+  box-shadow: inset 0 0 0 1px var(--editor-inset-line);
+  cursor: pointer;
 }
 
-.dedit-field__control input[type="color"][data-color-state="unset"]::-webkit-color-swatch-wrapper,
-.dedit-field__control input[type="color"][data-color-state="mixed"]::-webkit-color-swatch-wrapper {
+.dedit-swatch input[type="color"]::-webkit-color-swatch-wrapper {
   padding: 0;
 }
 
-.dedit-field__control input[type="color"][data-color-state="unset"]::-webkit-color-swatch,
-.dedit-field__control input[type="color"][data-color-state="mixed"]::-webkit-color-swatch {
-  background: transparent;
+.dedit-swatch input[type="color"]::-webkit-color-swatch {
   border: 0;
+  border-radius: 0.3125rem;
 }
 
-.dedit-field__control input[type="color"][data-color-state="unset"]::-moz-color-swatch,
-.dedit-field__control input[type="color"][data-color-state="mixed"]::-moz-color-swatch {
-  background: transparent;
+.dedit-swatch input[type="color"]::-moz-color-swatch {
   border: 0;
+  border-radius: 0.3125rem;
+}
+
+/* Aucune couleur, ou plusieurs : un damier. */
+.dedit-swatch input[type="color"][data-color-state="unset"],
+.dedit-swatch input[type="color"][data-color-state="mixed"] {
+  background-image: repeating-conic-gradient(var(--editor-checker-a) 0 25%, var(--editor-checker-b) 0 50%);
+  background-size: 0.5rem 0.5rem;
+}
+
+.dedit-swatch input[type="color"][data-color-state="unset"]::-webkit-color-swatch,
+.dedit-swatch input[type="color"][data-color-state="mixed"]::-webkit-color-swatch {
+  background: transparent;
+}
+
+.dedit-swatch input[type="color"][data-color-state="unset"]::-moz-color-swatch,
+.dedit-swatch input[type="color"][data-color-state="mixed"]::-moz-color-swatch {
+  background: transparent;
+}
+
+.dedit-swatch__alpha {
+  color: var(--dedit-text-dim);
 }
 
 .dedit-field--mixed input,
-.dedit-field--mixed select {
+.dedit-field--mixed select,
+.dedit-field--mixed textarea {
   color: var(--dedit-text-muted);
 }
-.dedit-field--mixed input::placeholder {
+
+.dedit-field--mixed input::placeholder,
+.dedit-field--mixed textarea::placeholder {
   color: var(--dedit-text-muted);
   font-style: italic;
 }
 
-/* ── Inherit control — discret, visible seulement s'il y a un écart ── */
+/* ── Hériter : discret, visible seulement s'il y a un écart ──────────────── */
 .dedit-strip-btn {
   flex: none;
-  width: 14px;
-  height: 14px;
-  line-height: 12px;
+  width: 0.875rem;
+  height: 0.875rem;
+  line-height: 0.75rem;
   border-radius: 3px;
   border: none;
   cursor: pointer;
@@ -169,98 +251,185 @@
 
 .dedit-strip-btn:hover {
   color: var(--dedit-text);
-  background: var(--dedit-mixed-bg);
+  background: var(--dedit-selected-bg);
 }
 
 .dedit-strip-btn--hidden {
   visibility: hidden;
 }
 
-/* ── Toggle button (gras/italique/alignement…) ──────────────────────────── */
-.dedit-toggle-btn {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  display: inline-flex;
+/* ── Curseur : libellé et valeur sur une ligne, le curseur dessous ───────── */
+.dedit-field--slider {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
   align-items: center;
-  justify-content: center;
-  border-radius: var(--editor-radius-sm);
-  border: 1px solid var(--dedit-border);
-  background: var(--dedit-mixed-bg);
-  color: var(--dedit-text-muted);
-  cursor: pointer;
-  font-size: var(--dedit-font-size);
-  font-weight: bold;
-  padding: 0;
+  row-gap: 0.375rem;
 }
 
-.dedit-toggle-btn svg {
-  width: 16px;
-  height: 16px;
+.dedit-field--slider .dedit-field__control {
+  display: contents;
 }
 
-.dedit-toggle-btn--active {
+.dedit-field--slider .dedit-field__label {
+  grid-area: 1 / 1;
+}
+
+/* Valeur lue dans une pastille en lecture seule : le curseur la règle. */
+.dedit-field--slider .ui-pill {
+  grid-area: 1 / 2;
+}
+
+.dedit-field--slider .dedit-strip-btn {
+  grid-area: 1 / 3;
+}
+
+.dedit-field--slider .ui-range {
+  grid-area: 2 / 1 / 3 / 4;
+}
+
+/* ── Interrupteur ────────────────────────────────────────────────────────── */
+.dedit-field--switch .dedit-field__label {
   color: var(--dedit-text);
-  border-color: var(--dedit-accent);
-  background: color-mix(in srgb, var(--dedit-accent) 25%, var(--dedit-mixed-bg));
+}
+
+.dedit-switch {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.125rem;
+  height: 1.25rem;
+  margin: 0;
+  border-radius: 0.625rem;
+  background: var(--editor-track);
+  cursor: pointer;
+}
+
+.dedit-switch::after {
+  content: '';
+  position: absolute;
+  top: 0.1875rem;
+  left: 0.1875rem;
+  width: var(--dedit-thumb-size);
+  height: var(--dedit-thumb-size);
+  border-radius: 50%;
+  background: var(--editor-neutral-400);
+}
+
+.dedit-switch:checked {
+  background: var(--dedit-accent);
+}
+
+.dedit-switch:checked::after {
+  left: 1.0625rem;
+  background: var(--editor-on-accent);
+}
+
+/* Valeurs différentes dans la sélection : le bouton à mi-course. */
+.dedit-switch:indeterminate::after {
+  left: 0.625rem;
+}
+
+/* ── Menu déroulant : un bouton qui montre sa valeur, puis un chevron ────── */
+/* ── La fonte : un bouton qui la montre dans sa propre fonte ─────────────── */
+.dedit-font-button {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0.625rem 2rem 0.625rem 0.75rem;
+  background: var(--dedit-control-bg);
+  border: 1px solid var(--dedit-border);
+  border-radius: var(--editor-radius-lg);
+  color: var(--dedit-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.dedit-font-button__name {
+  overflow: hidden;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dedit-font-button .ui-select__chevron {
+  position: absolute;
+  top: 50%;
+  right: 0.75rem;
+  transform: translateY(-50%);
+}
+
+/* ── Boutons-bascules (gras, italique, alignement) : des boîtes segmentées ── */
+.dedit-icon-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.dedit-icon-row > .dedit-field:last-child {
+  flex: 1;
+}
+
+.dedit-icon-select:not(.dedit-icon-select--tiles) {
+  flex: 1;
+}
+
+.dedit-segmented > .dedit-field {
+  gap: 0;
+}
+
+.dedit-segmented .dedit-field__control {
+  flex: none;
+}
+
+/* Hors d'une ligne de propriété, le bouton « hériter » masqué ne tient pas de place. */
+.dedit-segmented .dedit-strip-btn--hidden,
+.dedit-icon-row .dedit-strip-btn--hidden {
+  display: none;
+}
+
+.dedit-toggle-btn--bold {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.dedit-toggle-btn--italic {
+  font-family: Georgia, serif;
+  font-size: 0.8125rem;
+  font-style: italic;
 }
 
 .dedit-toggle-btn--mixed {
   color: var(--dedit-text-muted);
-  border-style: dashed;
+  outline: 1px dashed var(--dedit-text-dim);
+  outline-offset: -1px;
 }
 
-/* ── Icon select (groupe de boutons icônes exclusifs, ex. alignement) ────── */
-.dedit-icon-select {
-  gap: 2px;
-}
-
-/* ── Regroupement B/I + Alignement sur une même ligne (panneau démo "Typo") ──
-   Ad hoc à la démo : dedit-demo.ts enveloppe ces 3 champs sans label dans un
-   conteneur .dedit-icon-row commun (post-traitement DOM après chaque render),
-   sans toucher au moteur de rendu générique. */
-.dedit-icon-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.dedit-icon-row .dedit-field {
-  width: auto;
-}
-.dedit-icon-row__separator {
-  width: 1px;
-  align-self: stretch;
-  background: var(--dedit-border);
-  margin: 0 4px;
-}
-
-/* ── Slider ───────────────────────────────────────────────────────────────── */
-.dedit-field__control input[type="range"] {
+/* Des options à libellé : une grille régulière de cellules, bord à bord. */
+.dedit-icon-select--tiles {
+  display: grid;
   flex: 1;
-  min-width: 0;
-  accent-color: var(--dedit-accent);
+  gap: 1px;
 }
 
-/* ── Coming soon (familles non encore implémentées) ─────────────────────── */
-.dedit-coming-soon {
-  color: var(--dedit-text-muted);
-  font-style: italic;
-  padding: 8px 0;
-}
-
-/* ── Presets (contrat de palette — action de fusion, pas une propriété) ────────────── */
+/* ── Presets (contrat de palette — action de fusion, pas une propriété) ──── */
 .dedit-preset-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 0.5rem;
 }
 
 .dedit-preset-btn {
-  padding: 6px 12px;
-  background: var(--dedit-mixed-bg);
+  padding: 0.375rem 0.75rem;
+  background: var(--dedit-control-bg);
   color: var(--dedit-text);
   border: 1px solid var(--dedit-border);
-  border-radius: var(--editor-radius-sm);
+  border-radius: var(--editor-radius-md);
   cursor: pointer;
   font-size: var(--dedit-font-size);
 }
@@ -271,23 +440,43 @@
 
 /* ── Custom (mini code editor) ──────────────────────────────────────────── */
 .dedit-custom textarea {
+  box-sizing: border-box;
   width: 100%;
-  min-height: 80px;
-  background: var(--dedit-mixed-bg);
+  min-height: 5rem;
+  background: var(--dedit-control-bg);
   border: 1px solid var(--dedit-border);
-  border-radius: var(--editor-radius-sm);
+  border-radius: var(--editor-radius-md);
   color: var(--dedit-text);
   font-family: ui-monospace, monospace;
   font-size: var(--editor-text-xs);
-  padding: 6px;
+  padding: 0.5rem 0.625rem;
   resize: vertical;
 }
 
-/* Valeur lue à côté d'un curseur (ex. l'opacité en %). */
-.dedit-field__control output {
-  min-width: 3.5em;
-  margin-inline-start: 6px;
-  color: var(--dedit-text-muted);
-  font-size: var(--dedit-font-size);
-  text-align: end;
+/* ── Titre de section avec son RAZ, et les actions du panneau ───────────── */
+.dedit-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dedit-raz {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--editor-accent-400);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--editor-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.dedit-raz:disabled {
+  color: var(--editor-text-disabled);
+  cursor: not-allowed;
+}
+
+.dedit-field--action .ui-outline-button {
+  width: 100%;
 }

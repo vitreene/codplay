@@ -389,7 +389,7 @@ export function hasZoneAssignment(decor: Decor | undefined): boolean {
 }
 
 /** Resolves the small CSS declaration syntax stored in Decor.custom without qualifying its values. */
-function resolveCustomStyle(custom: string | undefined): Record<string, unknown> {
+export function resolveCustomStyle(custom: string | undefined): Record<string, unknown> {
   if (custom === undefined || custom.trim() === '') return {}
 
   const style: Record<string, unknown> = {}
