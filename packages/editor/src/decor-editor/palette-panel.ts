@@ -58,10 +58,14 @@ export interface PanelField {
   plain?: boolean
   /** Pour kind: 'slider' uniquement — la pastille de valeur se tape : le curseur règle, la saisie aussi. */
   editable?: boolean
+  /** Pour un curseur `plain` : la valeur affichée est la valeur écrite × `factor` (l'échelle 1,5 se lit 150 %), en nombres entiers. */
+  factor?: number
   /** Pour kind: 'slider' uniquement — autres chemins écrits avec la même valeur (l'échelle uniforme écrit `scale.x` et `scale.y`). */
   mirrorPaths?: string[]
   /** Sur le premier champ d'une section — chemins que le « RAZ » de la section retire du décor. */
   sectionReset?: string[]
+  /** Pour un curseur `plain` — chemins que le « RAZ » au bout de sa ligne retire du décor (un champ sans titre de section). */
+  rowReset?: string[]
   /** Le champ ne se règle que sur un keyframe de pose (ou l'état initial) ; grisé ailleurs, avec la raison. */
   needsPose?: boolean
   /** Pour kind: 'slider' uniquement — chemin d'un champ booléen qui, actif, fait calculer cette valeur : le curseur est grisé et lit la valeur calculée. */
@@ -78,23 +82,28 @@ export interface ZonePlacementField {
   help?: string
 }
 
-/** An action of the panel rather than a property: a button that asks the host, or returns properties to inheritance. */
+/** An action of the panel rather than a property: a link that asks the host, or returns properties to inheritance. */
 export interface ActionField {
   kind: 'action'
   label: string
   action: 'remove-trajectory' | 'reset-pose'
-  section?: string
   help?: string
   /** For `reset-pose`: the paths returned to inheritance. */
   paths?: string[]
-  /** Section reset button for the section this action opens, as on a field. */
-  sectionReset?: string[]
 }
 
-export type PaletteField = PanelField | ZonePlacementField | ActionField
+/** A fact about the item shown, read-only: the name or the size of its media file. */
+export interface InfoField {
+  kind: 'info'
+  label: string
+  show: 'file-name' | 'file-dimensions'
+  section?: string
+}
+
+export type PaletteField = PanelField | ZonePlacementField | InfoField
 
 export type PalettePanel =
-  | { id: PanelId; label: string; icon?: IconName; kind?: undefined; fields: PaletteField[]; needsPose?: boolean }
+  | { id: PanelId; label: string; icon?: IconName; kind?: undefined; fields: PaletteField[]; needsPose?: boolean; actions?: ActionField[] }
   /** Cas spécial : mini-éditeur de code libre (contrat de palette), un seul contrôle, pas une liste de champs. */
   | { id: PanelId; label: string; icon?: IconName; kind: 'custom-code' }
   /** Cas spécial : liste des presets du catalogue (contrat de palette) — une action (fusion d'un

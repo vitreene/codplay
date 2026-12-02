@@ -287,6 +287,37 @@
   grid-area: 2 / 1 / 3 / 4;
 }
 
+/* ── Curseur d'une pose : libellé, curseur, valeur et RAZ de la ligne, sur une seule ligne ── */
+.dedit-field--inline {
+  grid-template-columns: 4rem 1fr 3rem 2rem;
+  column-gap: 0.5rem;
+}
+
+.dedit-field--inline .ui-range {
+  grid-area: 1 / 2;
+}
+
+.dedit-field--inline .ui-pill {
+  grid-area: 1 / 3;
+  width: 100%;
+  min-width: 0;
+}
+
+.dedit-field--inline .dedit-strip-btn,
+.dedit-field--inline .dedit-raz {
+  grid-area: 1 / 4;
+  justify-self: end;
+}
+
+/* The RAZ of the row replaces the inherit control. */
+.dedit-field--reset .dedit-strip-btn {
+  display: none;
+}
+
+.dedit-group:has(> .dedit-field--inline) {
+  gap: 0.5rem;
+}
+
 /* ── Interrupteur ────────────────────────────────────────────────────────── */
 .dedit-field--switch .dedit-field__label {
   color: var(--dedit-text);
@@ -330,8 +361,7 @@
   left: 0.625rem;
 }
 
-/* ── Menu déroulant : un bouton qui montre sa valeur, puis un chevron ────── */
-/* ── La fonte : un bouton qui la montre dans sa propre fonte ─────────────── */
+/* ── Sélecteur de police : un bouton qui montre le nom de la police dans sa fonte, puis un chevron ── */
 .dedit-font-button {
   position: relative;
   display: flex;
@@ -460,7 +490,8 @@
   justify-content: space-between;
 }
 
-.dedit-raz {
+.dedit-raz,
+.dedit-action {
   padding: 0;
   background: none;
   border: 0;
@@ -468,15 +499,38 @@
   cursor: pointer;
   font: inherit;
   font-size: var(--editor-text-xs);
+}
+
+.dedit-raz {
   font-weight: 600;
   letter-spacing: 0.06em;
 }
 
-.dedit-raz:disabled {
+.dedit-raz:disabled,
+.dedit-action:disabled {
   color: var(--editor-text-disabled);
   cursor: not-allowed;
 }
 
-.dedit-field--action .ui-outline-button {
-  width: 100%;
+.dedit-action:not(:disabled):hover {
+  text-decoration: underline;
+}
+
+/* The actions of a panel: discreet links on one line, under a hairline. */
+.dedit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--dedit-border);
+}
+
+/* ── Un fait sur l'élément : son libellé, sa valeur ─────────────────────── */
+.dedit-info__value {
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

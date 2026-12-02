@@ -356,3 +356,47 @@ describe('createDecorEditorPalette — une valeur calculée', () => {
   })
 })
 
+describe('createDecorEditorPalette — le fichier d’un média', () => {
+  function draw(overrides: Partial<AttachItemInput> = {}) {
+    const ctrl = new DecorEditorController({
+      presets: [],
+      palette: {
+        panels: [{
+          id: 'media',
+          label: 'Média',
+          fields: [
+            { kind: 'info', label: 'Nom', show: 'file-name', section: 'Fichier' },
+            { kind: 'info', label: 'Dimensions', show: 'file-dimensions', section: 'Fichier' },
+          ],
+        }],
+        panelsByItemType: { bloc: ['media'], text: ['media'], image: ['media'], media: ['media'], video: ['media'], capsule: ['media'] },
+      },
+    })
+    const palette = createDecorEditorPalette(ctrl)
+    ctrl.attachItems([attachInput({ itemType: 'image', ...overrides })])
+    palette.render()
+    return { ctrl, palette }
+  }
+  const rows = (palette: ReturnType<typeof draw>['palette']) => [...palette.element.querySelectorAll<HTMLElement>('.dedit-info')]
+    .map((row) => [row.querySelector('.dedit-field__label')?.textContent, row.querySelector('.dedit-info__value')?.textContent, row.hidden])
+
+  it('tells the name and the size of the file', () => {
+    const { ctrl, palette } = draw({ mediaFile: { name: 'paysage.jpg', width: 4032, height: 3024 } })
+    expect(rows(palette)).toEqual([['Nom', 'paysage.jpg', false], ['Dimensions', '4032 × 3024 px', false]])
+    palette.destroy()
+    ctrl.destroy()
+  })
+
+  it('says nothing about the size when it is unknown, and nothing at all when the host knows no file', () => {
+    const unknown = draw({ mediaFile: { name: 'son.mp3', width: null, height: null } })
+    expect(rows(unknown.palette)).toEqual([['Nom', 'son.mp3', false], ['Dimensions', '', true]])
+    unknown.palette.destroy()
+    unknown.ctrl.destroy()
+    const none = draw()
+    expect(rows(none.palette).every((row) => row[2] === true)).toBe(true)
+    expect(none.palette.element.querySelector<HTMLElement>('.dedit-group')!.hidden).toBe(true)
+    none.palette.destroy()
+    none.ctrl.destroy()
+  })
+})
+

@@ -4,6 +4,7 @@ import { createDecorEditorBridge, type DecorEditorBridgeHandle } from '../bridge
 import type { EditorCoordinationBridge } from '../bridges/editor-coordination-bridge'
 import type { controllerMachine } from '../controller/controller-machine'
 import type { EditorActionsFacade } from '../facades/editor-actions-facade'
+import type { MediaCatalogue } from '../media/media-catalogue'
 import { AuthoringTools } from './decor-inspector/authoring-tools'
 import { RootSettings } from './decor-inspector/root-settings'
 import { InspectorHeader } from './decor-inspector/inspector-header'
@@ -20,6 +21,7 @@ type DecorEditorRegionProps = Readonly<{
   controller: Actor<typeof controllerMachine>
   coordination: EditorCoordinationBridge
   actions: EditorActionsFacade
+  media: MediaCatalogue
 }>
 
 /** Host ids where the Decor bridge mounts the palette and the capsule definition editor. */
@@ -31,7 +33,7 @@ const CAPSULE_DEFINITION_HOST_ID = 'editor-capsule-definition-host'
  * and the hosts where the Decor bridge mounts the palette and the capsule definition editor.
  */
 export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
-  const { controller, coordination, actions } = handle.props
+  const { controller, coordination, actions, media } = handle.props
   let bridge: DecorEditorBridgeHandle | null = null
   const initial = controller.getSnapshot().context
   let panelTarget = scenePanelTarget(initial.scene, initial.selection)
@@ -68,7 +70,13 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
     const paletteHost = document.getElementById(DECOR_PALETTE_HOST_ID)
     const capsuleDefinitionHost = document.getElementById(CAPSULE_DEFINITION_HOST_ID)
     if (!(paletteHost instanceof HTMLElement) || !(capsuleDefinitionHost instanceof HTMLElement)) return
-    bridge = createDecorEditorBridge(paletteHost, controller, coordination, actions, { capsuleDefinitionHost })
+    bridge = createDecorEditorBridge(paletteHost, controller, coordination, actions, {
+      capsuleDefinitionHost,
+      mediaOf: (mediaId) => {
+        const file = media.getState().media.find((candidate) => candidate.id === mediaId)
+        return file === undefined ? undefined : { name: file.name, width: file.width, height: file.height }
+      },
+    })
     bridge.setInspectorPanel(shownPanel())
   })
   handle.signal.addEventListener('abort', () => {

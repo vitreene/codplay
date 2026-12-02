@@ -122,7 +122,8 @@ l'utilisateur ; **spec mise à jour après validation seulement**. Aucune modifi
    `tests/decor-editor-render.spec.ts`, `decor-editor-identity.spec.ts`, `tests/app/item-identity.spec.ts` ; Safari :
    onglets Forme et Texte d'un texte. **Latent, à faire (U-0 b)** : « Réinitialiser » (remise à l'héritage de toutes les
    propriétés modifiées), chevron de repli d'une section, sélecteur de fonte (action 9), sélecteur de couleur
-   (action 7, le natif reste), section Fichier du média (nom et dimensions), vignette de l'image dans l'en-tête.
+   (action 7, le natif reste), vignette de l'image dans l'en-tête. **Fait ensuite (2 déc.)** : section Fichier du média (nom et
+   dimensions, `InfoField`, `mediaOf` du pont) et onglet Pose (plan des transformations).
    Le bouton « hériter » (+) par propriété, absent des canevas, est conservé : c'est une fonction existante.
 4. **Capsule** (`capsule-editor/mount.ts`, `timing-section.ts`, CSS) : onglets Grille et Lecture ; tuiles de type.
    **Fait (2 déc.)** : onglets Grille (type en six tuiles sur trois colonnes, grille et gouttières en curseurs avec
@@ -163,8 +164,8 @@ l'utilisateur ; **spec mise à jour après validation seulement**. Aucune modifi
    serait un circuit parallèle) ; vignette et durée/date d'une scène, bouton « ⋯ » d'une scène (le résumé d'une
    scène n'a que `id`, `title`, `revision`) ; tuile Média ; « Placé dans », « Mode d'édition », bascules (contenu
    de Créer revu plus tard, U-10) ; Dupliquer, Renommer, Exporter, recherche, « Enregistré » et raccourcis autres
-   que ⌘Z et ⇧⌘Z (O-5). **À auditer à l'identique** (U-0 a) : l'onglet Média (section Fichier : nom et dimensions) ; la timeline n'a
-   pas de canevas et garde sa palette. Revue manuelle à faire.
+   que ⌘Z et ⇧⌘Z (O-5). **À auditer à l'identique** (U-0 a) : plus rien d'identifié côté panneaux ; la timeline n'a pas de canevas et garde sa
+   palette. Revue manuelle à faire.
 7. **Sélecteur de couleur** (après 0 et 2), vue DOM sur l'état du [paquet couleur](./2026-12-01-degrades-et-module-couleur-plan.md), dossier `src/decor-editor/color-picker/` : modes HEX, RGB, HSL, OKLCH,
    transparence, pipette, couleurs du document (déduites des décors, sans nouveau stockage). Remplace
    `<input type="color">` et le circuit de `color-adapter.ts` : **un seul circuit de conversion**.

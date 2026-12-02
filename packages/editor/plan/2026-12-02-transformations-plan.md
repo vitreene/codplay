@@ -12,7 +12,9 @@ Contrats : [modèle de document](../specs/editor-document-model-spec.md) (`Decor
 
 - **X-1.** Les transformations s'éditent dans **Décor**, dans **un onglet à elles** : position (X, Y), taille
   (largeur, hauteur), rotation (angle et **tours**), échelle.
-- **X-2. Édition numérique** : un **curseur avec pastille éditable** par valeur (le curseur règle, la pastille se tape).
+- **X-2. Édition numérique** : un **curseur avec pastille éditable** par valeur (le curseur règle, la pastille se tape),
+  **en nombres entiers** (utilisateur, 2 déc. : « que des unités, pas de fraction ») : la valeur affichée est arrondie, la
+  valeur tapée ou réglée est entière, l'échelle se lit en pourcentage (1,5 devient 150 %).
 - **X-3. RAZ** : retire les valeurs posées au keyframe affiché, **par groupe** et **pour tout** ; l'item reprend ce que
   lui donnent sa zone, sa cellule ou son héritage (même principe que « hériter »).
 - **X-5.** L'onglet s'appelle **« Pose »**. **Un seul curseur d'échelle** (il écrit `scale.x` et `scale.y` égaux).
@@ -53,8 +55,13 @@ sont grisés avec la raison en `title`.** Aucun comportement existant ne change.
 ## Réalisé
 
 - `Pose` : onglet de la palette (`default-palette.ts`, `palette-panel.ts`, `render.ts`) : curseur et pastille éditable
-  (champ `plain`, valeur écrite telle quelle), RAZ par groupe et général (`stripInherited`), échelle uniforme
-  (`mirrorPaths`), champs grisés par `ItemPoseState` (`bridges/decor-edit/pose-edit-state.ts`).
+  (champ `plain`, valeur écrite telle quelle), RAZ (`stripInherited`), échelle uniforme (`mirrorPaths`), champs
+  grisés par `ItemPoseState` (`bridges/decor-edit/pose-edit-state.ts`).
+- Présentation compacte (utilisateur, 2 déc. : « tout l'onglet prend trop de place ») : **une ligne par valeur**
+  (libellé, curseur, pastille, puis le RAZ de la ligne ou le contrôle « hériter »). Position et Taille gardent un titre
+  avec leur RAZ ; Angle et Échelle, seuls dans leur groupe, n'ont pas de titre : leur RAZ est au bout de leur ligne
+  (`rowReset`). « Tout remettre à zéro » et « Retirer la trajectoire » sont les `actions` du panneau : deux liens
+  discrets sur une ligne, sous un filet (`renderPanelActions`).
 - « Retirer la trajectoire » : `commands/item-trajectory.ts` (détection, commandes), `EditorActionsFacade.removeTrajectory`,
   demande de la palette par `controller.requestRemoveTrajectory` écoutée par le pont.
 - Correction au passage : `patchToDecorArgs` (`decor-commands.ts`) écrit un groupe de décor présent avec `undefined`

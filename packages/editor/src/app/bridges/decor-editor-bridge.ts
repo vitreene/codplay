@@ -9,7 +9,7 @@ import type { DecorEditorCatalogs } from '../../decor-editor/controller'
 import type { DecorEditorMountHandle } from '../../decor-editor/mount'
 import { mountCapsuleDefinitionEditor } from '../../capsule-editor/mount'
 import type { CapsuleDefinitionEditorHandle, CapsuleEditorSelection } from '../../capsule-editor/mount'
-import type { DecorPatch, SelectionFrameValue } from '../../decor-editor/types'
+import type { DecorPatch, ItemMediaFile, SelectionFrameValue } from '../../decor-editor/types'
 import {
   applyDecorModifications,
   collectDecorModifications,
@@ -148,7 +148,11 @@ export function createDecorEditorBridge(
   machine: Actor<typeof controllerMachine>,
   coordination: import('./editor-coordination-bridge').EditorCoordinationBridge,
   actions: EditorActionsFacade,
-  options: Readonly<{ capsuleDefinitionHost?: HTMLElement }> = {},
+  options: Readonly<{
+    capsuleDefinitionHost?: HTMLElement
+    /** The imported media a media item shows, by its id: its name and size, for the panel. */
+    mediaOf?: (mediaId: string) => ItemMediaFile | undefined
+  }> = {},
 ): DecorEditorBridgeHandle {
   const catalogs: DecorEditorCatalogs = { presets: DEFAULT_PRESETS, palette: DEFAULT_PALETTE }
   const controller = new DecorEditorController(catalogs)
@@ -1884,6 +1888,12 @@ export function createDecorEditorBridge(
       ? null
       : { ...nextDisplayFrame, rotate: normalizeAngleDegrees(nextDisplayFrame.rotate ?? 0) }
     session.send({ type: 'GESTURE_RESET' })
+    /** The file of a media item, when the host can tell it. */
+    function mediaFileOf(sceneNow: EditorScene, itemNow: Item): { mediaFile: ItemMediaFile } | Record<string, never> {
+      const mediaId = itemNow.contentId === null ? undefined : sceneNow.contents[itemNow.contentId]?.mediaId
+      const file = mediaId === undefined ? undefined : options.mediaOf?.(mediaId)
+      return file === undefined ? {} : { mediaFile: file }
+    }
     // What the automatic size makes of the text here: the palette shows it where the size is no longer set.
     const autoText = autoTextItems(scene).find((entry) => entry.item.id === item.id)
     const autoStyle = autoText === undefined || rootWidth === null
@@ -1900,6 +1910,7 @@ export function createDecorEditorBridge(
         modifiedProperties: [...modifiedProperties.keys()],
         identity: itemIdentity(item, target.keyframeId, lastKnownTimelineMs),
         pose: poseEditState(scene, item, target),
+        ...mediaFileOf(scene, item),
         ...(autoStyle === undefined ? {} : { autoStyle }),
       },
     ])

@@ -110,5 +110,12 @@ export interface ItemPoseState {
   trajectory: boolean
 }
 
+/** The file of a media item, as the panel tells it: its name and its size in pixels when known. */
+export interface ItemMediaFile {
+  name: string
+  width: number | null
+  height: number | null
+}
+
 export type SelectionFrameValue = SelectionFrameV2Value
 export type Unsubscribe = () => void

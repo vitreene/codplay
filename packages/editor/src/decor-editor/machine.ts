@@ -1,5 +1,5 @@
 import { setup, assign } from 'xstate'
-import type { DecorPatch, ItemIdentity, ItemPoseState, ItemType, ResolvedDecor } from './types'
+import type { DecorPatch, ItemIdentity, ItemMediaFile, ItemPoseState, ItemType, ResolvedDecor } from './types'
 import type { PanelId } from './palette-panel'
 import { mergePatch, resolveDecor } from './merge'
 import { stripInherited } from './strip-inherited'
@@ -22,6 +22,7 @@ export interface AttachedItem {
   modifiedProperties: string[]
   identity?: ItemIdentity
   pose?: ItemPoseState
+  mediaFile?: ItemMediaFile
   /** Style the automatic text size computes for this target (`font-size` in cqw…), when the item asks for it. */
   autoStyle?: Readonly<Record<string, string | number>>
 }
@@ -47,6 +48,7 @@ export interface AttachItemEntry {
   modifiedProperties?: readonly string[]
   identity?: ItemIdentity
   pose?: ItemPoseState
+  mediaFile?: ItemMediaFile
   autoStyle?: Readonly<Record<string, string | number>>
 }
 
@@ -74,6 +76,7 @@ function toAttachedItems(entries: AttachItemEntry[]): AttachedItem[] {
     modifiedProperties: [...(e.modifiedProperties ?? [])],
     identity: e.identity,
     pose: e.pose,
+    mediaFile: e.mediaFile,
     autoStyle: e.autoStyle,
   }))
 }

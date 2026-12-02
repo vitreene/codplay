@@ -58,7 +58,7 @@ describe('framing field of the Décor', () => {
         kind: 'icon-select',
         fallbackValue: 'cover',
         iconOptions: [{ value: 'cover', label: 'Couvrir' }, { value: 'contain', label: 'Contenir' }],
-      }],
+      }, { kind: 'info', show: 'file-name' }, { kind: 'info', show: 'file-dimensions' }],
     })
   })
 

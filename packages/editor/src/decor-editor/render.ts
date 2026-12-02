@@ -1,5 +1,5 @@
 import type { DecorEditorController } from './controller'
-import type { ActionField, PanelField, PanelId, ZonePlacementField } from './palette-panel'
+import type { ActionField, InfoField, PanelField, PanelId, ZonePlacementField } from './palette-panel'
 import { findPanel } from './palette-panel'
 import { cssColorAlpha, cssColorToHex, hexToCssOklch } from './color-adapter'
 import { formatNumberForCssProperty, parseNumberFromCssValue } from './css-value-format'
@@ -167,12 +167,14 @@ function renderActivePanel(
       }
     }
     if (field.kind === 'zone-placement') return renderZonePlacementField(group, controller, field, multi)
-    if (field.kind === 'action') return renderActionField(group, controller, field, needsPose, multi)
+    if (field.kind === 'info') return renderInfoField(group, controller, field)
     return renderField(group, controller, needsPose ? { ...field, needsPose: true } : field, multi)
   })
+  const actionUpdates = renderPanelActions(container, controller, panelDef.actions ?? [], needsPose, multi)
   return () => {
     updates.forEach(u => u())
     resetUpdaters.forEach(u => u())
+    actionUpdates.forEach(u => u())
     // A section whose fields the palette does not offer here shows no title either.
     for (const each of groups) {
       const rows = [...each.querySelectorAll<HTMLElement>('.dedit-field')]
@@ -476,6 +478,28 @@ function renderSliderField(
   })
 }
 
+/** A fact about the item, read-only: its label and its value, hidden when the host does not know it. */
+function renderInfoField(container: HTMLElement, controller: DecorEditorController, field: InfoField): FieldUpdater {
+  const row = document.createElement('div')
+  row.classList.add('dedit-field', 'dedit-info')
+  const label = document.createElement('span')
+  label.classList.add('dedit-field__label')
+  label.textContent = field.label
+  const value = document.createElement('span')
+  value.classList.add('dedit-info__value')
+  row.append(label, value)
+  container.appendChild(row)
+  return () => {
+    const file = controller.getMediaFile()
+    const text = file === undefined ? '' : field.show === 'file-name'
+      ? file.name
+      : file.width === null || file.height === null ? '' : `${file.width} × ${file.height} px`
+    value.textContent = text
+    value.title = text
+    row.hidden = text === ''
+  }
+}
+
 /** Whether the pose cannot be edited for what is shown, and the reason to give. */
 function poseLock(controller: DecorEditorController, needsPose: boolean): { locked: boolean; reason: string } {
   const pose = controller.getPoseState()
@@ -509,7 +533,22 @@ function createResetButton(
   }
 }
 
-/** A button of the panel that is no property: stopping the item moving, or returning the whole pose to inheritance. */
+/** The actions of a panel, side by side on one line below its groups. */
+function renderPanelActions(
+  container: HTMLElement,
+  controller: DecorEditorController,
+  actions: readonly ActionField[],
+  needsPose: boolean,
+  multi: boolean,
+): FieldUpdater[] {
+  if (actions.length === 0) return []
+  const footer = document.createElement('div')
+  footer.classList.add('dedit-actions')
+  container.appendChild(footer)
+  return actions.map(action => renderActionField(footer, controller, action, needsPose, multi))
+}
+
+/** A link of the panel that is no property: stopping the item moving, or returning the whole pose to inheritance. */
 function renderActionField(
   container: HTMLElement,
   controller: DecorEditorController,
@@ -517,18 +556,15 @@ function renderActionField(
   needsPose: boolean,
   multi: boolean,
 ): FieldUpdater {
-  const row = document.createElement('div')
-  row.classList.add('dedit-field', 'dedit-field--action')
   const button = document.createElement('button')
   button.type = 'button'
-  button.classList.add('ui-outline-button')
+  button.classList.add('dedit-action')
   button.textContent = field.label
   button.addEventListener('click', () => {
     if (field.action === 'remove-trajectory') controller.requestRemoveTrajectory()
     else resetPaths(controller, field.paths ?? [])
   })
-  row.appendChild(button)
-  container.appendChild(row)
+  container.appendChild(button)
   return () => {
     if (field.action === 'remove-trajectory') {
       const moves = !multi && controller.getPoseState()?.trajectory === true
@@ -543,8 +579,9 @@ function renderActionField(
 }
 
 /**
- * A slider on a plain number written as it is (a pose value): the slider sets it live, the pill takes it
- * typed, and the field rests, with its reason, where the pose cannot be edited.
+ * A slider on a plain number written as it is (a pose value), on one line: label, slider, pill, then the RAZ of
+ * the row when the field has one. The slider sets it live, the pill takes it typed, and the field rests, with
+ * its reason, where the pose cannot be edited.
  */
 function renderPlainSliderField(
   container: HTMLElement,
@@ -557,12 +594,17 @@ function renderPlainSliderField(
   const min = field.min ?? 0
   const max = field.max ?? 100
   const step = field.step ?? 1
-  const write = (value: number): void => {
+  const factor = field.factor ?? 1
+  // Whole numbers only: what is shown is rounded, what is typed or dragged is a whole number.
+  const shown = (value: number): number => Math.round(value * factor)
+  const write = (shownValue: number): void => {
+    const value = shownValue / factor
     controller.applyPatch(paths.reduce((patch, each) => mergePatch(patch, buildPatchFromPath(each, value)), {}))
   }
-  const show = (value: number): string => String(Number(value.toFixed(2)))
+  const show = (value: number): string => String(shown(value))
+  const reset = field.rowReset && createResetButton(controller, field.rowReset, field.needsPose === true, multi)
   return fieldRow(container, field.label, path, multi, controller, control => {
-    control.parentElement?.classList.add('dedit-field--slider')
+    control.parentElement?.classList.add('dedit-field--slider', 'dedit-field--inline')
     const input = document.createElement('input')
     input.type = 'range'
     input.classList.add('ui-range')
@@ -576,12 +618,17 @@ function renderPlainSliderField(
     pill.classList.add('dedit-pill', 'ui-pill', 'ui-pill--input')
     pill.setAttribute('aria-label', `${field.label}, valeur`)
     control.append(input, pill)
+    // The RAZ of the row takes the place of the inherit control, which it makes redundant.
+    if (reset) {
+      control.parentElement?.classList.add('dedit-field--reset')
+      control.appendChild(reset.button)
+    }
     const showFill = (): void => {
       input.style.setProperty('--fill', String(Math.min(1, Math.max(0, (Number(input.value) - min) / (max - min)))))
     }
     input.addEventListener('input', () => {
       write(Number(input.value))
-      pill.value = show(Number(input.value))
+      pill.value = input.value
       showFill()
     })
     // Symétrique du picker couleur — 'change' est le seul signal natif de fin de geste sur un curseur.
@@ -589,12 +636,13 @@ function renderPlainSliderField(
     pill.addEventListener('change', () => {
       const typed = Number(pill.value.replace(',', '.'))
       if (pill.value.trim() === '' || !Number.isFinite(typed)) {
-        pill.value = input.value === '' ? '' : show(Number(input.value))
+        pill.value = input.value === '' ? '' : input.value
         return
       }
-      write(typed)
-      input.value = String(typed)
-      pill.value = show(typed)
+      const whole = Math.round(typed)
+      write(whole)
+      input.value = String(whole)
+      pill.value = String(whole)
       showFill()
       controller.notifyInteractionEnd()
     })
@@ -603,13 +651,14 @@ function renderPlainSliderField(
       input.disabled = locked
       pill.disabled = locked
       control.parentElement!.title = locked ? reason : ''
+      reset?.update()
       if (document.activeElement === input || document.activeElement === pill) return
       const state = controller.resolveField<number | undefined>(path)
       const value = state.kind === 'uniform' ? state.value ?? field.fallback : undefined
       pill.placeholder = '—'
       if (value === undefined) pill.value = ''
       else {
-        input.value = String(value)
+        input.value = String(shown(value))
         pill.value = show(value)
       }
       showFill()

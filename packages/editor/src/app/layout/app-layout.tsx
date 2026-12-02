@@ -229,7 +229,7 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
       <ScenePlayerRegion controller={controller} coordination={coordination} actions={actions} media={media} />
     </section>
     <section id="editor-decor-region" className="app-region app-region--panel">
-      <DecorEditorRegion controller={controller} coordination={coordination} actions={actions} />
+      <DecorEditorRegion controller={controller} coordination={coordination} actions={actions} media={media} />
     </section>
     <div
       id="editor-timeline-resizer"

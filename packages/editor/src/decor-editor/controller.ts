@@ -8,7 +8,7 @@ import type { FieldState } from './field-state'
 import { hasExplicitPlacementGeometry } from '../app/commands/offset-placement'
 import { buildPatchFromPath } from './path-patch'
 import type {
-  DecorPatch, DecorPreset, ItemIdentity, ItemPoseState, ItemType, ResolvedDecor,
+  DecorPatch, DecorPreset, ItemIdentity, ItemMediaFile, ItemPoseState, ItemType, ResolvedDecor,
 } from './types'
 
 // ─── Public snapshot type ────────────────────────────────────────────────────
@@ -41,6 +41,7 @@ export interface AttachItemInput {
   modifiedProperties?: readonly string[]
   identity?: ItemIdentity
   pose?: ItemPoseState
+  mediaFile?: ItemMediaFile
   autoStyle?: Readonly<Record<string, string | number>>
 }
 
@@ -107,6 +108,7 @@ export class DecorEditorController {
         modifiedProperties: input.modifiedProperties,
         identity: input.identity,
         pose: input.pose,
+        mediaFile: input.mediaFile,
         autoStyle: input.autoStyle,
       })),
       initialPanelId,
@@ -238,6 +240,12 @@ export class DecorEditorController {
    * DONNÉE ; le rendu décide seul comment le signaler visuellement. Toujours faux en multi-
    * sélection (même garde que `hasOwnPatch`).
    */
+  /** The file of the single media item shown, when the host knows it. */
+  getMediaFile(): ItemMediaFile | undefined {
+    const items = this.getItems()
+    return items.length === 1 ? items[0]!.mediaFile : undefined
+  }
+
   /** What the pose tab can do for the single item shown: edit here or not, and whether the item moves. */
   getPoseState(): ItemPoseState | undefined {
     const items = this.getItems()
