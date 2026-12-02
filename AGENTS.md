@@ -45,6 +45,18 @@
   by default and renews the seed for each new game, including Restart. With Random
   disabled, retain the fixed seed and its reproducible draw.
 
+## Test documents
+
+- Until the application reaches release candidate (RC), every scene in the local
+  Editor database and every repository fixture is a disposable test model. Write
+  no compatibility, normalization, or migration code for old documents.
+- When a model change makes these scenes stale, adapt them yourself through the
+  Editor API (never by touching `.editor-data` directly) so the user does not
+  rebuild them by hand. No scene is exempt: the Anime.js demo is a test like the
+  others.
+- Adapting accumulates risk: the user decides when to clean (rebuild or erase)
+  scenes suspected of carrying insidious bugs from earlier adaptations.
+
 ## Implementation process
 
 - Ask the user questions when implementation certainty is below 95%.

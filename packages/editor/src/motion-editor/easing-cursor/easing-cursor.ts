@@ -1,4 +1,5 @@
 import { EASING_CURSOR_PROJECTION_SAMPLES, EASING_CURSOR_STOPS } from '../../app/config/easing-cursor'
+import { DEFAULT_EASING } from '../../sequence-editor/constants'
 import type { MotionPoint } from '../geometry'
 
 /** The ACE string a position stands for, given to CodPlay as it is: `in(n)` or `out(n)`. */
@@ -7,7 +8,14 @@ export function easingForStop(index: number): string {
   return `${stop.side}(${stop.strength})`
 }
 
-/** The position a segment's easing stands for, or null for any other curve, the default included. */
+/** The position the default curve of a segment stands for: shown, hollow, until the author moves the cursor. */
+export function defaultStopIndex(): number {
+  const index = stopIndexOfEasing(DEFAULT_EASING)
+  if (index === null) throw new Error(`The default easing '${DEFAULT_EASING}' has no easing cursor position.`)
+  return index
+}
+
+/** The position a segment's easing stands for, or null for any other curve. */
 export function stopIndexOfEasing(easing: string | undefined): number | null {
   const match = easing?.match(/^(in|out)\(([1-4])\)$/)
   if (match === null || match === undefined) return null

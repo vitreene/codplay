@@ -26,9 +26,6 @@ export const EASING_CURSOR_STOPS: readonly EasingCursorStop[] = [
   { progress: 0.9, side: 'out', strength: 4 },
 ]
 
-/** Position the cursor takes while the segment keeps its default curve, which no position stands for. */
-export const EASING_CURSOR_DEFAULT_STOP = 2
-
 /** Diameter of the cursor, in scene pixels. */
 export const EASING_CURSOR_SIZE_PX = 14
 

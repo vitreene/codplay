@@ -43,7 +43,8 @@ function scene() {
       initialDecorId: 'first',
       keyframes: [
         { id: 'first-kf', timeMs: 0, decorId: 'first' },
-        { id: 'last-kf', timeMs: 5_000, decorId: 'last' },
+        // The halfway values asserted below are those of a linear segment: this fixture owns its easing.
+        { id: 'last-kf', timeMs: 5_000, decorId: 'last', transitionIn: { kind: 'interpolated', durationMs: 5_000, easing: 'linear' } },
       ],
     }],
     contents: { content: { id: 'content', type: 'text' as const, text: 'item' } },
@@ -576,18 +577,18 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
       expect(pathMoveActions).toHaveLength(1)
       expect(moveTransition).toMatchObject({
         duration: 5_000,
-        ease: 'inOut',
+        ease: 'linear',
         path: 'M 0 0 A 0.7 0.7 0 0 1 1 0',
         ...(orientToPath ? { orientToPath: true } : {}),
       })
-      expect(moveStyle.x).toEqual({ from: 10, to: 50, duration: 5_000, ease: 'inOut' })
-      expect(moveStyle.y).toEqual({ from: 10, to: 50, duration: 5_000, ease: 'inOut' })
+      expect(moveStyle.x).toEqual({ from: 10, to: 50, duration: 5_000, ease: 'linear' })
+      expect(moveStyle.y).toEqual({ from: 10, to: 50, duration: 5_000, ease: 'linear' })
       expect(moveStyle).not.toHaveProperty('border-width')
       expect(borderStyle['border-width']).toEqual({
         from: '0.6cqw',
         to: '2cqw',
         duration: 5_000,
-        ease: 'inOut',
+        ease: 'linear',
       })
       expect(borderStyle).not.toHaveProperty('x')
       expect(borderStyle).not.toHaveProperty('y')
@@ -635,7 +636,8 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
       },
       path: 'M 0 0 A 0.7 0.7 0 0 1 1 0',
     }
-    documentScene.items[0]!.keyframes.splice(1, 0, { id: 'middle-kf', timeMs: 2500, decorId: 'middle', channel: 'pose' })
+    documentScene.items[0]!.keyframes.splice(1, 0, { id: 'middle-kf', timeMs: 2500, decorId: 'middle', channel: 'pose', transitionIn: { kind: 'interpolated', durationMs: 2500, easing: 'linear' } })
+    documentScene.items[0]!.keyframes[2] = { ...documentScene.items[0]!.keyframes[2]!, transitionIn: { kind: 'interpolated', durationMs: 2500, easing: 'linear' } }
     actions.loadScene(documentScene)
     coordination = new EditorCoordinationBridge(actor, new EditorPlayerCommandFacade())
     const sceneRoot = document.createElement('div')
@@ -2014,7 +2016,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
       keyframes: [
         { id: 'first-kf', timeMs: 0, decorId: 'first', channel: 'pose' },
         { id: 'decor-kf', timeMs: 2_500, decorId: 'decor-only', channel: 'decor' },
-        { id: 'last-kf', timeMs: 5_000, decorId: 'last', channel: 'pose' },
+        { id: 'last-kf', timeMs: 5_000, decorId: 'last', channel: 'pose', transitionIn: { kind: 'interpolated', durationMs: 5_000, easing: 'linear' } },
       ],
     }
     documentScene.decors['decor-only'] = {
@@ -2680,8 +2682,8 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
         ...baseScene.items[0]!,
         keyframes: [
           baseScene.items[0]!.keyframes[0]!,
-          { id: 'middle-kf', timeMs: 500, decorId: 'middle' },
-          { ...baseScene.items[0]!.keyframes[1]!, timeMs: 1_000 },
+          { id: 'middle-kf', timeMs: 500, decorId: 'middle', transitionIn: { kind: 'interpolated', durationMs: 500, easing: 'linear' } },
+          { ...baseScene.items[0]!.keyframes[1]!, timeMs: 1_000, transitionIn: { kind: 'interpolated', durationMs: 500, easing: 'linear' } },
         ],
       }],
       decors: {

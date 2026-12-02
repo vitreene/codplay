@@ -1,5 +1,6 @@
 import type { Handle } from 'remix/component'
 import type { Actor } from 'xstate'
+import '../../ui/style-tokens.css'
 import './app-layout.css'
 import type { controllerMachine } from '../controller/controller-machine'
 import { EditorActionsFacade } from '../facades/editor-actions-facade'

@@ -206,7 +206,7 @@ export class EditorActionsFacade {
    * duration and direction; otherwise the curve lasts the whole segment. A keyframe that ends no
    * segment is left as it is.
    */
-  setSegmentEasing(itemId: string, keyframeId: string, easing: string): void {
+  setSegmentEasing(itemId: string, keyframeId: string, easing: Easing): void {
     const item = this.controller.getSnapshot().context.scene?.items.find((candidate) => candidate.id === itemId)
     const poses = item === undefined ? [] : sortPoseKeyframes(item)
     const index = poses.findIndex((keyframe) => keyframe.id === keyframeId)
@@ -219,7 +219,7 @@ export class EditorActionsFacade {
       args: {
         itemId,
         keyframeId,
-        transition: { ...current, kind: 'interpolated', durationMs: current?.durationMs ?? target.timeMs - source.timeMs, easing: easing as Easing },
+        transition: { ...current, kind: 'interpolated', durationMs: current?.durationMs ?? target.timeMs - source.timeMs, easing },
       },
     })
   }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { buildSceneDocV2, EDITOR_V2_STORY_ID } from '../../src/builder-v2'
 import { resolveSegmentProgress, resolveSegmentTiming } from '../../src/builder-v2/keyframe-transition'
 import type { EditorScene, Item, Keyframe } from '../../src/app/commands/types'
+import { DEFAULT_EASING } from '../../src/sequence-editor/constants'
 
 const SHORT_TRANSITION = { kind: 'interpolated', durationMs: 400, easing: 'linear' } as const
 
@@ -50,8 +51,13 @@ function timingOf(scene: EditorScene) {
 describe('segment timing shared by the Builder and the editing bridges', () => {
   it('runs a straight segment without transition over the whole interval', () => {
     const timing = timingOf(segmentScene())
-    expect(timing).toEqual({ startAtMs: 0, durationMs: 1_000, ease: 'inOut' })
-    expect(resolveSegmentProgress(timing, 250)).toBeCloseTo(parseEase('inOut')(0.25), 10)
+    expect(timing).toEqual({ startAtMs: 0, durationMs: 1_000, ease: DEFAULT_EASING })
+    expect(resolveSegmentProgress(timing, 250)).toBeCloseTo(parseEase(DEFAULT_EASING)(0.25), 10)
+  })
+
+  it('gives a segment without easing the ACE default, out(2), the same as a tween without ease', () => {
+    expect(DEFAULT_EASING).toBe('out(2)')
+    expect(timingOf(segmentScene()).ease).toBe('out(2)')
   })
 
   it('runs a straight segment along its transition window', () => {

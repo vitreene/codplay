@@ -4,6 +4,7 @@ import { parseColor } from 'ace'
 import { CodPlay } from 'codplay'
 import { buildSceneDocV2, EDITOR_V2_ROOT_PERSO_ID, EDITOR_V2_STORY_ID } from '../../src/builder-v2'
 import type { EditorScene } from '../../src/app/commands/types'
+import { DEFAULT_EASING } from '../../src/sequence-editor/constants'
 
 function fixtureScene(): EditorScene {
   return {
@@ -48,7 +49,7 @@ describe('buildSceneDocV2 — current native editor increment', () => {
     scene.items[0]!.keyframes[1]!.transitionIn = {
       kind: 'interpolated',
       durationMs: 1000,
-      easing: 'ease-wobble' as never,
+      easing: 'ease-wobble',
     }
 
     expect(buildSceneDocV2(scene)).toMatchObject({
@@ -61,25 +62,21 @@ describe('buildSceneDocV2 — current native editor increment', () => {
     })
   })
 
-  it('builds a cubic Bézier easing, compiled by the real CodPlay builder in the ACE spelling', () => {
+  it('gives an ACE easing string to CodPlay as it is, a cubic Bézier included', () => {
     const scene = fixtureScene()
-    scene.items[0]!.keyframes[1]!.transitionIn = {
-      kind: 'interpolated',
-      durationMs: 1000,
-      easing: { kind: 'cubic-bezier', p1x: 0.25, p1y: 0.1, p2x: 0.25, p2y: 1 },
-    }
+    scene.items[0]!.keyframes[1]!.transitionIn = { kind: 'interpolated', durationMs: 1000, easing: 'cubicBezier(0.25,0.1,0.25,1)' }
     const built = buildSceneDocV2(scene)
     expect(built.ok).toBe(true)
     if (!built.ok) return
-    expect(JSON.stringify(built.sceneDoc)).toContain('cubicBezier(0.25,0.1,0.25,1)')
+    expect(JSON.stringify(built.sceneDoc)).toContain('"ease":"cubicBezier(0.25,0.1,0.25,1)"')
     const owner = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS })
     expect(owner.build({ scene: built.sceneDoc }).ok).toBe(true)
     owner.destroy()
   })
 
-  it('keeps accepted easing aliases consumable by the real CodPlay builder', () => {
+  it('accepts the ACE easing names, consumable by the real CodPlay builder', () => {
     const owner = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS })
-    for (const easing of ['linear', 'ease-in', 'ease-out', 'ease-in-out'] as const) {
+    for (const easing of ['linear', 'in', 'out', 'inOut', 'inOut(2)', 'out(3)', 'inQuad', 'outBack(2)']) {
       const scene = fixtureScene()
       scene.items[0]!.keyframes[1]!.transitionIn = { kind: 'interpolated', durationMs: 1000, easing }
       const built = buildSceneDocV2(scene)
@@ -220,7 +217,7 @@ describe('buildSceneDocV2 — current native editor increment', () => {
     const item = story.persos.find((perso) => perso.id === 'item-1')!
     expect(item.actions['item-1-intro']).toEqual({ style: { opacity: { from: 0, to: 1, duration: 400 } } })
     expect(item.actions['item-1-decor-kf-kf-b']).toEqual({
-      style: { color: { from: parseColor('#ffffff'), to: parseColor('#00ff00'), duration: 1000, ease: 'inOut' } },
+      style: { color: { from: parseColor('#ffffff'), to: parseColor('#00ff00'), duration: 1000, ease: DEFAULT_EASING } },
     })
     expect(story.eventimes).toEqual([
       { name: 'item-1-intro', startAt: 0 },
@@ -525,7 +522,7 @@ describe('buildSceneDocV2 — current native editor increment', () => {
     const item = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((perso) => perso.id === 'item-1')!
     expect(item.actions['item-1-decor-kf-kf-b']).toEqual({
       style: {
-        color: { from: parseColor('#ffffff'), to: parseColor('#00ff00'), duration: 1000, ease: 'inOut' },
+        color: { from: parseColor('#ffffff'), to: parseColor('#00ff00'), duration: 1000, ease: DEFAULT_EASING },
       },
     })
   })
@@ -550,12 +547,12 @@ describe('buildSceneDocV2 — current native editor increment', () => {
     const item = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((perso) => perso.id === 'item-1')!
     expect(item.actions['item-1-kf-kf-b']).toEqual({
       style: {
-        x: { from: 10, to: 30, duration: 1000, ease: 'inOut' },
-        width: { from: 20, to: 30, duration: 1000, ease: 'inOut' },
+        x: { from: 10, to: 30, duration: 1000, ease: DEFAULT_EASING },
+        width: { from: 20, to: 30, duration: 1000, ease: DEFAULT_EASING },
       },
     })
     expect(item.actions['item-1-decor-kf-kf-b']).toEqual({
-      style: { color: { from: parseColor('#ffffff'), to: parseColor('#00ff00'), duration: 1000, ease: 'inOut' } },
+      style: { color: { from: parseColor('#ffffff'), to: parseColor('#00ff00'), duration: 1000, ease: DEFAULT_EASING } },
     })
     expect(item.actions['item-1-kf-kf-b']?.style).not.toHaveProperty('y')
     expect(item.actions['item-1-kf-kf-b']?.style).not.toHaveProperty('height')
@@ -641,13 +638,13 @@ describe('buildSceneDocV2 — current native editor increment', () => {
     expect(item.actions['item-1-kf-kf-c']).toBeUndefined()
     expect(item.actions['item-1-kf-kf-b']).toMatchObject({
       style: {
-        x: { from: 10, to: 40, duration: 1000, ease: 'inOut' },
-        y: { from: 10, to: 30, duration: 1000, ease: 'inOut' },
+        x: { from: 10, to: 40, duration: 1000, ease: DEFAULT_EASING },
+        y: { from: 10, to: 30, duration: 1000, ease: DEFAULT_EASING },
       },
     })
     expect(item.actions['item-1-decor-kf-kf-c']).toMatchObject({
       style: {
-        color: { from: parseColor('#ffffff'), to: parseColor('#ff0000'), duration: 500, ease: 'inOut' },
+        color: { from: parseColor('#ffffff'), to: parseColor('#ff0000'), duration: 500, ease: DEFAULT_EASING },
       },
     })
     expect(result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.eventimes).toContainEqual({

@@ -107,7 +107,8 @@ function stressScene(): EditorScene {
       initialDecorId: source.id,
       keyframes: [
         { id: 'stress-source-kf', timeMs: 0, decorId: source.id },
-        { id: 'stress-target-kf', timeMs: 1_000, decorId: target.id },
+        // The midpoint assertions read a linear segment: this fixture owns its easing.
+        { id: 'stress-target-kf', timeMs: 1_000, decorId: target.id, transitionIn: { kind: 'interpolated', durationMs: 1_000, easing: 'linear' } },
       ],
     }],
     zones: {

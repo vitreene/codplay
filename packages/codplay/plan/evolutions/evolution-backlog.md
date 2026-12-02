@@ -18,7 +18,22 @@ Avant une intégration de rendu continu, décider explicitement :
   est nécessaire ;
 - si les options temporelles ACE `loop`, `loopDelay`, `reversed` et
   `alternate` sont acceptées sur un comportement auteur, et comment vérifier
-  leur reconstruction de scène aux frontières Play/Seek ;
+  leur reconstruction de scène aux frontières Play/Seek. **Principe accepté
+  (utilisateur, 2 déc.) :** pas d'émetteur d'évènements `loop`, par construction
+  (abus : un agent le détourne en ticker événementiel parasite, surtout par la
+  fréquence). La répétition se porte par un tween dont un évènement peut commander l'interruption.
+  Trois notions à ne pas mêler :
+  1. le **calcul ACE** (`prepareTween`) : `loop: true` ou `Infinity` y donnent une durée totale
+     infinie (`resolveIterationCount`, `tween.ts`) ;
+  2. le **tween de style** : valeur déclarative `{ from, to, duration, loop… }` d'une action de
+     style, celle que le Builder Editor émet ; `style-timing.ts` la fait calculer par ACE et laisse
+     passer `loop: true` et `Infinity` (`isLoopValue`, lignes 43-47) ;
+  3. la **`TweenAction`** : action à fonction (`duration` et `fn`, `isTweenAction`), seule
+     interruptible par `tween:stop` (`materialize.ts:214-221`).
+  Le principe de l'utilisateur (2 déc.) vise le 3. Un tween de style (2) n'a pas d'interruption :
+  répétition **bornée seulement**. À trancher : refuser `loop: true` et `Infinity` à la couche 2, ou
+  spécifier l'interruption d'un tween de style. La décision porte sur la couche 2, pas sur le calcul
+  ACE ;
 - un chemin préparé pour une animation hors `move` : direction décidée par
   l’utilisateur (30 nov.), forme à trancher dans le
   [plan trajectoire hors `move`](./transform-path-tween-plan.md).

@@ -199,6 +199,24 @@ describe('scene catalogue switching', () => {
     expect(view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')?.value).toBe('beta')
   })
 
+  it('keeps the selector on the current scene when a choice is refused again after a save already in error', async () => {
+    await repository.saveScene(sceneFixture('beta', 'Beta elsewhere'), 0)
+    actions.runCommand({ name: 'setDecor', args: { decorId: 'root', patch: { style: { color: 'gold' } } } })
+    chooseScene('alpha')
+    await persistence.flush()
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    view.root.flush()
+    expect(persistence.getStatus().kind).toBe('error')
+
+    chooseScene('alpha')
+    await persistence.flush()
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    view.root.flush()
+
+    expect(actor.getSnapshot().context.currentSceneId).toBe('beta')
+    expect(view.container.querySelector<HTMLSelectElement>('#editor-scene-picker')?.value).toBe('beta')
+  })
+
   it('waits for activation before allowing another catalogue change', async () => {
     let releaseActivation!: () => void
     const activationGate = new Promise<void>((resolve) => { releaseActivation = resolve })

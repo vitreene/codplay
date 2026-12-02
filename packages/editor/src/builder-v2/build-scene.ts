@@ -24,7 +24,6 @@ import { hasExplicitPlacementGeometry } from '../app/commands/offset-placement'
 import { isItemVisible } from '../app/commands/item-visibility/item-visibility'
 import { DEFAULT_MEDIA_FIT } from '../app/config/media-defaults'
 import { resolveKeyframeTransition, resolveSegmentMotionPath, resolveSegmentTiming } from './keyframe-transition'
-import { normalizeMotionEasing } from '../motion-editor/easing'
 import { normalizeAngleDegrees } from '../motion-editor/geometry'
 import { resolveInitialPathRotation } from '../motion-editor/item-rotation/item-rotation'
 import { ITEM_MOTION_REFERENCE_ANGLE, ITEM_MOTION_ROTATION_BASELINE } from '../item-presentation/item-motion-reference'
@@ -280,7 +279,7 @@ function validateItemInput(
         diagnostics.push(error('EDITOR_V2_TRANSITION_NOT_FOUND', `Named transition '${transition.name}' is not in the capsule-automation catalog.`, { itemId: item.id, keyframeId: keyframe.id, transition: transition.name }))
       }
       if (transition?.kind === 'interpolated') {
-        const ease = normalizeMotionEasing(transition.easing)
+        const ease = transition.easing
         try {
           parseEase(ease)
         } catch (cause) {

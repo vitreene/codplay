@@ -29,7 +29,7 @@
           "id": "kf-root-01",
           "timeMs": 1000,
           "decorId": "decor-root-01",
-          "transitionOut": { "kind": "interpolated", "durationMs": 3500, "easing": "ease-in-out" }
+          "transitionOut": { "kind": "interpolated", "durationMs": 3500, "easing": "inOut" }
         }
       ]
     },

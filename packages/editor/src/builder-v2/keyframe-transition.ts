@@ -2,7 +2,6 @@ import { parseEase } from 'ace'
 import { TransitionTiming } from '@codplay/capsule-automation'
 import type { EditorScene, Item, Keyframe } from '../app/commands/types'
 import { DEFAULT_EASING } from '../sequence-editor/constants'
-import { normalizeMotionEasing } from '../motion-editor/easing'
 import { STRAIGHT_MOTION_PATH } from '../motion-editor/item-rotation/item-rotation'
 
 /** Author-time clock of one keyframe segment: start, duration and ACE easing. */
@@ -20,7 +19,7 @@ export function resolveKeyframeTransition(source: Keyframe, destination: Keyfram
     durationMs,
     direction: transition?.direction ?? 'after',
   })
-  return { durationMs, startAtMs, ease: normalizeMotionEasing(transition?.easing ?? DEFAULT_EASING) }
+  return { durationMs, startAtMs, ease: transition?.easing ?? DEFAULT_EASING }
 }
 
 /**

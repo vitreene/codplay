@@ -147,7 +147,7 @@ function createSceneFixture(): EditorScene {
             transitionOut: {
               kind: 'interpolated',
               durationMs: 500,
-              easing: { kind: 'cubic-bezier', p1x: 0.2, p1y: 0.4, p2x: 0.8, p2y: 0.9 },
+              easing: 'cubicBezier(0.2,0.4,0.8,0.9)',
               direction: 'before',
             },
           },

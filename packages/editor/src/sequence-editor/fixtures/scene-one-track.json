@@ -36,7 +36,7 @@
           "transitionOut": {
             "kind": "interpolated",
             "durationMs": 400,
-            "easing": "ease-in-out"
+            "easing": "inOut"
           }
         },
         {

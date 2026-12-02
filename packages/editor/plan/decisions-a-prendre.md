@@ -15,7 +15,10 @@ le rendu et la sauvegarde SQLite.
 rebuild visuel et sauvegarder/recharger l’ordre dans l’unique onglet Safari.
 
 **Décision acceptée (utilisateur, 1er déc.) — KF ajouté entre deux KF de pose :**
-« c'était l'intention dès le départ ». L'ajout par double-clic capture la **pose
+« c'était l'intention dès le départ ». **Amendée (utilisateur, 2 déc.) :** le KF créé ne
+définit que `translate` et coupe le tracé ; taille, rotation et échelle continuent leur tween
+([modèle de segments](./2026-12-02-modele-de-segments-plan.md), qui porte la mesure). Texte du
+1er déc., à remplacer à l'application : l'ajout par double-clic capture la **pose
 présentée** (x, y, taille, rotation, échelle) et **coupe le tracé** du segment ; le style
 reste en cascade (aucune valeur de style interpolée n'est figée). Relevé : scène « Vérif
 réparation », item « Tangente » ; `KEYFRAME.ADD` donnait au KF le décor du KF précédent
@@ -305,7 +308,8 @@ Déplacé dans le [plan Capsules et zones](./2026-11-25-capsules-zones-plan.md).
   explicitement cette dimension. Typecheck et build Editor passent. La validation
   d’usage sur création, bascule zone/géométrie, Play/Seek, Undo/Redo et SQLite
   reste ouverte avec la tranche 1 ; ne pas déclarer la tranche stabilisée.
-- Le projet de catalogue général de capacités du Builder Decor est **A relire**.
-  Aucune refonte du Builder ne commence avant validation explicite de son
+- Le projet de catalogue général de capacités du Builder Decor est rédigé
+  (2 déc.) dans le [plan du catalogue](./2026-12-02-catalogue-capacites-decor-plan.md),
+  **A relire**. Aucune refonte du Builder ne commence avant validation explicite de son
   modèle, de ses frontières et de son chemin d’acceptation. Les correctifs
   vérifiés restent décrits dans les specs existantes.

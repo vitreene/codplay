@@ -12,7 +12,8 @@ export const VIRTUAL_SCROLL_BUFFER_ROWS = 3
 export const TIME_STEP_MS = 100
 
 export const DEFAULT_TRANSITION_DURATION_MS = 400
-export const DEFAULT_EASING: Easing = 'ease-in-out'
+/** ACE's own default for a tween without `ease` (same as Anime.js), also the default of every segment. */
+export const DEFAULT_EASING: Easing = 'out(2)'
 
 export const LABEL_COLUMN_WIDTH_PX = 200
 export const RULER_HEIGHT_PX = 28

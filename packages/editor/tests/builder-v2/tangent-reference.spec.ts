@@ -18,8 +18,8 @@ function referenceScene(): EditorScene {
       contentId: 'text', initialDecorId: 'first', rotationMode: 'tangent',
       keyframes: [
         { id: 'a', timeMs: 0, decorId: 'first', channel: 'pose' },
-        { id: 'b', timeMs: 800, decorId: 'middle', channel: 'pose' },
-        { id: 'c', timeMs: 1600, decorId: 'last', channel: 'pose' },
+        { id: 'b', timeMs: 800, decorId: 'middle', channel: 'pose', transitionIn: { kind: 'interpolated', durationMs: 800, easing: 'linear' } },
+        { id: 'c', timeMs: 1600, decorId: 'last', channel: 'pose', transitionIn: { kind: 'interpolated', durationMs: 800, easing: 'linear' } },
       ],
     }],
     contents: { text: { id: 'text', type: 'text', text: 'Reference' } },
@@ -52,7 +52,7 @@ describe('Editor tangent capture reference', () => {
     expect(item.actions['item-kf-c']).toHaveProperty(`style.${ITEM_MOTION_REFERENCE_ANGLE}`, 109)
     expect(item.actions['item-kf-c']).not.toHaveProperty('style.rotate')
     expect(item.actions['item-kf-c']).toHaveProperty('move.transition.rotateOffset', { from: 109, to: 19 })
-    expect(item.actions['item-kf-c']).toHaveProperty('style.scaleX', { from: 1.2, to: 2, duration: 800, ease: 'inOut' })
+    expect(item.actions['item-kf-c']).toHaveProperty('style.scaleX', { from: 1.2, to: 2, duration: 800, ease: 'linear' })
     expect(scene).toEqual(before)
 
     scene.items[0]!.rotationMode = 'manual'

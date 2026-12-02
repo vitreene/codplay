@@ -44,7 +44,8 @@ function interpolationScene(): EditorScene {
       initialDecorId: 'first',
       keyframes: [
         { id: 'first-kf', timeMs: 0, decorId: 'first' },
-        { id: 'second-kf', timeMs: 1_000, decorId: 'second' },
+        // The halfway values below are those of a linear segment: this fixture owns its easing.
+        { id: 'second-kf', timeMs: 1_000, decorId: 'second', transitionIn: { kind: 'interpolated', durationMs: 1_000, easing: 'linear' } },
       ],
     }],
     zones: {},
@@ -168,7 +169,7 @@ describe('editor V2 player interpolation', () => {
       from: '0cqw',
       to: '8cqw',
       duration: 1_000,
-      ease: 'inOut',
+      ease: 'linear',
     })
     expect(scene.decors.first?.style).not.toHaveProperty('border-radius')
     expect(scene.decors.second?.style?.['border-radius']).toBe('8cqw')

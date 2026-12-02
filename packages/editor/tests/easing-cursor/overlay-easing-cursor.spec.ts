@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { OVERLAY_LAYERS } from '../../src/app/config/overlay-layers'
 import { EASING_CURSOR_SIZE_PX, EASING_CURSOR_STOPS } from '../../src/app/config/easing-cursor'
+import { defaultStopIndex } from '../../src/motion-editor/easing-cursor/easing-cursor'
 import { motionPathPointAtProgress, resolveMotionGeometryPose } from '../../src/motion-editor/geometry'
 import { createMotionGeometryStore } from '../../src/motion-editor/geometry-store'
 import { createMotionOverlay, type MotionOverlaySegment } from '../../src/motion-editor/overlay'
@@ -75,13 +76,13 @@ describe('motion overlay — easing cursor of a segment', () => {
 
   it('stands on the segment itself: on the line, and on the arc when the path is bent', () => {
     show(segment())
-    const straight = along(EASING_CURSOR_STOPS[2]!.progress)
+    const straight = along(EASING_CURSOR_STOPS[defaultStopIndex()]!.progress)
     expect(centre(cursor())[0]).toBeCloseTo(straight.x, 1)
     expect(centre(cursor())[1]).toBeCloseTo(straight.y, 1)
 
     const bent = segment({ control: { x: 200, y: 30 } })
     show(bent)
-    const onArc = along(EASING_CURSOR_STOPS[2]!.progress, bent)
+    const onArc = along(EASING_CURSOR_STOPS[defaultStopIndex()]!.progress, bent)
     expect(centre(cursor())[0]).toBeCloseTo(onArc.x, 1)
     expect(centre(cursor())[1]).toBeCloseTo(onArc.y, 1)
     expect(Math.abs(onArc.y - straight.y)).toBeGreaterThan(5)

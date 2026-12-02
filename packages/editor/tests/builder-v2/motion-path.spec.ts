@@ -40,7 +40,8 @@ function pathScene(): EditorScene {
       initialDecorId: 'first',
       keyframes: [
         { id: 'first-kf', timeMs: 0, decorId: 'first' },
-        { id: 'target-kf', timeMs: 1_000, decorId: 'target' },
+        // The assertions below read a linear segment: this fixture owns its easing.
+        { id: 'target-kf', timeMs: 1_000, decorId: 'target', transitionIn: { kind: 'interpolated', durationMs: 1_000, easing: 'linear' } },
       ],
     }],
     zones: {},
@@ -67,7 +68,7 @@ describe('editor V2 motion path adapter', () => {
       target: `${EDITOR_V2_STORY_ID}__root`,
       transition: {
         duration: 1_000,
-        ease: 'inOut',
+        ease: 'linear',
         path: 'M 0 0 A 0.7 0.7 0 0 1 1 0',
         orientToPath: false,
       },
@@ -178,7 +179,7 @@ describe('editor V2 motion path adapter', () => {
 
     expect((moveAction.move as Record<string, unknown>).transition).toEqual({
       duration: 1_000,
-      ease: 'inOut',
+      ease: 'linear',
       path: 'M 0 0 A 0.7 0.7 0 0 1 1 0',
       orientToPath: true,
       rotateOffset: { from: 12, to: 12 },
@@ -193,7 +194,7 @@ describe('editor V2 motion path adapter', () => {
     scene.decors.first!.offset!.rotate = 17
     scene.decors.target!.offset!.rotate = -80
     scene.decors.final = { id: 'final', offset: { translate: { x: 70, y: 60 }, rotate: 120 } }
-    scene.items[0]!.keyframes.push({ id: 'final-kf', timeMs: 1500, decorId: 'final' })
+    scene.items[0]!.keyframes.push({ id: 'final-kf', timeMs: 1500, decorId: 'final', transitionIn: { kind: 'interpolated', durationMs: 500, easing: 'linear' } })
     scene.items.push({ ...scene.items[0]!, id: 'manual-item', order: 'b', rotationMode: 'manual' })
     const result = buildSceneDocV2(scene)
     expect(result.ok).toBe(true)
@@ -203,14 +204,14 @@ describe('editor V2 motion path adapter', () => {
     const manual = persos.find((perso) => perso.id === 'manual-item')!
     expect(tangent.actions['item-kf-target-kf']).toHaveProperty('move.transition.rotateOffset', { from: 17, to: 17 })
     expect(tangent.actions['item-kf-final-kf']).toHaveProperty('move.transition', {
-      duration: 500, ease: 'inOut', path: 'M 0 0 L 1 0', orientToPath: true,
+      duration: 500, ease: 'linear', path: 'M 0 0 L 1 0', orientToPath: true,
       rotateOffset: { from: 17, to: 17 },
     })
     expect(tangent.actions['item-kf-final-kf']).not.toHaveProperty('style.rotate')
     expect(manual.actions['manual-item-kf-target-kf']).toHaveProperty('move.transition.orientToPath', false)
     // Manual angles take the shortest arc: −80° → 120° is a −160° turn (target −240°), not +200°.
     expect(manual.actions['manual-item-kf-final-kf']).toHaveProperty('style.rotate', {
-      from: -80, to: -240, duration: 500, ease: 'inOut',
+      from: -80, to: -240, duration: 500, ease: 'linear',
     })
     expect(scene.decors.final).not.toHaveProperty('path')
     expect(scene.decors.target!.offset!.rotate).toBe(-80)
@@ -371,7 +372,7 @@ describe('editor V2 motion path adapter', () => {
     scene.decors.final = { id: 'final', offset: { translate: { x: 80, y: 45 }, rotate: 35, scale: { x: 1.4, y: 0.7 } } }
     scene.decors.target!.offset!.rotate = -15
     scene.decors.target!.offset!.scale = { x: 1, y: 1 }
-    scene.items[0]!.keyframes.push({ id: 'final-kf', timeMs: 1500, decorId: 'final' })
+    scene.items[0]!.keyframes.push({ id: 'final-kf', timeMs: 1500, decorId: 'final', transitionIn: { kind: 'interpolated', durationMs: 500, easing: 'linear' } })
     const built = buildSceneDocV2(scene)
     expect(built.ok).toBe(true)
     if (!built.ok) return
@@ -404,7 +405,7 @@ describe('editor V2 motion path adapter', () => {
     expect(item.initial?.style).toHaveProperty(ITEM_MOTION_ROTATION_BASELINE, 0)
     expect(item.initial?.style).toHaveProperty(ITEM_MOTION_REFERENCE_ANGLE, 0)
     expect(item.actions['item-kf-target-kf']?.style).toMatchObject({
-      rotate: { from: 0, to: 35, duration: 1_000, ease: 'inOut' },
+      rotate: { from: 0, to: 35, duration: 1_000, ease: 'linear' },
       [ITEM_MOTION_REFERENCE_ANGLE]: 0,
     })
     expect(item.actions['item-kf-target-kf']?.style).not.toHaveProperty('scaleX')
@@ -429,8 +430,8 @@ describe('editor V2 motion path adapter', () => {
       const item = built.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((perso) => perso.id === 'item')!
       const initialReferenceAngle = rotationMode === 'tangent' ? -19.052609951309023 : 0
       expect(item.actions['item-kf-target-kf']?.style).toMatchObject({
-        scaleX: { from: 1, to: 0.8, duration: 1_000, ease: 'inOut' },
-        scaleY: { from: 1, to: 0.7, duration: 1_000, ease: 'inOut' },
+        scaleX: { from: 1, to: 0.8, duration: 1_000, ease: 'linear' },
+        scaleY: { from: 1, to: 0.7, duration: 1_000, ease: 'linear' },
         [ITEM_MOTION_REFERENCE_ANGLE]: initialReferenceAngle,
       })
       expect(item.initial?.style).toHaveProperty(ITEM_MOTION_ROTATION_BASELINE, 0)

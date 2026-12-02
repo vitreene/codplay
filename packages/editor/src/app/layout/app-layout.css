@@ -1,18 +1,18 @@
 /* ── Variables ──────────────────────────────────────────────────────────── */
 :root {
   color-scheme: dark;
-  --app-bg: #111827;
-  --app-border: #1f2937;
-  --app-text: #f9fafb;
-  --app-text-muted: #9ca3af;
-  --app-scene-outline: #6b7280;
+  --app-bg: var(--editor-neutral-900);
+  --app-border: var(--editor-neutral-800);
+  --app-text: var(--editor-neutral-50);
+  --app-text-muted: var(--editor-neutral-400);
+  --app-scene-outline: var(--editor-neutral-500);
   --app-min-scene-height: 200px;
   --app-min-timeline-height: 160px;
   --app-timeline-resizer-height: 8px;
   --app-timeline-height: 160px;
 
-  --app-failure-bg: #7f1d1d;
-  --app-failure-border: #f87171;
+  --app-failure-bg: var(--editor-red-900);
+  --app-failure-border: var(--editor-red-400);
   --app-layer-failure: 10000;
 
   --app-font: ui-sans-serif, system-ui, sans-serif;
@@ -103,7 +103,7 @@ body,
 
 .app-timeline-resizer:hover::after,
 .app-layout--resizing-timeline .app-timeline-resizer::after {
-  background: #60a5fa;
+  background: var(--editor-accent-400);
 }
 
 .app-layout--resizing-timeline {
@@ -174,9 +174,9 @@ body,
   min-height: 2.25rem;
   padding: 6px 10px;
   color: var(--app-text);
-  background: #111827;
+  background: var(--editor-neutral-900);
   border: 1px solid var(--app-border);
-  border-radius: 4px;
+  border-radius: var(--editor-radius-sm);
   font: inherit;
 }
 
@@ -186,12 +186,12 @@ body,
 
 .editor-menu-button:hover:not(:disabled),
 .editor-menu-select:hover:not(:disabled) {
-  border-color: #4b5563;
+  border-color: var(--editor-neutral-600);
 }
 
 .editor-menu-button:focus-visible,
 .editor-menu-select:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--editor-accent-500);
   outline-offset: 2px;
 }
 
@@ -223,11 +223,11 @@ body,
 }
 
 .editor-persistence-status--warning {
-  color: #fbbf24;
+  color: var(--editor-amber-400);
 }
 
 .editor-persistence-status--error {
-  color: #fca5a5;
+  color: var(--editor-red-300);
 }
 
 /* ── Contenu de région réelle (le pont possède tout, cf. SequenceEditorRegion) ── */
@@ -267,7 +267,7 @@ body,
   z-index: var(--app-layer-failure);
   display: grid;
   place-items: center;
-  background: rgb(0 0 0 / 0.6);
+  background: var(--editor-scrim);
 }
 
 .editor-failure__panel {
@@ -296,7 +296,7 @@ body,
 
 /* La scène accepte le média glissé : seul le contour change, jamais la boîte du player. */
 .app-region-content--scene-player.editor-scene--media-drop {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--editor-accent-500);
   outline-offset: -2px;
 }
 
@@ -322,13 +322,13 @@ body,
 }
 
 .editor-menu-tab:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--editor-accent-500);
   outline-offset: -2px;
 }
 
 .editor-menu-tab--active {
   color: var(--app-text);
-  border-bottom-color: #3b82f6;
+  border-bottom-color: var(--editor-accent-500);
 }
 
 .editor-menu-panel {

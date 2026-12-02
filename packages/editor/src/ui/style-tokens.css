@@ -1,0 +1,37 @@
+/*
+ * Style tokens of the editor panels: the colours, radius and text sizes the stylesheets share.
+ * A scale name says the place of a value in its family, not its use, so that a second theme only
+ * redefines the values here (colours stay out of the sheets).
+ */
+:root {
+  /* Neutral scale, from the darkest surface to the lightest text. */
+  --editor-neutral-900: #111827;
+  --editor-neutral-800: #1f2937;
+  --editor-neutral-700: #374151;
+  --editor-neutral-600: #4b5563;
+  --editor-neutral-500: #6b7280;
+  --editor-neutral-400: #9ca3af;
+  --editor-neutral-300: #ddd;
+  --editor-neutral-50: #f9fafb;
+  --editor-white: #fff;
+
+  /* Accent (selection, focus) and its lighter shade. */
+  --editor-accent-500: #3b82f6;
+  --editor-accent-400: #60a5fa;
+
+  /* Amber (modified value, warning). */
+  --editor-amber-500: #f59e0b;
+  --editor-amber-400: #fbbf24;
+
+  /* Red (error, deletion). */
+  --editor-red-400: #f87171;
+  --editor-red-300: #fca5a5;
+  --editor-red-900: #7f1d1d;
+
+  /* Translucent black over the scene: backdrop and shadow. */
+  --editor-scrim: rgb(0 0 0 / 0.6);
+  --editor-shadow: rgb(0 0 0 / 0.4);
+
+  --editor-radius-sm: 4px;
+  --editor-text-xs: 11px;
+}

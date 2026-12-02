@@ -34,7 +34,8 @@ function imageScene(entry: Decor['style'], exit: Decor['style']): EditorScene {
       id: 'picture', type: 'image', parentId: null, order: 'a', visible: true, contentId: 'image-content', initialDecorId: 'in-decor',
       keyframes: [
         { id: 'in', timeMs: 0, decorId: 'in-decor', channel: 'pose' },
-        { id: 'out', timeMs: 4000, decorId: 'out-decor', channel: 'pose' },
+        // The halfway framing below is that of a linear segment: this fixture owns its easing.
+        { id: 'out', timeMs: 4000, decorId: 'out-decor', channel: 'pose', transitionIn: { kind: 'interpolated', durationMs: 4000, easing: 'linear' } },
       ],
     }],
     zones: {},

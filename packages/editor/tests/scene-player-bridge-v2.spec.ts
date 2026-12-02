@@ -17,7 +17,7 @@ function scene() {
   return {
     id: 'position-repro',
     meta: { title: 'position', durationMs: 5000, durationSource: 'arbitrary' as const, timeUnit: 'ms' as const, capsuleOrder: 'forward' as const },
-    items: [{ id: 'item', type: 'text' as const, parentId: null, order: 'a', visible: true, contentId: 'content', initialDecorId: 'first', keyframes: [{ id: 'a', timeMs: 0, decorId: 'first' }, { id: 'b', timeMs: 5000, decorId: 'second' }] }],
+    items: [{ id: 'item', type: 'text' as const, parentId: null, order: 'a', visible: true, contentId: 'content', initialDecorId: 'first', keyframes: [{ id: 'a', timeMs: 0, decorId: 'first' }, { id: 'b', timeMs: 5000, decorId: 'second', transitionIn: { kind: 'interpolated', durationMs: 5000, easing: 'linear' } }] }],
     contents: { content: { id: 'content', type: 'text' as const, text: 'item' } },
     decors: {
       first: { id: 'first', offset: { translate: { x: 10, y: 10 }, width: 20, height: 20 }, style: { 'background-color': '#ff0000' } },
@@ -80,8 +80,8 @@ function destinationOnlyStyleScene() {
       ...item,
       keyframes: [
         item.keyframes[0]!,
-        { id: 'middle', timeMs: 2_500, decorId: 'middle' },
-        item.keyframes[1]!,
+        { id: 'middle', timeMs: 2_500, decorId: 'middle', transitionIn: { kind: 'interpolated', durationMs: 2_500, easing: 'linear' } },
+        { ...item.keyframes[1]!, transitionIn: { kind: 'interpolated', durationMs: 2_500, easing: 'linear' } },
       ],
     })),
   }

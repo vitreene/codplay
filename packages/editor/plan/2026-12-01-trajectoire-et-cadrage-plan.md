@@ -39,11 +39,28 @@ Acceptées (utilisateur), adoucissement :
   n = 1 vers le centre. **Pas de Bézier, rien de plus compliqué** : le nombre devient la
   chaîne `in(n)` ou `out(n)`, injectée telle quelle. La tension se lit **sur la courbe**, par
   la position du curseur : **aucun libellé** n'est affiché.
-- **E-2c.** Le segment garde `inOut` tant que le curseur n'est pas touché ; une fois touché,
-  la valeur demandée est envoyée (le défaut n'est pas remplacé par `in(2)`).
+- **E-2c.** Le segment garde sa courbe par défaut (E-5) tant que le curseur n'est pas touché ; une
+  fois touché, la valeur demandée est envoyée.
 - **E-2b (évolution, hors de ce plan).** Un `inOut` à **deux paramètres** dans CodPlay est une
   bonne idée : il permettrait un curseur par côté. Noté dans
   [l'arriéré d'évolutions CodPlay](../../codplay/plan/evolutions/evolution-backlog.md).
+- **E-4.** Les easings d'Editor **sont ceux d'ACE** : une seule définition, la chaîne ACE
+  (`in`, `out`, `inOut`, `in(n)`, `out(n)`, `inOut(n)`, `inQuad`…, `cubicBezier(x1,y1,x2,y2)`,
+  `linear`…), sans alias propre à Editor (`ease-in`, `ease-out`, `ease-in-out`) ni objet Bézier.
+  Ce sont les noms d'Anime.js, qu'ACE reprend : les 46 noms d'Anime sont présents, ACE y ajoute
+  `cubicBezier`, `steps` et `irregular`, des fonctions séparées dans Anime. Aucune conversion de
+  données : les scènes stockées ne
+  contiennent que `in(n)`, `out(n)` ou `inOut(2)`. Une chaîne inconnue reste refusée par le
+  Builder (`EDITOR_V2_EASING_UNSUPPORTED`). Fait (tests) ; `motion-easing-spec.md` et le modèle
+  de document à reprendre après validation.
+- **E-5.** Le défaut d'un segment est celui d'ACE pour un tween sans `ease` : **`out(2)`**
+  (`ace/tween.ts`, `DEFAULT_EASE`), identique à celui d'Anime.js (utilisateur, 2 déc. : « on
+  aligne »). Il remplace `inOut`. Il correspond à la position n = 2 du côté arrivée du curseur, qui
+  s'y affiche en creux tant qu'il n'est pas touché. **Fait (tests)** :
+  `DEFAULT_EASING` vaut `out(2)` ; la position par défaut du curseur en est dérivée
+  (`defaultStopIndex`, plus de constante séparée) ; les fixtures dont le sujet n'est pas l'easing
+  épinglent `linear` ; deux tests figent le défaut et la position du curseur. Safari à faire avec la
+  validation du chantier E. `motion-easing-spec.md` à reprendre après validation.
 - **E-3.** Les curseurs sont **uniquement sur la trajectoire** (pas dans le Décor ni ailleurs).
   Une trajectoire peut être droite : ils valent pour tout segment, droit ou courbe, et
   portent sur tout le segment (position, taille, rotation).
@@ -111,8 +128,8 @@ transition choisie change les actions d'entrée du Builder ; un Undo ; rechargem
 ## E — Adoucissement par curseurs — **fait (tests), Safari à faire**
 
 1. **Prérequis :** aucun pour ce chantier. L'écriture `cubicBezier(...)` corrigée n'y sert pas
-   (`motion-easing-spec.md` à reprendre après validation). Le Builder doit seulement accepter
-   les chaînes `in(n)` et `out(n)` dans `Easing` (aujourd'hui un nom fermé).
+   (`motion-easing-spec.md` à reprendre après validation). `Easing` est la chaîne ACE (E-4),
+   donc `in(n)` et `out(n)` passent sans autre définition.
 2. Modèle : **le curseur fournit un nombre n (1 à 4) ; ce nombre devient la chaîne**, injectée
    telle quelle à CodPlay, sans autre calcul : `in(n)` si le curseur est avant le point
    d'inflexion, `out(n)` s'il est après. La chaîne est écrite dans `transitionIn` interpolée
@@ -127,10 +144,9 @@ transition choisie change les actions d'entrée du Builder ; un Undo ; rechargem
    reconstruction pendant le geste. Rendu **purement graphique** : repères discrets sur la
    courbe, la portion entre l'extrémité et le curseur accentuée ; aucun texte. Le curseur est
    au-dessus du cadre (`overlay-layers.ts`) et ne masque pas le fantôme de l'extrémité.
-   **Sans réglage**, la courbe par défaut `inOut` d'ACE (n ≈ 1,675) reste **telle quelle et
-   n'est jamais écrite** ; dès que le curseur est touché, la valeur demandée (`in(n)` ou
-   `out(n)`) est envoyée. Le curseur n'a pas alors de position qui corresponde à `inOut` :
-   par défaut retenu, il s'affiche en creux sur la position n = 2 du départ et ne devient plein
+   **Sans réglage**, la courbe par défaut (E-5, `out(2)`) reste **telle quelle et n'est jamais
+   écrite** ; dès que le curseur est touché, la valeur demandée (`in(n)` ou `out(n)`) est envoyée.
+   Le curseur s'affiche en creux sur la position de la courbe par défaut et ne devient plein
    qu'une fois déplacé.
 4. Limite : l'ajout de KF coupe toujours le segment avec l'adoucissement par défaut (une règle
    puissance ne se coupe pas en deux règles nommées).

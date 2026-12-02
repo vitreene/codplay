@@ -451,7 +451,7 @@ fonction ou une classe suffit.
    lecture après une correction) ; M6 (capture différée de la timeline), reporté
    de la tranche 3 avec les autres changements de la coordination.
 5. Builder : découpage, capsule traitée comme tout item (B2), placement
-   automatique (D-E2, désormais dans le [plan Capsules et zones](./2026-11-25-capsules-zones-plan.md)), orientations (B3).
+   automatique (D-E2, désormais dans le [plan Capsules et zones](./2026-11-25-capsules-zones-plan.md)), orientations (B3). Le découpage des actions d'interpolation se fait avec l'étape 1 du [plan du modèle de segments](./2026-12-02-modele-de-segments-plan.md) : une seule refonte.
 
 Le lot 1 (rotation au plus court chemin, D-B) reste indépendant et peut passer
 avant.
@@ -917,8 +917,8 @@ la scène refusée alors que le document courant ne change pas, contre la spec
 d’intégration (« les échecs de sauvegarde gardent ainsi l’option conforme au
 document courant »). Cause : le parcours se termine avant le rendu, et Remix ne
 réécrit pas une valeur contrôlée restée identique. Correction proposée, à
-valider : le menu remet le sélecteur sur le document courant à chaque choix ; il
-ne change qu’au chargement de la nouvelle scène.
+valider (**validée par l’utilisateur le 2 déc., appliquée : `editor-menu-region.tsx`, test de non-régression dans `scene-switching.spec.ts` ; la divergence ne se reproduit qu’au navigateur, Safari à faire**) : le menu remet le sélecteur sur
+le document courant à chaque choix ; il ne change qu’au chargement de la nouvelle scène.
 
 ### Machines d’état implicites à déclarer
 

@@ -12,13 +12,13 @@
   padding: 0.6rem;
   text-align: center;
   border: 1px dashed var(--app-border);
-  border-radius: 4px;
+  border-radius: var(--editor-radius-sm);
   cursor: pointer;
 }
 
 .editor-media-import:hover,
 .editor-media-import:focus-within {
-  border-color: #4b5563;
+  border-color: var(--editor-neutral-600);
 }
 
 .editor-media-import small {
@@ -36,7 +36,7 @@
 
 .editor-media-problem {
   margin: 0;
-  color: #fca5a5;
+  color: var(--editor-red-300);
 }
 
 .editor-media-problem ul {
@@ -66,7 +66,7 @@
   gap: 0.2rem 0.5rem;
   padding: 0.25rem;
   border: 1px solid var(--app-border);
-  border-radius: 4px;
+  border-radius: var(--editor-radius-sm);
 }
 
 .editor-media-item[draggable='true'] {
@@ -78,7 +78,7 @@
   height: 2.5rem;
   object-fit: cover;
   border-radius: 2px;
-  background: #1f2937;
+  background: var(--editor-neutral-800);
 }
 
 .editor-media-item__name {
@@ -89,7 +89,7 @@
 
 .editor-media-item__state {
   grid-column: 2;
-  color: #fbbf24;
+  color: var(--editor-amber-400);
 }
 
 .editor-media-item--missing .editor-media-item__thumb {

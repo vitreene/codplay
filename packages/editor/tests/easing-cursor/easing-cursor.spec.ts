@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { EASING_CURSOR_STOPS } from '../../src/app/config/easing-cursor'
-import { easingForStop, nearestStopIndex, progressOfPoint, stopIndexOfEasing } from '../../src/motion-editor/easing-cursor/easing-cursor'
+import { defaultStopIndex, easingForStop, nearestStopIndex, progressOfPoint, stopIndexOfEasing } from '../../src/motion-editor/easing-cursor/easing-cursor'
 
 describe('easing cursor stops', () => {
   it('has eight positions, four on each side of the inflexion point, none on it', () => {
@@ -22,9 +22,13 @@ describe('easing cursor stops', () => {
     ])
   })
 
+  it('stands the default curve of a segment on the position of out(2), the ACE default', () => {
+    expect(EASING_CURSOR_STOPS[defaultStopIndex()]).toMatchObject({ side: 'out', strength: 2 })
+  })
+
   it('reads the position back from the string, and finds none for any other curve', () => {
     for (const [index] of EASING_CURSOR_STOPS.entries()) expect(stopIndexOfEasing(easingForStop(index))).toBe(index)
-    for (const other of [undefined, 'linear', 'ease-in-out', 'inOut', 'in(5)', 'in(0)', 'in', 'inOut(2)', 'out(2.5)']) {
+    for (const other of [undefined, 'linear', 'inOut', 'in(5)', 'in(0)', 'in', 'inOut(2)', 'out(2.5)']) {
       expect(stopIndexOfEasing(other)).toBeNull()
     }
   })

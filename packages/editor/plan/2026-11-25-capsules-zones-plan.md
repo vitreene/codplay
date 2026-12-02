@@ -312,17 +312,16 @@ ni la recette de l’action 1.
      de pose créé à la tête de lecture, case 3:1, position directe retirée, une
      révision ; Annuler le retire. Le mode Zone fige la sélection d’item par
      conception (`selectItem`).
-   - **À décider à l’usage** : au passage d’une grille à une rangée ou une colonne,
+   - **Décidé (utilisateur, 2 déc.)** : au passage d’une grille à une rangée ou une colonne,
      le nombre de cases reprend les colonnes ou lignes de la grille (2 pour une
      grille 2 × 3), le défaut de 3 ne s’appliquant qu’à une capsule sans grille.
-5. **Points à décider** (décrits par l’ancienne spec de distribution, jamais
-   implémentés ; pas un contrat) : bridage du glisser de l’outro d’une capsule à
-   `minDurationMs` (déjà rendu par la résolution) ; `KEYFRAME.CLEAR_CAPSULE`
-   (événement présent, effet à vérifier) ; snap 2D sensible à la ligne, avec les
-   bornes virtuelles dans la grille de snap.
-6. **Modèle ZoneDef** (§ ci-dessous) : **A relire** avant code.
+5. **Points issus de l’ancienne spec de distribution** (jamais implémentés ; pas un contrat), tranchés
+   le 2 déc. : bridage du glisser de l’outro à `minDurationMs` **abandonné** (déjà rendu par la
+   résolution) ; `KEYFRAME.CLEAR_CAPSULE` : effet vérifié le 2 déc. (vide les KF de la capsule et de tous ses descendants, puis les décors orphelins ; commande et machine testées, bouton « Vider la capsule » ; parcours Safari à faire avec la recette) ; snap 2D sensible à la ligne,
+   avec les bornes virtuelles : **reporté** après la timeline adaptée aux boucles.
+6. **Modèle ZoneDef** (§ ci-dessous) : **après le modèle de segments** (décidé le 2 déc.).
 
-## Recette de l’action 1 — proposée, à valider
+## Recette de l’action 1 — validée (utilisateur, 2 déc.)
 
 Chaque parcours se juge aussi en Seek et en Play, après Undo/Redo et après
 rechargement. « — » : parcours pas encore exécuté.
@@ -339,7 +338,7 @@ rechargement. « — » : parcours pas encore exécuté.
 | R8  | Déplacer les bornes de la capsule ; glisser ou double-cliquer une borne d’enfant                      | Les enfants suivent la fenêtre de la capsule (B-11, B-7) ; la borne saisie est verrouillée                          | La timeline borne encore les enfants sur les KF de la capsule, pas sur sa fenêtre (action 3)                          |
 | R9  | Sortir un item de la capsule vers la racine                                                           | Bornes liées figées puis verrouillées ; l’item ne bouge pas dans le temps                                           | Le déplacement ne change que le parent et l’ordre (action 2)                                                          |
 
-À ajouter à la recette : sélectionner une capsule vide, y créer un item, puis un
+**R10 (ajouté, 2 déc.)** : sélectionner une capsule vide, y créer un item, puis un
 second (action 2, place d’un nouvel item selon la sélection).
 
 ## Corrections tirées de la recette
@@ -567,7 +566,7 @@ l’application Editor sur une capsule de test. Contrat et preuves automatisées
 de la grille et ses zones utilisent des aires de pistes. Le Selection Frame
 déclare, sélectionne et cible ces zones.
 
-**À relire avant code :** aligner `ZoneDef`/`ZoneCard` et le Builder Editor sur
+**Après le modèle de segments (décidé le 2 déc.) :** aligner `ZoneDef`/`ZoneCard` et le Builder Editor sur
 ce contrat, en préservant le circuit de placement de Capsule Automation. Le
 raccord au panneau zone complet et aux capsules imbriquées reste hors de cette
 tranche. Le [plan d’intégration zone-editor](../../authoring/selection-frame/plan/zone-editor-plan.md)

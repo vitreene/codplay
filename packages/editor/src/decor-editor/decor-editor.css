@@ -1,12 +1,12 @@
 /* ── Variables ──────────────────────────────────────────────────────────── */
 :root {
-  --dedit-bg: #1f2937;
-  --dedit-border: #374151;
-  --dedit-text: #f9fafb;
-  --dedit-text-muted: #9ca3af;
-  --dedit-accent: #3b82f6;
-  --dedit-mixed-bg: #374151;
-  --dedit-modified-outline: #f59e0b;
+  --dedit-bg: var(--editor-neutral-800);
+  --dedit-border: var(--editor-neutral-700);
+  --dedit-text: var(--editor-neutral-50);
+  --dedit-text-muted: var(--editor-neutral-400);
+  --dedit-accent: var(--editor-accent-500);
+  --dedit-mixed-bg: var(--editor-neutral-700);
+  --dedit-modified-outline: var(--editor-amber-500);
 
   --dedit-font: ui-sans-serif, system-ui, sans-serif;
   --dedit-font-size: 12px;
@@ -24,7 +24,7 @@
   border-radius: var(--dedit-radius);
   font-family: var(--dedit-font);
   font-size: var(--dedit-font-size);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 16px var(--editor-shadow);
   user-select: none;
   z-index: var(--dedit-layer-palette, 100);
 }
@@ -36,7 +36,7 @@
 /* Décor temporaire (état live au playhead, pas encore un kf réel) — fond plus clair, signal
    purement visuel, jamais lié à la détection elle-même (`render.ts`). */
 .dedit-palette--temporary {
-  background: #374151;
+  background: var(--editor-neutral-700);
 }
 
 /* ── Family tabs ────────────────────────────────────────────────────────── */
@@ -99,7 +99,7 @@
 .dedit-field__control--modified {
   outline: 2px solid var(--dedit-modified-outline);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--editor-radius-sm);
 }
 
 .dedit-field__control input[type="text"],
@@ -109,7 +109,7 @@
   min-width: 0;
   background: var(--dedit-mixed-bg);
   border: 1px solid var(--dedit-border);
-  border-radius: 4px;
+  border-radius: var(--editor-radius-sm);
   color: var(--dedit-text);
   font-size: var(--dedit-font-size);
   padding: 3px 6px;
@@ -122,7 +122,7 @@
   border: 1px solid var(--dedit-border);
   border-radius: 999px;
   padding: 4px;
-  background-image: repeating-conic-gradient(#ddd 0% 25%, #fff 0% 50%);
+  background-image: repeating-conic-gradient(var(--editor-neutral-300) 0% 25%, var(--editor-white) 0% 50%);
   background-size: 8px 8px;
 }
 
@@ -163,7 +163,7 @@
   cursor: pointer;
   background: none;
   color: var(--dedit-text-muted);
-  font-size: 11px;
+  font-size: var(--editor-text-xs);
   padding: 0;
 }
 
@@ -184,7 +184,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 4px;
+  border-radius: var(--editor-radius-sm);
   border: 1px solid var(--dedit-border);
   background: var(--dedit-mixed-bg);
   color: var(--dedit-text-muted);
@@ -260,7 +260,7 @@
   background: var(--dedit-mixed-bg);
   color: var(--dedit-text);
   border: 1px solid var(--dedit-border);
-  border-radius: 4px;
+  border-radius: var(--editor-radius-sm);
   cursor: pointer;
   font-size: var(--dedit-font-size);
 }
@@ -275,10 +275,10 @@
   min-height: 80px;
   background: var(--dedit-mixed-bg);
   border: 1px solid var(--dedit-border);
-  border-radius: 4px;
+  border-radius: var(--editor-radius-sm);
   color: var(--dedit-text);
   font-family: ui-monospace, monospace;
-  font-size: 11px;
+  font-size: var(--editor-text-xs);
   padding: 6px;
   resize: vertical;
 }

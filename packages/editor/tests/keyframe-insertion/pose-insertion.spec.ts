@@ -28,7 +28,7 @@ function movingScene(options: { type?: Item['type']; path?: string; tangent?: bo
     id: 'mover', type: options.type ?? 'text', parentId: null, order: 'a', visible: true,
     contentId: options.type === 'bloc' ? null : 'mover-content', initialDecorId: 'first',
     ...(options.tangent ? { rotationMode: 'tangent' as const } : {}),
-    keyframes: [{ id: 'kf-first', timeMs: 0, decorId: 'first', channel: 'pose' }, { id: 'kf-last', timeMs: 5000, decorId: 'last', channel: 'pose' }],
+    keyframes: [{ id: 'kf-first', timeMs: 0, decorId: 'first', channel: 'pose' }, { id: 'kf-last', timeMs: 5000, decorId: 'last', channel: 'pose', transitionIn: { kind: 'interpolated', durationMs: 5000, easing: 'linear' } }],
   }
   return {
     id: 'pose-insertion',
@@ -187,7 +187,9 @@ describe('keyframe added on the timeline between two pose keyframes', () => {
     expect(trajectoryPointAt(after, created.timeMs)[0]).toBeCloseTo(trajectoryPointAt(before, created.timeMs)[0]!, 0)
     expect(trajectoryPointAt(after, created.timeMs)[1]).toBeCloseTo(trajectoryPointAt(before, created.timeMs)[1]!, 0)
     for (const time of dense.filter((candidate) => candidate > 0 && candidate < 5000)) {
-      expect(distanceToPolyline(trajectoryPointAt(after, time), route), `t=${time} leaves the curve`).toBeLessThan(0.6)
+      // The cut curve is an approximation, and where the sampled instants fall on it depends on the easing
+      // of each half (the new keyframe takes the default one). A redrawn curve would miss by several cqw.
+      expect(distanceToPolyline(trajectoryPointAt(after, time), route), `t=${time} leaves the curve`).toBeLessThan(1.5)
     }
   }
 

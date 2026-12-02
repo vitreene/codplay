@@ -17,14 +17,11 @@ export type TransitionKey =
   | 'swipe-down'
   | 'zoom'
 
-export type Easing =
-  | 'linear'
-  | 'ease-in'
-  | 'ease-out'
-  | 'ease-in-out'
-  // ACE power rules the easing cursor writes: `in(n)` eases the entry, `out(n)` the exit; n is 1 to 4.
-  | `${'in' | 'out'}(${1 | 2 | 3 | 4})`
-  | { kind: 'cubic-bezier'; p1x: number; p1y: number; p2x: number; p2y: number }
+/**
+ * An ACE easing string, given to CodPlay as it is: `inOut`, `out(3)`, `inQuad`, `cubicBezier(.4,0,.2,1)`…
+ * Editor defines no easing of its own; the Builder rejects a name ACE does not resolve.
+ */
+export type Easing = string
 
 export type Transition =
   | { kind: 'named'; name: TransitionKey; durationMs: number }

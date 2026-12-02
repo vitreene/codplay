@@ -119,7 +119,13 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
               value={scene?.id ?? ''}
               disabled={scenes.length === 0 || switchingScene || (scene !== null && persistence.isDeletingScene(scene.id))}
               mix={on('change', (event) => {
-                if (event.currentTarget.value !== '') actions.selectScene(event.currentTarget.value, persistence)
+                const picker = event.currentTarget
+                const choice = picker.value
+                // The document changes only once the chosen scene is loaded: until then, and when the
+                // choice is refused, the picker keeps showing the current one. Remix does not rewrite
+                // a controlled value that stayed the same, so the picker is put back here.
+                picker.value = scene?.id ?? ''
+                if (choice !== '') actions.selectScene(choice, persistence)
               })}
             >
               <option id="editor-scene-option-none" value="" disabled selected={scene === null}>Aucune scène</option>

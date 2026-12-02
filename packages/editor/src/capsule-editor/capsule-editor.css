@@ -7,9 +7,9 @@
   box-sizing: border-box;
   margin: 0;
   padding: 12px;
-  color: var(--dedit-text, #f9fafb);
-  background: var(--dedit-bg, #1f2937);
-  border: 1px solid var(--dedit-border, #374151);
+  color: var(--dedit-text, var(--editor-neutral-50));
+  background: var(--dedit-bg, var(--editor-neutral-800));
+  border: 1px solid var(--dedit-border, var(--editor-neutral-700));
   border-radius: var(--dedit-radius, 8px);
   font: inherit;
 }
@@ -19,7 +19,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: var(--dedit-text-muted, #9ca3af);
+  color: var(--dedit-text-muted, var(--editor-neutral-400));
 }
 
 .capsule-editor__field select,
@@ -27,10 +27,10 @@
   min-width: 0;
   box-sizing: border-box;
   padding: 5px 7px;
-  color: var(--dedit-text, #f9fafb);
-  background: #111827;
-  border: 1px solid var(--dedit-border, #374151);
-  border-radius: 4px;
+  color: var(--dedit-text, var(--editor-neutral-50));
+  background: var(--editor-neutral-900);
+  border: 1px solid var(--dedit-border, var(--editor-neutral-700));
+  border-radius: var(--editor-radius-sm);
   font: inherit;
 }
 
@@ -40,15 +40,15 @@
 
 .capsule-editor__control-button {
   padding: 6px 10px;
-  color: var(--dedit-text, #f9fafb);
-  background: #111827;
-  border: 1px solid var(--dedit-border, #374151);
-  border-radius: 4px;
+  color: var(--dedit-text, var(--editor-neutral-50));
+  background: var(--editor-neutral-900);
+  border: 1px solid var(--dedit-border, var(--editor-neutral-700));
+  border-radius: var(--editor-radius-sm);
   cursor: pointer;
 }
 
 .capsule-editor__control-button[aria-pressed='true'] {
-  border-color: var(--dedit-accent, #3b82f6);
+  border-color: var(--dedit-accent, var(--editor-accent-500));
 }
 
 .capsule-editor__control-button:disabled {
@@ -58,14 +58,14 @@
 
 .capsule-editor__label {
   margin: 0;
-  color: var(--dedit-text-muted, #9ca3af);
+  color: var(--dedit-text-muted, var(--editor-neutral-400));
 }
 
 .capsule-editor__grid-preview {
   width: 100%;
-  border: 1px solid var(--dedit-border, #374151);
-  border-radius: 4px;
-  background-color: #111827;
+  border: 1px solid var(--dedit-border, var(--editor-neutral-700));
+  border-radius: var(--editor-radius-sm);
+  background-color: var(--editor-neutral-900);
 }
 
 .capsule-editor__stepper {
@@ -88,10 +88,10 @@
   width: 28px;
   height: 28px;
   padding: 0;
-  color: var(--dedit-text, #f9fafb);
-  background: #111827;
-  border: 1px solid var(--dedit-border, #374151);
-  border-radius: 4px;
+  color: var(--dedit-text, var(--editor-neutral-50));
+  background: var(--editor-neutral-900);
+  border: 1px solid var(--dedit-border, var(--editor-neutral-700));
+  border-radius: var(--editor-radius-sm);
   cursor: pointer;
 }
 

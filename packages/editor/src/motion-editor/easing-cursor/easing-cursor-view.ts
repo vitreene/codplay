@@ -1,12 +1,11 @@
 import { bindGestureSession, type GestureSessionHandle } from '@codplay/selection-frame/gesture-session'
 import {
-  EASING_CURSOR_DEFAULT_STOP,
   EASING_CURSOR_SIZE_PX,
   EASING_CURSOR_STOPS,
 } from '../../app/config/easing-cursor'
 import { OVERLAY_LAYERS } from '../../app/config/overlay-layers'
 import type { MotionPoint } from '../geometry'
-import { easingForStop, nearestStopIndex, progressOfPoint, stopIndexOfEasing } from './easing-cursor'
+import { defaultStopIndex, easingForStop, nearestStopIndex, progressOfPoint, stopIndexOfEasing } from './easing-cursor'
 
 /** The segment the cursor is drawn on. */
 export type EasingCursorTarget = Readonly<{
@@ -102,7 +101,7 @@ export function createEasingCursorView(
     for (const tick of ticks) tick.style.display = hidden ? 'none' : ''
     if (target === null) return
     const own = stopIndexOfEasing(target.easing)
-    const stopIndex = draftStop ?? own ?? EASING_CURSOR_DEFAULT_STOP
+    const stopIndex = draftStop ?? own ?? defaultStopIndex()
     const explicit = draftStop !== null || own !== null
     const stop = EASING_CURSOR_STOPS[stopIndex]!
     const place = target.pointAt(stop.progress)
