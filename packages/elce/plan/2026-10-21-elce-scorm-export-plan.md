@@ -837,17 +837,24 @@ pas dépendre d’une CSS globale auteur ni être recopiée dans une seconde feu
 
 **Actions :** partager la feuille canonique de présentation du Graphe entre les
 éditeurs et le lecteur ; générer son transport TypeScript depuis le CSS source ;
-rendre le dimensionnement de la navigation autonome du reset global auteur.
+rendre le dimensionnement de la navigation autonome du reset global auteur ;
+porter dans la feuille layout partagée la pile typographique héritée par la
+preview depuis le CSS global auteur.
 
 **Acceptation :** le SCORM réel contient le SVG et ses règles de présentation,
 et « Suivant » reste dans les limites du lecteur. Comparer preview et SCORM du
-même document à la même taille de viewport. Vérifier la compilation TypeScript,
-la compilation d’assets CSS et le paquet multi-SCO.
+même document à la même taille de viewport ; le titre de page utilise la même
+pile typographique de base dans les deux rendus. Vérifier la compilation
+TypeScript, la compilation d’assets CSS et le paquet multi-SCO.
 
 **État :** le build, le typecheck et l’export SCORM 2004v4 multi-SCO du projet
 « Histoire de l’amiante » confirment la présence des styles SVG/table et du
-dimensionnement de navigation ; la comparaison visuelle dans le navigateur
-reste à produire.
+dimensionnement de navigation. Dans l’import LMS courant, les assets des fontes
+et les familles auteur se chargent ; le titre de page reçoit `Times` au lieu de
+la pile `Inter` de la preview, car cette dernière héritait du CSS global de
+l’application. La pile est maintenant intégrée au CSS partagé du layout ; le
+test d’export vérifie sa présence. Réexporter et réimporter le package puis
+confirmer la pile du titre dans le LMS.
 
 ## Titre LMS du package
 

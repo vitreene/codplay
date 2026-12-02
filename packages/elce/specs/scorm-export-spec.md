@@ -27,6 +27,13 @@ depuis le champ `documentName` validé par
 et le transmet à la CLI dans
 [`scorm-package-runner.ts`](../src/server/export/scorm-package-runner.ts).
 
+Le package SCORM conserve la feuille layout et les assets de fontes du package
+Sighty. La pile typographique de base du layout est portée par le CSS partagé
+du lecteur ; l’export ne dépend pas du CSS global de l’application auteur. Les
+familles choisies dans l’apparence du document restent fournies par les assets
+de fontes locaux du package Sighty, comme décrit dans la
+[spécification preview](./player-preview-spec.md#sources-de-style-du-scenario).
+
 ## Nom du téléchargement
 
 L’API construit le nom de base à partir du nom du document, de l’édition,

@@ -169,6 +169,68 @@ du geste résident dans [`carousel.ts`](../src/builders/scene-functions/carousel
 et [`viewport-expansion.ts`](../src/builders/scene-functions/viewport-expansion.ts) ;
 la capture des vues est composée dans
 [`carousel-scene-builder.ts`](../src/resources/bdcs/carousel/reading/carousel-scene-builder.ts).
+### Enchaînement automatique et commandes de session
+
+La story Carousel conserve la séquence de vues et traite les commandes
+next, previous, first, goTo avec un viewId stable, pause et play. Les
+producteurs émettent `{ command, viewId? }` sur l’événement story de contrôle
+du Carousel ; `viewId` désigne l’identifiant BDC de la vue. Ils ne changent pas
+directement la visibilité des vues. Le mode documentaire initialise la session
+sans interdire une commande utilisateur : play démarre ou reprend
+l’automatique, y compris si le mode auteur était manuel. Une navigation
+utilisateur met fin à l’automatique pour cette session et ne modifie pas le
+document. Les limites ne bouclent pas.
+
+Les vues non vidéo gardent leur durée fixe. La story planifie leurs échéances
+avec les helpers CodPlay et invalide celles d’une ancienne activation par une
+génération de session. Une pause conserve le temps restant ; la reprise
+reprogramme ce temps. Les commandes de l’agrandissement réutilisent cette même
+pause et cette même reprise.
+
+En mode automatique, une Carte vidéo démarre par une commande START au perso
+media. La story attend le signal ended relayé par le composant média, puis
+attend une seconde avant la vue suivante. Elle ne mesure pas la durée et
+n’ajoute pas de minuteur au lecteur Elcé. La pause/reprise utilise les
+commandes PAUSE et RESUME de la synchronisation média CodPlay pour préserver la
+position native ; pendant l’intervalle après ended, elle conserve le temps
+restant sans relancer la vidéo. Une erreur média est signalée au lecteur sans
+progression automatique. Si une vidéo est lancée par ses contrôles natifs avant
+que l’état automatique de session soit établi, son événement ended conserve la
+progression en mode auteur automatique tant qu’aucune sélection manuelle de vue
+n’a interrompu cette session.
+
+À l’épuisement du nombre configuré de répétitions, le Carousel garde sa dernière
+vue. Il ne réémet pas la sélection de cette même vue et ne remet pas sa vidéo
+à zéro. Il n’ajoute pas d’intervalle après cette vue terminale. Les répétitions
+auteur restent appliquées avant cette fin.
+
+Les échéances de timer sont filtrées par génération et identifiant de vue ; les
+signaux média sont filtrés par vue active et par leur temps source comparé au
+début de cette activation. Une Carte action future pourra émettre le même
+événement de commande sans devenir propriétaire de la séquence.
+
+[`scene-functions.test.ts`](../src/mods/learning/integration/scene-functions.test.ts)
+vérifie les six commandes, les limites sans bouclage, la priorité de `play` sur
+le mode manuel, l’invalidation d’un `ended` tardif, l’intervalle d’une seconde,
+la pause/reprise pendant cet intervalle, l’acceptation d’une fin vidéo lancée
+manuellement avant l’état automatique de session, son rejet après une sélection
+manuelle et la fin sans nouvelle sélection.
+[`learning-player.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
+vérifie dans le player réel les durées fixes, la sélection par point, l’attente
+de la vidéo jusqu’à son `ended`, l’absence d’avance sur erreur, ainsi que la
+pause et la reprise de l’automatique lors de l’agrandissement. Les tests du
+composant média dans
+[`media-auto-sync-playback.spec.ts`](../../../codplay/tests/runtime/runner-html/media-auto-sync-playback.spec.ts)
+et [`media-sync-module.spec.ts`](../../../codplay/tests/runtime/capabilities/media-sync-module.spec.ts)
+vérifient le relais des signaux natifs et `RESUME` sans seek.
+
+Les circuits sont composés dans
+[carousel-scene-builder.ts](../src/resources/bdcs/carousel/reading/carousel-scene-builder.ts),
+[carousel.ts](../src/builders/scene-functions/carousel.ts) et
+[learning-player.ts](../src/mods/learning/reading/learning-player.ts).
+CodPlay documente RESUME et les signaux média dans sa
+[spécification de synchronisation média](../../../codplay/specs/media-sync-v2-spec.md).
+
 Dans l’éditeur, les réglages du Carousel restent sur une rangée unique.
 Les libellés sont espacés de `0.35rem` de leurs champs. La rangée des
 réglages garde `0.35rem` avant les onglets des vues ; les onglets ont
@@ -183,6 +245,8 @@ chaque entrée peut remplacer ses propres champs. Une valeur `null` hérite. Le
 builder Carousel ne recalcule pas ces priorités ; il reçoit les références
 effectives avec les réglages de projection centralisés dans
 [`editor-settings.ts`](../src/config/editor-settings.ts).
+Le fondu des vues Carousel dure 800 ms ; les autres transitions gardent la durée
+de leur définition Capsule.
 
 ## Projection et lecture
 

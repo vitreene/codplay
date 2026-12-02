@@ -43,6 +43,24 @@ function applyBroadcastOccurrence(
     return
   }
 
+  if (occurrence.broadcast.type === 'RESUME') {
+    if (state.logicalState !== 'paused') return
+    state.logicalState = 'playing'
+    state.sequenceStartMs = occurrence.action.startAt
+    state.sourceStartMs = state.frozenMediaMs
+    state.needsResync = true
+    state.activationOrder = nextActivation()
+    component?.setPlaybackWindow?.(
+      state.sourceStartMs,
+      component === undefined ? state.sourceEndMs : resolveEffectiveEndMs(state, component),
+    )
+    if (state.sync === 'independent') {
+      component?.play()
+      state.needsResync = false
+    }
+    return
+  }
+
   if (occurrence.broadcast.type === 'PAUSE') {
     state.frozenMediaMs = state.sync === 'independent'
       ? component?.getCurrentTimeMs() ?? state.frozenMediaMs

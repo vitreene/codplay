@@ -35,6 +35,7 @@ export type ViewportExpansionCarouselView = Readonly<{
 
 export type ViewportExpansionCarousel = Readonly<{
   readonly selectionEvent: string
+  readonly commandEvent: string
   readonly views: readonly ViewportExpansionCarouselView[]
   readonly automatic: boolean
   readonly trackId: string
@@ -194,6 +195,7 @@ export function addViewportExpansionToStory(
         ...(carousel === undefined ? {} : {
           carousel: {
             selectionEvent: carousel.selectionEvent,
+            commandEvent: carousel.commandEvent,
             automatic: carousel.automatic,
             trackId: carousel.trackId,
             trackActivateEvent: TRACK_EVENT_ACTIVATE,

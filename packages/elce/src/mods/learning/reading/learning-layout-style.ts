@@ -12,6 +12,9 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   [1, `
 .elce-player-layout {
   display: grid;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
   width: 100%;
   height: 100%;
   min-width: 0;

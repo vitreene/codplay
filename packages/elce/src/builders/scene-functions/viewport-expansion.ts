@@ -12,6 +12,7 @@ const TAP_TOLERANCE_PX = 8
 
 type CarouselRuntimeConfiguration = Readonly<{
   selectionEvent: string
+  commandEvent: string
   automatic: boolean
   trackId: string
   trackActivateEvent: string
@@ -73,7 +74,7 @@ export function viewportExpansionStrap(input: StrapExecutionInput): StrapRuntime
         { name: viewportFocusEvent(configuration.storyId, closingContentId), visibility: 'story' },
         ...(configuration.carousel?.automatic !== true || input.state.manualCarouselSelection === true
           ? []
-          : [{ name: configuration.carousel.trackActivateEvent, data: { trackIds: [configuration.carousel.trackId] }, visibility: 'scene' as const }]),
+          : [{ name: configuration.carousel.commandEvent, data: { command: 'play' }, visibility: 'story' as const }]),
       ],
     }
   }
@@ -178,6 +179,7 @@ function readViewportExpansionConfiguration(
 function isCarouselConfiguration(value: unknown): value is CarouselRuntimeConfiguration {
   return isRecord(value)
     && typeof value.selectionEvent === 'string'
+    && typeof value.commandEvent === 'string'
     && typeof value.automatic === 'boolean'
     && typeof value.trackId === 'string'
     && typeof value.trackActivateEvent === 'string'
@@ -203,7 +205,7 @@ function openExpansion(
       ...(view === undefined ? [] : [{ name: carouselViewportCurrentEvent(configuration.storyId, view.bdcId), visibility: 'story' as const }]),
       ...(configuration.carousel?.automatic !== true
         ? []
-        : [{ name: configuration.carousel.trackDeactivateEvent, data: { trackIds: [configuration.carousel.trackId] }, visibility: 'scene' as const }]),
+        : [{ name: configuration.carousel.commandEvent, data: { command: 'pause' }, visibility: 'story' as const }]),
     ],
   }
 }

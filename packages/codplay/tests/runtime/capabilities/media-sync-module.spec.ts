@@ -50,7 +50,7 @@ function mediaProbe() {
 }
 
 /** Appends a distinct command occurrence to the solved fixture at its current time. */
-function withCommand(scene: SolvedScene, type: 'START' | 'PAUSE' | 'STOP', startAt?: number): SolvedScene {
+function withCommand(scene: SolvedScene, type: 'START' | 'RESUME' | 'PAUSE' | 'STOP', startAt?: number): SolvedScene {
   const perso = scene.persos['main:audio']!
   return {
     ...scene,
@@ -272,6 +272,21 @@ describe('V2 media-sync module service', () => {
     service.onScenePresented?.({ ...paused, timeMs: 200 }, 'playing')
     expect(probe.calls).toEqual(['pause'])
     expect(probe.state.paused).toBe(false)
+  })
+
+  it('resumes independent media from its native position without seeking', () => {
+    const scene = sceneWithSync('independent')
+    const probe = mediaProbe()
+    const service = createMediaSyncModuleService({ playerId: 'independent-resume', compiledScene: scene, componentSurfaces: componentSurfaces(() => probe.surface) })
+    service.onScenePresented?.(solved(0, scene), 'playing')
+    probe.state.currentMs = 4_200
+    service.onScenePresented?.(withCommand(solved(100, scene), 'PAUSE'), 'playing')
+    probe.calls.length = 0
+
+    service.onScenePresented?.(withCommand(solved(200, scene), 'RESUME'), 'playing')
+
+    expect(probe.state).toMatchObject({ currentMs: 4_200, paused: false })
+    expect(probe.calls).toEqual(['play'])
   })
 
   it.each(['auto', 'master', 'independent'] as const)('STOP stops and resets %s media after a nonzero segment start', (sync) => {

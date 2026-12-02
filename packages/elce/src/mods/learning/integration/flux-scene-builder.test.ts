@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CodPlay } from 'codplay'
 import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../learning-definition'
 import { CAROUSEL_PLAYBACK_MODE } from '../../../resources/bdcs/carousel/carousel-config'
+import { CAROUSEL_TRANSITION } from '../../../resources/revelation/revelation-config'
 import { CHAPTER_TYPE } from '../organization/learning-organization-config'
 import { ELCE_EVENTS } from '../reading/learning-reading-events'
 import {
@@ -411,6 +412,35 @@ describe('Elcé Flux scene builder', () => {
     expect(build.styleSheets[0]).toContain('ac-grid-carousel')
     expect(codplay.build({ scene: build.sceneDoc }).ok).toBe(true)
     codplay.destroy()
+  })
+
+  it('uses an 800 ms fade for Carousel Card entry and exit actions', () => {
+    const carouselService = new ElceCarouselService()
+    let documentModel = applyDocumentCommand(
+      learningDocumentService.createInitialDocument(),
+      createCarouselBdcCommand('bdc-carousel-fade', 'page-a', 1),
+    )
+    documentModel = applyDocumentCommand(documentModel, createCardBdcCommand(
+      'bdc-carousel-fade-card-2', 'bdc-carousel-fade', 1, DEFAULT_PRESET_ID.TEXT_SHORT,
+    ))
+    const carousel = documentModel.bdcs.find((bdc) => bdc.id === 'bdc-carousel-fade')!.carousel!
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.carousel.update',
+      bdcId: 'bdc-carousel-fade',
+      carousel: carouselService.setTransition(carousel, CAROUSEL_TRANSITION.FADE),
+    })
+    const build = buildFluxSceneForTest(documentModel.pages[0]!, documentModel.bdcs)
+    const cardPerso = build.sceneDoc.stories['page-a-bdc-carousel-fade']?.persos
+      .find((perso) => perso.id.endsWith('-card-bdc-carousel-fade-card-2'))
+
+    expect(cardPerso?.actions).toMatchObject({
+      'page-a:bdc-carousel-fade:card:bdc-carousel-fade-card-2:selected': {
+        style: { opacity: { from: 0, to: 1, duration: 800 } },
+      },
+      'page-a:bdc-carousel-fade:card:bdc-carousel-fade-card-2:unselected': {
+        style: { opacity: { to: 0, duration: 800 } },
+      },
+    })
   })
 
   it('keeps hidden Card media and content when a layout changes', () => {

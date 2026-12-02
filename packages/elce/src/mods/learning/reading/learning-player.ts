@@ -26,6 +26,7 @@ import { learningProfileService } from '../profile/domain/learning-profile-servi
 import { learningReaderProjectionService } from '../profile/reading/learning-reader-projection-service'
 import { bindLearningNavigationRemote, type LearningPagePlayback } from './navigation-remote/learning-navigation-remote'
 import { CAROUSEL_BDC_TYPE, CAROUSEL_PLAYBACK_MODE } from '../../../resources/bdcs/carousel/carousel-config'
+import { bindCarouselRuntimeEvents } from '../../../resources/bdcs/carousel/reading/carousel-runtime-events'
 
 const editorSettingsResolver = new ElceEditorSettingsResolver()
 
@@ -36,6 +37,7 @@ export class LearningPlayer {
   private destroyed = false
   private removeMenuDrawerListeners: (() => void) | undefined
   private removePageMediaPlayback: (() => void) | undefined
+  private removeCarouselRuntimeEvents: (() => void) | undefined
   private removePageChangeSubscription: (() => void) | undefined
   private removeNavigationRemote: (() => void) | undefined
   private readonly playbackBySceneKey: LearningPagePlayback
@@ -109,6 +111,14 @@ export class LearningPlayer {
       ELCE_SCENARIO.CONTENT_SLOT,
       (error) => this.options.onLog?.(`Arrêt des médias de la page impossible : ${String(error)}`, 'error'),
     )
+    this.removeCarouselRuntimeEvents = bindCarouselRuntimeEvents(
+      this.runtime.api,
+      (error) => this.options.onLog?.('Événement Carousel impossible à traiter : ' + String(error), 'error'),
+      (sourceSceneKey, cardBdcId) => this.options.onLog?.(
+        'Lecture vidéo impossible pour la Carte ' + cardBdcId + ' (' + sourceSceneKey + ').',
+        'error',
+      ),
+    )
     const hasNarration = Object.keys(this.playbackBySceneKey).length > 0
     if (hasNarration) {
       this.removeNavigationRemote = bindLearningNavigationRemote(
@@ -146,6 +156,8 @@ export class LearningPlayer {
     this.removeMenuDrawerListeners = undefined
     this.removePageMediaPlayback?.()
     this.removePageMediaPlayback = undefined
+    this.removeCarouselRuntimeEvents?.()
+    this.removeCarouselRuntimeEvents = undefined
     this.removePageChangeSubscription?.()
     this.removePageChangeSubscription = undefined
     this.runtime.destroy()

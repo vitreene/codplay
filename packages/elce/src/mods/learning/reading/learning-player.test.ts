@@ -1482,6 +1482,88 @@ describe('Elcé player composition', () => {
       .toBe(CAROUSEL_PLAYBACK_MODE.AUTOMATIC)
   })
 
+  it('starts an automatic Carousel video and waits for its native ended event', async () => {
+    const withVideo = applyDocumentCommand(learningDocumentService.createInitialDocument(), {
+      type: 'media.add',
+      media: { id: 'media-auto-carousel-video', name: 'clip.mp4', mimeType: 'video/mp4', size: 10, caption: '' },
+    })
+    let documentModel = applyDocumentCommand(withVideo, createCarouselBdcCommand('bdc-auto-carousel-video', 'page-a', 1))
+    const carousel = documentModel.bdcs.find((bdc) => bdc.id === 'bdc-auto-carousel-video')!
+    const videoCardId = carousel.carousel!.cards[0]!.bdcId
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.card.layout.set',
+      bdcId: videoCardId,
+      layoutId: DEFAULT_PRESET_ID.PHOTO,
+    })
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.card.media.set',
+      bdcId: videoCardId,
+      mediaId: 'media-auto-carousel-video',
+    })
+    documentModel = applyDocumentCommand(documentModel, createCardBdcCommand(
+      'bdc-auto-carousel-video-card-2',
+      'bdc-auto-carousel-video',
+      1,
+      DEFAULT_PRESET_ID.PHOTO,
+    ))
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.card.media.set',
+      bdcId: 'bdc-auto-carousel-video-card-2',
+      mediaId: 'media-auto-carousel-video',
+    })
+    const carouselContent = documentModel.bdcs.find((bdc) => bdc.id === 'bdc-auto-carousel-video')!.carousel!
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.carousel.update',
+      bdcId: 'bdc-auto-carousel-video',
+      carousel: {
+        ...carouselContent,
+        playbackMode: CAROUSEL_PLAYBACK_MODE.AUTOMATIC,
+        defaultViewDurationMs: 80,
+        repeatCount: 0,
+      },
+    })
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    composition = new LearningPlayer({
+      stage,
+      document: documentModel,
+      mediaSources: { 'media-auto-carousel-video': 'data:video/mp4;base64,AA==' },
+    })
+    const playMedia = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve())
+
+    await composition.initialize()
+
+    const views = stage.querySelectorAll<HTMLElement>('.elce-carousel-view')
+    const videos = stage.querySelectorAll<HTMLVideoElement>('.elce-carousel-media video')
+    const video = videos[0]
+    expect(videos).toHaveLength(2)
+    expect(video).not.toBeNull()
+    await new Promise<void>((resolve) => setTimeout(resolve, 120))
+    expect(views[0]?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    expect(views[1]?.classList.contains('elce-carousel-view--hidden')).toBe(true)
+
+    video?.dispatchEvent(new Event('error'))
+    await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    expect(views[0]?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    expect(views[1]?.classList.contains('elce-carousel-view--hidden')).toBe(true)
+
+    video?.dispatchEvent(new Event('ended'))
+    await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    expect(views[0]?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    expect(views[1]?.classList.contains('elce-carousel-view--hidden')).toBe(true)
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 1000))
+    expect(views[0]?.classList.contains('elce-carousel-view--hidden')).toBe(true)
+    expect(views[1]?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    const playCountAtLastView = playMedia.mock.calls.length
+    videos[1]?.dispatchEvent(new Event('ended'))
+    await new Promise<void>((resolve) => setTimeout(resolve, 50))
+
+    expect(views[1]?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    expect(views[0]?.classList.contains('elce-carousel-view--hidden')).toBe(true)
+    expect(playMedia).toHaveBeenCalledTimes(playCountAtLastView)
+  })
+
   it('stops automatic progression after selecting a Diapo Carousel point', async () => {
     const initialDocument = learningDocumentService.createInitialDocument()
     const diapoCommand = createDefaultPageCommand(

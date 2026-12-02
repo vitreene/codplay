@@ -205,6 +205,14 @@ identifiants de cibles. Elles restent distinctes des classes de layout et de
 transition des builders. Les identifiants DOM et les cibles `data-part` ne
 changent pas.
 
+La racine du layout lecteur déclare la pile typographique de base
+`Inter, ui-sans-serif, system-ui, sans-serif`, avec
+`font-synthesis: none` et `text-rendering: optimizeLegibility`. Cette règle
+reprend la typographie de base de la preview dans la feuille partagée du
+lecteur. Les classes d’apparence du contenu gardent priorité pour les familles
+auteur choisies ; le player exporté ne dépend donc pas de la feuille globale de
+l’application pour le titre, le menu et la navigation.
+
 Les réglages d’apparence du document s’appliquent par classes et feuilles CSS
 de scène. Le fond projet cible la racine layout, tandis que sa typographie et
 sa densité visent la zone de contenu ; les réglages de page et de chaque BDC

@@ -44,7 +44,7 @@ export type BroadcastOccurrence = Readonly<{
 
 /** Supported media broadcast payload after boundary validation. */
 export type BroadcastAction = Readonly<{
-  type: 'START' | 'PAUSE' | 'STOP'
+  type: 'START' | 'RESUME' | 'PAUSE' | 'STOP'
   startAt?: number
   endAt?: number
   transition?: MediaTransition

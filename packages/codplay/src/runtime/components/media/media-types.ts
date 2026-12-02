@@ -6,6 +6,15 @@ import type { SlotReplaceTransition } from '../component-surface-types'
 /** Native media element kinds supported by the unified media component. */
 export type MediaTag = 'audio' | 'video'
 
+/** Native event emitted when a media element rejects a requested play operation. */
+export const MEDIA_PLAY_ERROR_EVENT = 'codplay:media-play-error'
+
+/** Bubbled component event forwarded when the native media element reaches its end. */
+export const MEDIA_ENDED_EVENT = 'codplay:media-ended'
+
+/** Bubbled component event forwarded when the native media element reports an error. */
+export const MEDIA_ERROR_EVENT = 'codplay:media-error'
+
 /** Selects the relationship between native media time and the CodPlay clock. */
 export type MediaSync = 'auto' | 'master' | 'independent'
 
