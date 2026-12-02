@@ -17,6 +17,7 @@ import { applyDocumentCommand, createCardBdcCommand, createChapterCommand, creat
 import { learningDocumentService } from '../document/learning-document-service'
 import { ElceQuestionService } from '../../../resources/bdcs/question/domain/question-service'
 import { ElceCarouselService } from '../../../resources/bdcs/carousel/domain/carousel-service'
+import { ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS } from '../../../resources/bdcs/carousel/reading/carousel-runtime-types'
 import { ELCE_EDITOR_SETTINGS } from '../../../config/editor-settings'
 import { ElceEditorSettingsResolver } from '../../../domain/editor-settings/editor-settings-resolver'
 import type { RevelationTransitionDefaults } from '../../../resources/revelation/revelation-types'
@@ -385,6 +386,7 @@ describe('Elcé Flux scene builder', () => {
     expect(articleMarkup.indexOf('elce-card--section')).toBeLessThan(articleMarkup.indexOf('elce-card--carousel'))
     expect(articleMarkup).not.toContain('page-a-bdc-carousel-1-frame')
     expect(articleMarkup).toMatch(/<section id="page-a-bdc-carousel-1"[^>]*>\s*<!-- data-part="page-a:bdc-carousel-1:carousel:frame" --><div id="page-a-bdc-carousel-1-capsule"/)
+    expect(articleMarkup).toContain(ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS)
     expect(carouselStory?.eventimes).toEqual([
       { name: `page-a:bdc-carousel-1:card:${firstCardBdcId}:outro`, startAt: 1000 },
       { name: 'page-a:bdc-carousel-1:card:bdc-card-2:intro', startAt: 1000 },

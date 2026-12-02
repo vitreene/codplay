@@ -75,6 +75,14 @@
   convenience for an integration is not sufficient justification. The existing
   explicit-authorization and agreed-plan gates still apply; identifying such
   a bug does not itself authorize a core change.
+- Before proposing or requesting a CodPlay core change for a problem observed
+  in any consuming package or integration, including Elcé and Editor, first
+  inspect that consumer's owning specification, active plan, and existing
+  adapter/runtime circuit. Provide concrete evidence that the correction cannot
+  be made correctly at that consumer boundary without violating its verified
+  contract or duplicating an established circuit. Name the consumer boundary
+  examined and explain why it cannot own the correction. If the consumer can
+  correctly fix the issue, fix it there; do not ask for a core change.
 - Additional instructions may be added later and should be followed.
 
 ## Hard implementation gates

@@ -4,6 +4,9 @@ export const ELCE_CAROUSEL_TIMER_EVENT = 'elce:carousel:auto-timer'
 export const ELCE_CAROUSEL_MEDIA_ENDED_EVENT = 'elce:carousel:media-ended'
 export const ELCE_CAROUSEL_MEDIA_ERROR_EVENT = 'elce:carousel:media-error'
 
+/** TEMP SCORM POC marker; remove when CodPlay owns gesture-triggered media priming. */
+export const ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS = 'elce-carousel-capsule--temp-scorm-video-prime'
+
 /** Internal media operations requested by Carousel state transitions. */
 export const ELCE_CAROUSEL_MEDIA_ACTION = {
   START: 'elce:carousel:media-start',

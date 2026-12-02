@@ -37,6 +37,7 @@ import {
   ELCE_CAROUSEL_MEDIA_ENDED_EVENT,
   ELCE_CAROUSEL_MEDIA_ERROR_EVENT,
   ELCE_CAROUSEL_TIMER_EVENT,
+  ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS,
 } from './carousel-runtime-types'
 import { initializeViewportGestureCapture, trackViewportGesture } from '../../../../builders/scene-functions/viewport-expansion'
 import { appendClassToMarkupElement, sceneClassRule, sceneStyleClassName } from '../../../../builders/scene-style/scene-style-classes'
@@ -110,7 +111,13 @@ export class ElceCarouselSceneBuilder {
       capsule: {
         id: `${rootId}-capsule`,
         type: CAPSULE_TYPE.carousel,
-        className: displayMode === 'scene' ? 'elce-carousel-capsule elce-carousel-capsule--scene' : 'elce-carousel-capsule',
+        className: [
+          'elce-carousel-capsule',
+          ...(displayMode === 'scene' ? ['elce-carousel-capsule--scene'] : []),
+          ...(content.playbackMode === CAROUSEL_PLAYBACK_MODE.AUTOMATIC
+            ? [ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS]
+            : []),
+        ].join(' '),
         grid: { className: 'elce-carousel-capsule__grid' },
         defaults: {
           introTransitionRef: parentIntroRef,

@@ -1,6 +1,6 @@
 import { ELCE_EVENTS, ELCE_SCENARIO, ELCE_SCENARIO_HANDLERS } from '../mods/learning/reading/learning-reading-events'
 import type { SightyRuntimeApi, SightyScenarioMutation, SightyViewAction } from '@codplay/sighty'
-import type { CodPlayTelco } from 'codplay'
+import type { CodPlayInstance, CodPlayTelco } from 'codplay'
 import { learningTestStateService } from '../mods/learning/reading/learning-test-state-service'
 import type { ElceSceneKey, ElceSlotName } from '../mods/learning/reading/learning-scenario-types'
 import type { ProjectTestState } from '../mods/learning/reading/learning-test-state-types'
@@ -13,6 +13,9 @@ import {
 import type { ScormReaderState } from './scorm-types'
 import { ElceScormAdapter } from './elce-scorm-adapter'
 import type { ScormVersion } from '@codplay/sighty-scorm'
+import { bindTemporaryCarouselVideoGesturePrime } from './temporary-carousel-video-gesture-prime'
+import { bindCarouselRuntimeEvents } from '../resources/bdcs/carousel/reading/carousel-runtime-events'
+import { bindPageMediaPlayback } from '../core/reading/media-playback/page-media-playback'
 
 /** Describes the compact Elcé runtime metadata already embedded in a Sighty package. */
 export interface ElceScormPackageScenario {
@@ -36,11 +39,15 @@ export interface ElceScormPackageScenario {
 /** Describes the Sighty loader and runtime operations used by an exported SCO. */
 type ElceScormPackageRuntime = Pick<
   SightyRuntimeApi<ElceSceneKey, ElceSlotName>,
-  'initialize' | 'play' | 'dispatch' | 'mutate' | 'updateContext'
+  'events' | 'getMountedSceneKey' | 'initialize' | 'onSlotChange' | 'play' | 'dispatch' | 'mutate' | 'updateContext'
 > & Readonly<{
-  getInstance(sceneKey: ElceSceneKey): Readonly<{
-    telco: Pick<CodPlayTelco, 'getProgress'>
-  }> | undefined
+  getInstance(sceneKey: ElceSceneKey): ElceScormRuntimeInstance | undefined
+}>
+
+type ElceScormRuntimeInstance = Readonly<{
+  events: Pick<CodPlayInstance['events'], 'emit'>
+  snapshot: Pick<CodPlayInstance['snapshot'], 'get'>
+  telco: Pick<CodPlayTelco, 'getProgress'>
 }>
 
 export interface ElceScormPackageLoader {
@@ -105,12 +112,19 @@ export async function startElceScormPackageRuntime(
   })
   const originalVisibility = options.root.style.visibility
   options.root.style.visibility = 'hidden'
+  // TEMP SCORM POC bridge: this primes native videos on a user-activated media play outside CodPlay.
+  const removeTemporaryCarouselVideoGesturePrime = bindTemporaryCarouselVideoGesturePrime(options.root)
+  let removeCarouselRuntimeEvents: (() => void) | undefined
+  let removePageMediaPlayback: (() => void) | undefined
 
   let closed = false
   /** Saves the last state, destroys Sighty, and closes the LMS session once. */
   const close = async (): Promise<void> => {
     if (closed) return
     closed = true
+    removeTemporaryCarouselVideoGesturePrime()
+    removeCarouselRuntimeEvents?.()
+    removePageMediaPlayback?.()
     browserWindow.removeEventListener('pagehide', handlePageEnd)
     browserWindow.removeEventListener('beforeunload', handlePageEnd)
     try {
@@ -150,6 +164,20 @@ export async function startElceScormPackageRuntime(
       },
     })
     await course.runtime.initialize()
+    // Reuse the same Elcé runtime event adapters that connect preview media and Carousel stories.
+    removePageMediaPlayback = bindPageMediaPlayback(
+      course.runtime,
+      ELCE_SCENARIO.CONTENT_SLOT,
+      (error) => console.error('Arrêt des médias de la page impossible.', error),
+    )
+    removeCarouselRuntimeEvents = bindCarouselRuntimeEvents(
+      course.runtime,
+      options.root,
+      (error) => console.error('Événement Carousel impossible à traiter.', error),
+      (sourceSceneKey, cardBdcId) => console.error(
+        `Lecture vidéo impossible pour la Carte ${cardBdcId} (${sourceSceneKey}).`,
+      ),
+    )
     if (scopedChapter !== undefined) {
       await configureScormChapterBoundaryNavigation(
         course.runtime,
@@ -172,6 +200,9 @@ export async function startElceScormPackageRuntime(
     browserWindow.addEventListener('beforeunload', handlePageEnd, { once: true })
     return { session, close }
   } catch (error) {
+    removeTemporaryCarouselVideoGesturePrime()
+    removeCarouselRuntimeEvents?.()
+    removePageMediaPlayback?.()
     options.root.style.visibility = originalVisibility
     closed = true
     try {

@@ -3,6 +3,14 @@ import type { CodPlayInstance } from 'codplay'
 import type { SceneDoc } from 'codplay/scene/types'
 
 const PAGE_MEDIA_STOP_EVENT = 'elce:page-media:stop'
+type PageMediaInstance = Readonly<{
+  events: Pick<CodPlayInstance['events'], 'emit'>
+  snapshot: Pick<CodPlayInstance['snapshot'], 'get'>
+}>
+type PageMediaRuntimeApi<SceneKey extends string, SlotName extends string> =
+  Pick<SightyRuntimeApi<SceneKey, SlotName>, 'getMountedSceneKey' | 'onSlotChange'> & Readonly<{
+    getInstance(sceneKey: SceneKey): PageMediaInstance | undefined
+  }>
 
 /** Declares one private STOP action on each page media through its existing story. */
 export function withPageMediaStop(scene: SceneDoc<string>): SceneDoc<string> {
@@ -24,7 +32,7 @@ export function withPageMediaStop(scene: SceneDoc<string>): SceneDoc<string> {
 
 /** Stops the outgoing page through CodPlay events when Sighty changes the content slot. */
 export function bindPageMediaPlayback<SceneKey extends string, SlotName extends string>(
-  runtime: SightyRuntimeApi<SceneKey, SlotName>,
+  runtime: PageMediaRuntimeApi<SceneKey, SlotName>,
   contentSlot: SlotName,
   onError: (error: unknown) => void,
 ): () => void {
@@ -40,7 +48,7 @@ export function bindPageMediaPlayback<SceneKey extends string, SlotName extends 
 }
 
 /** Addresses only the outgoing instance's media stories, without reading native nodes. */
-async function stopPageMedia(instance: CodPlayInstance): Promise<void> {
+async function stopPageMedia(instance: PageMediaInstance): Promise<void> {
   const storyIds = new Set(instance.snapshot.get()?.states
     .filter(({ state }) => state.sync === 'independent')
     .map(({ target }) => target.storyId))

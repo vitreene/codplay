@@ -215,6 +215,12 @@ function createLauncherHtml(input) {
   <script id="elce-scorm-launcher" type="module">
     const config = ${config}
     const packageBase = new URL(config.packageBase, document.baseURI)
+    // TEMP: percent-encode CSS delimiters while preserving the LMS resource path.
+    // URL encodes non-ASCII path characters as UTF-8; remove this when the shared font preloader quotes its source.
+    packageBase.pathname = packageBase.pathname
+      .replaceAll("'", '%27')
+      .replaceAll('(', '%28')
+      .replaceAll(')', '%29')
     const root = document.querySelector('#elce-scorm-player')
     const status = document.querySelector('#elce-scorm-status')
     try {

@@ -113,6 +113,7 @@ export class LearningPlayer {
     )
     this.removeCarouselRuntimeEvents = bindCarouselRuntimeEvents(
       this.runtime.api,
+      this.options.stage,
       (error) => this.options.onLog?.('Événement Carousel impossible à traiter : ' + String(error), 'error'),
       (sourceSceneKey, cardBdcId) => this.options.onLog?.(
         'Lecture vidéo impossible pour la Carte ' + cardBdcId + ' (' + sourceSceneKey + ').',

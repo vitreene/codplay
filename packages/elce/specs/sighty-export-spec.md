@@ -76,9 +76,13 @@ l’état compilé et lus par des fonctions top-level regroupées dans
 
 Les actions et gardes conservés par le scénario compact utilisent les fonctions
 top-level nommées exportées par
-[`scenario-functions.ts`](../src/builders/scenario/scenario-functions.ts). Les
-closures qui capturent un callback temporaire de preview auteur restent hors
-du scénario distribué.
+[`scenario-functions.ts`](../src/builders/scenario/scenario-functions.ts).
+Les gardes `PAGE_ACCESS` et `PAGE_EXIT` utilisent ces mêmes fonctions en
+lecture normale et dans le scénario compact. Le mode Auteur lie ces gardes
+à son instance de preview pour appliquer ses dérogations de navigation.
+Les closures propres à ce mode restent dans la preview. Les
+[tests du builder](../src/mods/learning/reading/learning-scenario-builder.test.ts)
+vérifient cette différence d’accès et de sortie.
 
 L’export fournit des ressources. Il n’appelle ni le loader ni
 `runtime.initialize()`, ne démarre pas la lecture et ne sérialise pas la

@@ -69,11 +69,17 @@ export class LearningScenarioActions {
     }
   }
 
-  /** Builds the guards used by the scenario graph. */
+  /** Uses exportable guards for normal reading and binds the author preview policy when requested. */
   public guardHandlers() {
+    if (this.options.previewAccessMode !== 'author') {
+      return {
+        [ELCE_SCENARIO_HANDLERS.PAGE_ACCESS]: pageAccessGuard,
+        [ELCE_SCENARIO_HANDLERS.PAGE_EXIT]: pageExitGuard,
+      }
+    }
     return {
-      [ELCE_SCENARIO_HANDLERS.PAGE_ACCESS]: pageAccessGuard,
-      [ELCE_SCENARIO_HANDLERS.PAGE_EXIT]: pageExitGuard,
+      [ELCE_SCENARIO_HANDLERS.PAGE_ACCESS]: (input: SightyConditionContext<ElceSceneKey>) => this.pageAccessGuard(input),
+      [ELCE_SCENARIO_HANDLERS.PAGE_EXIT]: (input: SightyConditionContext<ElceSceneKey>) => this.pageExitGuard(input),
     }
   }
 

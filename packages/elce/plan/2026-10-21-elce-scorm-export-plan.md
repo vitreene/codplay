@@ -951,5 +951,125 @@ titre du lanceur ; l’identifiant du projet n’est pas utilisé comme titre.
 - À réconcilier avant activation : manifeste 2004v4 avec sommaire et SCO
   séparés.
 
-Ces preuves décriront le comportement vérifié dans les spécifications après
-implémentation. Le présent plan reste la référence des décisions non appliquées.
+## Encodage des chemins de package LMS
+
+**Décision acceptée.** Normaliser le nom du dossier à l’import dans le LMS 2J.
+`CourseService.makeIdentifier` conserve les lettres ASCII, les chiffres, les
+tirets et les underscores après translittération. Il remplace la ponctuation
+restante par `_`. Le titre du manifeste sert de libellé à l’écran.
+
+**En cours.** Correctif appliqué dans le dépôt local du LMS
+(`api/src/course/course.service.ts`). La normalisation donne
+`9817_Histoire-de-l_amiante_v1` et conserve le suffixe en cas de collision.
+Valider après déploiement avec un nouvel import et vérifier le lancement du
+chapitre 2 et le chargement de ses fontes. Les mises à jour réutilisent
+l’identifiant du cours déjà importé. Le lanceur Elcé conserve son adaptation
+temporaire pour les anciens chemins.
+
+## POC temporaire — amorçage vidéo du Carousel SCORM
+
+**Décision acceptée le 2 décembre 2026 :** valider dans un package SCORM exporté
+un pont Elcé temporaire : au premier événement `play` d’une vidéo dans une vue
+visible d’un Carousel automatique et pendant une activation utilisateur,
+appeler `play()` sur les vidéos du Carousel et mettre aussitôt en pause celles
+des vues cachées. Le bouton natif de lecture ne relaie pas son clic au lecteur ;
+le signal `play` capturé fournit le point synchrone observé. Ce pont accède
+directement aux éléments vidéo, contourne temporairement CodPlay et ne doit pas
+servir de modèle d’architecture.
+
+**État :** POC validé dans le package SCORM exporté Histoire de l’amiante,
+chapitre 2, servi localement sous Brave, hors API LMS. Le `play` de la vidéo
+visible amorce les autres vidéos ; après `ended` et l’intervalle d’une seconde,
+le relais existant démarre la vue suivante alors que l’activation utilisateur
+est inactive. Le ZIP exporté passe `unzip -t`. Aucun changement de CodPlay ni de
+la progression normale du Carousel.
+
+Le runtime SCORM réutilise maintenant `bindCarouselRuntimeEvents` et
+`bindPageMediaPlayback`, comme la preview, avant de démarrer la page restaurée ;
+les deux liaisons sont retirées à la fermeture ou à l’échec. Le pont média direct
+reste marqué `TEMP` dans le code, ignore l’`AbortError` attendu de la pause
+immédiate des vidéos cachées, et n’est pas un modèle à reprendre. Le retirer
+lorsque CodPlay prendra en charge l’amorçage déclenché par geste utilisateur.
+La composition des abonnements et la portée du pont sont décrites dans la
+[spécification de session SCORM](../specs/scorm-session-spec.md#runtime-dun-package-sighty-scorm).
+
+## Plein écran du lecteur avec Carousel
+
+**Décision utilisateur acceptée, implémentation différée :** le plein écran est
+une commande du lecteur Elcé qui agrandit la racine persistante
+`.elce-player-layout` et tout son contenu : sommaire, titre, page et navigation.
+Le Carousel change ses vues dans cette racine et n’en transfère jamais le plein
+écran entre vidéos. Le bouton appartient au scénario partagé
+`createElcePlayerScenario` : preview et package SCORM ont la même commande.
+Le temps, la transition et les commandes du Carousel ne changent pas.
+
+**Plan d’exécution :**
+
+1. Ajouter un bouton accessible à la navigation persistante dans
+   [`learning-layout-scene-builder.ts`](../src/mods/learning/reading/learning-layout-scene-builder.ts);
+   exposer son état par `aria-pressed`.
+2. Créer
+   [`learning-document-fullscreen.ts`](../src/mods/learning/reading/document-fullscreen/learning-document-fullscreen.ts) :
+   le clic natif appelle immédiatement `layoutRoot.requestFullscreen()` ; si
+   cette racine est déjà active, appeler `document.exitFullscreen()`.
+   `fullscreenchange` synchronise `aria-pressed`; rejeter sans changer l’état
+   si la requête échoue, puis retirer tous les écouteurs au nettoyage.
+3. Cette API exige l’activation transitoire du clic. `Perso.emit` n’est pas le
+   chemin d’appel : son adaptateur DOM met le dispatch en file Promise. Le
+   binding DOM Elcé, limité à ce bouton, est donc requis ; ne pas créer d’action
+   CodPlay. Le lier et le retirer dans
+   [`learning-player.ts`](../src/mods/learning/reading/learning-player.ts) et
+   [`scorm-package-runtime.ts`](../src/scorm/scorm-package-runtime.ts), au
+   démarrage, à la fermeture et en cas d’échec.
+4. Ajouter les règles `:fullscreen` dans
+   [`learning-layout-style.ts`](../src/mods/learning/reading/learning-layout-style.ts),
+   déjà incluse par `createLearningPlayerStyleSheet`, pour garder la grille,
+   le scroll et la navigation dans le viewport. Ne pas utiliser l’overlay
+   `viewport-expansion` comme substitut.
+5. Garder les contrôles vidéo natifs mais supprimer leur commande plein écran
+   dans [`card-bdc-scene-builder.ts`](../src/resources/bdcs/card/reading/card-bdc-scene-builder.ts),
+   [`flux-scene-builder.ts`](../src/resources/pages/flux/flux-scene-builder.ts)
+   et [`diapo-scene-builder.ts`](../src/resources/pages/diapo/diapo-scene-builder.ts)
+   via `video.attr.controlslist="nofullscreen"`. Cette option a une disponibilité
+   limitée ; vérifier Safari et Chromium. Si un navigateur l’ignore, arrêter
+   cette sous-partie et consigner la preuve qu’Elcé ne peut pas le faire seule ;
+   toute évolution CodPlay exige un plan et une autorisation distincts
+   ([controlsList](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/controlsList)).
+6. Après validation, retirer de
+   [`carousel-runtime-events.ts`](../src/resources/bdcs/carousel/reading/carousel-runtime-events.ts)
+   l’appel provisoire à `exitFullscreen()` sur `ended`. Garder inchangés le
+   relais `ended`, le délai d’une seconde, le fondu de 800 ms, la pause/reprise
+   et l’arrêt à la dernière vue.
+7. Reporter le comportement vérifié dans
+   [`player-preview-spec.md`](../specs/player-preview-spec.md),
+   [`carousel-bdc-spec.md`](../specs/carousel-bdc-spec.md) et
+   [`scorm-session-spec.md`](../specs/scorm-session-spec.md) : contrôle partagé,
+   absence de plein écran vidéo Carousel, et liaison/nettoyage du runtime SCORM.
+
+**Permissions et indisponibilité :** l’API exige un clic utilisateur et une
+permission `fullscreen` accordée par l’hôte LMS à son iframe ; Elcé ne peut pas
+modifier l’iframe parent. Si l’API manque ou `document.fullscreenEnabled` est
+faux, masquer le bouton. Si une requête est refusée, le laisser inactif et
+garder le lecteur normal, sans overlay. Échap ou une sortie navigateur remet le
+bouton à l’état inactif via `fullscreenchange`
+([API Fullscreen](https://developer.mozilla.org/en-US/docs/Web/API/Fullscreen_API)).
+
+**Critères d’acceptation :**
+
+- Tests ciblés dans `learning-document-fullscreen.test.ts`,
+  `learning-player.test.ts`, `scorm-package-runtime.test.ts` et
+  `learning-scenario-exporter.test.ts` : activation, état, nettoyage, et
+  présence du bouton et des styles dans l’export.
+- Dans la preview et le package SCORM ouvert dans le LMS, un vrai clic rend
+  `.elce-player-layout` `document.fullscreenElement`; Échap met à jour le bouton.
+- Avec un Carousel vidéo automatique en plein écran document, la fin de la
+  première vidéo conserve le délai d’une seconde et le fondu de 800 ms ; la vue
+  suivante devient visible et sa vidéo démarre sans sortie du plein écran, sans
+  deuxième transition sur la même vue. La dernière vidéo garde la vue terminale.
+- Une erreur API ou une iframe LMS sans permission laisse le lecteur utilisable
+  en mode normal ; aucune tentative automatique n’est faite à `ended`.
+- Le package exporté contient le même bouton et la même feuille partagée que la
+  preview. Les bindings sont retirés après fermeture ou échec du runtime.
+- Les contrôles natifs autres que plein écran vidéo restent utilisables. Toute
+  incapacité à supprimer uniquement leur commande plein écran reste un blocage
+  explicite de cette partie, sans contournement CodPlay.

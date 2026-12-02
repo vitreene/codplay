@@ -224,6 +224,17 @@ describe('SCORM package state restoration', () => {
             expect(root.style.visibility).toBe('hidden')
             events.push('initialize')
           },
+          events: {
+            onEvent: () => {
+              events.push('bindCarouselRuntimeEvents')
+              return () => { events.push('unbindCarouselRuntimeEvents') }
+            },
+          },
+          getMountedSceneKey: () => undefined,
+          onSlotChange: () => {
+            events.push('bindPageMediaPlayback')
+            return () => { events.push('unbindPageMediaPlayback') }
+          },
           play: async (sceneKey: string) => { events.push(`play:${sceneKey}`) },
           dispatch: async (event: Readonly<{ name: string }>) => {
             events.push(event.name)
@@ -238,6 +249,8 @@ describe('SCORM package state restoration', () => {
             events.push('updateContext')
           },
           getInstance: () => ({
+            events: { emit: async () => undefined, onEvent: () => () => undefined },
+            snapshot: { get: () => ({ timeMs: 0, states: [] }) },
             telco: { getProgress: () => ({ timelineMs: layoutTimelineMs, durationMs: 60_000 }) },
           }),
         },
@@ -280,6 +293,8 @@ describe('SCORM package state restoration', () => {
     })
     expect(events).toEqual([
       'initialize',
+      'bindPageMediaPlayback',
+      'bindCarouselRuntimeEvents',
       'updateContext',
       `play:${ELCE_SCENARIO.LAYOUT_SCENE}`,
       ELCE_EVENTS.PRESENTATION_REFRESH,
@@ -319,6 +334,7 @@ describe('SCORM package state restoration', () => {
     await runtime.close()
     await runtime.close()
 
+    expect(events.slice(-2)).toEqual(['unbindCarouselRuntimeEvents', 'unbindPageMediaPlayback'])
     expect(api.values.get('cmi.session_time')).toBe('PT0000H00M23S')
     expect(destroyed).toBe(1)
     expect(api.quitCount).toBe(1)
@@ -333,6 +349,7 @@ describe('SCORM package state restoration', () => {
     const mutations: SightyScenarioMutation<ElceSceneKey, ElceSlotName>[] = []
     const loadSightyPackage = vi.fn(async () => ({
       runtime: {
+        ...createIdleRuntimeBindings(),
         initialize: async () => {},
         play: async () => {},
         dispatch: async () => true,
@@ -341,7 +358,7 @@ describe('SCORM package state restoration', () => {
           return true
         },
         updateContext: async () => {},
-        getInstance: () => ({ telco: { getProgress: () => ({ timelineMs: 0, durationMs: 0 }) } }),
+        getInstance: () => undefined,
       },
       destroy: () => {},
     }))
@@ -600,6 +617,7 @@ describe('SCORM package state restoration', () => {
     let destroyed = 0
     const loadSightyPackage = vi.fn(async () => ({
       runtime: {
+        ...createIdleRuntimeBindings(),
         initialize: async () => { throw new Error('Sighty failed') },
         play: async () => {},
         dispatch: async () => true,
@@ -638,6 +656,15 @@ describe('SCORM package state restoration', () => {
 function flushPendingScormPlayerFrames(pendingFrames: FrameRequestCallback[]): void {
   const callbacks = pendingFrames.splice(0)
   for (const callback of callbacks) callback(performance.now())
+}
+
+/** Supplies inert event bindings for runtime unit fixtures that do not emit media events. */
+function createIdleRuntimeBindings() {
+  return {
+    events: { onEvent: () => () => undefined },
+    getMountedSceneKey: () => undefined,
+    onSlotChange: () => () => undefined,
+  }
 }
 
 /** Gives the real player event queue and Sighty presentation several frames to settle. */
