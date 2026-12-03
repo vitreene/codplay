@@ -11,15 +11,16 @@ est enregistré comme projet distinct dans le catalogue Elcé. Une première
 ouverture a déclenché une boucle de rendu dans `ProjectApplication` et laissé
 le document en lecture seule. Après les filtrages de souscription, la page
 observée dans le navigateur est éditable et sans erreur de console ; l’ouverture
-à froid et l’attente d’un verrou concurrent restent à valider. Les packages
-générés ne sont pas encore validés dans un LMS qui conserve les écritures CMI.**
+à froid et l’attente d’un verrou concurrent restent à valider. L’essai
+utilisateur en LMS confirme la progression et la reprise pour le cours
+2004v4 testé.**
 
 Ce plan suit le noyau SCORM partageable, son intégration à Elcé et les paquets
 SCORM produits par Elcé. L’assemblage local mono-SCO et multi-SCO à partir de
 l’export Sighty existant est implémenté pour les trois éditions. La génération,
 les fichiers de lancement, le manifeste et les XSD des trois packages
-multi-SCO Demo5 sont vérifiés hors LMS. La reprise et les résultats dans un LMS
-qui conserve les données, l’ouverture éditable du projet Demo5, la distribution
+multi-SCO Demo5 sont vérifiés hors LMS. Les autres parcours de reprise et les
+résultats en LMS, l’ouverture éditable du projet Demo5, la distribution
 du package partagé hors du monorepo et les branches de sommaire non validées
 restent à vérifier ou réconcilier. La
 session et le runtime d’un package Elcé sont décrits dans la
@@ -888,6 +889,9 @@ titre du lanceur ; l’identifiant du projet n’est pas utilisé comme titre.
   dans la preview auteur.
 - Vérifié : parcours Sighty exporté avec faux LMS, session, restauration,
   navigation vers la page conservée, sauvegarde et fermeture.
+- **Confirmé par l’utilisateur en LMS, SCORM 2004v4.** La progression du cours
+  est enregistrée. Après interruption et réouverture, le cours reprend à la
+  page où la lecture a été arrêtée.
 - Observé par l’utilisateur : le package Demo5 2004v4 mono-SCO installé dans la
   route locale 2J remonte un résultat d’évaluation. Cette observation porte sur
   le package déjà installé, pas sur les nouveaux packages multi-SCO. L’API est
@@ -942,12 +946,9 @@ titre du lanceur ; l’identifiant du projet n’est pas utilisé comme titre.
   1 », puis confirmer que l’éditeur reste éditable sans boucle. Reproduire aussi
   un Web Lock réellement retenu et confirmer l’apparition des commandes après
   cinq secondes.
-- À réaliser dans un LMS qui conserve les écritures CMI : import et parcours
-  des trois éditions, reprise, progression, résultats et interactions. En mode
-  distant, vérifier les URLs configurées par `--absolutePath`.
-- À réaliser dans un LMS qui conserve les écritures CMI : importer les packages
-  multi-SCO des trois éditions et valider séparément chaque chapitre, les
-  reprises, la progression et les évaluations.
+- À réaliser en LMS : compléter la validation par édition et par SCO,
+  notamment les résultats d’évaluation, les interactions et les transitions
+  entre chapitres. Vérifier aussi les URL du mode `--absolutePath`.
 - À réconcilier avant activation : manifeste 2004v4 avec sommaire et SCO
   séparés.
 
