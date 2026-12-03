@@ -12,9 +12,9 @@ const IDENTITY: HtmlMatrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
 function findTestOverlayLayer(root: Element): HTMLElement | undefined {
   const candidates = root.querySelectorAll<HTMLElement>('*')
   return Array.from(candidates).find((candidate) => (
-    candidate.style.position === 'fixed'
-      && candidate.style.width === '100vw'
-      && candidate.style.height === '100vh'
+    candidate.style.position === 'absolute'
+      && candidate.style.width === '100%'
+      && candidate.style.height === '100%'
       && candidate.style.pointerEvents === 'none'
       && candidate.style.zIndex === '20'
   ))
@@ -113,7 +113,7 @@ describe('HtmlMotionPresentationHost overlay resources', () => {
     root.remove()
   })
 
-  it('maps reparent poses from an offset static root into viewport coordinates', () => {
+  it('places the overlay layer on an offset static root once, then presents its frames without reading the DOM', () => {
     const root = document.createElement('main')
     const source = document.createElement('article')
     root.style.position = 'static'
@@ -126,13 +126,6 @@ describe('HtmlMotionPresentationHost overlay resources', () => {
     })
     root.appendChild(source)
     document.body.appendChild(root)
-
-    const originalRect = HTMLElement.prototype.getBoundingClientRect
-    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this === root) return createDomRect(285, 137, 982, 541)
-      if (this instanceof HTMLElement && this.style.position === 'fixed') return createDomRect(0, 0, 1280, 756)
-      return originalRect.call(this)
-    })
     const rootPose = {
       ...createPose(0),
       rect: { left: 285, top: 137, width: 982, height: 541 },
@@ -155,32 +148,32 @@ describe('HtmlMotionPresentationHost overlay resources', () => {
       localHeight: 756,
     }
     const host = new HtmlMotionPresentationHost(root, () => source)
+    const computedStyle = vi.spyOn(window, 'getComputedStyle')
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    try {
+      host.commit(createFrame([{ ...createItem('item'), pose: sourcePose, motionRootPose: rootPose }]))
+      const layer = findTestOverlayLayer(root)
+      const ghost = findTestGhost(root)
+      expect(layer?.parentElement).toBe(root)
+      expect([layer?.style.left, layer?.style.top]).toEqual(['285px', '137px'])
+      expect(layer?.style.transform).toBe('')
+      expect(ghost?.style.transform).toBe('matrix(1, 0, 0, 1, 33, 26)')
 
-    host.commit(createFrame([{
-      ...createItem('item'),
-      pose: sourcePose,
-      motionRootPose: rootPose,
-    }]))
-    const layer = findTestOverlayLayer(root)
-    const ghost = findTestGhost(root)
-    expect(layer?.parentElement).toBe(root)
-    expect(layer?.style.transform).toBe('matrix(1, 0, 0, 1, 285, 137)')
-    expect(ghost?.style.transform).toBe('matrix(1, 0, 0, 1, 33, 26)')
-    expect(rectSpy.mock.contexts.every((node) => node === root)).toBe(true)
-
-    host.commit(createFrame([{
-      ...createItem('item'),
-      pose: viewportPose,
-      motionRootPose: rootPose,
-    }]))
-    expect(findTestGhost(root)).toBe(ghost)
-    expect(ghost?.style.width).toBe('1280px')
-    expect(ghost?.style.height).toBe('756px')
-    expect(ghost?.style.transform).toBe('matrix(1, 0, 0, 1, -285, -137)')
-
-    host.destroy()
-    rectSpy.mockRestore()
-    root.remove()
+      computedStyle.mockClear()
+      rect.mockClear()
+      host.commit(createFrame([{ ...createItem('item'), pose: viewportPose, motionRootPose: rootPose }]))
+      expect(computedStyle).not.toHaveBeenCalled()
+      expect(rect).not.toHaveBeenCalled()
+      expect(findTestGhost(root)).toBe(ghost)
+      expect(ghost?.style.width).toBe('1280px')
+      expect(ghost?.style.height).toBe('756px')
+      expect(ghost?.style.transform).toBe('matrix(1, 0, 0, 1, -285, -137)')
+    } finally {
+      computedStyle.mockRestore()
+      rect.mockRestore()
+      host.destroy()
+      root.remove()
+    }
   })
 
   it('does not toggle source and overlay visibility on every presentation frame', () => {
@@ -844,6 +837,37 @@ describe('HtmlMotionPresentationHost overlay resources', () => {
     root.remove()
   })
 
+  it('writes only what changed between two frames of one local pose, and keeps an author write made meanwhile', () => {
+    const root = document.createElement('main')
+    const source = document.createElement('article')
+    root.appendChild(source)
+    document.body.appendChild(root)
+    const host = new HtmlMotionPresentationHost(root, () => source)
+    const observer = new MutationObserver(() => undefined)
+    const frameAt = (x: number) => createFrame([{ ...createItem('item'), representation: 'local', pose: createPose(x) }])
+    try {
+      host.commit(frameAt(10))
+      observer.observe(source, { attributes: true, attributeFilter: ['style'] })
+
+      host.commit(frameAt(10))
+      expect(observer.takeRecords()).toHaveLength(0)
+
+      host.commit(frameAt(30))
+      expect(observer.takeRecords()).toHaveLength(1)
+      expect(source.style.getPropertyValue('transform')).toBe('matrix(1, 0, 0, 1, 30, 0)')
+
+      source.style.setProperty('rotate', '20deg')
+      host.commit(frameAt(40))
+      expect(source.style.getPropertyValue('rotate')).toBe('none')
+      host.clearTransientPresentation()
+      expect(source.style.getPropertyValue('rotate')).toBe('20deg')
+    } finally {
+      observer.disconnect()
+      host.destroy()
+      root.remove()
+    }
+  })
+
   it('subtracts the untransformed layout slot when the authored pose has a transform', () => {
     const root = document.createElement('main')
     const source = document.createElement('article')
@@ -943,21 +967,6 @@ function createPose(x: number): HtmlPose {
     frameWidth: 20,
     frameHeight: 20,
   }
-}
-
-/** Builds a DOMRect-like value for deterministic browser geometry mocks. */
-function createDomRect(left: number, top: number, width: number, height: number): DOMRect {
-  return {
-    x: left,
-    y: top,
-    left,
-    top,
-    right: left + width,
-    bottom: top + height,
-    width,
-    height,
-    toJSON: () => ({ left, top, width, height }),
-  } as DOMRect
 }
 
 /** Creates one natural layout containing the destination dimensions. */

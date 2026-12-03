@@ -1,4 +1,4 @@
-import { invertMatrix, multiplyMatrix } from 'ace'
+import { invertMatrix } from 'ace'
 import { isMeasurableHtmlElement } from '../element-guards'
 import {
   composeMotionPose,
@@ -29,11 +29,6 @@ import type {
   MotionRootState,
   MotionRootToken,
 } from './host-types'
-import {
-  captureHtmlPose,
-  createHtmlPoseCaptureContext,
-  worldDeltaToLocalDelta,
-} from '../../motion/html-pose'
 
 /** Owns reparent ghosts, local-root layers and their exclusive visibility. */
 export class OverlayMotionPresenter {
@@ -261,40 +256,25 @@ export class OverlayMotionPresenter {
     this.synchronizeGhostTransformProperties(resource)
   }
 
-  /** Returns the overlay layer owned by one local motion root. */
+  /**
+   * Returns the overlay layer owned by one local motion root. The layer lies in the root's own coordinate
+   * space, where the ghost poses are expressed: presenting a frame reads nothing from the DOM.
+   */
   private getOverlayLayer(rootState: MotionRootState): HTMLElement {
-    const layer = rootState.overlayLayer ?? rootState.root.ownerDocument.createElement('div')
-    if (rootState.overlayLayer === undefined) {
-      layer.style.position = 'fixed'
-      layer.style.left = '0'
-      layer.style.top = '0'
-      layer.style.width = '100vw'
-      layer.style.height = '100vh'
-      layer.style.pointerEvents = 'none'
-      layer.style.zIndex = '20'
-      layer.style.transformOrigin = '0 0'
-      rootState.root.appendChild(layer)
-      rootState.overlayLayer = layer
-    }
-    this.alignOverlayLayer(rootState.root, layer)
+    if (rootState.overlayLayer !== undefined) return rootState.overlayLayer
+    const layer = rootState.root.ownerDocument.createElement('div')
+    layer.style.position = 'absolute'
+    layer.style.left = '0'
+    layer.style.top = '0'
+    layer.style.width = '100%'
+    layer.style.height = '100%'
+    layer.style.pointerEvents = 'none'
+    layer.style.zIndex = '20'
+    layer.style.transformOrigin = '0 0'
+    rootState.root.appendChild(layer)
+    rootState.overlayLayer = layer
+    placeOverlayLayerOnRoot(rootState.root, layer)
     return layer
-  }
-
-  /** Maps root-local poses into the fixed layer's actual CSS coordinate space. */
-  private alignOverlayLayer(root: Element, layer: HTMLElement): void {
-    layer.style.transform = 'none'
-    const context = createHtmlPoseCaptureContext(root)
-    const rootPose = captureHtmlPose(root, context)
-    const layerPose = captureHtmlPose(layer, context)
-    const layerInverse = invertMatrix({ ...layerPose.matrix, e: 0, f: 0 })
-    if (layerInverse === null) throw new Error('Motion overlay layer matrix is singular.')
-    const linear = multiplyMatrix(layerInverse, { ...rootPose.matrix, e: 0, f: 0 })
-    const origin = worldDeltaToLocalDelta(
-      layerPose.matrix,
-      rootPose.origin.x - layerPose.origin.x,
-      rootPose.origin.y - layerPose.origin.y,
-    )
-    layer.style.transform = `matrix(${linear.a}, ${linear.b}, ${linear.c}, ${linear.d}, ${origin.x}, ${origin.y})`
   }
 
   /** Reconciles one local root's overlay order without mixing other roots. */
@@ -464,4 +444,25 @@ export class OverlayMotionPresenter {
     this.transientStyles.applyHidden(resource.ghost)
     resource.presentationHidden = true
   }
+}
+
+/**
+ * Places a new layer on its root when the root is not the containing block of its children (static and
+ * untransformed): the layer then starts at the root's offset in their common containing block. Read once,
+ * when the layer is created.
+ */
+function placeOverlayLayerOnRoot(root: Element, layer: HTMLElement): void {
+  if (!(root instanceof HTMLElement)) return
+  const style = root.ownerDocument.defaultView?.getComputedStyle(root)
+  if (style === undefined || containsPositionedChildren(style)) return
+  layer.style.left = `${root.offsetLeft + root.clientLeft}px`
+  layer.style.top = `${root.offsetTop + root.clientTop}px`
+}
+
+/** Whether an element is the containing block of its absolutely positioned children. */
+function containsPositionedChildren(style: CSSStyleDeclaration): boolean {
+  return style.position !== 'static'
+    || [style.transform, style.translate, style.rotate, style.scale, style.perspective, style.filter]
+      .some((value) => value !== '' && value !== 'none')
+    || /layout|paint|strict|content/.test(style.contain)
 }

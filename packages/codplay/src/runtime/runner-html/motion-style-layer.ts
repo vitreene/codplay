@@ -8,6 +8,8 @@ type StyleSnapshot = Readonly<{
 type InlineContribution = {
   authored: StyleSnapshot
   transient: StyleSnapshot
+  /** The value last requested by the host, before the browser serialized it. */
+  requested: string
 }
 
 type InlineContributionMap = Map<string, InlineContribution>
@@ -245,14 +247,16 @@ function applyInlineContribution(
   let authored = previous?.authored ?? readStyleProperty(node, property)
   if (previous !== undefined) {
     const current = readStyleProperty(node, property)
-    if (sameStyleSnapshot(current, previous.transient)) restoreStyleProperty(node, property, authored)
-    else authored = current
+    // Untouched since the last write: the same value needs no write, a new one simply replaces it.
+    if (sameStyleSnapshot(current, previous.transient)) {
+      if (previous.requested === value) return
+    } else authored = current
   }
 
   // The host must win over authored styles while the transient pose is active.
   // The authored priority is retained in the snapshot and restored on clear.
   writeStyleProperty(node, property, value, 'important')
-  nodeContributions.set(property, { authored, transient: readStyleProperty(node, property) })
+  nodeContributions.set(property, { authored, transient: readStyleProperty(node, property), requested: value })
 }
 
 /** Removes inline transient properties and restores only values not changed by the author. */

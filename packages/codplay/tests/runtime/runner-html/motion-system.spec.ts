@@ -1,4 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+import { buildMotionGraphPreparation } from '../../../src/runtime/motion/motion-graph'
+
+// Observes graph rebuilds without changing them: the builder keeps its real implementation.
+vi.mock('../../../src/runtime/motion/motion-graph', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../../src/runtime/motion/motion-graph')>()
+  return { ...original, buildMotionGraphPreparation: vi.fn(original.buildMotionGraphPreparation) }
+})
 
 import { HtmlMotionSystem } from '../../../src/runtime/runner-html'
 import type { HtmlMotionPresentationHost } from '../../../src/runtime/runner-html/motion-presentation-host'
@@ -191,6 +199,22 @@ describe('HtmlMotionSystem live capture handoff', () => {
     system.present(0)
 
     expect(order).toEqual(['commit'])
+  })
+
+  it('keeps its graph when the same boundaries and barriers are committed again, as at every seek', () => {
+    const host = { commit: (): void => undefined, prepareNaturalCapture: (): void => undefined, destroy: (): void => undefined }
+    const boundaries = [createBoundary(0, createSnapshot(0, 'list-a', 0), createSnapshot(0, 'list-b', 100), 'move')]
+    const system = new HtmlMotionSystem({ host: host as unknown as HtmlMotionPresentationHost, boundaries })
+    system.initialize()
+    const build = vi.mocked(buildMotionGraphPreparation)
+    const before = build.mock.calls.length
+
+    system.commit(boundaries, new Map())
+    system.commit([...boundaries], new Map())
+    expect(build.mock.calls.length).toBe(before)
+
+    system.commit([createBoundary(0, createSnapshot(0, 'list-a', 0), createSnapshot(0, 'list-b', 50), 'move')], new Map())
+    expect(build.mock.calls.length).toBe(before + 1)
   })
 })
 

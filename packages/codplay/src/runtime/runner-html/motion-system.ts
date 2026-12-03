@@ -97,6 +97,8 @@ export class HtmlMotionSystem {
     boundaries: readonly MotionBoundary[],
     resetTimesByItem: MotionResetTimesByItem,
   ): void {
+    // The graph is a pure function of its boundaries and reset barriers: the same data keeps it.
+    if (sameItems(this.boundaries, boundaries) && sameResetTimes(this.resetTimesByItem, resetTimesByItem)) return
     this.boundaries = Object.freeze([...boundaries])
     this.resetTimesByItem = resetTimesByItem
     if (this.initialized) this.rebuild()
@@ -128,4 +130,19 @@ export class HtmlMotionSystem {
     this.graph = preparation.graph
     this.naturalLayoutTimeline = preparation.naturalLayoutTimeline
   }
+}
+
+/** Whether two lists hold the same entries, in the same order. */
+function sameItems<T>(left: readonly T[], right: readonly T[]): boolean {
+  return left.length === right.length && left.every((entry, index) => entry === right[index])
+}
+
+/** Whether two reset maps hold the same barriers for the same items. */
+function sameResetTimes(left: MotionResetTimesByItem, right: MotionResetTimesByItem): boolean {
+  if (left.size !== right.size) return false
+  for (const [itemId, barriers] of left) {
+    const other = right.get(itemId)
+    if (other === undefined || !sameItems(barriers, other)) return false
+  }
+  return true
 }

@@ -108,6 +108,31 @@ Les tests `html-pose`, `layout-snapshot`, `motion-presentation-host` et
 `list-dnd-preview` vérifient ce circuit et interdisent la lecture de rectangles
 d’items.
 
+## Présentation d'une frame
+
+La présentation d'une frame n'écrit que des résultats calculés et ne lit pas le
+DOM.
+
+- La couche overlay d'une racine motion est un élément `position: absolute`
+  placé dans cette racine, au repère où les poses des fantômes sont exprimées.
+  Une racine qui n'est pas le bloc conteneur de ses enfants (statique, sans
+  transformation) est lue une seule fois, à la création de la couche, pour la
+  placer sur elle. Un ancêtre extérieur à CodPlay qui s'anime pendant un
+  segment n'est pas pris en charge.
+- Une contribution inline du présentateur n'est écrite que si sa valeur change ;
+  elle remplace la précédente sans la retirer d'abord. Une écriture de l'auteur
+  intervenue entre deux frames reste la valeur restaurée à la fin.
+- Le graphe motion est reconstruit seulement quand ses frontières ou ses
+  barrières de reset changent.
+
+[`motion-presentation-host.spec.ts`](../tests/runtime/runner-html/motion-presentation-host.spec.ts)
+vérifie l'absence de lecture DOM à la frame suivante sur une racine statique
+décalée, et l'absence d'écriture d'une pose inchangée ;
+[`motion-system.spec.ts`](../tests/runtime/runner-html/motion-system.spec.ts)
+vérifie la conservation du graphe. Les démos `flip-list` et `flip-nested`
+gardent un rendu identique, et l'agrandissement plein écran d'une image dans
+l'aperçu Elcé fonctionne.
+
 ## Preuves
 
 - [motion-occurrences.ts](../src/runtime/player/runtime-player/motion-occurrences.ts)

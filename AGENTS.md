@@ -52,13 +52,18 @@
 - For every browser validation or other MCP-backed task, inspect both the local MCP server configuration and the complete live tool inventory offered by the current session before starting. Compare configured servers with the tools actually exposed here and review their names and descriptions; do not decide availability from a name-only search for `browser` or `Safari`. Use only the exposed tools, and never infer availability from installed applications, previous sessions, or another machine. If a configured server has no callable tools in this session, report that work as pending instead of launching a different local application or treating it as equivalent.
 - During browser validation, bring the configured, already connected browser
   to the foreground and select the intended tab yourself. Do not ask the user
-  to focus Safari or make Elcé visible. When Safari Technology Preview is the
-  verified connected browser, activate it with
-  `osascript -e 'tell application "/Applications/Safari Technology Preview.app" to activate'`
-  (using the required execution permission when sandboxed), select its tab
-  through Safari MCP, and verify `document.visibilityState` and
-  `document.hasFocus()` before editing. Preserve the application's normal
-  focus and edit-access rules; never simulate visibility or bypass its locks.
+  to focus the browser or make an application visible. Identify the browser
+  from the browser MCP actually connected in this session (configuration and
+  exposed tools); never assume a particular browser, since other machines test
+  other browsers. Activate its application with the operating system's own
+  means (using the required execution permission when sandboxed); if it stays
+  in the background, try another system means before concluding (on macOS,
+  `open -a "<application>"` after a failed AppleScript `activate`). Select the
+  tab through that MCP and verify `document.visibilityState` and
+  `document.hasFocus()` before editing. Never report the screen as locked or
+  the browser as unavailable without having checked it. Preserve the
+  application's normal focus and edit-access rules; never simulate visibility
+  or bypass its locks.
 - Do not put working instructions in specifications. Maintain the owning
   internal specification whenever an accepted change implements and verifies
   behavior; keep open or agreed-but-unapplied decisions in the working plan.

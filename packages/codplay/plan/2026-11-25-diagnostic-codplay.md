@@ -257,7 +257,7 @@ couche et 8 `getComputedStyle` par frame.
    d’une fois par reparent actif (MV3) : 4 alignements par frame deviennent 1
    sur `flip-stress`. Aligner seulement au resize ou au scroll reste une
    décision ouverte, car la racine peut bouger pendant un segment. Plan
-   d’exécution : [alignement de la couche overlay](./motion-overlay-alignment-plan.md).
+   d’exécution : [optimisation interne du rendu de `move`](./move-drift-correction-plan.md) (D6 : alignement supprimé).
 4. **Regrouper les resize** (une fois par frame, et rien si l’échelle et la
    taille de racine n’ont pas changé), puis recapturer à la demande, comme le
    prévoit déjà le plan (MV4).
