@@ -3,21 +3,35 @@ import { worldDeltaToLocalDelta } from '../../motion/html-pose'
 import type { HtmlMatrix, HtmlPose } from '../../motion/html-types'
 import type { GhostTransformProperty, OverlayResource } from './types'
 
+/**
+ * Composes a ghost's localized pose (px, `transform-origin: 0 0`) with the layers of its perso; returns
+ * the presented matrix and size in px.
+ */
+export type GhostPoseComposer = (
+  matrix: HtmlMatrix,
+  width: number,
+  height: number,
+) => Readonly<{ matrix: HtmlMatrix; width: number; height: number }>
+
 /** Applies one root-localized affine pose to a fixed overlay ghost. */
 export function applyGhostPose(
   resource: OverlayResource,
   root: HtmlPose,
   rootInverse: HtmlMatrix,
   pose: HtmlPose,
+  compose?: GhostPoseComposer,
 ): void {
-  const localized = localizePose(root, rootInverse, pose)
-  if (resource.lastWidth !== pose.localWidth) {
-    resource.ghost.style.width = `${pose.localWidth}px`
-    resource.lastWidth = pose.localWidth
+  const presented = compose === undefined
+    ? { matrix: localizePose(root, rootInverse, pose), width: pose.localWidth, height: pose.localHeight }
+    : compose(localizePose(root, rootInverse, pose), pose.localWidth, pose.localHeight)
+  const localized = presented.matrix
+  if (resource.lastWidth !== presented.width) {
+    resource.ghost.style.width = `${presented.width}px`
+    resource.lastWidth = presented.width
   }
-  if (resource.lastHeight !== pose.localHeight) {
-    resource.ghost.style.height = `${pose.localHeight}px`
-    resource.lastHeight = pose.localHeight
+  if (resource.lastHeight !== presented.height) {
+    resource.ghost.style.height = `${presented.height}px`
+    resource.lastHeight = presented.height
   }
   if (resource.lastMatrix !== undefined && sameHtmlMatrix(resource.lastMatrix, localized)) return
   resource.ghost.style.transform = `matrix(${localized.a}, ${localized.b}, ${localized.c}, ${localized.d}, ${localized.e}, ${localized.f})`

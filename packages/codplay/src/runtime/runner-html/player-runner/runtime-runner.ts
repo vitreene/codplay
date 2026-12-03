@@ -42,6 +42,7 @@ import { HtmlPersoEmitSourceAdapter } from '../perso-emit-source-adapter'
 import { HtmlScrollObservationSource, HtmlScrollProgressSource } from '../scroll-container'
 import { HtmlMotionContainerResolver } from '../motion-container'
 import { MotionMaterializer } from '../../motion'
+import { HtmlNodeTransformWriter } from '../node-transform-writer'
 import type {
   RuntimePreloadMediaHandle,
   RuntimePreloadMediaResources,
@@ -122,6 +123,8 @@ export class HtmlPlayerRunner {
       partMarkerPrefix: options.partMarkerPrefix,
       deferredAccessibilityAttributes: new Map(),
     }
+    // Single writer of the persos' root geometry, shared by the components and the motion presentation.
+    const transformWriter = new HtmlNodeTransformWriter(this.materializerContext)
     this.fillResourceMetadata(options.resourceMetadata)
     this.fillResourceMedia(options.resourceMedia)
 
@@ -152,11 +155,13 @@ export class HtmlPlayerRunner {
       presentSceneForGeometryCapture: (scene) => this.player.presentSceneForGeometryCapture(scene),
       getCurrentTimeMs: () => this.player.getCurrentTimeMs(),
       getPersistOnlyMode: () => this.player.includesPersistOnlyInCurrent(),
+      transformWriter,
     })
 
     const componentMaterializer = new HtmlComponentMaterializer(
       this.nodes,
       this.materializerContext,
+      { transformWriter },
     )
     const materializer = new MotionMaterializer(
       componentMaterializer,

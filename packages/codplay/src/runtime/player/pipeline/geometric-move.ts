@@ -13,6 +13,7 @@ import {
   type MoveGeometry,
 } from '../../../scene/compiled'
 import { SCENE_BUILD_CONFIG } from '../../../scene/config/scene-build'
+import type { ResolvedTransformCarrier } from './types'
 
 /**
  * Geometric `move`: the item reaches a declared geometry `to` (`x`, `y`, `w`, `h`, logical lengths
@@ -56,6 +57,51 @@ export function resolveGeometricMove(
     width: logicalLength(w),
     height: logicalLength(h),
     ...(tangent === null ? {} : { rotate: angle }),
+  }
+}
+
+/**
+ * Carrier of a geometric move during its segment, or undefined once it is complete (the final
+ * geometry is then written into the state by `resolveGeometricMove`). The centre, size and heading
+ * follow the same model as `resolveGeometricMove`, relative to the untransformed layout box. The
+ * rotation excludes a channel imposed by a simultaneous action: the transform writer applies it.
+ *
+ * - `moveStyle`: the style when the move action applied (its start geometry and pivot);
+ * - `finalStyle`: the resolved style after every active action (rotation and scale held by the item).
+ */
+export function resolveGeometricMoveCarrier(
+  move: CompiledGeometryMove,
+  moveStyle: CompiledRecord,
+  finalStyle: CompiledRecord,
+  imposed: readonly string[],
+  elapsedMs: number,
+): ResolvedTransformCarrier | undefined {
+  const transition: CompiledMoveTransition = move.transition ?? {}
+  const progress = transitionProgress(transition, elapsedMs)
+  if (progress >= 1) return undefined
+  const from = withGeometry(currentGeometry(moveStyle), move.from)
+  const to = withGeometry(from, move.to)
+  const pivot = readPivot(moveStyle['transform-origin'])
+  const baseAngle = readAngle(moveStyle.rotate)
+  const startCenter = add([from.x, from.y], centerOffset(from.w, from.h, pivot, baseAngle))
+  const endCenter = add([to.x, to.y], centerOffset(to.w, to.h, pivot, baseAngle))
+  const frame = transition.path === undefined ? undefined : resolvePathFrame(transition.path, startCenter, endCenter, progress)
+  const center: Point = frame?.point ?? [lerp(startCenter[0], endCenter[0], progress), lerp(startCenter[1], endCenter[1], progress)]
+  const direction = frame?.tangent ?? subtract(endCenter, startCenter)
+  const heading = direction[0] === 0 && direction[1] === 0
+    ? undefined
+    : Math.atan2(direction[1], direction[0]) * 180 / Math.PI
+  const offset = transition.rotateOffset ?? { from: 0, to: 0 }
+  const oriented = transition.orientToPath === true && frame?.tangent !== undefined && frame.tangent !== null
+  const rotate = oriented
+    ? heading! + lerp(offset.from, offset.to, progress)
+    : imposed.includes('rotate') ? 0 : readAngle(finalStyle.rotate)
+  return {
+    center,
+    rotate,
+    width: lerp(from.w, to.w, progress),
+    height: lerp(from.h, to.h, progress),
+    ...(heading === undefined ? {} : { heading }),
   }
 }
 

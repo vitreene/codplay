@@ -65,12 +65,40 @@ export function interpolateMotionPose(
   const origin: Point = pathPoint === undefined
     ? [lerp(from.origin.x, to.origin.x, progress), lerp(from.origin.y, to.origin.y, progress)]
     : originFromVisualCenter(pathPoint, matrix, width, height)
-  const pose = poseFromAffine({ ...matrix, e: origin[0], f: origin[1] }, to.parentMatrix, width, height)
+  const heading = resolveMotionHeading(fromAnchor, toAnchor, progress, path, pathFrame)
+  const pose = withHeading(
+    poseFromAffine({ ...matrix, e: origin[0], f: origin[1] }, to.parentMatrix, width, height),
+    heading,
+  )
   if (pathFrame?.tangent === null || pathFrame?.tangent === undefined) return pose
 
   const rotateOffset = orientation?.rotateOffset
   const offset = lerp(rotateOffset?.from ?? 0, rotateOffset?.to ?? 0, progress) * Math.PI / 180
-  return alignMotionPoseToTangent(pose, pathFrame.tangent, offset)
+  return withHeading(alignMotionPoseToTangent(pose, pathFrame.tangent, offset), heading)
+}
+
+/**
+ * Heading of a trajectory at `progress`, in degrees: the path tangent, or the straight direction
+ * between the two centres. Undefined when the direction is null.
+ */
+function resolveMotionHeading(
+  fromAnchor: Point,
+  toAnchor: Point,
+  progress: number,
+  path: Parameters<typeof resolvePath>[0] | undefined,
+  pathFrame: ReturnType<typeof resolvePathFrame> | undefined,
+): number | undefined {
+  const tangent = path === undefined
+    ? undefined
+    : (pathFrame ?? resolvePathFrame(path, fromAnchor, toAnchor, progress)).tangent
+  const direction: Point = tangent ?? [toAnchor[0] - fromAnchor[0], toAnchor[1] - fromAnchor[1]]
+  if (direction[0] === 0 && direction[1] === 0) return undefined
+  return Math.atan2(direction[1], direction[0]) * 180 / Math.PI
+}
+
+/** Attaches a trajectory heading to one pose. */
+export function withHeading(pose: HtmlPose, heading: number | undefined): HtmlPose {
+  return heading === undefined ? pose : { ...pose, heading }
 }
 
 /** Rebuilds one pose around its visual center after an explicit size policy. */
@@ -78,7 +106,10 @@ export function resizeMotionPose(pose: HtmlPose, width: number, height: number):
   if (pose.localWidth === width && pose.localHeight === height) return pose
   const center = visualCenter(pose)
   const origin = originFromVisualCenter(center, pose.matrix, width, height)
-  return poseFromAffine({ ...pose.matrix, e: origin[0], f: origin[1] }, pose.parentMatrix, width, height)
+  return withHeading(
+    poseFromAffine({ ...pose.matrix, e: origin[0], f: origin[1] }, pose.parentMatrix, width, height),
+    pose.heading,
+  )
 }
 
 /** Derives a virtual source pose so a retarget keeps its phase and authored path. */

@@ -29,6 +29,7 @@ import {
 } from './function-extractor'
 import { compileEmitDeclaration } from './capture-compiler'
 import { compileEventimeMoves, compileMovePath, compileStylePaths } from './move-path-compiler'
+import { compileActionComposition } from './action-composition-compiler'
 import { readCompiledMove } from './move-signature'
 import type {
   CompiledListenRule,
@@ -380,7 +381,7 @@ function compilePerso(
         const immutableValue = removeRelFromAction(sanitizedValue)
         const actionScope = `${scope}.actions.${name}`
         const compiledValue = extractCompiledValue(
-          compileStylePaths(compileMovePath(immutableValue, actionScope), actionScope),
+          compileStylePaths(compileMovePath(compileActionComposition(immutableValue, actionScope), actionScope), actionScope),
           actionScope,
           state,
           [...sourcePath, 'actions', name],

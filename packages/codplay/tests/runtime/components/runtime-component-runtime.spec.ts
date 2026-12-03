@@ -39,6 +39,26 @@ class TestComponent extends BaseHTMLComponent<Record<string, unknown>> {
   }
 }
 
+/** Records the transform composition data received by each update. */
+class TransformRecorderComponent extends BaseHTMLComponent<Record<string, unknown>> {
+  static readonly declaredServices = [] as const
+  static readonly instances: TransformRecorderComponent[] = []
+  readonly received: Array<ComponentUpdateInput['transform']> = []
+
+  constructor(input: ComponentInput<Record<string, unknown>>) {
+    super(input)
+    TransformRecorderComponent.instances.push(this)
+  }
+
+  render(): string {
+    return '<section></section>'
+  }
+
+  update(input: ComponentUpdateInput): void {
+    this.received.push(input.transform)
+  }
+}
+
 class AnimatedComponent extends BaseHTMLComponent<Record<string, unknown>> {
   static readonly declaredServices = [] as const
   static readonly instances: AnimatedComponent[] = []
@@ -172,6 +192,12 @@ function solvedScene(
     } : {}),
     moveIssues: [],
   }
+}
+
+/** Adds transform composition data to the single perso of a solved test scene. */
+function withTransform(scene: SolvedScene, transform: SolvedScene['persos'][string]['transform']): SolvedScene {
+  const perso = scene.persos['main:item']!
+  return { ...scene, persos: { 'main:item': { ...perso, transform } } }
 }
 
 function solvedTargetScene(hostMounted: boolean): SolvedScene {
@@ -452,6 +478,40 @@ describe('RuntimeComponentRuntime', () => {
 
     runtime.destroy()
     expect(events).toEqual(['destroy'])
+  })
+
+  it('delivers transform composition data with the state and updates when it alone changes', () => {
+    const catalog = new RuntimeCapabilityCatalog()
+    catalog.registerComponent({
+      type: 'transform-recorder',
+      component: TransformRecorderComponent,
+      modules: [],
+      validateInitial: () => undefined,
+      mountableParts: [],
+    })
+    const materializer: RuntimeMaterializer = {
+      id: 'test',
+      context: {},
+      materializeComponent: () => ({ destroy: () => undefined }),
+      materializeScene: () => undefined,
+    }
+    const runtime = new RuntimeComponentRuntime({ catalog, materializer })
+    TransformRecorderComponent.instances.length = 0
+    const layer = (scale: number) => ({
+      layers: [{ source: 'pulse@0:main:0', translate: [0, 0] as const, rotate: 0, scaleX: scale, scaleY: scale, orientToPath: false }],
+      imposed: [],
+    })
+    const state = { style: { width: 10 } }
+
+    runtime.sync(solvedScene(0, true, state, 'transform-recorder'))
+    runtime.sync(withTransform(solvedScene(50, true, state, 'transform-recorder'), layer(1.1)))
+    runtime.sync(withTransform(solvedScene(60, true, state, 'transform-recorder'), layer(1.1)))
+    runtime.sync(withTransform(solvedScene(70, true, state, 'transform-recorder'), layer(1.2)))
+    runtime.updateLive('main:item', { style: { width: 12 } }, 80)
+    runtime.sync(solvedScene(90, true, state, 'transform-recorder'))
+
+    const component = TransformRecorderComponent.instances[0]
+    expect(component?.received).toEqual([undefined, layer(1.1), layer(1.2), layer(1.2), undefined])
   })
 
   it('presents component-owned animation samples without repeating the logical update', () => {

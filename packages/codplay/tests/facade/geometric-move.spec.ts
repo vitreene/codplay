@@ -5,7 +5,8 @@ import { CodPlay, type CodPlayFrameScheduler, type CodPlayInstance, type SceneDo
 import { prepareSvgPath } from '../../src/ace'
 import { interpolateMotionPose } from '../../src/runtime/motion/motion-pose'
 import type { HtmlPose } from '../../src/runtime/motion/html-types'
-import { compileMovePath } from '../../src/scene/compiled'
+import { compileMovePath, type CompiledScene } from '../../src/scene/compiled'
+import { materializeScene, resolveScene } from '../../src/runtime/player'
 
 const ARC = 'M 0 0 A 0.5 0.5 0 0 1 1 0'
 const START = 100
@@ -42,6 +43,21 @@ function itemStyle(instance: CodPlayInstance) {
   const style = instance.snapshot.get()?.states.find((entry) => entry.target.persoId === 'item')?.state.style as Record<string, unknown>
   const length = (value: unknown) => (value as { value: number }).value
   return { x: length(style.x), y: length(style.y), w: length(style.width), h: length(style.height), rotate: style.rotate }
+}
+
+/**
+ * Presented geometry at `timeMs`: during its segment the geometric move supplies a carrier (centre,
+ * size, rotation) composed by the item's transform writer; after it, its final geometry is in the state.
+ */
+function presentedAt(compiledScene: CompiledScene, timeMs: number) {
+  const perso = resolveScene(materializeScene(compiledScene, timeMs)).persos['main:item']!
+  const style = perso.state.style as Record<string, unknown>
+  const length = (value: unknown) => (value as { value: number }).value
+  const carrier = perso.transform?.carrier
+  if (carrier !== undefined) {
+    return { center: carrier.center, w: carrier.width, h: carrier.height, angle: carrier.rotate, carrier: true }
+  }
+  return { x: length(style.x), y: length(style.y), w: length(style.width), h: length(style.height), carrier: false }
 }
 
 /** Visual center of a box: CSS maps a local point p to (x, y) + o + R(p − o), o being the pivot. */
@@ -105,14 +121,22 @@ describe('geometric move: the move trajectory toward a declared geometry, withou
     return codplay.instances.create({ instanceId: 'geometric-move', compiledScene: build.compiledScene, functions: build.functions, root })
   }
 
+  /** Compiles one scene for the pure pipeline. */
+  function compile(initialStyle: Record<string, unknown>, move: Record<string, unknown>): CompiledScene {
+    const build = new CodPlay({ frameScheduler: createManualScheduler(), pauseOnDocumentHidden: false })
+      .build({ scene: createScene(initialStyle, move) })
+    if (!build.ok) throw new Error(JSON.stringify(build.diagnostics))
+    return build.compiledScene
+  }
+
   it.each([
     { label: 'centered pivot', pivot: [0.5, 0.5] as const, angle: 0, orient: false },
     { label: 'off-center pivot, rotated item, oriented on the path', pivot: [0.24, 0.3] as const, angle: 20, orient: true },
-  ])('matches the move pose computation at every instant ($label)', async ({ pivot, angle, orient }) => {
+  ])('matches the move pose computation at every instant ($label)', ({ pivot, angle, orient }) => {
     const from: Box = { x: 10, y: 10, w: 20, h: 10, angle, pivot }
     const to: Box = { x: 50, y: 30, w: 40, h: 20, angle, pivot }
     const rotateOffset = { from: 0, to: 30 }
-    const instance = create(
+    const compiled = compile(
       { x: from.x, y: from.y, width: from.w, height: from.h, rotate: angle, 'transform-origin': `${pivot[0] * 100}% ${pivot[1] * 100}%` },
       {
         to: { x: to.x, y: to.y, w: to.w, h: to.h },
@@ -122,27 +146,25 @@ describe('geometric move: the move trajectory toward a declared geometry, withou
     const path = prepareSvgPath(ARC, { precision: 2 })
 
     for (const progress of [0.25, 0.5, 0.75]) {
-      await instance.telco.seek(START + DURATION * progress)
-      const actual = itemStyle(instance)
-      const actualAngle = typeof actual.rotate === 'number' ? actual.rotate : angle
+      const actual = presentedAt(compiled, START + DURATION * progress)
       const expected = readPose(interpolateMotionPose(poseOf(from), poseOf(to), progress, path, orient ? { rotateOffset } : undefined))
-      const actualCenter = centerOf({ x: actual.x, y: actual.y, w: actual.w, h: actual.h, angle: actualAngle, pivot })
-      expect(actualCenter[0]).toBeCloseTo(expected.center[0]!, 6)
-      expect(actualCenter[1]).toBeCloseTo(expected.center[1]!, 6)
+      expect(actual.carrier).toBe(true)
+      expect(actual.center![0]).toBeCloseTo(expected.center[0]!, 6)
+      expect(actual.center![1]).toBeCloseTo(expected.center[1]!, 6)
       expect(actual.w).toBeCloseTo(expected.w, 9)
       expect(actual.h).toBeCloseTo(expected.h, 9)
-      expect(actualAngle).toBeCloseTo(expected.angle, 6)
+      expect(actual.angle).toBeCloseTo(expected.angle, 6)
     }
-    await instance.telco.seek(START + DURATION)
-    if (!orient) expect(itemStyle(instance)).toMatchObject({ x: to.x, y: to.y, w: to.w, h: to.h })
+    const end = presentedAt(compiled, START + DURATION)
+    expect(end.carrier).toBe(false)
+    if (!orient) expect(end).toMatchObject({ x: to.x, y: to.y, w: to.w, h: to.h })
+    if (!orient) expect(centerOf({ x: end.x!, y: end.y!, w: end.w, h: end.h, angle, pivot })).toEqual(centerOf(to))
   })
 
-  it('starts from the declared from, or else from the resolved geometry', async () => {
-    const declared = create({ x: 0, y: 0, width: 10, height: 10 }, { from: { x: 5, y: 5, w: 20, h: 20 }, to: { x: 45 }, transition: { duration: DURATION, ease: 'linear' } })
-    await declared.telco.seek(START)
-    expect(itemStyle(declared)).toMatchObject({ x: 5, y: 5, w: 20, h: 20 })
-    await declared.telco.seek(START + DURATION)
-    expect(itemStyle(declared)).toMatchObject({ x: 45, y: 5, w: 20, h: 20 })
+  it('starts from the declared from, or else from the resolved geometry', () => {
+    const declared = compile({ x: 0, y: 0, width: 10, height: 10 }, { from: { x: 5, y: 5, w: 20, h: 20 }, to: { x: 45 }, transition: { duration: DURATION, ease: 'linear' } })
+    expect(presentedAt(declared, START)).toMatchObject({ center: [15, 15], w: 20, h: 20, carrier: true })
+    expect(presentedAt(declared, START + DURATION)).toMatchObject({ x: 45, y: 5, w: 20, h: 20, carrier: false })
   })
 
   it('is neither a placement nor a motion occurrence: same frame in Seek and Play, no capture, instant 0 kept', async () => {

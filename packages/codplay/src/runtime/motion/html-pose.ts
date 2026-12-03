@@ -1,4 +1,4 @@
-import { multiplyMatrix } from 'ace'
+import { createTranslateMatrix, isolateTransformContribution, multiplyMatrix } from 'ace'
 import type { HtmlMatrix, HtmlPose } from './html-types'
 
 const IDENTITY_MATRIX: HtmlMatrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
@@ -11,20 +11,43 @@ type HtmlWorldGeometry = Readonly<{
 
 type HtmlLocalBox = Readonly<{ width: number | null; height: number | null }>
 
+/**
+ * Matrices of the `transform` CodPlay writes on one perso root at the captured instant, applied around
+ * the CSS `transform-origin`, translations in CSS pixels: `written` is the matrix on the element;
+ * `base` the same composition without layers nor imposed channels (plan
+ * `transform-layer-composition-plan.md`, action 7).
+ */
+export type HtmlOwnTransformMatrices = Readonly<{ written: HtmlMatrix; base: HtmlMatrix }>
+
+/**
+ * Gives the matrices of one node whose `transform` CodPlay writes. Undefined keeps the measured
+ * transform: an internal part of a component, or a perso whose base equals what was written.
+ */
+export type HtmlOwnTransformSource = (node: Element) => HtmlOwnTransformMatrices | undefined
+
 /** Shared read context for one explicit HTML geometry transaction. */
 export type HtmlPoseCaptureContext = Readonly<{
   /** Stops world-geometry traversal at the local motion container. */
   boundaryRoot?: Element
+  /** Written matrices of perso roots: their captured transform is `K · base` instead of the measure. */
+  ownTransforms?: HtmlOwnTransformSource
   geometries: Map<Element, HtmlWorldGeometry>
   poses: Map<Element, HtmlPose>
   localBoxes: Map<Element, HtmlLocalBox>
   computedStyles: Map<Element, CSSStyleDeclaration | undefined>
 }>
 
-/** Creates one cache shared by all poses captured in one boundary transaction. */
-export function createHtmlPoseCaptureContext(boundaryRoot?: Element): HtmlPoseCaptureContext {
+/**
+ * Creates one cache shared by all poses captured in one boundary transaction. With `ownTransforms`,
+ * the transform of a perso root comes from its written matrices (`captureBoundOwnTransform`).
+ */
+export function createHtmlPoseCaptureContext(
+  boundaryRoot?: Element,
+  ownTransforms?: HtmlOwnTransformSource,
+): HtmlPoseCaptureContext {
   return {
     ...(boundaryRoot === undefined ? {} : { boundaryRoot }),
+    ...(ownTransforms === undefined ? {} : { ownTransforms }),
     geometries: new Map(),
     poses: new Map(),
     localBoxes: new Map(),
@@ -195,9 +218,7 @@ function captureOwnTransform(
   const linearMatrix: HtmlMatrix = { ...matrix, e: 0, f: 0 }
   const translate = computed?.translate ?? 'none'
   const translateParts = translate === 'none' ? [] : translate.split(/\s+/).filter(Boolean)
-  const originParts = (computed?.transformOrigin ?? '').split(/\s+/).filter(Boolean)
-  const originX = parseLengthPx(originParts[0], localWidth / 2)
-  const originY = parseLengthPx(originParts[1], localHeight / 2)
+  const { x: originX, y: originY } = readTransformOrigin(computed, localWidth, localHeight)
   const translateX = parseLengthPx(translateParts[0], localWidth)
   const translateY = parseLengthPx(translateParts[1], localHeight)
 
@@ -208,6 +229,64 @@ function captureOwnTransform(
       y: matrix.f + translateY + originY - (linearMatrix.b * originX + linearMatrix.d * originY),
     },
   }
+}
+
+/** Reads the computed `transform-origin` of one node, in pixels of its local box. */
+function readTransformOrigin(
+  computed: CSSStyleDeclaration | undefined,
+  localWidth: number,
+  localHeight: number,
+): { x: number; y: number } {
+  const originParts = (computed?.transformOrigin ?? '').split(/\s+/).filter(Boolean)
+  return {
+    x: parseLengthPx(originParts[0], localWidth / 2),
+    y: parseLengthPx(originParts[1], localHeight / 2),
+  }
+}
+
+/**
+ * Own transform of one node at a captured bound (plan `transform-layer-composition-plan.md`, action 7).
+ *
+ * For a perso root whose writer gives its matrices, the measured transform `A` holds the written
+ * matrix and what CSS rules add to it (a class applied with `move`). With `o` the CSS pivot:
+ *
+ * ```
+ * W = T(o) · written · T(−o)     B = T(o) · base · T(−o)
+ * K = A · W⁻¹                    own = K · B
+ * ```
+ *
+ * The bound then holds the class contribution and the base of the state, without layers nor imposed
+ * channels. Other nodes, and a singular written matrix, keep the measurement.
+ */
+function captureBoundOwnTransform(
+  node: Element,
+  computed: CSSStyleDeclaration | undefined,
+  measured: Readonly<{ matrix: HtmlMatrix; displacement: { x: number; y: number } }>,
+  localWidth: number,
+  localHeight: number,
+  context: HtmlPoseCaptureContext,
+): { matrix: HtmlMatrix; displacement: { x: number; y: number } } {
+  const matrices = context.ownTransforms?.(node)
+  if (matrices === undefined) return measured
+  const origin = readTransformOrigin(computed, localWidth, localHeight)
+  const contribution = isolateTransformContribution(
+    { ...measured.matrix, e: measured.displacement.x, f: measured.displacement.y },
+    aroundOrigin(matrices.written, origin),
+  )
+  if (contribution === null) return measured
+  const own = multiplyMatrix(contribution, aroundOrigin(matrices.base, origin))
+  return {
+    matrix: { a: own.a, b: own.b, c: own.c, d: own.d, e: 0, f: 0 },
+    displacement: { x: own.e, y: own.f },
+  }
+}
+
+/** Applies a matrix around a pivot, as CSS applies `transform` around `transform-origin`. */
+function aroundOrigin(matrix: HtmlMatrix, origin: { x: number; y: number }): HtmlMatrix {
+  return multiplyMatrix(
+    createTranslateMatrix(origin.x, origin.y),
+    multiplyMatrix(matrix, createTranslateMatrix(-origin.x, -origin.y)),
+  )
 }
 
 /** Composes layout offsets, authored pivots and ancestor matrices without measuring item AABBs. */
@@ -223,7 +302,9 @@ function captureWorldGeometry(node: Element, context: HtmlPoseCaptureContext): H
   const localWidth = localBox.width ?? 0
   const localHeight = localBox.height ?? 0
   const layoutOffset = captureLayoutOffset(node, parent, context)
-  const ownTransform = captureOwnTransform(readComputedStyle(node, context), localWidth, localHeight)
+  const computed = readComputedStyle(node, context)
+  const measuredTransform = captureOwnTransform(computed, localWidth, localHeight)
+  const ownTransform = captureBoundOwnTransform(node, computed, measuredTransform, localWidth, localHeight, context)
   const matrix = multiplyMatrix(parentGeometry.matrix, ownTransform.matrix)
   const localOrigin = {
     x: layoutOffset.x + ownTransform.displacement.x,
@@ -238,11 +319,35 @@ function captureWorldGeometry(node: Element, context: HtmlPoseCaptureContext): H
     y: parentGeometry.origin.y + parentGeometry.matrix.b * layoutOffset.x + parentGeometry.matrix.d * layoutOffset.y,
   }
   const origin = parent === null
-    ? captureRootWorldOrigin(node, matrix, localWidth, localHeight, affineOrigin, context)
+    ? captureBoundRootOrigin(node, measuredTransform, ownTransform, layoutOffset, localWidth, localHeight, context)
     : affineOrigin
   const geometry: HtmlWorldGeometry = { origin, layoutOrigin, matrix }
   context.geometries.set(node, geometry)
   return geometry
+}
+
+/**
+ * Anchors the capture root on its rendered rectangle, which carries the measured transform; a bound
+ * transform that differs from it moves the anchored origin by the difference of the displacements
+ * (the root has no parent matrix).
+ */
+function captureBoundRootOrigin(
+  node: Element,
+  measured: Readonly<{ matrix: HtmlMatrix; displacement: { x: number; y: number } }>,
+  own: Readonly<{ matrix: HtmlMatrix; displacement: { x: number; y: number } }>,
+  layoutOffset: { x: number; y: number },
+  localWidth: number,
+  localHeight: number,
+  context: HtmlPoseCaptureContext,
+): { x: number; y: number } {
+  const anchored = captureRootWorldOrigin(node, measured.matrix, localWidth, localHeight, {
+    x: layoutOffset.x + measured.displacement.x,
+    y: layoutOffset.y + measured.displacement.y,
+  }, context)
+  return {
+    x: anchored.x + own.displacement.x - measured.displacement.x,
+    y: anchored.y + own.displacement.y - measured.displacement.y,
+  }
 }
 
 /** Anchors the capture root once in world space; descendant geometry stays entirely affine. */

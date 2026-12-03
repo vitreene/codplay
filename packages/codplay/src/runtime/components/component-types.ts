@@ -3,6 +3,7 @@ import type {
   RuntimePreloadResourceMetadata,
 } from '../preload'
 import type { RuntimeCaptureSourcePort } from '../capture'
+import type { ResolvedTransform } from '../player/pipeline/types'
 
 /** One component-scoped service implementation supplied by a materializer. */
 export type ComponentService = Readonly<{
@@ -89,6 +90,12 @@ export type ComponentUpdateInput<State extends Record<string, unknown> = Record<
   target?: unknown
   /** Active authored occurrences available to components with deterministic temporal behavior. */
   activeActions?: readonly ComponentActionOccurrence[]
+  /**
+   * Transform composition data of the perso at `timeMs`: its layers (`composition: 'add'` actions),
+   * the channels imposed during a `move` segment and the carrier of a geometric `move`. Absent when
+   * the perso has none of them. Its writer is the transform service of the component's root node.
+   */
+  transform?: ResolvedTransform
   /** Registers component-owned presentation streams for this logical update. */
   registerAnimation?: (animation: ComponentAnimation) => void
 }>

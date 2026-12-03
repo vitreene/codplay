@@ -8,6 +8,7 @@ import { createHtmlMotionStyleLayer } from '../motion-style-layer'
 import { LocalMotionPresenter } from './local-presenter'
 import type { HtmlMotionRootResolver } from './host-types'
 import { OverlayMotionPresenter } from './overlay-presenter'
+import type { HtmlNodeTransformWriter } from '../node-transform-writer'
 
 /** Commits one complete motion frame without owning temporal state. */
 export class HtmlMotionPresentationHost {
@@ -15,22 +16,29 @@ export class HtmlMotionPresentationHost {
   private readonly localPresenter: LocalMotionPresenter
   private readonly overlayPresenter: OverlayMotionPresenter
   private readonly transientStyles: ReturnType<typeof createHtmlMotionStyleLayer>
+  private readonly resolveHandle: (itemId: string) => HTMLElement | undefined
 
-  /** Creates one item-indexed overlay resource host. */
+  /**
+   * Creates one item-indexed overlay resource host. With `writer`, the persos' roots presented in place
+   * receive their `move` carrier through the root geometry writer instead of inline contributions.
+   */
   constructor(
     root: Element,
     resolveHandle: (itemId: string) => HTMLElement | undefined,
     resolveMotionRoot: HtmlMotionRootResolver = () => root,
+    writer?: HtmlNodeTransformWriter,
   ) {
     this.root = root
+    this.resolveHandle = resolveHandle
     const transientStyles = createHtmlMotionStyleLayer(root)
     this.transientStyles = transientStyles
-    this.localPresenter = new LocalMotionPresenter(transientStyles)
+    this.localPresenter = new LocalMotionPresenter(transientStyles, writer)
     this.overlayPresenter = new OverlayMotionPresenter(
       root,
       resolveHandle,
       resolveMotionRoot,
       transientStyles,
+      writer,
     )
   }
 
@@ -96,6 +104,7 @@ export class HtmlMotionPresentationHost {
         layout,
       ),
       (itemId) => this.overlayPresenter.sourceFor(itemId),
+      this.resolveHandle,
     )
     this.overlayPresenter.applyFrame(frame, activeOverlayItemIds, naturalLayout)
   }

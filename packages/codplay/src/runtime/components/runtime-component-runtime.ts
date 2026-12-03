@@ -1,4 +1,5 @@
 import type { SolvedScene } from '../player/pipeline'
+import type { ResolvedTransform } from '../player/pipeline/types'
 import type { CompiledRel } from '../../scene/compiled'
 import type {
   RuntimeComponentUpdateContext,
@@ -103,6 +104,8 @@ export class RuntimeComponentRuntime {
   private readonly stateRevisions = new Map<string, number>()
   private readonly lastStates = new Map<string, Readonly<Record<string, unknown>>>()
   private readonly lastActions = new Map<string, readonly StableComponentAction[]>()
+  /** Last transform composition data delivered to each component, compared by value. */
+  private readonly lastTransforms = new Map<string, ResolvedTransform | undefined>()
   private readonly lastTargets = new Map<string, unknown>()
   private readonly animations = new Map<string, ActiveComponentAnimation[]>()
   private readonly externalAnimations = new Map<string, ActiveExternalComponentAnimation>()
@@ -220,14 +223,17 @@ export class RuntimeComponentRuntime {
         || force
         || this.hasStateChanged(perso.key, perso.state)
         || !sameRuntimeValue(this.lastActions.get(perso.key), actions)
+        || !sameRuntimeValue(this.lastTransforms.get(perso.key), perso.transform)
         || targetChanged) {
         this.applyComponentUpdate(mounted, perso.key, {
           state: perso.state,
           timeMs: scene.timeMs,
           target,
           activeActions: perso.actions,
+          ...(perso.transform === undefined ? {} : { transform: perso.transform }),
         }, phase)
         this.lastActions.set(perso.key, actions)
+        this.lastTransforms.set(perso.key, perso.transform)
         this.recordStateRevision(perso.key, perso.state)
       }
       this.lastTargets.set(perso.key, target)
@@ -298,10 +304,13 @@ export class RuntimeComponentRuntime {
     const mounted = this.mounted.get(persoKey)
     if (mounted === undefined) throw new Error(`Runtime component is not mounted: ${persoKey}`)
     if (!this.hasStateChanged(persoKey, state)) return
+    // A live state keeps the transform composition data of the last resolved scene.
+    const transform = this.lastTransforms.get(persoKey)
     this.applyComponentUpdate(mounted, persoKey, {
       state,
       timeMs,
       target: this.lastTargets.get(persoKey),
+      ...(transform === undefined ? {} : { transform }),
     }, 'normal')
     this.recordStateRevision(persoKey, state)
   }
@@ -318,6 +327,7 @@ export class RuntimeComponentRuntime {
     this.stateRevisions.clear()
     this.lastStates.clear()
     this.lastActions.clear()
+    this.lastTransforms.clear()
     this.lastTargets.clear()
     this.targetRegistry.clear()
     this.animations.clear()
@@ -364,6 +374,7 @@ export class RuntimeComponentRuntime {
     }
     try {
       for (const instance of this.moduleServices.values()) instance.beforeComponentUpdate?.(context)
+      this.options.materializer.updateComponentTransform?.(persoKey, input.transform)
       mounted.component.update({
         ...input,
         registerAnimation: (animation) => registered.push(animation),

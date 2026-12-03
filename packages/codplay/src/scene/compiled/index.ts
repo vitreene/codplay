@@ -59,6 +59,7 @@ export {
   type CompiledSceneDecodeResult,
 } from './codec'
 export { compileMovePath, compileStylePaths } from './move-path-compiler'
+export { compileActionComposition, isLayerAction } from './action-composition-compiler'
 export {
   parseDataMove,
   parseMove,

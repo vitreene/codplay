@@ -131,6 +131,8 @@ export type HtmlPlayerMotionContext = Readonly<{
   presentSceneForGeometryCapture: (scene: SolvedScene) => void
   getCurrentTimeMs: () => number
   getPersistOnlyMode: () => boolean
+  /** Single writer of the persos' root geometry, which receives the carriers of captured moves. */
+  transformWriter?: import('../node-transform-writer').HtmlNodeTransformWriter
 }>
 
 /** Result returned by one component surface lookup. */

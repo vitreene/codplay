@@ -264,7 +264,14 @@ function resolveMotionPose(
   const segment = findActiveSegment(track, timeMs, resetAt, excludedSegmentId)
   if (segment === undefined) {
     const endpoint = findMotionEndpoint(track, timeMs, resetAt, excludedSegmentId)
-    if (endpoint !== undefined) {
+    // Before its first segment, a measured item rests: in the current layout, it is where that
+    // layout puts it; inside a captured context, at its FIRST local pose under the ancestors of
+    // that context. Neither consults the FIRST context, captured at the later segment start.
+    const resting = endpoint !== undefined && base !== undefined && isRestingBeforeFirstSegment(endpoint)
+    if (resting && context?.has(itemId) === true) {
+      return resolveRestingPose(endpoint.segment.from, resolveParent)
+    }
+    if (endpoint !== undefined && !resting) {
       const attachment = endpoint.side === 'from'
         ? endpoint.segment.from
         : resolveSegmentRetarget(endpoint.segment, timeMs)?.to ?? endpoint.segment.to
@@ -523,6 +530,36 @@ function resolvePresentationMotionRoot(
   }
   if (base.motionRootKey !== undefined || base.motionRootPose !== undefined) return base
   return undefined
+}
+
+/**
+ * Reports whether an item outside its segments rests before its first segment.
+ *
+ * The segment may already be known at a time before its start: a seek backwards keeps the segments
+ * discovered by an earlier pass. Its FIRST capture (the `from` attachment and the ancestor context
+ * taken with it) describes the item at the segment start only. A path-oriented item keeps its
+ * oriented endpoint pose.
+ */
+function isRestingBeforeFirstSegment(endpoint: Readonly<{ segment: MotionSegment; side: 'from' | 'to' }>): boolean {
+  return endpoint.side === 'from' && endpoint.segment.orientToPath !== true
+}
+
+/**
+ * Resolves, inside a captured context, the pose of an item resting before its first segment.
+ *
+ * The item lies at the local pose of its `from` attachment, under its ancestors as the current
+ * resolution sees them. The attachment's own context was captured at the segment start, a later
+ * instant: composing it would place the item, and every pose resolved against it, where its
+ * ancestors will be at that instant.
+ */
+function resolveRestingPose(
+  attachment: MotionAttachment,
+  resolveParent: (parentItemId: string | undefined) => HtmlPose | undefined,
+): HtmlPose {
+  const parent = resolveParent(attachment.parentItemId)
+  return parent === undefined
+    ? composeMotionPose(createMotionRootPose(), attachment.fallbackRootPose)
+    : composeMotionPose(parent, attachment.localPose)
 }
 
 /** Builds one segment's measured pose intervals from the player captures. */

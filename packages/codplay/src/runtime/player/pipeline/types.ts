@@ -66,6 +66,49 @@ export type ResolvedPlacement = Readonly<
   | { kind: typeof MOUNT_PLACEMENT_PARENT; targetId: string; mode?: MoveOrderMode; reparent?: boolean; reorder?: boolean; source?: MountPlacementSource }
 >
 
+/** Channel whose state value prevails over the interpolation of an active `move` segment. */
+export type ResolvedImposedChannel = 'width' | 'height' | 'rotate' | 'scale' | 'scaleX' | 'scaleY'
+
+/** One transform layer (action declared with `composition: 'add'`) resolved at one instant. */
+export type ResolvedTransformLayer = Readonly<{
+  /** Identity of the active action occurrence that declares the layer. */
+  source: string
+  /** Translation on the layer axes, in logical lengths. */
+  translate: readonly [number, number]
+  /** Rotation in degrees around the item's pivot. */
+  rotate: number
+  scaleX: number
+  scaleY: number
+  /** Turns the layer axes to the heading of the item's current trajectory. */
+  orientToPath: boolean
+}>
+
+/**
+ * Base pose of an item supplied by a geometric `move` during its segment, in logical lengths relative
+ * to the item's untransformed layout box: the box centre, its rotation in degrees, its size and the
+ * heading of the trajectory.
+ */
+export type ResolvedTransformCarrier = Readonly<{
+  center: readonly [number, number]
+  rotate: number
+  width: number
+  height: number
+  /** Heading of the trajectory in degrees, when it is defined. */
+  heading?: number
+}>
+
+/** Transform composition data of one perso, absent when it has no layer, imposed channel or carrier. */
+export type ResolvedTransform = Readonly<{
+  layers: readonly ResolvedTransformLayer[]
+  imposed: readonly ResolvedImposedChannel[]
+  carrier?: ResolvedTransformCarrier
+  /**
+   * A captured `move` segment (a move to a target) is active: its carrier comes from the motion
+   * presentation, after the component updates, so the item's transform writer waits for it.
+   */
+  moveSegment?: true
+}>
+
 /** Output of resolve before hierarchy and substrate materialization. */
 export type ResolvedPerso = RuntimePersoIdentity & Readonly<{
   state: CompiledRecord
@@ -73,6 +116,8 @@ export type ResolvedPerso = RuntimePersoIdentity & Readonly<{
   actions: readonly MaterializedAction[]
   placement: ResolvedPlacement
   moveIssues: readonly MovePolicyIssue[]
+  /** Layers, imposed channels and geometric carrier composed by the item's transform writer. */
+  transform?: ResolvedTransform
 }>
 
 /** Scene data after discrete patches and continuous values are resolved. */
@@ -106,6 +151,8 @@ export type SolvedPerso = RuntimePersoIdentity & Readonly<{
   actions?: readonly MaterializedAction[]
   placement: SolvedPlacement
   moveIssues: readonly MovePolicyIssue[]
+  /** Layers, imposed channels and geometric carrier composed by the item's transform writer. */
+  transform?: ResolvedTransform
 }>
 
 /** Scene data after the currently supported solve stage. */

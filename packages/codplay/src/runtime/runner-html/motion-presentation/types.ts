@@ -26,4 +26,7 @@ export type GhostTransformProperty = 'translate' | 'rotate' | 'scale'
 export type LocalTransformResource = Readonly<{
   target: HTMLElement
   matrix: HtmlMatrix
+  /** Presented size, in px, handed with the matrix to the root geometry writer. */
+  width?: number
+  height?: number
 }>

@@ -31,4 +31,10 @@ export type HtmlPose = Readonly<{
   localHeight: number
   frameWidth: number
   frameHeight: number
+  /**
+   * Heading of the trajectory at an interpolated pose, in degrees, on the axes of the pose's own
+   * coordinate system: path tangent, or the direction from the start to the end centre. Absent outside
+   * a segment or when the centre does not move. Read by the layers declared with `orientToPath`.
+   */
+  heading?: number
 }>

@@ -1,5 +1,6 @@
 import type { RuntimePlayer, SolvedScene } from '../../player'
 import { captureHtmlLayoutSnapshot } from '../layout-snapshot'
+import type { HtmlOwnTransformSource } from '../../motion/html-pose'
 import type {
   LayoutSnapshot,
   MotionBoundary,
@@ -41,6 +42,8 @@ export function captureHtmlMotionBoundaries(input: Readonly<{
   /** Resolves the effective endpoint of a move replacing an active segment. */
   resolveActiveMotionEndAt?: (itemId: string, startAt: number, requestedEndAt: number) => number | undefined
   resolveMotionContainer?: (input: HtmlMotionContainerSceneInput) => HtmlMotionContainerResolution
+  /** Written matrices of perso roots: bounds hold neither layers nor imposed channels. */
+  ownTransforms?: HtmlOwnTransformSource
 }>): readonly MotionBoundary[] {
   const currentScene = input.player.getSolvedScene()
   if (currentScene === undefined || input.intents.length === 0) return []
@@ -118,14 +121,14 @@ export function captureHtmlMotionBoundaries(input: Readonly<{
 
       input.player.presentSceneForGeometryCapture(beforeScene)
       let before = resolveFirstSnapshot(group, input.firstSnapshots)
-        ?? captureHtmlLayoutSnapshot(captureRoot, input.nodes, beforeScene, selection, rootKey)
+        ?? captureHtmlLayoutSnapshot(captureRoot, input.nodes, beforeScene, selection, rootKey, input.ownTransforms)
       const afterStart = afterStartScene === undefined
         ? undefined
         : captureStartLayout(afterStartScene, selection, captureRoot, rootKey)
       const keyframes: LayoutSnapshot[] = []
       for (const { scene } of keyScenes) {
         input.player.presentSceneForGeometryCapture(scene)
-        keyframes.push(captureHtmlLayoutSnapshot(captureRoot, input.nodes, scene, selection, rootKey))
+        keyframes.push(captureHtmlLayoutSnapshot(captureRoot, input.nodes, scene, selection, rootKey, input.ownTransforms))
       }
       input.player.presentSceneForGeometryCapture(afterScene)
       const missingSourceItemIds = group.structural
@@ -138,12 +141,12 @@ export function captureHtmlMotionBoundaries(input: Readonly<{
           // LAST-mounted ancestors on the same persistent author nodes. It
           // creates no analysis DOM and is restored before LAST is captured.
           input.player.presentSceneForGeometryCapture(sourceScene)
-          const source = captureHtmlLayoutSnapshot(captureRoot, input.nodes, sourceScene, selection, rootKey)
+          const source = captureHtmlLayoutSnapshot(captureRoot, input.nodes, sourceScene, selection, rootKey, input.ownTransforms)
           before = mergeLayoutSnapshots(before, source, missingSourceItemIds)
           input.player.presentSceneForGeometryCapture(afterScene)
         }
       }
-      const after = captureHtmlLayoutSnapshot(captureRoot, input.nodes, afterScene, selection, rootKey)
+      const after = captureHtmlLayoutSnapshot(captureRoot, input.nodes, afterScene, selection, rootKey, input.ownTransforms)
       const intents = group.intents.map(toMotionIntent)
       boundaries.push(Object.freeze({
         id: `boundary:${group.startAt}:${group.endAt}:${intents.map((intent) => intent.id).join(',')}`,
@@ -172,7 +175,7 @@ export function captureHtmlMotionBoundaries(input: Readonly<{
     rootKey: string | undefined,
   ): LayoutSnapshot {
     input.player.presentSceneForGeometryCapture(scene)
-    return captureHtmlLayoutSnapshot(root, input.nodes, scene, selection, rootKey)
+    return captureHtmlLayoutSnapshot(root, input.nodes, scene, selection, rootKey, input.ownTransforms)
   }
 }
 
@@ -206,6 +209,8 @@ export function captureHtmlLiveMotionBoundary(input: Readonly<{
   first: LayoutSnapshot
   intents: readonly ScheduledMotionIntent[]
   resolveMotionContainer?: (input: HtmlMotionContainerSceneInput) => HtmlMotionContainerResolution
+  /** Written matrices of perso roots: bounds hold neither layers nor imposed channels. */
+  ownTransforms?: HtmlOwnTransformSource
 }>): readonly MotionBoundary[] {
   const afterScene = input.player.getSolvedScene()
   if (afterScene === undefined || input.intents.length === 0) return []
@@ -226,7 +231,7 @@ export function captureHtmlLiveMotionBoundary(input: Readonly<{
       group.intents,
       group.storyIds,
     )
-    const after = captureHtmlLayoutSnapshot(captureRoot, input.nodes, afterScene, selection, rootKey)
+    const after = captureHtmlLayoutSnapshot(captureRoot, input.nodes, afterScene, selection, rootKey, input.ownTransforms)
     const intents = group.intents.map(toMotionIntent)
     boundaries.push(Object.freeze({
       id: `boundary:live:${group.startAt}:${group.endAt}:${intents.map((intent) => intent.id).join(',')}`,

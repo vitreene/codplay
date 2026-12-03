@@ -28,6 +28,9 @@ import type {
 import { isHtmlTransientNode } from './transient-node'
 import { createHtmlReplacePresentationSurface } from './replace-presentation-surface'
 import { applyActivatedHtmlElementMethods } from './html-element-method/html-element-method'
+import { HtmlNodeTransformWriter, type HtmlNodeTransformFlushPhase } from './node-transform-writer'
+import { isHtmlElementNode } from '../../services/html-materializer-service-types'
+import type { ResolvedTransform } from '../player/pipeline/types'
 
 export type { HtmlMaterializerRuntimeContext } from '../../services/html-materializer-service-types'
 
@@ -48,15 +51,36 @@ export class HtmlComponentMaterializer implements RuntimeMaterializer {
   private mountedPersos = new Set<string>()
   private lastStructuralRevision: string | undefined
   private structureDirty = true
+  /** Single writer of the root geometry, when the host composes transform layers and `move` carriers. */
+  private readonly transformWriter: HtmlNodeTransformWriter | undefined
 
-  /** Creates one HTML materializer attached to the host-owned node registries. */
+  /**
+   * Creates one HTML materializer attached to the host-owned node registries. With `transformWriter`
+   * (created on the same context), the geometry of each perso's root is written by that writer; its
+   * host then ends each presentation with `completePresentation`.
+   */
   constructor(
     nodes: HtmlComponentMaterializerNodes,
     context: HtmlMaterializerRuntimeContext = { numericLengthScale: 1 },
+    options: Readonly<{ transformWriter?: HtmlNodeTransformWriter }> = {},
   ) {
     this.nodes = nodes
     this.context = context
     this.context.deferredAccessibilityAttributes ??= new Map()
+    this.transformWriter = options.transformWriter
+    if (this.transformWriter !== undefined) this.context.rootGeometry = this.transformWriter
+  }
+
+  /** Registers one perso's root with its transform composition data, before its component update. */
+  updateComponentTransform(componentId: string, transform: ResolvedTransform | undefined): void {
+    const node = this.nodes.persoNodes.get(componentId)
+    if (this.transformWriter === undefined || !isHtmlElementNode(node)) return
+    this.transformWriter.register(node, transform)
+  }
+
+  /** Writes the root geometry kept waiting during the presentation. */
+  completePresentation(phase: HtmlNodeTransformFlushPhase): void {
+    this.transformWriter?.flush(phase)
   }
 
   /** Creates one DOM component instance and its deterministic cleanup action. */
@@ -230,6 +254,7 @@ export class HtmlComponentMaterializer implements RuntimeMaterializer {
     this.mountedPersos.clear()
     this.foreignAttachments.clear()
     this.context.deferredAccessibilityAttributes?.clear()
+    this.transformWriter?.clear()
     this.lastStructuralRevision = undefined
     this.structureDirty = true
   }

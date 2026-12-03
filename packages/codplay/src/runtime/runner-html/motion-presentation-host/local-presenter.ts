@@ -1,4 +1,4 @@
-import { invertMatrix } from 'ace'
+import { invertMatrix, multiplyMatrix, transformPoint, type Matrix2D } from 'ace'
 import {
   composeMotionPose,
   createMotionRootPose,
@@ -20,8 +20,19 @@ import type {
   LocalTargetResolver,
   OverlaySourceResolver,
 } from './host-types'
+import type { HtmlNodeTransformWriter } from '../node-transform-writer'
 
-/** Applies local FLIP poses and preserves natural dimensions for one frame. */
+/** Resolves the materialized source node of one presented item. */
+export type LocalSourceResolver = (itemId: string) => HTMLElement | undefined
+
+/**
+ * Presents local FLIP poses and preserves natural dimensions for one frame.
+ *
+ * A target that is a perso's root has one writer, the root geometry writer: the presenter hands it the
+ * carrier of the `move` (pose relative to the layout slot, size, heading) and writes nothing inline. A
+ * target inside an overlay clone has no writer of its own: the presenter writes it inline, after
+ * composing the perso's layers over the carrier with the same writer.
+ */
 export class LocalMotionPresenter {
   private readonly localTargets = new Map<string, HTMLElement>()
   private readonly localSizes = new Map<string, Readonly<{
@@ -36,17 +47,25 @@ export class LocalMotionPresenter {
     height?: number
   }>>()
   private readonly transientStyles: HtmlMotionStyleLayer
+  private readonly writer: HtmlNodeTransformWriter | undefined
 
-  constructor(transientStyles: HtmlMotionStyleLayer) {
+  constructor(transientStyles: HtmlMotionStyleLayer, writer?: HtmlNodeTransformWriter) {
     this.transientStyles = transientStyles
+    this.writer = writer
   }
 
-  /** Restores all local contributions before a natural geometry capture. */
+  /**
+   * Restores the inline contributions before a natural geometry capture. A root handed to its writer
+   * keeps its carrier: the capture writes its natural state, the next presented frame restores it.
+   */
   prepareNaturalCapture(): void {
-    for (const target of this.localTargets.values()) this.transientStyles.clearLocal(target)
-    this.localTargets.clear()
-    this.localSizes.clear()
-    this.localTransforms.clear()
+    for (const [itemId, target] of [...this.localTargets]) {
+      this.localSizes.delete(itemId)
+      this.localTransforms.delete(itemId)
+      if (this.isWriterTarget(target)) continue
+      this.transientStyles.clearLocal(target)
+      this.localTargets.delete(itemId)
+    }
     for (const preserved of this.preservedSizes.values()) {
       this.transientStyles.clearPreservedSize(preserved.target)
     }
@@ -63,7 +82,7 @@ export class LocalMotionPresenter {
     for (const itemId of itemIds) {
       const target = this.localTargets.get(itemId)
       if (target !== undefined && !this.isLocalTargetStillUsed(itemId, target)) {
-        this.transientStyles.clearLocal(target)
+        this.releaseTarget(target)
       }
       this.localTargets.delete(itemId)
       this.localSizes.delete(itemId)
@@ -80,7 +99,7 @@ export class LocalMotionPresenter {
   removeInactive(activeItemIds: ReadonlySet<string>): void {
     for (const [itemId, target] of [...this.localTargets]) {
       if (activeItemIds.has(itemId)) continue
-      this.transientStyles.clearLocal(target)
+      this.releaseTarget(target)
       this.localTargets.delete(itemId)
       this.localSizes.delete(itemId)
       this.localTransforms.delete(itemId)
@@ -95,6 +114,7 @@ export class LocalMotionPresenter {
     naturalLayout: LayoutSnapshot | undefined,
     resolveTarget: LocalTargetResolver,
     resolveOverlaySource: OverlaySourceResolver,
+    resolveSource: LocalSourceResolver = () => undefined,
   ): void {
     for (const itemId of orderedItemIds) {
       const item = frame.items.get(itemId)
@@ -116,18 +136,25 @@ export class LocalMotionPresenter {
       const item = frame.items.get(itemId)
       const target = this.localTargets.get(itemId)
       if (item !== undefined && target !== undefined) {
-        this.apply(itemId, item, target, frame, naturalLayout, parentInverses, parentPoses)
+        this.apply(itemId, item, target, frame, naturalLayout, parentInverses, parentPoses, resolveSource)
       }
     }
   }
 
-  /** Applies every layout-affecting local size before a local transform. */
+  /**
+   * Applies every layout-affecting local size before a local transform. The size of a root handed to
+   * its writer travels with its carrier.
+   */
   private prepare(itemId: string, item: ItemPresentation, target: HTMLElement): void {
     const previous = this.localTargets.get(itemId)
     if (previous !== undefined && previous !== target) {
-      this.transientStyles.clearLocal(previous)
+      this.releaseTarget(previous)
       this.localSizes.delete(itemId)
       this.localTransforms.delete(itemId)
+    }
+    if (this.isWriterTarget(target)) {
+      this.localTargets.set(itemId, target)
+      return
     }
     const previousSize = this.localSizes.get(itemId)
     if (previousSize?.target !== target
@@ -227,6 +254,7 @@ export class LocalMotionPresenter {
     naturalLayout: LayoutSnapshot | undefined,
     parentInverses: Map<string, HtmlMatrix>,
     parentPoses: Map<string, HtmlPose>,
+    resolveSource: LocalSourceResolver,
   ): void {
     const rootPose = this.resolveItemRootPose(item, naturalLayout)
     const worldPose = composeMotionPose(rootPose, decomposeRootMotionPose(item.pose))
@@ -258,6 +286,11 @@ export class LocalMotionPresenter {
       // A reflowed container keeps its CSS position. Its interpolated size is
       // already applied above, so the authored layout can resolve its
       // corresponding position without a second FLIP translation.
+      if (this.isWriterTarget(target)) {
+        const scale = this.writer!.lengthScale()
+        this.writer!.present(target, { width: item.pose.localWidth / scale, height: item.pose.localHeight / scale })
+        return
+      }
       const previous = this.localTransforms.get(itemId)
       if (previous !== undefined) {
         this.transientStyles.clearLocal(previous.target)
@@ -268,9 +301,43 @@ export class LocalMotionPresenter {
     }
     const matrix = resolveLocalPresentationMatrix(naturalLayoutOrigin, worldPose, parentInverse)
     const previous = this.localTransforms.get(itemId)
-    if (previous?.target === target && sameHtmlMatrix(previous.matrix, matrix)) return
-    this.transientStyles.applyLocalTransform(target, matrix)
-    this.localTransforms.set(itemId, { target, matrix })
+    if (previous?.target === target
+      && sameHtmlMatrix(previous.matrix, matrix)
+      && previous.width === item.pose.localWidth
+      && previous.height === item.pose.localHeight) return
+    this.localTransforms.set(itemId, { target, matrix, width: item.pose.localWidth, height: item.pose.localHeight })
+    if (this.writer === undefined) {
+      this.transientStyles.applyLocalTransform(target, matrix)
+      return
+    }
+    const scale = this.writer.lengthScale()
+    const heading = localHeading(item.pose.heading, rootPose.matrix, parentInverse)
+    const carrier = {
+      matrix: scaleTranslation(matrix, 1 / scale),
+      width: item.pose.localWidth / scale,
+      height: item.pose.localHeight / scale,
+      ...(heading === undefined ? {} : { heading }),
+    }
+    if (this.isWriterTarget(target)) {
+      this.writer.present(target, carrier)
+      return
+    }
+    // A clone inside an overlay ghost: the perso's layers are composed over the carrier, then written
+    // inline around the clone's `0 0` origin.
+    const composed = this.writer.composeCarrier(resolveSource(itemId), carrier)
+    this.transientStyles.applyLocalSize(target, composed.width * scale, composed.height * scale)
+    this.transientStyles.applyLocalTransform(target, scaleTranslation(composed.matrix, scale))
+  }
+
+  /** Reports whether one target is a perso root written by the root geometry writer. */
+  private isWriterTarget(target: HTMLElement): boolean {
+    return this.writer?.owns(target) === true
+  }
+
+  /** Withdraws one target's presentation: its carrier from the writer, or its inline contribution. */
+  private releaseTarget(target: HTMLElement): void {
+    if (this.isWriterTarget(target)) this.writer!.release(target)
+    else this.transientStyles.clearLocal(target)
   }
 
   /** Resolves an item's effective parent pose through non-presented ancestors. */
@@ -370,4 +437,25 @@ export class LocalMotionPresenter {
     }
     return false
   }
+}
+
+/** Scales the translation of a matrix (px ↔ logical lengths at the HTML boundary). */
+function scaleTranslation(matrix: Matrix2D, scale: number): Matrix2D {
+  return { ...matrix, e: matrix.e * scale, f: matrix.f * scale }
+}
+
+/**
+ * Converts a trajectory heading from the motion root axes to the axes of the target's rendered
+ * parent: the direction goes through the root's linear part, then through the parent's inverse.
+ */
+function localHeading(heading: number | undefined, root: HtmlMatrix, parentInverse: HtmlMatrix): number | undefined {
+  if (heading === undefined) return undefined
+  const radians = heading * Math.PI / 180
+  const linear = multiplyMatrix(
+    { ...parentInverse, e: 0, f: 0 },
+    { a: root.a, b: root.b, c: root.c, d: root.d, e: 0, f: 0 },
+  )
+  const [x, y] = transformPoint(linear, [Math.cos(radians), Math.sin(radians)])
+  if (x === 0 && y === 0) return undefined
+  return Math.atan2(y, x) * 180 / Math.PI
 }

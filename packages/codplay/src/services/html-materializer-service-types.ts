@@ -8,7 +8,23 @@ export type HtmlMaterializerRuntimeContext = {
   partMarkerPrefix?: string
   /** Accessibility attributes queued until the HTML materializer completes one presentation. */
   deferredAccessibilityAttributes?: Map<HtmlElementNode, Map<string, string | undefined>>
+  /**
+   * Single writer of the geometry of the persos' root nodes (`transform`, `width`, `height`,
+   * `transform-origin`), when the runner composes transform layers and `move` carriers. Absent: the
+   * style service writes these properties itself.
+   */
+  rootGeometry?: HtmlRootGeometryOwner
 }
+
+/** Owner of the geometry of registered root nodes, fed by their component's style service. */
+export type HtmlRootGeometryOwner = Readonly<{
+  /** Reports whether the geometry of `node` is written by this owner. */
+  owns: (node: unknown) => boolean
+  /** Receives the complete geometry properties of the node's state, at each style application. */
+  stage: (node: HtmlElementNode, geometry: Readonly<Record<string, unknown>>) => void
+  /** Reports whether one style property belongs to the geometry routed to the owner. */
+  isGeometryProperty: (property: string) => boolean
+}>
 
 /** Minimal element contract required by the HTML service adapters. */
 export type HtmlElementNode = {

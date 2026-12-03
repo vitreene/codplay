@@ -36,11 +36,24 @@ export class MotionMaterializer implements RuntimeMaterializer {
     return this.base.materializeComponent(component, identity, initial, mountablePartIds, moduleServices)
   }
 
-  /** Commits authored structure and resolves motion at the same absolute time. */
+  /**
+   * Commits authored structure and resolves motion at the same absolute time, then ends the
+   * presentation: the geometry waiting for a `move` carrier is written once, after the motion
+   * presentation has handed it. A geometry capture writes the natural state of its scene.
+   */
   materializeScene(scene: SolvedScene, context: RuntimeMaterializerSceneContext = { moveDeltas: [] }): void {
     this.base.materializeScene(scene, context)
-    if (context.phase === 'geometry-capture') return
+    if (context.phase === 'geometry-capture') {
+      this.base.completePresentation?.('capture')
+      return
+    }
     this.presentMotion(scene, context)
+    this.base.completePresentation?.('present')
+  }
+
+  /** Delegates the transform composition data of one component to the underlying materializer. */
+  updateComponentTransform(componentId: string, transform: Parameters<NonNullable<RuntimeMaterializer['updateComponentTransform']>>[1]): void {
+    this.base.updateComponentTransform?.(componentId, transform)
   }
 
   /** Delegates foreign-root attachment to the underlying HTML materializer. */

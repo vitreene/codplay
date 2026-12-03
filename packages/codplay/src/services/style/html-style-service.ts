@@ -11,6 +11,7 @@ import {
   projectHtmlLogicalLength,
   isServiceRecord,
   setHtmlStyleProperty,
+  type HtmlElementNode,
   type HtmlMaterializerRuntimeContext,
 } from '../html-materializer-service-types'
 import type { ServiceRuntimeInstance } from '../service-runtime-types'
@@ -22,8 +23,9 @@ export function createHtmlStyleService(context: HtmlMaterializerRuntimeContext):
     transformState: ReturnType<typeof createHtmlTransformStyleState>
   }>()
   return {
-    apply: (node, value) => {
-      if (!isHtmlElementNode(node) || !isServiceRecord(value)) return
+    apply: (node, rawValue) => {
+      if (!isHtmlElementNode(node) || !isServiceRecord(rawValue)) return
+      const value = routeRootGeometry(node, rawValue, context)
       const nodeKey = node as object
       const state = stateByNode.get(nodeKey) ?? {
         managedProperties: new Set<string>(),
@@ -59,6 +61,28 @@ export function createHtmlStyleService(context: HtmlMaterializerRuntimeContext):
       stateByNode.set(nodeKey, state)
     },
   }
+}
+
+/**
+ * Hands the geometry of a registered root node (`transform` channels, raw `transform`, `width`,
+ * `height`, `transform-origin`) to its single writer, and returns the other properties. Any other node,
+ * or a context without writer, keeps every property.
+ */
+function routeRootGeometry(
+  node: HtmlElementNode,
+  value: Record<string, unknown>,
+  context: HtmlMaterializerRuntimeContext,
+): Record<string, unknown> {
+  const owner = context.rootGeometry
+  if (owner === undefined || !owner.owns(node)) return value
+  const geometry: Record<string, unknown> = {}
+  const rest: Record<string, unknown> = {}
+  for (const [property, propertyValue] of Object.entries(value)) {
+    if (owner.isGeometryProperty(property)) geometry[property] = propertyValue
+    else rest[property] = propertyValue
+  }
+  owner.stage(node, geometry)
+  return rest
 }
 
 /** Converts normalized ACE colors and scalar values to CSS text. */

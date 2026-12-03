@@ -489,6 +489,43 @@ describe('motion graph', () => {
     expect(originX(atChildLast, 'moving')).toBeCloseTo(320)
   })
 
+  it('rests an item before its already-known first segment under its current ancestors', () => {
+    // A seek backwards keeps the segments of an earlier pass: F will leave A at 2000, and its
+    // FIRST context records A where A will be then (200). At 1200, A is still at 100.
+    const itemBefore = snapshot(1_200, [
+      item('A', 'root', 100),
+      item('F', 'A:content', 10, 'A'),
+      item('Q', 'F:content', 30, 'F'),
+    ])
+    const itemAfter = snapshot(1_200, [
+      item('A', 'root', 100),
+      item('F', 'A:content', 10, 'A'),
+      item('Q', 'F:content', 0, 'F'),
+    ])
+    const frameBefore = snapshot(2_000, [
+      item('A', 'root', 200),
+      item('F', 'A:content', 10, 'A'),
+      item('B', 'root', 600),
+    ])
+    const frameAfter = snapshot(2_000, [
+      item('A', 'root', 200),
+      item('B', 'root', 600),
+      item('F', 'B:content', 10, 'B'),
+    ])
+    const graph = buildMotionGraph([
+      boundary('item-reflow', 1_200, itemBefore, itemAfter, [intent('Q', 1_200, 875)]),
+      boundary('frame-leaves', 2_000, frameBefore, frameAfter, [intent('F', 2_000, 7_000)]),
+    ])
+
+    const frame = resolvePresentationFrame(graph, itemAfter, 1_200)
+
+    // F rests where the current layout puts it, under A at 100, not under A at 200.
+    expect(originX(frame, 'F')).toBeCloseTo(110)
+    // Q starts from its FIRST pose, resolved under the same ancestors as F: a local FLIP of Q
+    // against F carries no offset from F's future instant.
+    expect(originX(frame, 'Q')).toBeCloseTo(140)
+  })
+
   it('prepares future ancestor tracks before retargeting an active child', () => {
     const childBefore = snapshot(1_200, [
       item('source', 'root', 0),

@@ -10,7 +10,7 @@ import type {
 } from '../components/component-surface-types'
 import type { RuntimeComponentIdentity } from '../catalog'
 import type { MoveStateDelta } from '../move'
-import type { MaterializedAction, SolvedScene } from '../player/pipeline/types'
+import type { MaterializedAction, ResolvedTransform, SolvedScene } from '../player/pipeline/types'
 
 /** One resolved move occurrence that may require a presentation capture. */
 export type RuntimeMoveOccurrence = Readonly<{
@@ -63,5 +63,15 @@ export type RuntimeMaterializer = Readonly<{
   getReplaceSurface?: (componentId: string) => ReplaceComponentSurface | undefined
   /** Marks structure dirty after an external transient presentation releases nodes. */
   invalidateStructure?: () => void
+  /**
+   * Receives the transform composition data of one component (layers, imposed channels, `move`
+   * carrier or active captured segment) just before its update, for the writer of its root.
+   */
+  updateComponentTransform?: (componentId: string, transform: ResolvedTransform | undefined) => void
+  /**
+   * Ends one scene presentation: writes the geometry kept waiting for the `move` carriers. A
+   * geometry capture writes the natural state of the captured scene.
+   */
+  completePresentation?: (phase: 'present' | 'capture') => void
   destroy?: () => void
 }>

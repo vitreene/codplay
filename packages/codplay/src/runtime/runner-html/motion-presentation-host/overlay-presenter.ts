@@ -1,4 +1,4 @@
-import { invertMatrix } from 'ace'
+import { invertMatrix, type Matrix2D } from 'ace'
 import { isMeasurableHtmlElement } from '../element-guards'
 import {
   composeMotionPose,
@@ -21,16 +21,28 @@ import {
   sameStringArray,
 } from '../motion-presentation'
 import type {
+  GhostPoseComposer,
   OverlayResource,
   OverlayRevisionResolver,
 } from '../motion-presentation'
+import type { HtmlNodeTransformWriter } from '../node-transform-writer'
 import type {
   HtmlMotionRootResolver,
   MotionRootState,
   MotionRootToken,
 } from './host-types'
 
-/** Owns reparent ghosts, local-root layers and their exclusive visibility. */
+/** Geometry properties a clone mirrors from its source root, written by the root geometry writer. */
+const MIRRORED_GEOMETRY_PROPERTIES = ['transform', 'width', 'height', 'transform-origin'] as const
+
+/**
+ * Owns reparent ghosts, local-root layers and their exclusive visibility.
+ *
+ * The animation of a reparented perso is delegated to its ghost: the presenter stays its writer and
+ * composes the perso's layers and imposed channels over the `move` pose, with the root geometry writer.
+ * The ghost's descendants that carry layers mirror, at each frame, the geometry the writer wrote on
+ * their source.
+ */
 export class OverlayMotionPresenter {
   private readonly resources = new Map<string, OverlayResource>()
   private readonly hiddenDescendantClones = new Set<HTMLElement>()
@@ -41,17 +53,22 @@ export class OverlayMotionPresenter {
   private readonly resolveMotionRoot: HtmlMotionRootResolver
   private readonly transientStyles: HtmlMotionStyleLayer
   private elementPathCache = new WeakMap<HTMLElement, WeakMap<HTMLElement, readonly number[] | undefined>>()
+  private readonly writer: HtmlNodeTransformWriter | undefined
+  /** Clones that mirrored a layered source at the previous frame, with that source. */
+  private mirroredClones = new Map<HTMLElement, HTMLElement>()
 
   constructor(
     root: Element,
     resolveHandle: (itemId: string) => HTMLElement | undefined,
     resolveMotionRoot: HtmlMotionRootResolver,
     transientStyles: HtmlMotionStyleLayer,
+    writer?: HtmlNodeTransformWriter,
   ) {
     this.root = root
     this.resolveHandle = resolveHandle
     this.resolveMotionRoot = resolveMotionRoot
     this.transientStyles = transientStyles
+    this.writer = writer
   }
 
   /** Hides projections and reveals sources before a natural geometry capture. */
@@ -86,6 +103,7 @@ export class OverlayMotionPresenter {
 
     for (const resource of this.resources.values()) this.release(resource)
     this.resources.clear()
+    this.mirroredClones.clear()
     this.clearHiddenDescendantClones()
     this.hiddenDescendantKey = ''
     for (const state of this.motionRoots.values()) {
@@ -156,9 +174,58 @@ export class OverlayMotionPresenter {
       const overlayInverse = invertMatrix({ ...rootPose.matrix, e: 0, f: 0 })
       if (overlayInverse === null) throw new Error('Motion overlay root matrix is singular.')
       const worldPose = composeMotionPose(rootPose, decomposeRootMotionPose(item.pose))
-      applyGhostPose(resource, rootPose, overlayInverse, worldPose)
+      applyGhostPose(resource, rootPose, overlayInverse, worldPose, this.composerFor(resource, item))
     }
+    this.mirrorLayeredDescendants(frame)
     this.showOverlayResources(activeItemIds)
+  }
+
+  /**
+   * Composes the layers of a reparented perso over its ghost pose. The ghost pose is expressed in the
+   * overlay root's coordinates, like the item pose, so the trajectory heading needs no conversion.
+   */
+  private composerFor(resource: OverlayResource, item: ItemPresentation): GhostPoseComposer | undefined {
+    const writer = this.writer
+    if (writer === undefined) return undefined
+    return (matrix, width, height) => {
+      const scale = writer.lengthScale()
+      const composed = writer.composeCarrier(resource.source, {
+        matrix: scaleTranslation(matrix, 1 / scale),
+        width: width / scale,
+        height: height / scale,
+        ...(item.pose.heading === undefined ? {} : { heading: item.pose.heading }),
+      })
+      return {
+        matrix: scaleTranslation(composed.matrix, scale),
+        width: composed.width * scale,
+        height: composed.height * scale,
+      }
+    }
+  }
+
+  /**
+   * Copies, from each layered source root to its clone inside an active ghost, the geometry written by
+   * the root geometry writer. A descendant presented by its own `move` is written by the local
+   * presenter and is skipped. A clone whose source has lost its layers mirrors once more, then stops.
+   */
+  private mirrorLayeredDescendants(frame: PresentationFrame): void {
+    const layered = this.writer?.layeredNodes()
+    const next = new Map<HTMLElement, HTMLElement>()
+    if (layered !== undefined && layered.size > 0 && this.resources.size > 0) {
+      const presentedSources = new Set<unknown>()
+      for (const itemId of frame.items.keys()) presentedSources.add(this.resolveHandle(itemId))
+      for (const resource of this.resources.values()) {
+        for (const node of layered) {
+          if (!(node instanceof HTMLElement) || node === resource.source || presentedSources.has(node)) continue
+          const path = this.findElementPathCached(resource.source, node)
+          const clone = path === undefined ? undefined : resolveElementPath(resource.ghost, path)
+          if (clone !== undefined) next.set(clone, node)
+        }
+      }
+    }
+    for (const [clone, source] of this.mirroredClones) if (!next.has(clone)) mirrorGeometry(source, clone)
+    for (const [clone, source] of next) mirrorGeometry(source, clone)
+    this.mirroredClones = next
   }
 
   /** Returns the source node of an active reparent item, when available. */
@@ -465,4 +532,19 @@ function containsPositionedChildren(style: CSSStyleDeclaration): boolean {
     || [style.transform, style.translate, style.rotate, style.scale, style.perspective, style.filter]
       .some((value) => value !== '' && value !== 'none')
     || /layout|paint|strict|content/.test(style.contain)
+}
+
+/** Copies the root geometry written on one source to its clone. */
+function mirrorGeometry(source: HTMLElement, clone: HTMLElement): void {
+  for (const property of MIRRORED_GEOMETRY_PROPERTIES) {
+    const value = source.style.getPropertyValue(property)
+    if (clone.style.getPropertyValue(property) === value) continue
+    if (value === '') clone.style.removeProperty(property)
+    else clone.style.setProperty(property, value)
+  }
+}
+
+/** Scales the translation of a matrix (px ↔ logical lengths at the HTML boundary). */
+function scaleTranslation(matrix: Matrix2D, scale: number): Matrix2D {
+  return { ...matrix, e: matrix.e * scale, f: matrix.f * scale }
 }

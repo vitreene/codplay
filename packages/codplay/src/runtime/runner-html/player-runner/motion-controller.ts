@@ -61,6 +61,7 @@ export class HtmlPlayerMotionController {
     if (this.root === root) return
     this.motionSystem?.destroy()
     this.motionSystem = undefined
+    this.flushRootGeometry()
     this.clearLiveCaptureState()
     this.replayMotionBoundaries = []
     this.presentationMotionBoundaries = []
@@ -71,7 +72,24 @@ export class HtmlPlayerMotionController {
   /** Presents the current numeric frame after player initialization. */
   init(): void {
     this.motionSystem?.present(this.context.getCurrentTimeMs())
+    this.flushRootGeometry()
   }
+
+  /**
+   * Writes the root geometry handed by a motion presentation made outside a scene materialization
+   * (initialization, seek transaction, live capture, invalidation, teardown). Inside a materialization,
+   * the motion materializer writes it once, at the end of the presentation.
+   */
+  private flushRootGeometry(): void {
+    this.context.transformWriter?.flush('present')
+  }
+
+  /**
+   * Written matrices of perso roots, for every capture of this controller: a captured bound holds the
+   * base of each perso's state and the contribution of CSS rules, without layers nor imposed channels
+   * (plan `transform-layer-composition-plan.md`, action 7).
+   */
+  private readonly captureOwnTransforms = (node: Element) => this.context.transformWriter?.captureMatrices(node)
 
   /** Returns the latest numeric presentation frame. */
   getPresentationFrame(): PresentationFrame | undefined {
@@ -112,6 +130,7 @@ export class HtmlPlayerMotionController {
       this.pruneMotionGroupsBeforeSeek(timeMs)
       this.presentationMotionBoundaries = this.replayMotionBoundaries
       this.motionSystem.commit(this.presentationMotionBoundaries, new Map())
+      this.flushRootGeometry()
     }
     return Object.freeze(previous)
   }
@@ -126,6 +145,7 @@ export class HtmlPlayerMotionController {
     this.motionSystem.clearTransientPresentation()
     this.motionSystem.commit(this.presentationMotionBoundaries, new Map())
     this.motionSystem.present(state.timeMs)
+    this.flushRootGeometry()
   }
 
   /** Completes the runner-side seek transaction. */
@@ -165,6 +185,7 @@ export class HtmlPlayerMotionController {
     // scene is the exact state from which the live endEmit move starts.
     const before = player.getSolvedScene() ?? player.resolveSceneBeforeBoundary(timeMs)
     this.motionSystem?.present(timeMs)
+    this.flushRootGeometry()
     const presentationFrame = this.motionSystem?.getFrame()
     const storyId = before.persos[persoKey]?.storyId
     const motionContainer = this.context.motionContainerResolver.resolve({
@@ -179,6 +200,7 @@ export class HtmlPlayerMotionController {
       before,
       new Set([persoKey]),
       motionContainer.key,
+      this.captureOwnTransforms,
     )
     this.liveFirstLayouts.set(captureId, {
       persoKey,
@@ -238,6 +260,7 @@ export class HtmlPlayerMotionController {
         first.before,
         new Set(liveIntents.map((intent) => intent.itemId)),
         liveContainer.key,
+        this.captureOwnTransforms,
       )
       firstSnapshot = mergeCurrentPresentationPoses(
         firstSnapshot,
@@ -255,6 +278,7 @@ export class HtmlPlayerMotionController {
           intents: replayCaptureIntents,
           includePersistOnly: true,
           resolveMotionContainer: (input) => this.context.motionContainerResolver.resolve(input),
+          ownTransforms: this.captureOwnTransforms,
         })
     let presentationBoundaries: readonly MotionBoundary[] = []
     if (liveIntents.length > 0) {
@@ -268,6 +292,7 @@ export class HtmlPlayerMotionController {
         first: firstSnapshot,
         intents: liveIntents,
         resolveMotionContainer: (input) => this.context.motionContainerResolver.resolve(input),
+        ownTransforms: this.captureOwnTransforms,
       })
       const liveIntentIds = new Set(liveIntents.map((intent) => intent.id))
       presentationBoundaries = liveBoundaries.filter((boundary) => (
@@ -288,6 +313,7 @@ export class HtmlPlayerMotionController {
     )
     this.commitMotion()
     this.motionSystem?.present(player.getCurrentTimeMs())
+    this.flushRootGeometry()
   }
 
   /** Presents one materialized scene and prepares only its resolved occurrences. */
@@ -366,6 +392,7 @@ export class HtmlPlayerMotionController {
           beforeScene,
           new Set([occurrence.itemId]),
           motionContainer.key,
+          this.captureOwnTransforms,
         )
         snapshots.set(key, mergeCurrentPresentationPoses(
           snapshot,
@@ -437,6 +464,7 @@ export class HtmlPlayerMotionController {
           this.motionSystem?.resolveActiveMotionEndAt(itemId, startAt)
         ),
         resolveMotionContainer: (input) => this.context.motionContainerResolver.resolve(input),
+        ownTransforms: this.captureOwnTransforms,
       })
       const sharedBoundaries = shareCapture
         ? capture(replayCaptureIntents, true)
@@ -456,6 +484,7 @@ export class HtmlPlayerMotionController {
               this.motionSystem?.resolveActiveMotionEndAt(itemId, startAt)
             ),
             resolveMotionContainer: (input) => this.context.motionContainerResolver.resolve(input),
+            ownTransforms: this.captureOwnTransforms,
           }))
         : []
 
@@ -542,6 +571,7 @@ export class HtmlPlayerMotionController {
     }
     this.motionSystem.clearTransientPresentation()
     this.motionSystem.commit([], new Map())
+    this.flushRootGeometry()
   }
 
   /** Collects logical item identities belonging to stories just reset. */
@@ -625,6 +655,7 @@ export class HtmlPlayerMotionController {
       this.root,
       (itemId) => this.context.nodes.persoNodes.get(itemId) as HTMLElement | undefined,
       (rootKey) => this.context.motionContainerResolver.resolveByKey(rootKey),
+      this.context.transformWriter,
     )
     return new HtmlMotionSystem({
       host: motionHost,
@@ -655,6 +686,7 @@ export class HtmlPlayerMotionController {
     this.clearLiveCaptureState()
     this.motionSystem?.destroy()
     this.motionSystem = undefined
+    this.flushRootGeometry()
   }
 }
 

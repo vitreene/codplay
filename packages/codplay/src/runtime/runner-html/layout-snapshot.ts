@@ -1,4 +1,4 @@
-import { captureHtmlPose, createHtmlPoseCaptureContext } from '../motion/html-pose'
+import { captureHtmlPose, createHtmlPoseCaptureContext, type HtmlOwnTransformSource } from '../motion/html-pose'
 import { isMeasurableHtmlElement } from './element-guards'
 import {
   composeMotionPose,
@@ -15,6 +15,10 @@ import type { SolvedScene } from '../player'
  * The optional selection keeps the snapshot proportional to the motion being
  * planned. Ancestors are added because their poses are required to compose a
  * selected item's local attachment; no DOM node is retained in the snapshot.
+ *
+ * With `ownTransforms`, the written matrices of perso roots, a perso's own transform is the base of
+ * its state with the contribution of CSS rules, without layers nor imposed channels (plan
+ * `transform-layer-composition-plan.md`, action 7); without it, the measured transform.
  */
 export function captureHtmlLayoutSnapshot(
   root: Element,
@@ -22,9 +26,10 @@ export function captureHtmlLayoutSnapshot(
   scene: SolvedScene,
   selection?: ReadonlySet<string>,
   rootKey?: string,
+  ownTransforms?: HtmlOwnTransformSource,
 ): LayoutSnapshot {
   if (!isMeasurableHtmlElement(root)) return emptySnapshot(scene)
-  const captureContext = createHtmlPoseCaptureContext(root)
+  const captureContext = createHtmlPoseCaptureContext(root, ownTransforms)
   const hostRootPose = captureHtmlPose(root, captureContext)
   const rootCoordinatePose = createMotionRootPose()
   const selectedItemIds = resolveSelection(scene, selection)

@@ -1,6 +1,6 @@
 # Plan — optimisation interne du rendu de `move`
 
-Statut : **En cours** — D2, D5, D6 faits et validés (2 déc.), décrits dans la [spec motion](../specs/motion-frame-v2-spec.md#présentation-dune-frame) ; action 2 remplacée par le plan de composition additive. Branche `codplay`.
+Statut : **En cours** — D2, D5, D6 faits et validés (2 déc.), décrits dans la [spec motion](../specs/motion-frame-v2-spec.md#présentation-dune-frame) ; action 2 remplacée par le plan de composition des transformations en couches. Branche `codplay`.
 
 **Direction (utilisateur, 2 déc.)** : `move` capte les mesures de placement et de dimensions, mais doit
 **fusionner** ses mesures avec les autres entrées d'un même item sur la même frame (**mode additif**), au lieu
@@ -119,8 +119,8 @@ rendu   : HtmlMotionPresentationHost.commit → LocalMotionPresenter / OverlayMo
      29,5 → 1,1 et `getBoundingClientRect` 4,5 → 0,1 ; par frame de Play, 4,2 → 0,5 et 1,9 → 0,1.
      Elcé : agrandissement plein écran d'une image dans l'aperçu vérifié par l'utilisateur.
    - D3 : non traité (coût à la capture seulement, hors rendu).
-2. **Mode additif** — **remplacé** par le [plan de composition additive](./additive-composition-plan.md) : le
-   mode additif est une fonctionnalité de CodPlay, calculée dans ACE et la résolution. La couche de
+2. **Mode additif** — **remplacé** par le [plan de composition des transformations en couches](./transform-layer-composition-plan.md) :
+   `move` devient le porteur d'une pile de couches composées en JS, calculée dans ACE et la résolution. La couche de
    contributions DOM essayée le 3 déc. (2a) a été **retirée** (utilisateur) : elle faisait un second circuit.
 3. **Overlay (L6) et verrou de seek (L5)** : même principe, étape séparée, même référence.
 4. **Specs** après validation : [frontières motion](../specs/motion-frame-v2-spec.md),

@@ -1,5 +1,6 @@
 export {
   applyGhostPose,
+  type GhostPoseComposer,
   isDefaultTransformPropertyValue,
   localizePose,
   poseAffineMatrix,

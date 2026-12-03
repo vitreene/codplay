@@ -72,6 +72,15 @@ export {
   type Matrix2D,
   type MatrixPoint,
 } from './matrix-2d'
+export {
+  composeTransformLayers,
+  createChannelCarrier,
+  createTransformLinear,
+  isolateTransformContribution,
+  projectTransformAroundOrigin,
+  type TransformLayer,
+  type TransformLinearChannels,
+} from './transform-layers'
 export { prepareTween, resolveTween, resolveTweenProgress, type Tween, type TweenInput } from './tween'
 export { prepareKeyframes, resolveKeyframes, type Keyframe, type KeyframeInput, type Keyframes } from './keyframes'
 export { resolve, type PreparedAnimation } from './resolve'

@@ -64,6 +64,16 @@ préliminaire et critères dans la
 [note d’audit](../notes/2026-11-30-runtime-signature-audit-note.md). Il rejoint
 l’harmonisation de l’écriture from/to ci-dessus.
 
+## Propriétés CSS découvertes à la compilation
+
+Un item ne reçoit ses propriétés de transformation que par les propriétés
+déclarées de son perso ; une règle CSS qui pose `transform`, `rotate`, `scale`
+ou `translate` sur un item est hors contrat
+([composition des transformations en couches](../transform-layer-composition-plan.md), condition 5).
+Sujet à cadrer : une phase de la compilation du SceneDoc qui découvre ces
+propriétés dans les règles CSS appliquées à un perso et les inclut dans ses
+propriétés déclarées.
+
 ## Observation des changements de snapshot
 
 L'API vérifiée reste `instance.snapshot.get()`, `set(patches)` et `clear()`.

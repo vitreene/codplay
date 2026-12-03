@@ -11,7 +11,9 @@ import {
 import { cloneRecord, cloneValue, isPlainRecord } from '../../../shared'
 import {
   isCompiledLengthValue,
+  isLayerAction,
   readCompiledMove,
+  type CompiledGeometryMove,
   type CompiledFunctionCollection,
   type CompiledRecord,
   type CompiledValue,
@@ -21,8 +23,23 @@ import { isActionSequence, isTweenAction } from './action-sequence'
 import { resolveActionDefinition } from './action-resolution'
 import { resolveStyleTweenTiming } from './style-timing'
 import { isPathAxisTween, resolvePathAxisValue, resolvePathOrientation } from './style-path'
-import { resolveGeometricMove } from './geometric-move'
-import type { MaterializedPerso, MaterializedScene, ResolvedPerso, ResolvedScene } from './types'
+import { resolveGeometricMove, resolveGeometricMoveCarrier } from './geometric-move'
+import {
+  createTransformLayer,
+  layerSourceOf,
+  hasActiveCapturedMove,
+  resolveImposedChannels,
+  splitLayerStyle,
+} from './transform-layers'
+import type {
+  MaterializedAction,
+  MaterializedPerso,
+  MaterializedScene,
+  ResolvedPerso,
+  ResolvedScene,
+  ResolvedTransform,
+  ResolvedTransformLayer,
+} from './types'
 
 /** Resolves discrete patches and continuous ACE values for one materialized scene. */
 export function resolveScene(
@@ -36,7 +53,7 @@ export function resolveScene(
       storyId: perso.storyId,
       persoId: perso.persoId,
       type: perso.type,
-      state: resolvePerso(perso, functions),
+      ...resolvePerso(perso, functions),
       actions: perso.actions,
       ...resolvePlacement(perso),
     }
@@ -74,13 +91,54 @@ function resolvePlacement(perso: MaterializedPerso): Pick<ResolvedPerso, 'placem
   return { placement: result.placement, moveIssues: result.issues }
 }
 
+/** Layers and geometric move collected while the active actions of one perso are applied. */
+type TransformCollector = {
+  layers: ResolvedTransformLayer[]
+  geometricMove?: Readonly<{ move: CompiledGeometryMove; style: CompiledRecord; elapsedMs: number }>
+}
+
 /** Resolves one perso without mutating compiled or materialized input data. */
-function resolvePerso(perso: MaterializedPerso, functions: CompiledFunctionCollection): CompiledRecord {
+function resolvePerso(
+  perso: MaterializedPerso,
+  functions: CompiledFunctionCollection,
+): Pick<ResolvedPerso, 'state' | 'transform'> {
   const state = cloneRecord(perso.initial)
+  const collector: TransformCollector = { layers: [] }
   for (const activeAction of perso.actions) {
-    applyAction(state, activeAction.action, activeAction.elapsedMs, functions, perso.type)
+    applyAction(state, activeAction.action, activeAction.elapsedMs, functions, perso.type, collector, activeAction)
   }
-  return state
+  const transform = resolvePersoTransform(state, perso.actions, collector)
+  return transform === undefined ? { state } : { state, transform }
+}
+
+/**
+ * Completes the transform composition data of one perso: its layers, the channels imposed by an
+ * action simultaneous to a `move` segment, and the carrier of a geometric move during its segment.
+ * After its segment a geometric move has written its final geometry into the state.
+ */
+function resolvePersoTransform(
+  state: Record<string, CompiledValue>,
+  actions: readonly MaterializedAction[],
+  collector: TransformCollector,
+): ResolvedTransform | undefined {
+  const timeMs = actions.reduce((latest, action) => Math.max(latest, action.startAt + action.elapsedMs), 0)
+  const imposed = resolveImposedChannels(actions, timeMs)
+  const style = isPlainRecord(state.style) ? state.style as CompiledRecord : {}
+  const geometric = collector.geometricMove
+  const carrier = geometric === undefined
+    ? undefined
+    : resolveGeometricMoveCarrier(geometric.move, geometric.style, style, imposed, geometric.elapsedMs)
+  if (geometric !== undefined && carrier === undefined) {
+    state.style = { ...style, ...resolveGeometricMove(geometric.move, geometric.style, geometric.elapsedMs) }
+  }
+  const moveSegment = hasActiveCapturedMove(actions, timeMs)
+  if (collector.layers.length === 0 && imposed.length === 0 && carrier === undefined && !moveSegment) return undefined
+  return {
+    layers: collector.layers,
+    imposed,
+    ...(carrier === undefined ? {} : { carrier }),
+    ...(moveSegment ? { moveSegment: true } : {}),
+  }
 }
 
 /** Applies the supported discrete and continuous action groups. */
@@ -90,14 +148,16 @@ function applyAction(
   elapsedMs: number,
   functions: CompiledFunctionCollection,
   componentType?: string,
+  collector?: TransformCollector,
+  occurrence?: MaterializedAction,
 ): void {
   if (isTweenAction(action)) {
     const payload = resolveTweenAction(action, elapsedMs, functions)
     if (payload === undefined) return
-    applyActionPayload(state, payload, elapsedMs, componentType)
+    applyActionPayload(state, payload, elapsedMs, componentType, collector, occurrence)
     return
   }
-  applyActionPayload(state, action, elapsedMs, componentType)
+  applyActionPayload(state, action, elapsedMs, componentType, collector, occurrence)
 }
 
 /** Applies one ordinary action payload after any continuous function evaluation. */
@@ -106,7 +166,13 @@ function applyActionPayload(
   action: CompiledRecord,
   elapsedMs: number,
   componentType?: string,
+  collector?: TransformCollector,
+  occurrence?: MaterializedAction,
 ): void {
+  if (isLayerAction(action)) {
+    applyLayerAction(state, action, elapsedMs, componentType, collector, occurrence)
+    return
+  }
   // Source is reconstructible logical state; media components own side-effectful node caches.
   // Component-specific fields are copied as well so core components do not need a parallel
   // action-resolution circuit. Style and className retain their dedicated patch semantics.
@@ -142,7 +208,8 @@ function applyActionPayload(
   const move = readCompiledMove(action.move)
   if (move?.kind === 'geometry') {
     const style = isPlainRecord(state.style) ? state.style as CompiledRecord : {}
-    state.style = { ...style, ...resolveGeometricMove(move, style, elapsedMs) }
+    if (collector === undefined) state.style = { ...style, ...resolveGeometricMove(move, style, elapsedMs) }
+    else collector.geometricMove = { move, style, elapsedMs }
   }
 
   if ((componentType === 'tag' || componentType === 'text')
@@ -150,6 +217,43 @@ function applyActionPayload(
     && (action.content === undefined || action.content === null || action.content === '')) {
     state.content = null
   }
+}
+
+/**
+ * Applies one layer action (`composition: 'add'`): its transform channels form a layer resolved from
+ * their identity and never write the state; its other properties keep their ordinary meaning.
+ */
+function applyLayerAction(
+  state: Record<string, CompiledValue>,
+  action: CompiledRecord,
+  elapsedMs: number,
+  componentType: string | undefined,
+  collector: TransformCollector | undefined,
+  occurrence: MaterializedAction | undefined,
+): void {
+  const { composition: _composition, orientToPath, style, ...ordinary } = action
+  const split = isPlainRecord(style) ? splitLayerStyle(style as CompiledRecord) : { channels: {}, rest: {} }
+  const ordinaryAction: CompiledRecord = Object.keys(split.rest).length === 0
+    ? ordinary
+    : { ...ordinary, style: split.rest }
+  applyActionPayload(state, ordinaryAction, elapsedMs, componentType, collector, occurrence)
+  if (collector === undefined || Object.keys(split.channels).length === 0) return
+  const resolved: Record<string, CompiledValue> = {}
+  for (const [property, value] of Object.entries(split.channels)) {
+    resolved[property] = isPathAxisTween(property, value)
+      ? resolvePathAxisValue(property as 'x' | 'y', {}, split.channels, elapsedMs)
+      : resolveStyleValue(property, layerChannelIdentity(property, value), value, elapsedMs)
+  }
+  const source = occurrence === undefined ? 'live' : layerSourceOf(occurrence)
+  collector.layers.push(createTransformLayer(source, resolved, orientToPath === true))
+}
+
+/** Identity of one layer channel, in the shape of its target: 0 (length or angle) or 1 (scale). */
+function layerChannelIdentity(property: string, value: CompiledValue): CompiledValue {
+  const channel = resolveScalarTransformProperty(property)
+  if (channel === 'scale' || channel === 'scaleX' || channel === 'scaleY') return 1
+  const target = isPlainRecord(value) ? (value as CompiledRecord).to : value
+  return isCompiledLengthValue(target) ? { kind: 'length', unit: target.unit, value: 0 } : 0
 }
 
 /** Evaluates one compiled TweenAction into an ordinary action payload. */
