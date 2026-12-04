@@ -110,7 +110,7 @@ describe('block creation V2 through Editor commands and player bridge', () => {
     expect(decorPanel.querySelector('[data-decor-property-path="style.background-color"]')).not.toBeNull()
     expect(decorPanel.querySelector('[data-decor-property-path="style.font-size"]')).toBeNull()
     expect(decorPanel.querySelector<HTMLInputElement>('input[type="color"]')?.dataset.colorState).toBe('unset')
-    expect(sceneRoot.querySelector<HTMLElement>(`[data-editor-visual-for="${item.id}"]`)?.style.backgroundColor).toBe('')
+    expect(sceneRoot.querySelector<HTMLElement>(`[data-item-id="story-main:${item.id}"]`)?.style.backgroundColor).toBe('')
 
     if (mode === 'transform') {
       expect(createdScene.zones).toEqual({})

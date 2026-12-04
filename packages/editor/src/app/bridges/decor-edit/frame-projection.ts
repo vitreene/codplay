@@ -1,22 +1,15 @@
-import type { CodPlayPresentationItem, CodPlaySnapshot } from 'codplay'
+import type { CodPlaySnapshot } from 'codplay'
 import { rotateSelectionFrameAffine } from '@codplay/selection-frame/v2'
 import type { SelectionFrameDelta } from '@codplay/selection-frame/v2'
 import { resolveOffsetAsStyle } from '../../../builder-v2/decor-resolution'
-import {
-  ITEM_PREVIEW_HEIGHT_PROPERTY,
-  ITEM_PREVIEW_TRANSFORM_PROPERTY,
-  ITEM_PREVIEW_WIDTH_PROPERTY,
-  itemPreviewTransform,
-} from '../../../item-presentation/item-preview'
 import { applyFrameDelta } from './frame-delta'
-import { deltaRelativeToParent, frameThroughTransform, type ParentTransform } from './parent-transform'
+import { deltaRelativeToParent, type ParentTransform } from './parent-transform'
 import type { Target } from './decor-target'
 import type { DecorPatch, OffsetPatch, SelectionFrameValue } from '../../../decor-editor/types'
 import { modificationsFromDecorPatch, modificationsToDecorPatch } from '../../../decor-editor/modified-properties'
 import { cqwToPx, offsetValuesPxToPatch, pxToCqw } from '../../../decor-editor/units'
 import { readLogicalLength, readLogicalNumber, readRotationOrigin, snapshotItemStyle } from '../presentation-reading'
 import { frameWithRotationAtPathAnchor, motionPathAnchorForFrame, normalizeAngleDegrees } from '../../../motion-editor/geometry'
-import type { FrameBorderInsetsPx } from '../../../motion-editor/border-insets'
 
 /** Selection Frame projection between logical cqw frames, scene pixels and sparse offset patches. */
 
@@ -65,43 +58,54 @@ export function frameToOffsetPatch(value: SelectionFrameValue, rootWidthPx: numb
     : { ...patch, rotate: normalizeAngleDegrees(patch.rotate) }
 }
 
-/** Converts ordinary frame gestures to pose edits. Zone offset handles scale separately. */
-export function frameGesturePatch(base: SelectionFrameValue, candidate: SelectionFrameValue, rootWidthPx: number): DecorPatch {
+/** The pose fields each kind of Selection Frame gesture may change; the frame writes nothing else. */
+const GESTURE_FIELDS: Readonly<Record<SelectionFrameDelta['kind'], readonly (keyof OffsetPatch)[]>> = {
+  move: ['translate'],
+  resize: ['translate', 'width', 'height'],
+  rotate: ['translate', 'rotate'],
+  pivot: ['translate', 'rotationOrigin'],
+}
+
+/**
+ * Converts ordinary frame gestures to pose edits. Zone offset handles scale separately. Given the
+ * kind of gesture, only the fields it may change are kept: a difference between the displayed and
+ * the authored frame is not an edit (`plan/2026-12-02-modele-de-segments-plan.md`, step 2).
+ */
+export function frameGesturePatch(base: SelectionFrameValue, candidate: SelectionFrameValue, rootWidthPx: number, kind?: SelectionFrameDelta['kind']): DecorPatch {
   const { scale: _baseScale, ...baseOffset } = frameToOffsetPatch(base, rootWidthPx)
   const { scale: _candidateScale, ...candidateOffset } = frameToOffsetPatch(candidate, rootWidthPx)
-  return modificationsToDecorPatch(modificationsFromDecorPatch(
+  const patch = modificationsToDecorPatch(modificationsFromDecorPatch(
     { offset: baseOffset },
     { offset: candidateOffset },
   ))
+  if (kind === undefined || patch.offset === undefined) return patch
+  const offset = Object.fromEntries(Object.entries(patch.offset).filter(([field]) => GESTURE_FIELDS[kind].includes(field as keyof OffsetPatch)))
+  return Object.keys(offset).length === 0 ? {} : { offset }
 }
 
 /** Stores the authored tangent-relative offset while keeping its gesture path anchor fixed. */
 export function authorFrameForGesture(
   displayedFrame: SelectionFrameValue,
   authoredRotate: number,
-  insets: FrameBorderInsetsPx,
-  pathAnchor = motionPathAnchorForFrame(displayedFrame, insets),
+  pathAnchor = motionPathAnchorForFrame(displayedFrame),
 ): SelectionFrameValue {
   return frameWithRotationAtPathAnchor(
     displayedFrame,
     normalizeAngleDegrees(authoredRotate),
     pathAnchor,
-    insets,
   )
 }
 
 /**
  * Snapshot style previewing one Decor patch: the patch style and offset, plus — for the item the
- * Selection Frame edits — its displayed content frame in cqw and, outside capsules, the preview
- * transform of the presented item (`item-presentation-spec`).
+ * Selection Frame edits — its displayed frame in cqw. The preview is logical state only: the item's
+ * single element shows it through CodPlay's writer (`item-presentation-spec`).
  */
 export function previewStyle(
   patch: DecorPatch,
   contentFrame: SelectionFrameValue | null,
   rootWidthPx: number | null,
   framedTarget: Pick<Target, 'itemType'> | null,
-  presented: Pick<CodPlayPresentationItem, 'pose' | 'representation'> | undefined,
-  parent: ParentTransform | null = null,
 ): Record<string, unknown> {
   const style: Record<string, unknown> = {
     ...(patch.style ?? {}),
@@ -118,13 +122,6 @@ export function previewStyle(
     scaleY: contentFrame.scaleY ?? 1,
     'transform-origin': `${(contentFrame.rotationOrigin?.fx ?? 0.5) * 100}% ${(contentFrame.rotationOrigin?.fy ?? 0.5) * 100}%`,
   })
-  if (presented === undefined || framedTarget.itemType === 'capsule') return style
-  // The frame is authored relative to the parent; the preview matrix is measured in the scene.
-  const transform = itemPreviewTransform(presented, parent === null ? contentFrame : frameThroughTransform(contentFrame, parent))
-  if (transform === undefined) return style
-  style[ITEM_PREVIEW_TRANSFORM_PROPERTY] = transform
-  style[ITEM_PREVIEW_WIDTH_PROPERTY] = `${contentFrame.width}px`
-  style[ITEM_PREVIEW_HEIGHT_PROPERTY] = `${contentFrame.height}px`
   return style
 }
 
@@ -144,11 +141,10 @@ export function resolveGestureCandidate(input: Readonly<{
   zoneOffsetGesture: boolean
   /** Transform of the parent of a contained item; null at the scene root. */
   parent: ParentTransform | null
-  insets: FrameBorderInsetsPx
   /** Display projection of an authored frame on the tangent path (path moves only). */
   displayForAuthor: (frame: SelectionFrameValue) => SelectionFrameValue
 }>): { authorFrame: SelectionFrameValue; displayFrame: SelectionFrameValue; patchBaseFrame: SelectionFrameValue } {
-  const { delta, displayedBase, authoredBase, authoredBaseRotate, tangentMotion, sourceRepresentation, insets } = input
+  const { delta, displayedBase, authoredBase, authoredBaseRotate, tangentMotion, sourceRepresentation } = input
   const rawDisplayCandidate = applyFrameDelta(displayedBase, delta)
   const tangentRotation = tangentMotion && delta.kind === 'rotate'
   const editsAuthorSource = sourceRepresentation && !input.zoneOffsetGesture && !tangentMotion
@@ -161,8 +157,7 @@ export function resolveGestureCandidate(input: Readonly<{
       ? frameWithRotationAtPathAnchor(
         authoredBase,
         normalizeAngleDegrees(authoredBaseRotate + rotationDelta),
-        motionPathAnchorForFrame(authoredBase, insets),
-        insets,
+        motionPathAnchorForFrame(authoredBase),
       )
       : editsAuthorSource
         ? {
@@ -181,7 +176,7 @@ export function resolveGestureCandidate(input: Readonly<{
         : delta.kind === 'move' && sourceRepresentation
           ? applyFrameDelta(authoredBase, delta)
           : tangentMotion
-            ? authorFrameForGesture(rawDisplayCandidate, authoredBaseRotate, insets)
+            ? authorFrameForGesture(rawDisplayCandidate, authoredBaseRotate)
             : rawDisplayCandidate
   const displayFrame = tangentRotation
     ? rotateSelectionFrameAffine(
@@ -190,8 +185,7 @@ export function resolveGestureCandidate(input: Readonly<{
       frameWithRotationAtPathAnchor(
         displayedBase,
         rawDisplayCandidate.rotate ?? 0,
-        motionPathAnchorForFrame(displayedBase, insets),
-        insets,
+        motionPathAnchorForFrame(displayedBase),
       ),
     )
     // Size and pivot edits keep the live affine orientation; only a path move recalculates its tangent.
@@ -200,6 +194,6 @@ export function resolveGestureCandidate(input: Readonly<{
       : rawDisplayCandidate
   const patchBaseFrame = containedIn !== null || editsAuthorSource || delta.kind === 'move' || tangentRotation
     ? authoredBase
-    : tangentMotion ? authorFrameForGesture(displayedBase, authoredBaseRotate, insets) : displayedBase
+    : tangentMotion ? authorFrameForGesture(displayedBase, authoredBaseRotate) : displayedBase
   return { authorFrame, displayFrame, patchBaseFrame }
 }

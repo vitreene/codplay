@@ -65,7 +65,8 @@ describe('framing of an image inside its item (object-position)', () => {
     const instance = owner.instances.create({ instanceId: scene.id, ...compiled, root })
     await instance.telco.seek(result.preRollMs + timeMs)
     const frame = root.querySelector<HTMLElement>(`[data-item-id="${EDITOR_V2_STORY_ID}:picture"]`)!
-    const visual = frame.querySelector<HTMLElement>('.codplay-image-root')!
+    // One item, one element: the item's root is the native image root.
+    const visual = frame
     return { frame, visual, native: visual.querySelector<HTMLElement>('img')! }
   }
 
@@ -87,14 +88,13 @@ describe('framing of an image inside its item (object-position)', () => {
 
   it('changes neither the frame, the size nor the border of the item', async () => {
     const framed = await mountAt(imageScene({ 'object-position': '30% 70%' }, { 'object-position': '50% 20%' }), 2000)
-    const framedFrame = framed.frame.style.cssText
-    const framedVisual = framed.visual.style.cssText.replace(/object-position:[^;]*;?\s*/, '').trim()
+    // The item's single element carries the framing beside its geometry: only the framing differs.
+    const framedFrame = framed.frame.style.cssText.replace(/object-position:[^;]*;?\s*/, '').trim()
     const framedImage = framed.native.style.cssText
     owner!.destroy()
     document.body.replaceChildren()
     const plain = await mountAt(imageScene({}, {}), 2000)
-    expect(framedFrame).toBe(plain.frame.style.cssText)
-    expect(framedVisual).toBe(plain.visual.style.cssText.trim())
+    expect(framedFrame).toBe(plain.frame.style.cssText.trim())
     expect(framedImage).toBe(plain.native.style.cssText)
   })
 })

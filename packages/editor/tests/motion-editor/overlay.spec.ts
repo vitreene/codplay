@@ -347,18 +347,8 @@ describe('motion overlay', () => {
       scaleY: 0.8,
       rotationOrigin: { fx: 0.3, fy: 0.6 },
     }
-    const borderedGeometry = resolveMotionGeometryPose(borderedFrame, {
-      top: 4,
-      right: 12,
-      bottom: 8,
-      left: 2,
-    })
-    const currentGeometry = resolveMotionGeometryPose({ ...frame, x: 350, y: 200 }, {
-      top: 3,
-      right: 9,
-      bottom: 5,
-      left: 1,
-    })
+    const borderedGeometry = resolveMotionGeometryPose(borderedFrame)
+    const currentGeometry = resolveMotionGeometryPose({ ...frame, x: 350, y: 200 })
     const targetGeometry = resolveMotionGeometryPose({ ...frame, x: 390, y: 260 })
     const control = { x: 220, y: 220 }
     const pathValue = createMotionArcPath(borderedGeometry.pathAnchor, control, targetGeometry.pathAnchor)
@@ -384,10 +374,10 @@ describe('motion overlay', () => {
     ])
 
     const sourceGhost = host.querySelector<HTMLElement>('[data-motion-ghost="source"]')!
-    expect(sourceGhost.style.left).toBe(`${borderedGeometry.borderFrame.x}px`)
-    expect(sourceGhost.style.top).toBe(`${borderedGeometry.borderFrame.y}px`)
-    expect(sourceGhost.style.width).toBe(`${borderedGeometry.borderFrame.width}px`)
-    expect(sourceGhost.style.height).toBe(`${borderedGeometry.borderFrame.height}px`)
+    expect(sourceGhost.style.left).toBe(`${borderedGeometry.frame.x}px`)
+    expect(sourceGhost.style.top).toBe(`${borderedGeometry.frame.y}px`)
+    expect(sourceGhost.style.width).toBe(`${borderedGeometry.frame.width}px`)
+    expect(sourceGhost.style.height).toBe(`${borderedGeometry.frame.height}px`)
     expect(host.querySelector<SVGPathElement>('[data-motion-path-active]')?.getAttribute('d'))
       .toBe(createDisplayArcPath(borderedGeometry.pathAnchor, control, targetGeometry.pathAnchor))
     overlay.destroy()

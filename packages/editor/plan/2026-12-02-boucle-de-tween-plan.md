@@ -110,6 +110,9 @@ répétition bornée seulement (L-4).
 3. Palette (L-10) par le circuit du Décor existant.
 4. Entrée `turns` du registre (L-11) : champ, exclusion de la cascade, cible du tween de `rotate`
    (diff forcé), palette (un entier à côté de l'angle).
+   Fait le 4 déc. (voir le [modèle de segments](./2026-12-02-modele-de-segments-plan.md), étapes 3 et
+   4) ; affichage sur un segment à chemin limité par le `move` capturé (D4). Les actions 1 à 3 et 5
+   attendent la vérification CodPlay de « Prérequis et gates ».
 5. Réécriture du pulse de la scène de démo Anime.js : échelle bouclée sur `offset.scale` avec une
    trajectoire dans la même action : validation d'usage.
 

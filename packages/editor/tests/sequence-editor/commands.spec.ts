@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import * as commands from '../../src/sequence-editor/commands'
+import { SegmentOperations } from '../../src/segment-model/segment-operations'
 import type { EditorScene, Item } from '../../src/sequence-editor/types'
 
 function item(id: string, overrides: Partial<Item> = {}): Item {
@@ -76,7 +77,7 @@ describe('deleteKeyframe', () => {
   it('removes the keyframe and prunes its orphan decor', () => {
     const s0 = scene([item('t1', { keyframes: [{ id: 'kf-1', timeMs: 0, decorId: 'd1' }] })])
     s0.decors['d1'] = { id: 'd1' }
-    const s = commands.deleteKeyframe(s0, { itemId: 't1', keyframeId: 'kf-1' })
+    const s = SegmentOperations.merge(s0, { itemId: 't1', keyframeId: 'kf-1' })
     expect(s.items[0]!.keyframes).toHaveLength(0)
     expect(s.decors['d1']).toBeUndefined()
   })
@@ -91,7 +92,7 @@ describe('deleteKeyframe', () => {
       }),
     ])
     s0.decors['d1'] = { id: 'd1' }
-    const s = commands.deleteKeyframe(s0, { itemId: 't1', keyframeId: 'kf-1' })
+    const s = SegmentOperations.merge(s0, { itemId: 't1', keyframeId: 'kf-1' })
     expect(s.decors['d1']).toBeDefined()
   })
 
@@ -103,7 +104,7 @@ describe('deleteKeyframe', () => {
       }),
     ])
     s0.decors['d1'] = { id: 'd1' }
-    const s = commands.deleteKeyframe(s0, { itemId: 't1', keyframeId: 'kf-1' })
+    const s = SegmentOperations.merge(s0, { itemId: 't1', keyframeId: 'kf-1' })
     expect(s.items[0]!.keyframes).toHaveLength(0)
     expect(s.decors['d1']).toBeDefined()
   })

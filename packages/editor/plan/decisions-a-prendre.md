@@ -313,3 +313,12 @@ Déplacé dans le [plan Capsules et zones](./2026-11-25-capsules-zones-plan.md).
   **A relire**. Aucune refonte du Builder ne commence avant validation explicite de son
   modèle, de ses frontières et de son chemin d’acceptation. Les correctifs
   vérifiés restent décrits dans les specs existantes.
+
+**Hypothèse (utilisateur, 4 déc.) — non planifiée :** le builder pourrait trier, pour
+chaque item, les propriétés statiques qu’aucune action de la scène ne touche (par
+exemple une couleur de fond jamais animée) et les regrouper dans une classe propre à
+l’item, au lieu de l’état inline. Prolonge la règle commune `.editor-item` du
+[plan un item, un élément](./2026-12-02-item-un-seul-element-plan.md) (D2). Points à
+examiner avant un plan : une propriété de transformation ou le pivot n’entre jamais
+dans une classe (contrat CodPlay) ; la preview `snapshot.set` reste inline et prime
+sur la classe ; effet réel sur le coût du seek, à mesurer.

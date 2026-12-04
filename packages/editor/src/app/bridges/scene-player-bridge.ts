@@ -1,9 +1,9 @@
-import type { Actor } from 'xstate'
+import { createActor, fromPromise, type Actor } from 'xstate'
 import { CodPlay } from 'codplay'
 import type { CodPlayInstance } from 'codplay'
 import { buildSceneDocV2 } from '../../builder-v2'
 import { autoTextFontFaces } from '../../builder-v2/auto-text/auto-text-fonts'
-import type { StyleDefaultCapture, StyleDefaultRequest } from '../../builder-v2/types'
+import { EDITOR_V2_STORY_ID, type ItemHold, type StyleDefaultCapture, type StyleDefaultRequest } from '../../builder-v2/types'
 import { EDITOR_ENGINE_OPTIONS } from '../../item-presentation/engine-options'
 import type { EditorScene } from '../commands/types'
 import type { controllerMachine } from '../controller/controller-machine'
@@ -11,6 +11,7 @@ import type { BridgeHandle } from './types'
 import type { EditorCoordinationBridge } from './editor-coordination-bridge'
 import { isSameAuthorTime } from '../config/author-time'
 import { SCENE_ASPECT } from '../config/scene-aspect-ratio'
+import { scenePlayerMachine, type PublishedScene, type StagedScene } from './scene-player/scene-player-machine'
 
 // The scene frame's ratio, shared with the Builder's block sizes, until it becomes a document setting.
 const TEMP_SCENE_ASPECT_RATIO = `${SCENE_ASPECT.width} / ${SCENE_ASPECT.height}`
@@ -36,9 +37,8 @@ async function measureInitialStyleDefaults(
     if (!isCurrentRevision()) return null
 
     for (const request of itemsAtTime) {
-      const node = [...root.querySelectorAll<HTMLElement>('[data-editor-visual-for]')]
-        .find((candidate) => candidate.dataset.editorVisualFor === request.itemId)
-      if (node === undefined) continue
+      const node = root.querySelector<HTMLElement>(`[data-item-id="${EDITOR_V2_STORY_ID}:${request.itemId}"]`)
+      if (node === null) continue
       const cqwWidthPx = measureCqwWidthPx(node)
       const computed = node.ownerDocument.defaultView!.getComputedStyle(node)
       const values = Object.fromEntries(request.properties.flatMap((property) => {
@@ -69,7 +69,7 @@ export type ScenePlayerOptions = Readonly<{
   onMissingResources?: (urls: readonly string[]) => void
 }>
 
-/** Mounts the editor scene through one V2 CodPlay owner and one active instance. */
+/** Mounts the editor scene through one V2 CodPlay owner and one active instance (cycle: M5 machine). */
 export function createScenePlayerBridge(
   mountTarget: HTMLElement,
   machine: Actor<typeof controllerMachine>,
@@ -77,20 +77,7 @@ export function createScenePlayerBridge(
   options: ScenePlayerOptions = {},
 ): BridgeHandle {
   const codplay = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS, pauseOnDocumentHidden: false })
-  let activeInstance: CodPlayInstance | null = null
-  let activeRoot: HTMLElement | null = null
-  let activeResourceUrls: string[] = []
-  let activeStyleSheet = ''
-  let activeScene: EditorScene | null = null
-  let activePreRollMs = 0
-  let authorTimeMs = 0
-  let rebuildRevision = 0
-  let seekRevision = 0
-  let rebuildInFlight: { scene: EditorScene; promise: Promise<void> } | null = null
-  let pendingPlayRequest: { scene: EditorScene; revision: number } | null = null
-  let playbackRequestRevision = 0
-
-  let seekInFlight: { instance: CodPlayInstance; promise: Promise<void> } | null = null
+  let buildCount = 0
 
   coordination.bindSceneHost(mountTarget)
   mountTarget.style.position = 'relative'
@@ -104,7 +91,7 @@ export function createScenePlayerBridge(
     })
   }
 
-  /** Restores the stylesheet state that was active before a staged rebuild. */
+  /** Restores the stylesheet of the published document (none when nothing is published). */
   function restoreStyleSheet(cssText: string): void {
     if (cssText === '') {
       codplay.preload.css.clear('editor-scene')
@@ -118,36 +105,51 @@ export function createScenePlayerBridge(
     if (urls.length > 0) codplay.preload.release(urls)
   }
 
-  /** Removes one staged instance and its host after a superseded or failed rebuild. */
+  /** Removes one staged instance and its host after a superseded or failed build. */
   function discardStagedInstance(instance: CodPlayInstance | null, root: HTMLElement): void {
     if (instance !== null) codplay.instances.destroy(instance.instanceId)
     root.remove()
   }
 
-  /** Closes the current document's instance and invalidates its pending playback and rebuilds. */
-  function closeScene(): void {
-    rebuildRevision += 1
-    seekRevision += 1
-    playbackRequestRevision += 1
-    pendingPlayRequest = null
-    rebuildInFlight = null
-    seekInFlight = null
+  /** Unbinds the published instance from the coordination, destroys it and empties the scene host. */
+  function closePublished(published: PublishedScene | null): void {
     coordination.unbindPlayer()
-    if (activeInstance !== null) codplay.instances.destroy(activeInstance.instanceId)
-    activeRoot?.remove()
-    releaseResourceUrls(activeResourceUrls)
+    if (published !== null) {
+      codplay.instances.destroy(published.instance.instanceId)
+      published.root.remove()
+      releaseResourceUrls(published.resourceUrls)
+    }
     codplay.preload.css.clear('editor-scene')
-    activeInstance = null
-    activeRoot = null
-    activeScene = null
-    activeResourceUrls = []
-    activeStyleSheet = ''
-    activePreRollMs = 0
   }
 
-  /** Builds, preloads, stages, and atomically publishes one V2 editor instance. */
-  async function rebuild(scene: EditorScene): Promise<void> {
-    const revision = ++rebuildRevision
+  /** Creates one instance root inside the scene host; a probe root stays invisible. */
+  function createInstanceRoot(probe: boolean): HTMLElement {
+    const root = document.createElement('div')
+    root.className = 'editor-v2-instance-root'
+    root.style.width = '100%'
+    root.style.height = '100%'
+    if (probe) {
+      root.style.position = 'absolute'
+      root.style.inset = '0'
+      root.style.opacity = '0'
+      root.style.pointerEvents = 'none'
+      root.setAttribute('aria-hidden', 'true')
+    }
+    mountTarget.append(root)
+    return root
+  }
+
+  /** The stylesheet of the published document, given back when a build fails. */
+  function publishedStyleSheet(): string {
+    return player.getSnapshot().context.published?.styleSheet ?? ''
+  }
+
+  /**
+   * Builds, preloads, probes and stages one document's instance. The actor's abort signal replaces
+   * revision counters: a newer request stops this build, which releases what it staged so far.
+   */
+  async function buildScene(scene: EditorScene, hold: ItemHold | null, signal: AbortSignal): Promise<StagedScene | null> {
+    const buildId = ++buildCount
     const projection = {
       rootWidthPx: mountTarget.getBoundingClientRect().width,
       pixelRatio: mountTarget.ownerDocument.defaultView?.devicePixelRatio ?? 1,
@@ -155,76 +157,65 @@ export function createScenePlayerBridge(
     // The automatic text sizes are measured at the width of the render frame, in fonts that must be loaded.
     const autoText = { referenceWidthPx: projection.rootWidthPx }
     await Promise.all(autoTextFontFaces(scene).map((face) => document.fonts.load(face)))
-    if (revision !== rebuildRevision) return
-    const initialResult = buildSceneDocV2(scene, new Map(), projection, autoText)
+    if (signal.aborted) return null
+    const initialResult = buildSceneDocV2(scene, new Map(), projection, autoText, hold ?? undefined)
     if (!initialResult.ok) {
       console.error('[scenePlayer bridge] V2 scene build failed', initialResult.diagnostics)
-      return
+      return null
     }
 
     let result = initialResult
     let compiled = codplay.build({ scene: result.sceneDoc })
     if (!compiled.ok) {
       console.error('[scenePlayer bridge] V2 compilation failed', compiled.diagnostics)
-      return
+      return null
     }
 
     const preloadResult = await codplay.preload.load({
       manifest: compiled.compiledScene.resources,
       options: { mode: 'author', container: mountTarget },
     })
-    if (revision !== rebuildRevision) return
+    if (signal.aborted) return null
     // CodPlay needs every declared resource: a scene whose file is missing is not shown. The host
     // learns which files, so that the author can restore them or remove the items that use them.
     options.onMissingResources?.(preloadResult.ok ? [] : (preloadResult.error.details ?? []).map((warning) => warning.details.url))
     if (!preloadResult.ok) {
       console.error('[scenePlayer bridge] V2 preload failed', preloadResult.error)
-      return
+      return null
     }
     codplay.resources.register(preloadResult.data)
     const stagedResourceUrls = [...compiled.compiledScene.resources.entries].map((entry) => entry.url)
-    if (revision !== rebuildRevision) {
+    const previousStyleSheet = publishedStyleSheet()
+
+    /** Single failure path once resources are registered: what this build staged is released. */
+    function fail(message: string, cause: unknown, staged?: Readonly<{ instance: CodPlayInstance | null; root: HTMLElement }>): null {
+      if (staged !== undefined) discardStagedInstance(staged.instance, staged.root)
+      if (!signal.aborted) restoreStyleSheet(previousStyleSheet)
       releaseResourceUrls(stagedResourceUrls)
-      return
+      if (message !== '') console.error(`[scenePlayer bridge] ${message}`, cause)
+      return null
     }
 
-    const previousStyleSheet = activeStyleSheet
+    if (signal.aborted) return fail('', null)
     try {
       setStyleSheet(result.styleSheet)
     } catch (error) {
-      console.error('[scenePlayer bridge] V2 stylesheet installation failed', error)
-      restoreStyleSheet(previousStyleSheet)
-      releaseResourceUrls(stagedResourceUrls)
-      return
+      return fail('V2 stylesheet installation failed', error)
     }
 
     let styleDefaultsByItem: ReadonlyMap<string, StyleDefaultCapture> = new Map()
     if (result.styleDefaultRequests.length > 0) {
-      const probeRoot = document.createElement('div')
-      probeRoot.className = 'editor-v2-instance-root'
-      probeRoot.style.width = '100%'
-      probeRoot.style.height = '100%'
-      probeRoot.style.position = 'absolute'
-      probeRoot.style.inset = '0'
-      probeRoot.style.opacity = '0'
-      probeRoot.style.pointerEvents = 'none'
-      probeRoot.setAttribute('aria-hidden', 'true')
-      mountTarget.append(probeRoot)
-
+      const probeRoot = createInstanceRoot(true)
       let probeInstance: CodPlayInstance | null = null
       try {
         probeInstance = codplay.instances.create({
-          instanceId: `${scene.id}-${revision}-style-default-probe`,
+          instanceId: `${scene.id}-${buildId}-style-default-probe`,
           compiledScene: compiled.compiledScene,
           functions: compiled.functions,
           root: probeRoot,
         })
       } catch (error) {
-        discardStagedInstance(null, probeRoot)
-        if (revision === rebuildRevision) restoreStyleSheet(previousStyleSheet)
-        releaseResourceUrls(stagedResourceUrls)
-        console.error('[scenePlayer bridge] V2 style-default probe creation failed', error)
-        return
+        return fail('V2 style-default probe creation failed', error, { instance: null, root: probeRoot })
       }
 
       let measuredDefaults: Map<string, StyleDefaultCapture> | null
@@ -234,35 +225,18 @@ export function createScenePlayerBridge(
           probeRoot,
           result.styleDefaultRequests,
           result.preRollMs,
-          () => revision === rebuildRevision,
+          () => !signal.aborted,
         )
       } catch (error) {
-        discardStagedInstance(probeInstance, probeRoot)
-        if (revision === rebuildRevision) restoreStyleSheet(previousStyleSheet)
-        releaseResourceUrls(stagedResourceUrls)
-        console.error('[scenePlayer bridge] V2 style-default probe failed', error)
-        return
+        return fail('V2 style-default probe failed', error, { instance: probeInstance, root: probeRoot })
       }
       discardStagedInstance(probeInstance, probeRoot)
-      if (measuredDefaults === null) {
-        releaseResourceUrls(stagedResourceUrls)
-        return
-      }
+      if (measuredDefaults === null) return fail('', null)
 
-      const measuredResult = buildSceneDocV2(scene, measuredDefaults, projection, autoText)
-      if (!measuredResult.ok) {
-        if (revision === rebuildRevision) restoreStyleSheet(previousStyleSheet)
-        releaseResourceUrls(stagedResourceUrls)
-        console.error('[scenePlayer bridge] V2 scene build with measured defaults failed', measuredResult.diagnostics)
-        return
-      }
+      const measuredResult = buildSceneDocV2(scene, measuredDefaults, projection, autoText, hold ?? undefined)
+      if (!measuredResult.ok) return fail('V2 scene build with measured defaults failed', measuredResult.diagnostics)
       const measuredCompiled = codplay.build({ scene: measuredResult.sceneDoc })
-      if (!measuredCompiled.ok) {
-        if (revision === rebuildRevision) restoreStyleSheet(previousStyleSheet)
-        releaseResourceUrls(stagedResourceUrls)
-        console.error('[scenePlayer bridge] V2 compilation with measured defaults failed', measuredCompiled.diagnostics)
-        return
-      }
+      if (!measuredCompiled.ok) return fail('V2 compilation with measured defaults failed', measuredCompiled.diagnostics)
       result = measuredResult
       compiled = measuredCompiled
       styleDefaultsByItem = measuredDefaults
@@ -271,111 +245,32 @@ export function createScenePlayerBridge(
       }
     }
 
-    if (revision !== rebuildRevision) {
-      releaseResourceUrls(stagedResourceUrls)
-      return
-    }
+    if (signal.aborted) return fail('', null)
 
-    const { styleSheet, preRollMs, durationMs } = result
-
-    const stagedRoot = document.createElement('div')
-    stagedRoot.className = 'editor-v2-instance-root'
-    stagedRoot.style.width = '100%'
-    stagedRoot.style.height = '100%'
-    mountTarget.append(stagedRoot)
-
-    let nextInstance: CodPlayInstance
+    const stagedRoot = createInstanceRoot(false)
+    let instance: CodPlayInstance
     try {
-      nextInstance = codplay.instances.create({
-        instanceId: `${scene.id}-${revision}`,
+      instance = codplay.instances.create({
+        instanceId: `${scene.id}-${buildId}`,
         compiledScene: compiled.compiledScene,
         functions: compiled.functions,
         root: stagedRoot,
       })
     } catch (error) {
-      discardStagedInstance(null, stagedRoot)
-      restoreStyleSheet(previousStyleSheet)
-      releaseResourceUrls(stagedResourceUrls)
-      console.error('[scenePlayer bridge] V2 instance creation failed', error)
-      return
+      return fail('V2 instance creation failed', error, { instance: null, root: stagedRoot })
     }
+    if (signal.aborted) return fail('', null, { instance, root: stagedRoot })
 
-    if (revision !== rebuildRevision) {
-      discardStagedInstance(nextInstance, stagedRoot)
-      releaseResourceUrls(stagedResourceUrls)
-      return
-    }
-
-    const previousInstance = activeInstance
-    const previousRoot = activeRoot
-    const previousResourceUrls = activeResourceUrls
-    activeInstance = nextInstance
-    activeRoot = stagedRoot
-    activeResourceUrls = stagedResourceUrls
-    activeStyleSheet = styleSheet
-    activeScene = scene
-    activePreRollMs = preRollMs
-    mountTarget.style.aspectRatio = TEMP_SCENE_ASPECT_RATIO
-    coordination.bindStyleDefaults(scene, styleDefaultsByItem)
-    coordination.bindPlayer(nextInstance, preRollMs, durationMs)
-    // A seek still attached to the discarded instance cannot hand off the new binding; the
-    // rebuild's final seek below is authoritative for this instance.
-    seekInFlight = null
-
-    if (previousInstance !== null) codplay.instances.destroy(previousInstance.instanceId)
-    previousRoot?.remove()
-    releaseResourceUrls(previousResourceUrls)
-
-    const seekRevisionAtStart = seekRevision
-    const seekTimeAtStart = authorTimeMs
-    const seekResult = await coordination.execute({ type: 'seek', timelineMs: seekTimeAtStart })
-    if (revision !== rebuildRevision) return
-    if (
-      seekRevision === seekRevisionAtStart &&
-      seekResult.ok &&
-      isSameAuthorTime(seekResult.progress.timelineMs, authorTimeMs)
-    ) {
-      machine.send({ type: 'SEEK_APPLIED' })
-    }
-  }
-
-  /** Coalesces one scene rebuild and invalidates work superseded by a later document state. */
-  function scheduleRebuild(scene: EditorScene): Promise<void> {
-    if (rebuildInFlight?.scene === scene) return rebuildInFlight.promise
-    if (activeScene === scene && activeInstance !== null) {
-      // A revert can make the already published scene current while an older rebuild is still
-      // staging. Invalidate that older target instead of allowing it to publish over the revert.
-      if (rebuildInFlight !== null) {
-        rebuildRevision += 1
-        rebuildInFlight = null
-        // Any play queued behind the superseded build belongs to that obsolete scene. Invalidate
-        // it together with the build so its completion callback cannot start playback after the
-        // revert has restored the already-published instance.
-        pendingPlayRequest = null
-        playbackRequestRevision += 1
-      }
-      return Promise.resolve()
-    }
-
-    const promise = rebuild(scene)
-    rebuildInFlight = { scene, promise }
-    void promise.then(
-      () => {
-        if (rebuildInFlight?.promise === promise) rebuildInFlight = null
-      },
-      () => {
-        if (rebuildInFlight?.promise === promise) rebuildInFlight = null
-      },
-    )
-    return promise
-  }
-
-  /** Waits for the latest author seek on one instance before starting playback. */
-  async function waitForPendingSeek(instance: CodPlayInstance): Promise<void> {
-    while (seekInFlight?.instance === instance) {
-      const pending = seekInFlight
-      await pending.promise
-      if (seekInFlight === pending) return
+    return {
+      scene,
+      hold,
+      instance,
+      root: stagedRoot,
+      resourceUrls: stagedResourceUrls,
+      styleSheet: result.styleSheet,
+      preRollMs: result.preRollMs,
+      durationMs: result.durationMs,
+      styleDefaultsByItem,
     }
   }
 
@@ -384,132 +279,77 @@ export function createScenePlayerBridge(
     return machine.getSnapshot().matches({ playing: 'running' })
   }
 
-  /** Starts one stable instance from the pose already maintained by the canonical player. */
-  async function startPlayback(scene: EditorScene, requestRevision: number): Promise<void> {
-    if (
-      requestRevision !== playbackRequestRevision
-      || !playbackRequested()
-      || machine.getSnapshot().context.scene !== scene
-      || activeScene !== scene
-      || activeInstance === null
-    ) return
-
-    // A prior author seek (including Stop) has already presented this instance at the canonical
-    // playhead. Wait for that handoff, then only repair a genuinely different pose. Re-seeking on
-    // every Play races the handoff and can leave the controller in `playing` while the runtime
-    // remains `ready`.
-    await waitForPendingSeek(activeInstance)
-    if (
-      requestRevision !== playbackRequestRevision
-      || !playbackRequested()
-      || machine.getSnapshot().context.scene !== scene
-      || activeScene !== scene
-      || activeInstance === null
-    ) return
+  /** Starts the published instance from the pose already presented at the author time. */
+  async function startPlayback(published: PublishedScene, authorTimeMs: number, signal: AbortSignal): Promise<void> {
+    const stillWanted = (): boolean => !signal.aborted
+      && playbackRequested()
+      && machine.getSnapshot().context.scene === published.scene
+    if (!stillWanted()) return
     const currentProgress = coordination.transport.getProgress()
     // The editor exposes author time, while the runtime seek/play contract includes the hidden
     // transition pre-roll. A raw rewind reaches player time 0 (not `preRollMs`), so comparing only
     // adapted author time would falsely consider the instance aligned and start playback from the
     // pre-roll gap. Compare the runtime coordinate before deciding that no repair seek is needed.
-    const expectedPlayerTimeMs = authorTimeMs + activePreRollMs
+    const expectedPlayerTimeMs = authorTimeMs + published.preRollMs
     if (currentProgress === null || !isSameAuthorTime(currentProgress.playerTimeMs, expectedPlayerTimeMs)) {
       const seekResult = await coordination.execute({ type: 'seek', timelineMs: authorTimeMs })
-      if (
-        requestRevision !== playbackRequestRevision
-        || !playbackRequested()
-        || machine.getSnapshot().context.scene !== scene
-        || activeScene !== scene
-        || activeInstance === null
-        || !seekResult.ok
-      ) return
+      if (!stillWanted() || !seekResult.ok) return
     }
-    const playResult = await coordination.execute({ type: 'play' })
-    if (
-      requestRevision !== playbackRequestRevision
-      || !playbackRequested()
-      || machine.getSnapshot().context.scene !== scene
-      || activeScene !== scene
-      || activeInstance === null
-      || !playResult.ok
-    ) return
+    await coordination.execute({ type: 'play' })
   }
 
-  /** Queues playback behind a document rebuild without rebuilding for a simple play gesture. */
-  function queuePlaybackAfterRebuild(
-    scene: EditorScene,
-    rebuildPromise: Promise<void> = scheduleRebuild(scene),
-  ): void {
-    const requestRevision = ++playbackRequestRevision
-    const request = { scene, revision: requestRevision }
-    pendingPlayRequest = request
-    void rebuildPromise.then(() => {
-      if (pendingPlayRequest !== request) return
-      pendingPlayRequest = null
-      void startPlayback(scene, requestRevision)
-    }, () => {
-      if (pendingPlayRequest === request) pendingPlayRequest = null
-    })
-  }
+  const player = createActor(scenePlayerMachine.provide({
+    actors: {
+      buildScene: fromPromise(({ input, signal }) => buildScene(input.scene, input.hold, signal)),
+      seekScene: fromPromise(async ({ input }) => {
+        const result = await coordination.execute({ type: 'seek', timelineMs: input.timelineMs })
+        return result.ok && isSameAuthorTime(result.progress.timelineMs, input.timelineMs)
+      }),
+      startPlayback: fromPromise(({ input, signal }) => startPlayback(input.published, input.authorTimeMs, signal)),
+    },
+    actions: {
+      publish: (_, { staged, previous }) => {
+        mountTarget.style.aspectRatio = TEMP_SCENE_ASPECT_RATIO
+        coordination.bindStyleDefaults(staged.scene, staged.styleDefaultsByItem)
+        coordination.bindPlayer(staged.instance, staged.preRollMs, staged.durationMs)
+        if (previous === null) return
+        codplay.instances.destroy(previous.instance.instanceId)
+        previous.root.remove()
+        releaseResourceUrls(previous.resourceUrls)
+      },
+      close: (_, { published }) => closePublished(published),
+      restoreStyleSheet: (_, { published }) => restoreStyleSheet(published?.styleSheet ?? ''),
+      notifySeekApplied: () => machine.send({ type: 'SEEK_APPLIED' }),
+    },
+    guards: {
+      playbackRequested,
+    },
+  })).start()
 
-  /** Executes the single player-side seek path for an author timeline request. */
-  const unsubscribeSeek = machine.on('seek', ({ timelineMs }) => {
-    authorTimeMs = timelineMs
-    const requestRevision = ++seekRevision
-    const instanceAtRequest = activeInstance
-    if (instanceAtRequest === null) return
-    const seekPromise = coordination.execute({ type: 'seek', timelineMs }).then((result) => {
-      if (
-        requestRevision === seekRevision &&
-        activeInstance === instanceAtRequest &&
-        result.ok &&
-        isSameAuthorTime(result.progress.timelineMs, authorTimeMs)
-      ) {
-        machine.send({ type: 'SEEK_APPLIED' })
-      }
-    }).finally(() => {
-      if (seekInFlight?.instance === instanceAtRequest && seekInFlight.promise === seekPromise) {
-        seekInFlight = null
-      }
-    })
-    seekInFlight = { instance: instanceAtRequest, promise: seekPromise }
-  })
-
+  const unsubscribeSeek = machine.on('seek', ({ timelineMs }) => player.send({ type: 'SEEK', timelineMs }))
   /** Rebuilds the V2 instance after a committed document change. */
-  const unsubscribeCommitted = machine.on('sceneCommitted', ({ scene }) => {
-    if (scene === activeScene) return
-    const rebuildPromise = scheduleRebuild(scene)
-    if (playbackRequested()) queuePlaybackAfterRebuild(scene, rebuildPromise)
-  })
-  const unsubscribeLoaded = machine.on('sceneLoaded', ({ scene }) => {
-    if (activeScene?.id !== scene.id) closeScene()
-    authorTimeMs = 0
-    void scheduleRebuild(scene)
-  })
-  const unsubscribeReverted = machine.on('sceneReverted', ({ scene }) => {
-    void scheduleRebuild(scene)
-  })
+  const unsubscribeCommitted = machine.on('sceneCommitted', ({ scene }) => player.send({ type: 'SCENE_COMMITTED', scene }))
+  const unsubscribeLoaded = machine.on('sceneLoaded', ({ scene }) => player.send({ type: 'SCENE_LOADED', scene }))
+  const unsubscribeReverted = machine.on('sceneReverted', ({ scene }) => player.send({ type: 'BUILD_REQUESTED', scene }))
   const unsubscribePlayback = machine.on('playbackActiveChanged', ({ active }) => {
-    const scene = machine.getSnapshot().context.scene
-    if (!active) {
-      playbackRequestRevision += 1
-      pendingPlayRequest = null
-      return
-    }
-    if (scene === null) return
-    if (activeScene === scene && activeInstance !== null && rebuildInFlight === null) {
-      const requestRevision = ++playbackRequestRevision
-      void startPlayback(scene, requestRevision)
-      return
-    }
-    queuePlaybackAfterRebuild(scene)
+    player.send(active
+      ? { type: 'PLAY_REQUESTED', scene: machine.getSnapshot().context.scene }
+      : { type: 'PLAY_WITHDRAWN' })
   })
-
+  // An editing gesture on an item a `move` places neutralizes its reading (P1): a variant holds it
+  // still at its displayed pose until the gesture ends.
+  const unsubscribeAuthorGesture = machine.on('authorGestureChanged', ({ active, hold }) => {
+    const scene = machine.getSnapshot().context.scene
+    if (scene === null) return
+    if (active && hold !== null) player.send({ type: 'HOLD_REQUESTED', scene, hold })
+    if (!active) player.send({ type: 'HOLD_RELEASED', scene })
+  })
   const unsubscribePlaybackReconciled = coordination.onPlaybackReconciled((timelineMs) => {
-    authorTimeMs = timelineMs
+    player.send({ type: 'TIME_RECONCILED', timelineMs })
   })
 
   const initialScene = machine.getSnapshot().context.scene
-  if (initialScene !== null) void scheduleRebuild(initialScene)
+  if (initialScene !== null) player.send({ type: 'BUILD_REQUESTED', scene: initialScene })
 
   return {
     /** Destroys the active V2 instance, preload slots, and bridge subscriptions. */
@@ -519,9 +359,12 @@ export function createScenePlayerBridge(
       unsubscribeLoaded.unsubscribe()
       unsubscribeReverted.unsubscribe()
       unsubscribePlayback.unsubscribe()
+      unsubscribeAuthorGesture.unsubscribe()
       unsubscribePlaybackReconciled()
       coordination.unbindSceneHost(mountTarget)
-      closeScene()
+      const published = player.getSnapshot().context.published
+      player.stop()
+      closePublished(published)
       codplay.destroy()
     },
   }

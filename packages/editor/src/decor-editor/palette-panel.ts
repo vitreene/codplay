@@ -68,6 +68,8 @@ export interface PanelField {
   rowReset?: string[]
   /** Le champ ne se règle que sur un keyframe de pose (ou l'état initial) ; grisé ailleurs, avec la raison. */
   needsPose?: boolean
+  /** Le champ n'est pas offert quand l'item suit la tangente de sa trajectoire (sa rotation est celle du chemin). */
+  hiddenOnTangent?: boolean
   /** Pour kind: 'slider' uniquement — chemin d'un champ booléen qui, actif, fait calculer cette valeur : le curseur est grisé et lit la valeur calculée. */
   automaticWhen?: string
   /** Pour kind: 'icon-select' uniquement — option montrée active tant que la propriété n'est pas posée (sa valeur par défaut). */

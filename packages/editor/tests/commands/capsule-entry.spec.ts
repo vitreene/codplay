@@ -73,7 +73,7 @@ describe('entering a capsule (B-8) — the capsule takes the item in time and pl
     const build = buildSceneDocV2(sceneOf(actor))
     expect(build.ok).toBe(true)
     const persos = build.ok ? build.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos : []
-    expect(persos.find((perso) => perso.id === 'a')?.initial).toMatchObject({ move: { target: 'cap' }, editorFrameClassName: expect.stringContaining('ac-cell-r1-c1') })
+    expect(persos.find((perso) => perso.id === 'a')?.initial).toMatchObject({ move: { target: 'cap' }, className: expect.stringContaining('ac-cell-r1-c1') })
     await expect(persistence.saveScene(sceneOf(actor), 0)).resolves.toEqual({ kind: 'saved', revision: 1 })
     await database.close()
     actor.stop()
@@ -133,9 +133,9 @@ describe('entering a capsule (B-8) — the capsule takes the item in time and pl
       if (!build.ok) throw new Error(JSON.stringify(build.diagnostics))
       const persos = build.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos
       return childrenOf(scene.items, 'cap').map((item) => {
-        const initial = persos.find((perso) => perso.id === item.id)!.initial as { move: { target: string }; editorFrameClassName: string }
+        const initial = persos.find((perso) => perso.id === item.id)!.initial as { move: { target: string }; className: string }
         const cell = initial.move.target === 'cap'
-          ? initial.editorFrameClassName.match(/ac-cell-r(\d+)-c(\d+)/)!.slice(1).join(':')
+          ? initial.className.match(/ac-cell-r(\d+)-c(\d+)/)!.slice(1).join(':')
           : initial.move.target.replace('editor-cell-target:cap:', '')
         // The editor and Capsule Automation agree on every automatic place.
         if (initial.move.target === 'cap') expect(Object.values(automaticCell(scene, item)!).join(':')).toBe(cell)

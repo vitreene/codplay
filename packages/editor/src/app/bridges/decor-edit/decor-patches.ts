@@ -7,12 +7,13 @@ import { mergePatch } from '../../../decor-editor/merge'
 import { OFFSET_STYLE_PROPERTIES } from '../../../decor-editor/units'
 import { hasExplicitPlacementGeometry } from '../../commands/offset-placement'
 import { DEFAULT_MEDIA_FIT } from '../../config/media-defaults'
-import { ITEM_MOTION_REFERENCE_ANGLE, ITEM_MOTION_ROTATION_BASELINE } from '../../../item-presentation/item-motion-reference'
-import { resolveDecorLayers } from '../../../builder-v2/decor-resolution'
+import { isPlacementClass } from '../../config/item-box'
+import { definedDecorationProperties, resolveDecorationRunningStyle, resolveDecorLayers, resolvePoseStyleAtTime } from '../../../builder-v2/decor-resolution'
 import { resolveInitialPathRotation } from '../../../motion-editor/item-rotation/item-rotation'
 import { formatLogicalValue, readLogicalLength, readLogicalNumber, readRotationOrigin, snapshotItemState, snapshotItemStyle } from '../presentation-reading'
-import { resolveDecorationKeyframeAlignment, sortPoseKeyframes, type Target } from './decor-target'
+import { resolveDecorationKeyframeAlignment, type Target } from './decor-target'
 import { capsulePlacesItem, placementReferenceAt } from '../../../capsule-editor/capsule-placement'
+import { definedPoseProperties, SegmentChain } from '../../../segment-model/segment-chain'
 
 /** Decor patches read by the palette and the Selection Frame: authored cascade, presented snapshot and keyframe insertion. */
 
@@ -35,7 +36,7 @@ export function itemPlacedByCapsule(scene: EditorScene, item: Item, timelineMs: 
     ? undefined
     : item.keyframes.find((keyframe) => keyframe.id === keyframeId && resolveKeyframeChannel(keyframe) === 'pose')
   if (selectedKeyframe !== undefined) return placedByCapsuleAtPoseKeyframe(scene, item, selectedKeyframe.id)
-  const keyframe = sortPoseKeyframes(item).filter((candidate) => candidate.timeMs <= timelineMs).at(-1)
+  const keyframe = SegmentChain.poseKeyframes(item).filter((candidate) => candidate.timeMs <= timelineMs).at(-1)
   if (keyframe !== undefined) return placedByCapsuleAtPoseKeyframe(scene, item, keyframe.id)
   const content = item.contentId === null ? undefined : scene.contents[item.contentId]
   const initialDecor = scene.decors[item.initialDecorId]
@@ -59,9 +60,7 @@ export function resolveTemporaryPatch(snapshot: CodPlaySnapshot | null, itemId: 
   if (styleState && typeof styleState === 'object' && !Array.isArray(styleState)) {
     const style: Record<string, string> = {}
     for (const [property, raw] of Object.entries(styleState as Record<string, unknown>)) {
-      if (OFFSET_STYLE_PROPERTIES.has(property)
-        || property === ITEM_MOTION_REFERENCE_ANGLE
-        || property === ITEM_MOTION_ROTATION_BASELINE) continue
+      if (OFFSET_STYLE_PROPERTIES.has(property)) continue
       style[property] = formatLogicalValue(raw)
     }
     if (Object.keys(style).length > 0) patch.style = style
@@ -69,7 +68,13 @@ export function resolveTemporaryPatch(snapshot: CodPlaySnapshot | null, itemId: 
   // Future runtime modules may expose resolved Decor groups directly beside `style`. Keep them
   // intact; only the known style pose aliases are translated to the editor's structured offset.
   for (const [property, value] of Object.entries(stateRecord)) {
-    if (property === 'style' || property === 'editorFrameClassName') continue
+    if (property === 'style') continue
+    // The item's root carries its placement classes beside the authored ones: only the latter are Decor.
+    if (property === 'className' && typeof value === 'string') {
+      const authored = value.split(/\s+/).filter((token) => token !== '' && !isPlacementClass(token)).join(' ')
+      if (authored !== '') patch.className = authored
+      continue
+    }
     patch[property] = value
   }
   return patch
@@ -159,13 +164,24 @@ export function resolveEffectiveKeyframePatch(
   const keyframe = item.keyframes.find((candidate) => candidate.id === keyframeId)
   const initial = scene.decors[item.initialDecorId] ?? { id: item.initialDecorId }
   if (!keyframe) return resolveCurrentPatch(initial, content)
-  const decoration = resolveDecorLayers(scene, item, keyframe, 'decoration')
+  const cascade = resolveDecorLayers(scene, item, keyframe, 'decoration')
     .map((decor) => withoutPosePatch(resolveCurrentPatch(decor ?? { id: '' }, content)))
     .reduce((acc, patch) => mergePatch(acc, patch), {} as DecorPatch)
+  // A style property the keyframe does not define shows the value running at its time.
+  const defined = definedDecorationProperties(scene.decors[keyframe.decorId])
+  const running = Object.entries(resolveDecorationRunningStyle(scene, item, keyframe.timeMs))
+    .filter(([property]) => !defined.has(property) && cascade.style?.[property] !== undefined)
+  const decoration = running.length === 0
+    ? cascade
+    : mergePatch(cascade, { style: Object.fromEntries(running.map(([property, value]) => [property, formatLogicalValue(value)])) })
   return mergePatch(decoration, resolveEffectivePosePatch(scene, item, keyframeId, content))
 }
 
-/** Resolves only the pose payload at a keyframe, excluding decoration-only timeline points. */
+/**
+ * Resolves only the pose payload at a keyframe, excluding decoration-only timeline points: what the
+ * keyframe defines, and for every other pose property the value running at its time on that
+ * property's segment (decision of `plan/2026-12-02-modele-de-segments-plan.md`, step 2).
+ */
 export function resolveEffectivePosePatch(
   scene: EditorScene,
   item: Item,
@@ -175,12 +191,35 @@ export function resolveEffectivePosePatch(
   const keyframe = item.keyframes.find((candidate) => candidate.id === keyframeId)
   const initial = scene.decors[item.initialDecorId] ?? { id: item.initialDecorId }
   if (keyframe === undefined) return withoutNonPosePatch(resolveCurrentPatch(initial, content))
-  const patch = resolveDecorLayers(scene, item, keyframe, 'pose')
+  const cascade = resolveDecorLayers(scene, item, keyframe, 'pose')
     .map((decor) => withoutNonPosePatch(resolveCurrentPatch(decor ?? { id: '' }, content)))
     .reduce((acc, patch) => mergePatch(acc, patch), {} as DecorPatch)
+  const defined = definedPoseProperties(scene.decors[keyframe.decorId])
+  const running = Object.entries(resolvePoseStyleAtTime(scene, item, keyframe.timeMs))
+    .filter(([property]) => !defined.has(property))
+  const withRunning = running.length === 0 ? cascade : mergePatch(cascade, { offset: runningOffset(Object.fromEntries(running)) })
+  // Turns belong to the segment ending at their keyframe: they never cascade (L-11).
+  const { turns: _cascaded, ...offset } = withRunning.offset ?? {}
+  const ownTurns = scene.decors[keyframe.decorId]?.offset?.turns
+  const patch = withRunning.offset === undefined ? withRunning : { ...withRunning, offset: ownTurns === undefined ? offset : { ...offset, turns: ownTurns } }
   return item.rotationMode === 'tangent'
     ? mergePatch(patch, { offset: { rotate: resolveInitialPathRotation(scene, item) } })
     : patch
+}
+
+/** The offset fields of running pose style values; the position and the scale need both of their axes. */
+function runningOffset(style: Readonly<Record<string, unknown>>): OffsetPatch {
+  const number = (property: string) => typeof style[property] === 'number' ? style[property] as number : undefined
+  const [x, y, width, height, rotate, scaleX, scaleY] = ['x', 'y', 'width', 'height', 'rotate', 'scaleX', 'scaleY'].map(number)
+  const rotationOrigin = readRotationOrigin(style['transform-origin'])
+  return {
+    ...(x === undefined || y === undefined ? {} : { translate: { x, y } }),
+    ...(width === undefined ? {} : { width }),
+    ...(height === undefined ? {} : { height }),
+    ...(rotate === undefined ? {} : { rotate }),
+    ...(scaleX === undefined || scaleY === undefined ? {} : { scale: { x: scaleX, y: scaleY } }),
+    ...(rotationOrigin === undefined ? {} : { rotationOrigin }),
+  }
 }
 
 /** Removes the structured pose group from a full decoration patch. */

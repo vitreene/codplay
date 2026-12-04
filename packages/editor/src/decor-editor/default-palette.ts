@@ -80,10 +80,12 @@ export const DEFAULT_PALETTE: PaletteConfig = {
         { path: 'offset.width', kind: 'slider', label: 'Largeur', min: 0, max: 200, step: 1, plain: true, editable: true, section: 'Taille', sectionReset: ['offset.width', 'offset.height'] },
         { path: 'offset.height', kind: 'slider', label: 'Hauteur', min: 0, max: 200, step: 1, plain: true, editable: true, section: 'Taille' },
         { path: 'offset.rotate', kind: 'slider', label: 'Angle', min: -180, max: 180, step: 1, plain: true, editable: true, unit: '°', fallback: 0, rowReset: ['offset.rotate'] },
+        // Whole turns added to the rotation of the segment ending at this keyframe (L-11).
+        { path: 'offset.turns', kind: 'slider', label: 'Tours', min: -10, max: 10, step: 1, plain: true, editable: true, fallback: 0, rowReset: ['offset.turns'], hiddenOnTangent: true, help: 'Tours complets ajoutés à la rotation du segment qui arrive sur ce keyframe (positif : sens horaire)' },
         { path: 'offset.scale.x', kind: 'slider', label: 'Échelle', min: 0, max: 400, step: 1, plain: true, editable: true, factor: 100, unit: '%', fallback: 1, mirrorPaths: ['offset.scale.y'], rowReset: ['offset.scale.x', 'offset.scale.y'] },
       ],
       actions: [
-        { kind: 'action', action: 'reset-pose', label: 'Tout remettre à zéro', paths: ['offset.translate.x', 'offset.translate.y', 'offset.width', 'offset.height', 'offset.rotate', 'offset.scale.x', 'offset.scale.y'] },
+        { kind: 'action', action: 'reset-pose', label: 'Tout remettre à zéro', paths: ['offset.translate.x', 'offset.translate.y', 'offset.width', 'offset.height', 'offset.rotate', 'offset.turns', 'offset.scale.x', 'offset.scale.y'] },
         { kind: 'action', action: 'remove-trajectory', label: 'Retirer la trajectoire', help: 'L’item ne se déplace plus : chaque position reprend celle du premier keyframe' },
       ],
     },

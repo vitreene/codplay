@@ -1,37 +1,13 @@
 import type { DecorPatch } from '../../../decor-editor/types'
 import { createId } from '../../commands/ids'
-import type { Content, Decor, EditorScene, KeyframeChannel, OffsetData } from '../../commands/types'
+import type { Content, EditorScene, KeyframeChannel } from '../../commands/types'
+import { patchToDecorArgs } from '../../../decor-editor/patch-to-decor-args'
 import type { Command } from '../../controller/types'
 import { mergePatch } from '../../../decor-editor/merge'
 import { hasExplicitPlacementGeometry, missingZoneFillStyle } from '../../commands/offset-placement'
 import type { Target } from './decor-target'
 
 /** Document commands that write one Decor edit; the copy-on-write rule belongs to `setItemDecor`. */
-
-/** Écarts routés vers `setDecor` (`style`/`classes`/`offset`/`custom`/`zoneId`) — présents seulement si modifiés. */
-export function patchToDecorArgs(patch: DecorPatch): Partial<Omit<Decor, 'id'>> | null {
-  const args: Partial<Omit<Decor, 'id'>> = {}
-  let touched = false
-  // A group present with `undefined` is a group the author returned to inheritance: its last property
-  // went (the patch prunes the emptied group), and the Decor must lose the whole group.
-  const wrote = (key: keyof DecorPatch): boolean => Object.hasOwn(patch, key)
-  if (wrote('style')) { args.style = patch.style; touched = true }
-  if (wrote('classes')) { args.classes = patch.classes as unknown as Decor['classes']; touched = true }
-  if (wrote('offset')) { args.offset = patch.offset as unknown as OffsetData; touched = true }
-  if (wrote('custom')) { args.custom = patch.custom; touched = true }
-  if (wrote('path')) { args.path = patch.path; touched = true }
-  if (wrote('zoneId')) { args.zoneId = patch.zoneId; touched = true }
-  if (wrote('cell')) { args.cell = patch.cell; touched = true }
-  // `mediaFit` belongs to the content (`patchToContentArgs`), never to a decor.
-  const knownProperties = new Set(['style', 'classes', 'offset', 'custom', 'path', 'orientToPath', 'zoneId', 'cell', 'mediaFit'])
-  const argsRecord = args as Record<string, unknown>
-  for (const [property, value] of Object.entries(patch)) {
-    if (knownProperties.has(property)) continue
-    argsRecord[property] = value
-    touched = true
-  }
-  return touched ? args : null
-}
 
 /** Écart routé vers `assignContent` (`text`/`textAutoSize`/`mediaFit`) — fusionné sur le `Content` existant, jamais un remplacement partiel (`assignContent` remplace tout l'objet) ni une clé absente écrite à `undefined` (la persistance JSON la refuse). */
 export function patchToContentArgs(patch: DecorPatch, existing: Content | undefined, itemType: Target['itemType']): Omit<Content, 'id'> | null {

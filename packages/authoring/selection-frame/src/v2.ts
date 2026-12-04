@@ -61,6 +61,11 @@ type CreationTrace = Readonly<{
 
 const HANDLE_IDS: readonly SelectionFrameHandleId[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 
+/** Length of one scaled axis of the frame, or 1 when that axis collapses. */
+function apparentScale(length: number): number {
+  return Number.isFinite(length) && length > 1e-8 ? length : 1
+}
+
 /** Creates the V2-neutral move/resize overlay and composes explicit capability modules. */
 export function createSelectionFrameV2(options: SelectionFrameV2Options): SelectionFrameV2Handle {
   const doc = options.sceneRoot.ownerDocument
@@ -220,24 +225,38 @@ export function createSelectionFrameV2(options: SelectionFrameV2Options): Select
       return
     }
     frame.style.display = ''
-    frame.style.width = `${Math.max(0, next.width)}px`
-    frame.style.height = `${Math.max(0, next.height)}px`
+    // The frame is never scaled: it takes the apparent size of the box, so that its outline and its
+    // handles keep their size. Its transform keeps only the rotation, the shear and the flips; the
+    // corners stay where the complete transform puts them. The value, and the gestures, keep the
+    // local box and its scales.
+    const width = Math.max(0, next.width)
+    const height = Math.max(0, next.height)
     if (next.affineProjection !== undefined) {
       const { origin, matrix } = next.affineProjection
+      const scaleX = apparentScale(Math.hypot(matrix.a, matrix.b))
+      const scaleY = apparentScale(Math.hypot(matrix.c, matrix.d))
+      frame.style.width = `${width * scaleX}px`
+      frame.style.height = `${height * scaleY}px`
       frame.style.left = `${origin.x}px`
       frame.style.top = `${origin.y}px`
       frame.style.transformOrigin = '0 0'
-      frame.style.transform = `matrix(${matrix.a}, ${matrix.b}, ${matrix.c}, ${matrix.d}, 0, 0)`
+      frame.style.transform = `matrix(${matrix.a / scaleX}, ${matrix.b / scaleX}, ${matrix.c / scaleY}, ${matrix.d / scaleY}, 0, 0)`
       refreshHandleVisibility()
       return
     }
-    frame.style.left = `${next.x}px`
-    frame.style.top = `${next.y}px`
-    frame.style.transformOrigin = `${(next.rotationOrigin?.fx ?? 0.5) * 100}% ${(next.rotationOrigin?.fy ?? 0.5) * 100}%`
-    const rotate = next.rotate ?? 0
+    const fx = next.rotationOrigin?.fx ?? 0.5
+    const fy = next.rotationOrigin?.fy ?? 0.5
     const scaleX = next.scaleX ?? 1
     const scaleY = next.scaleY ?? 1
-    frame.style.transform = `rotate(${rotate}deg) scale(${scaleX}, ${scaleY})`
+    const apparentX = apparentScale(Math.abs(scaleX))
+    const apparentY = apparentScale(Math.abs(scaleY))
+    frame.style.width = `${width * apparentX}px`
+    frame.style.height = `${height * apparentY}px`
+    // The axis of the transform stays on the same scene point as on the local box.
+    frame.style.left = `${next.x + fx * width * (1 - apparentX)}px`
+    frame.style.top = `${next.y + fy * height * (1 - apparentY)}px`
+    frame.style.transformOrigin = `${fx * 100}% ${fy * 100}%`
+    frame.style.transform = `rotate(${next.rotate ?? 0}deg) scale(${Math.sign(scaleX) || 1}, ${Math.sign(scaleY) || 1})`
     refreshHandleVisibility()
   }
 

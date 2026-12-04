@@ -97,6 +97,12 @@ export class SequenceEditorController {
     return () => sub.unsubscribe()
   }
 
+  /** Entry and exit of an editing gesture of the timeline (keyframe drag, range drawing). */
+  onEditGesture(cb: (active: boolean) => void): Unsubscribe {
+    const sub = this.actor.on('editGestureChanged', (e) => cb(e.active))
+    return () => sub.unsubscribe()
+  }
+
   /** Intention de sélection — le contrôleur central reste l'unique possesseur de `selection`. */
   onSelectionRequest(cb: (itemIds: string[], keyframeId?: string) => void): Unsubscribe {
     const sub = this.actor.on('selectionRequested', (e) => cb(e.itemIds, e.keyframeId))

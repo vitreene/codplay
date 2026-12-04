@@ -3,11 +3,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createActor } from 'xstate'
 import type { CodPlaySnapshot } from 'codplay'
+import { EditorActionsFacade } from '../src/app/facades/editor-actions-facade'
 import { createSequenceEditorBridge } from '../src/app/bridges/sequence-editor-bridge'
 import { EditorCoordinationBridge } from '../src/app/bridges/editor-coordination-bridge'
 import { EditorPlayerCommandFacade } from '../src/app/commands/editor-player-command-facade'
 import { controllerMachine } from '../src/app/controller/controller-machine'
 import type { EditorScene } from '../src/app/commands/types'
+import { editRegistryKey } from '../src/app/bridges/decor-edit/decor-edit-session-machine'
+import { modificationsFromDecorPatch } from '../src/decor-editor/modified-properties'
+import type { DecorPatch } from '../src/decor-editor/types'
+
+/** Records a temporary Decor edit in the session registry: the candidate of its time (M6b). */
+function temporaryEdit(coordination: EditorCoordinationBridge, itemId: string, timeMs: number, patch: DecorPatch): void {
+  coordination.editSession.send({ type: 'REGISTRY_SET', key: editRegistryKey(itemId, timeMs), state: { base: {}, modifications: modificationsFromDecorPatch({}, patch), temporary: true } })
+}
 
 function scene(): EditorScene {
   return {
@@ -67,16 +76,12 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
       observe(): void {}
       disconnect(): void {}
     } as unknown as typeof ResizeObserver
-    bridge = createSequenceEditorBridge(container, actor, coordination)
+    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor))
     globalThis.ResizeObserver = originalResizeObserver
 
-    coordination.decorPreview.set({
-      itemId: 'item-1',
-      timeMs: 487.5,
-      patch: {
-        style: { color: 'red' },
-        offset: { translate: { x: 32, y: 18 }, width: 24, height: 22 },
-      },
+    temporaryEdit(coordination, 'item-1', 487.5, {
+      style: { color: 'red' },
+      offset: { translate: { x: 32, y: 18 }, width: 24, height: 22 },
     })
 
     const row = container.querySelector<HTMLElement>('.seq-row[data-track-id="item-1"]')
@@ -130,7 +135,7 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
       observe(): void {}
       disconnect(): void {}
     } as unknown as typeof ResizeObserver
-    bridge = createSequenceEditorBridge(container, actor, coordination)
+    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor))
     globalThis.ResizeObserver = originalResizeObserver
 
     const row = container.querySelector<HTMLElement>('.seq-row[data-track-id="item-1"]')
@@ -179,7 +184,7 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
       observe(): void {}
       disconnect(): void {}
     } as unknown as typeof ResizeObserver
-    bridge = createSequenceEditorBridge(container, actor, coordination)
+    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor))
     globalThis.ResizeObserver = originalResizeObserver
 
     const row = container.querySelector<HTMLElement>('.seq-row[data-track-id="item-1"]')
@@ -214,7 +219,7 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
       observe(): void {}
       disconnect(): void {}
     } as unknown as typeof ResizeObserver
-    bridge = createSequenceEditorBridge(container, actor, coordination)
+    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor))
     globalThis.ResizeObserver = originalResizeObserver
 
     coordination.requestAuthorSeek(700)
@@ -238,7 +243,7 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
       disconnect(): void {}
     } as unknown as typeof ResizeObserver
     try {
-      bridge = createSequenceEditorBridge(container, actor, coordination)
+      bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor))
     } finally {
       globalThis.ResizeObserver = originalResizeObserver
     }

@@ -242,7 +242,7 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
       tabIndex={-1}
     />
     <section id="editor-timeline-region" className="app-region app-region--timeline">
-      <SequenceEditorRegion controller={controller} coordination={coordination} />
+      <SequenceEditorRegion controller={controller} coordination={coordination} actions={actions} />
     </section>
     <section id="editor-telco-region" className="app-region app-region--telco" />
     {snapshot.value === 'failed' && snapshot.context.failure !== null && <div id="editor-failure" className="editor-failure" role="alert">

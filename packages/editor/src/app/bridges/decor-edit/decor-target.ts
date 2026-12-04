@@ -3,6 +3,7 @@ import type { EditorScene, Item } from '../../commands/types'
 import type { Selection } from '../../controller/types'
 import { resolveMotionKeyframeAlignment, type MotionKeyframeAlignment } from '../../../motion-editor/timing'
 import { inheritedBoundAt } from '../../../scene-bounds/scene-bounds'
+import { SegmentChain } from '../../../segment-model/segment-chain'
 
 /** Target of a Decor edit: the selected item, its keyframe alignment and the decor it writes. */
 
@@ -27,13 +28,6 @@ export type Target = {
   itemType: ItemVisualType
   isTemporary: boolean
   bound?: 'intro' | 'outro'
-}
-
-/** Returns the keyframes that define the item's spatial chain in temporal order. */
-export function sortPoseKeyframes(item: Item): Item['keyframes'] {
-  return [...item.keyframes]
-    .filter((keyframe) => resolveKeyframeChannel(keyframe) === 'pose')
-    .sort((left, right) => left.timeMs - right.timeMs)
 }
 
 /** Resolves the selected document item and its active decor target, including an undecorated block. */
@@ -83,7 +77,7 @@ export function temporaryInsertionTimeMs(
 ): number | null {
   const placeable = target.bound !== undefined
     || resolveKeyframeAlignment(item, timelineMs).kind === 'between'
-    || (options.allowWithoutPoseChain === true && sortPoseKeyframes(item).length === 0)
+    || (options.allowWithoutPoseChain === true && SegmentChain.poseKeyframes(item).length === 0)
   if (!placeable) return null
   const timeMs = Math.max(0, Math.min(timelineMs, scene.meta.durationMs))
   return item.keyframes.some((keyframe) => keyframe.timeMs === timeMs) ? null : timeMs

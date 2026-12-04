@@ -1,4 +1,5 @@
 import type { CompiledResourceManifest, SceneDoc } from 'codplay'
+import type { OffsetData } from '../app/commands/types'
 
 /** Stable story identifier used by the current single-story ed2 document model. */
 export const EDITOR_V2_STORY_ID = 'story-main'
@@ -55,3 +56,10 @@ export type BuildSceneV2Failure = Readonly<{
 
 /** Result of the isolated native V2 editor builder. */
 export type BuildSceneV2Result = BuildSceneV2Success | BuildSceneV2Failure
+
+/**
+ * An item held still at one pose during an author editing gesture (`editing`): its pose segments are
+ * not built, its state shows this pose, so the gesture's preview (logical state) is what it shows.
+ * The scene is not in reading meanwhile; it is rebuilt normally once the gesture ends.
+ */
+export type ItemHold = Readonly<{ itemId: string; offset: OffsetData }>

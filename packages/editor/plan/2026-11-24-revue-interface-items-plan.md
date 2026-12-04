@@ -452,6 +452,8 @@ fonction ou une classe suffit.
    de la tranche 3 avec les autres changements de la coordination.
 5. Builder : découpage, capsule traitée comme tout item (B2), placement
    automatique (D-E2, désormais dans le [plan Capsules et zones](./2026-11-25-capsules-zones-plan.md)), orientations (B3). Le découpage des actions d'interpolation se fait avec l'étape 1 du [plan du modèle de segments](./2026-12-02-modele-de-segments-plan.md) : une seule refonte.
+   Découpage fait (4 déc.) : `build-scene.ts` (orchestration), `scene-validation.ts`,
+   `capsule-resolution.ts`, `item-persos.ts`, `interpolation-actions.ts`, `diagnostics.ts` ; Safari à faire.
 
 Le lot 1 (rotation au plus court chemin, D-B) reste indépendant et peut passer
 avant.
@@ -868,8 +870,8 @@ région (transitions et frontières), et Safari MCP sur une copie de scène :
 | Étape | Contenu                                                                                                                        | Statut   |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------ | -------- |
 | 4a    | Contrôleur : `playing.running` · `playing.pausing` (M8) et `switchingScene` (M9, D-LECTURE)                                     | Faite — Safari fait, en attente de revue manuelle ; divergence du sélecteur à décider |
-| 4b    | Machine de cycle de scène du pont player (M5), nettoyage d’échec factorisé (lot 2, point 4), instrumentation de E15            | À faire  |
-| 4c    | M6 : capture différée de la timeline par la session Décor ; envois directs restants du pont de la timeline vers la façade       | À faire  |
+| 4b    | Machine de cycle de scène du pont player (M5), nettoyage d’échec factorisé (lot 2, point 4), instrumentation de E15            | M5 et nettoyage faits (4 déc. : `bridges/scene-player/scene-player-machine.ts`, signal d’abandon à la place des révisions, tests `tests/app/scene-player-machine.spec.ts`) ; E15 non instrumenté ; Safari à faire |
+| 4c    | M6 : capture différée de la timeline par la session Décor ; envois directs restants du pont de la timeline vers la façade       | Fait (4 déc.) : envois directs passés par la façade ; gestes de la timeline dans `editing` ; M6a : session possédée par la coordination, candidats dans son contexte derrière le port `decorPreview`, région `capture` (`idle`/`awaitingSeek`/`dispatching`) à la place de la file et du drapeau du pont. M6b fait (4 déc.) : les candidats sont les entrées temporaires du registre (`DecorEditState.temporary`), le port `decorPreview` les lit et ne garde que `clear` ; Safari à faire |
 
 **Étape 4a — actions**
 

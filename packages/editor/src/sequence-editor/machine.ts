@@ -109,6 +109,8 @@ export type CentralSelectionEcho = { itemIds: string[]; keyframeId?: string }
 export type SequenceEditorEmitted =
   | { type: 'commandBatch'; commands: Command[] }
   | { type: 'selectionRequested'; itemIds: string[]; keyframeId?: string }
+  /** Entry and exit of an editing gesture (keyframe drag, range drawing): the scene leaves reading. */
+  | { type: 'editGestureChanged'; active: boolean }
 
 // ─── Events de la machine ──────────────────────────────────────────────────────────
 
@@ -726,6 +728,8 @@ export const sequenceEditorMachine = setup({
     },
 
     'dragging-keyframe': {
+      entry: emit({ type: 'editGestureChanged' as const, active: true }),
+      exit: emit({ type: 'editGestureChanged' as const, active: false }),
       on: {
         'DRAG.MOVE': {
           actions: assign(({ context, event }) => {
@@ -759,6 +763,8 @@ export const sequenceEditorMachine = setup({
     },
 
     'drawing-clip': {
+      entry: emit({ type: 'editGestureChanged' as const, active: true }),
+      exit: emit({ type: 'editGestureChanged' as const, active: false }),
       on: {
         'CLIP.DRAW_MOVE': {
           actions: assign(({ context, event }) => {

@@ -1,11 +1,10 @@
 import type { Decor, EditorScene, Item, Keyframe } from '../../app/commands/types'
-import { resolveKeyframeChannel } from '../../app/commands/types'
 import { hasExplicitPlacementGeometry } from '../../app/commands/offset-placement'
 import { capsuleGridForScene } from '../../capsule-editor/capsule-grid'
 import { automaticCell, placementReferenceAtTime } from '../../capsule-editor/capsule-placement'
 import { SCENE_ASPECT_RATIO } from '../../app/config/scene-aspect-ratio'
 import { resolveKeyframeOffset } from '../decor-resolution'
-import { resolveSegmentProgress, resolveSegmentTiming } from '../keyframe-transition'
+import { SegmentChain, segmentProgress } from '../../segment-model/segment-chain'
 
 /** The box an item fills, in cqw (one cqw is 1 % of the width of the scene frame). */
 export type BlockSize = Readonly<{ widthCqw: number; heightCqw: number }>
@@ -62,7 +61,8 @@ type PoseGeometry = Readonly<{ explicit: boolean; widthCqw: number | undefined; 
 
 /** Width and height of the pose in force at one time, eased between two pose keyframes as the pose is. */
 function poseGeometryAtTime(scene: EditorScene, item: Item, timeMs: number): PoseGeometry {
-  const poses = item.keyframes.filter((keyframe) => resolveKeyframeChannel(keyframe) === 'pose').sort((left, right) => left.timeMs - right.timeMs)
+  const chain = SegmentChain.poses(scene, item)
+  const poses = chain.keyframes
   const targetIndex = poses.findIndex((keyframe) => keyframe.timeMs > timeMs)
   const source: Keyframe | undefined = targetIndex < 0 ? poses.at(-1) : poses[targetIndex - 1] ?? poses[0]
   if (source === undefined) return geometryOf(scene.decors[item.initialDecorId]?.offset)
@@ -70,7 +70,7 @@ function poseGeometryAtTime(scene: EditorScene, item: Item, timeMs: number): Pos
   const destination = targetIndex < 0 ? undefined : poses[targetIndex]
   if (destination === undefined || timeMs <= source.timeMs) return from
   const to = geometryOf(resolveKeyframeOffset(scene, item, destination))
-  const progress = resolveSegmentProgress(resolveSegmentTiming(scene, item, source, destination), timeMs)
+  const progress = segmentProgress(chain.endingAt(destination.id)!.clock, timeMs)
   const ease = (start: number | undefined, end: number | undefined) => start === undefined || end === undefined ? start : start + (end - start) * progress
   return { explicit: from.explicit, widthCqw: ease(from.widthCqw, to.widthCqw), heightCqw: ease(from.heightCqw, to.heightCqw) }
 }

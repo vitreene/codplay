@@ -8,7 +8,6 @@ import type { ParentTransform } from '../../src/app/bridges/decor-edit/parent-tr
 import type { EditorScene, Item } from '../../src/app/commands/types'
 import { frameVisualCenter } from '../../src/motion-editor/geometry'
 
-const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 }
 
 /** An item contained in a capsule, moving between two pose keyframes authored relative to it. */
 const item: Item = {
@@ -39,12 +38,10 @@ function project(parent: ParentTransform | null) {
     frameTarget: null,
     displayFrame: null,
     authorFrame: null,
-    frameInsets: NO_INSETS,
     parent,
     commitCandidate: null,
     frameOwnsEndpoint: false,
     gestureActive: false,
-    endpointInsets: () => NO_INSETS,
   }
   const projected = resolveMotionOverlaySegments(scene, item, null, 1_000, null, 1_500, view)
   const ghosts = resolveMotionOverlayGhosts(scene, item, null, 1_000, 1_500, projected.segments, projected.selection, view)

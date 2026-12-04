@@ -47,7 +47,7 @@ describe('named exit of a picture', () => {
     document.body.replaceChildren()
   })
 
-  /** Mounts the scene and seeks to `timeMs` of the item: returns its frame, its private anchor and the scale of its logical state. */
+  /** Mounts the scene and seeks to `timeMs` of the item: returns its single element and the scale of its logical state. */
   async function presentAt(scene: EditorScene, timeMs: number) {
     const result = buildSceneDocV2(scene)
     if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
@@ -60,23 +60,21 @@ describe('named exit of a picture', () => {
     const instance = owner.instances.create({ instanceId: scene.id, ...compiled, root })
     await instance.telco.seek(result.preRollMs + timeMs)
     const frame = root.querySelector<HTMLElement>(`[data-item-id="${EDITOR_V2_STORY_ID}:picture"]`)!
-    const anchor = [...frame.children].find((child): child is HTMLElement => child instanceof HTMLElement && child.tagName === 'DIV')!
     const state = instance.snapshot.get().states.find((entry) => entry.target.persoId === 'picture')!.state
     const scale = (state.style as { scale?: number }).scale
-    return { frame, anchor, scale }
+    return { frame, scale }
   }
 
   it.each([{ curved: false }, { curved: true }])('zooms the picture while it fades out (curved: $curved)', async ({ curved }) => {
-    const { frame, anchor, scale } = await presentAt(sceneWithExit('zoom', curved), 4850)
-    // The state carries the zoom between 1 and 2.5; one of the two elements of the item shows it.
+    const { frame, scale } = await presentAt(sceneWithExit('zoom', curved), 4850)
+    // The state carries the zoom between 1 and 2.5; the item's single element shows it.
     expect(scale).toBeGreaterThan(1)
-    const shown = [frame.querySelector('style'), anchor].map((element) => `${element?.getAttribute('style')}`).join(' ')
-    expect(shown).toMatch(new RegExp(`scale\\(${scale}\\)|scale: ${scale}`))
+    expect(frame.getAttribute('style')).toMatch(new RegExp(`scale\\(${scale}\\)|scale: ${scale}`))
   })
 
   it('leaves the picture at its size for an exit without zoom', async () => {
-    const { frame, anchor, scale } = await presentAt(sceneWithExit('fade', true), 4850)
+    const { frame, scale } = await presentAt(sceneWithExit('fade', true), 4850)
     expect(scale).toBeUndefined()
-    expect(`${frame.querySelector('style')?.getAttribute('style')} ${anchor.getAttribute('style')}`).not.toMatch(/scale: [^n]/)
+    expect(frame.getAttribute('style')).not.toMatch(/scale: [^n]|scale\(/)
   })
 })

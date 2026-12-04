@@ -3,7 +3,8 @@ import { decorReferences, reassignDecorReferences, type DecorReference } from '.
 import type { EditorScene, FreePose } from '../types'
 
 /**
- * Writes the complete free placement of each pose of an item. A decor used only by poses that take
+ * Writes the free placement of each pose of an item over what its offset already defines. A decor
+ * used only by poses that take
  * the same placement is rewritten; otherwise those poses receive their own copy, so neither another
  * item nor another pose of this item changes.
  */
@@ -19,7 +20,8 @@ export function writeFreePoses(scene: EditorScene, itemId: string, poses: readon
         && JSON.stringify(other.offset) === placement)
     const references = decorReferences(current, decorId)
     const own = references.filter(samePlacement)
-    const decor = { ...current.decors[decorId]!, offset: pose.offset }
+    // The pose defines what it captures; the rest of the offset the item defines there is kept.
+    const decor = { ...current.decors[decorId]!, offset: { ...current.decors[decorId]!.offset, ...pose.offset } }
     if (own.length === references.length) return { ...current, decors: { ...current.decors, [decorId]: decor } }
     const copyId = createId('decor')
     return reassignDecorReferences({ ...current, decors: { ...current.decors, [copyId]: { ...decor, id: copyId } } }, own, copyId)

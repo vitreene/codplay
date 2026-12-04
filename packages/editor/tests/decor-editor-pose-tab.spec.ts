@@ -113,7 +113,7 @@ describe('the Pose tab of the Decor palette, through the real bridge', () => {
   it('offers the Pose tab with its groups, one line per value, and its actions on one line; and reads the pose of the keyframe where the head is', async () => {
     await open(5_000)
     expect([...panel.querySelectorAll('.dedit-panel .ui-section-title')].map((title) => title.textContent)).toEqual(['Position', 'Taille'])
-    expect([...panel.querySelectorAll('.dedit-field--inline')].map((line) => line.getAttribute('data-decor-property-path'))).toEqual(['offset.translate.x', 'offset.translate.y', 'offset.width', 'offset.height', 'offset.rotate', 'offset.scale.x'])
+    expect([...panel.querySelectorAll('.dedit-field--inline')].map((line) => line.getAttribute('data-decor-property-path'))).toEqual(['offset.translate.x', 'offset.translate.y', 'offset.width', 'offset.height', 'offset.rotate', 'offset.turns', 'offset.scale.x'])
     expect([...panel.querySelectorAll('.dedit-actions .dedit-action')].map((link) => link.textContent)).toEqual(['Tout remettre à zéro', 'Retirer la trajectoire'])
     expect([pill('offset.translate.x').value, pill('offset.translate.y').value, pill('offset.width').value, pill('offset.rotate').value]).toEqual(['50', '40', '30', '20'])
     expect(slider('offset.translate.x').disabled).toBe(false)

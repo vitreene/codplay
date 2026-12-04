@@ -229,12 +229,48 @@ describe('createSelectionFrameV2', () => {
     expect(handle.element.style.left).toBe(`${candidate.affineProjection!.origin.x}px`)
     expect(handle.element.style.top).toBe(`${candidate.affineProjection!.origin.y}px`)
     expect(handle.element.style.transformOrigin).toBe('0 0')
-    const renderedMatrix = handle.element.style.transform.match(/matrix\(([^)]+)\)/)![1]!.split(',').map(Number)
-    expect(renderedMatrix[0]).toBeCloseTo(candidate.affineProjection!.matrix.a)
-    expect(renderedMatrix[1]).toBeCloseTo(candidate.affineProjection!.matrix.b)
-    expect(renderedMatrix[2]).toBeCloseTo(candidate.affineProjection!.matrix.c)
-    expect(renderedMatrix[3]).toBeCloseTo(candidate.affineProjection!.matrix.d)
+    // The rendered box is the apparent one: its corners are those of the complete affine.
+    const [ra, rb, rc, rd] = handle.element.style.transform.match(/matrix\(([^)]+)\)/)![1]!.split(',').map(Number) as [number, number, number, number]
+    const renderedWidth = Number.parseFloat(handle.element.style.width)
+    const renderedHeight = Number.parseFloat(handle.element.style.height)
+    const { a, b, c, d } = candidate.affineProjection!.matrix
+    expect(ra * renderedWidth).toBeCloseTo(a * candidate.width)
+    expect(rb * renderedWidth).toBeCloseTo(b * candidate.width)
+    expect(rc * renderedHeight).toBeCloseTo(c * candidate.height)
+    expect(rd * renderedHeight).toBeCloseTo(d * candidate.height)
     tip.dispatchEvent(pointerEvent('pointercancel', end.x + 10, end.y + 20))
+    handle.destroy()
+  })
+
+  it('shows a scaled box at its apparent size, without scaling the frame or its handles', () => {
+    root = document.createElement('div')
+    document.body.append(root)
+    const handle = createSelectionFrameV2({ sceneRoot: root, onPreview: () => null, onCommit: () => {} })
+    const turn = Math.PI / 6
+    handle.setValue({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 50,
+      affineProjection: {
+        origin: { x: 40, y: 30 },
+        matrix: { a: 2 * Math.cos(turn), b: 2 * Math.sin(turn), c: -3 * Math.sin(turn), d: 3 * Math.cos(turn) },
+      },
+    })
+    expect(Number.parseFloat(handle.element.style.width)).toBeCloseTo(200)
+    expect(Number.parseFloat(handle.element.style.height)).toBeCloseTo(150)
+    const [a, b, c, d] = handle.element.style.transform.match(/matrix\(([^)]+)\)/)![1]!.split(',').map(Number) as [number, number, number, number]
+    expect([a, b, c, d].map((value) => +value.toFixed(6))).toEqual(
+      [Math.cos(turn), Math.sin(turn), -Math.sin(turn), Math.cos(turn)].map((value) => +value.toFixed(6)),
+    )
+
+    handle.setValue({ x: 10, y: 20, width: 100, height: 50, scaleX: 2, scaleY: 0.5, rotationOrigin: { fx: 0.25, fy: 0.5 } })
+    expect(handle.element.style.width).toBe('200px')
+    expect(handle.element.style.height).toBe('25px')
+    // The axis stays on the scene point it has on the local box: (35, 45).
+    expect(Number.parseFloat(handle.element.style.left) + 0.25 * 200).toBeCloseTo(35)
+    expect(Number.parseFloat(handle.element.style.top) + 0.5 * 25).toBeCloseTo(45)
+    expect(handle.element.style.transform).toBe('rotate(0deg) scale(1, 1)')
     handle.destroy()
   })
 

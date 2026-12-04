@@ -384,7 +384,7 @@ export function createMotionOverlay(
       }
 
       usedElements.add(element)
-      renderFrame(element, ghost.geometry.borderFrame)
+      renderFrame(element, ghost.geometry.frame)
       element.dataset.motionKeyframeId = ghost.keyframeId
       element.dataset.motionGhostDistance = String(Math.max(0, Math.round(ghost.chainDistance)))
       const isActiveGhost = kind === 'source' || kind === 'target'
@@ -417,8 +417,8 @@ export function createMotionOverlay(
       const targetGeometry = segment.targetGeometry
       const sourceIsCurrentPose = selectionGeometry !== null && sameFramePose(selectionGeometry.frame, sourceGeometry.frame)
       const targetIsCurrentPose = selectionGeometry !== null && sameFramePose(selectionGeometry.frame, targetGeometry.frame)
-      renderFrame(sourceGhost, sourceGeometry.borderFrame)
-      renderFrame(targetGhost, targetGeometry.borderFrame)
+      renderFrame(sourceGhost, sourceGeometry.frame)
+      renderFrame(targetGhost, targetGeometry.frame)
       if (segment.sourceKeyframeId === undefined) delete sourceGhost.dataset.motionKeyframeId
       else sourceGhost.dataset.motionKeyframeId = segment.sourceKeyframeId
       if (segment.targetKeyframeId === undefined) delete targetGhost.dataset.motionKeyframeId

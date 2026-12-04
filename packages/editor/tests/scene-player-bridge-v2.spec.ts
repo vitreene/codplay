@@ -376,7 +376,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination)
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(32)
 
@@ -480,7 +480,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination)
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(32)
 
@@ -496,7 +496,10 @@ describe('V2 editor position seek integration', () => {
       ;[...frames.values()][0]?.()
       await waitTurns(32)
       const itemNode = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
-      const lastLiveTransform = itemNode.querySelector<HTMLStyleElement>('style')!.style.transform
+      // jsdom has no layout: the matrix the writer derives from it is the identity. The logical
+      // state of the item tells whether the terminal frame replaced the last live one.
+      const itemState = () => JSON.stringify(coordination.snapshot.get()?.states.find((entry) => entry.target.persoId === 'item')?.state.style)
+      const lastLiveState = itemState()
       now = 5_100
       ;[...frames.values()][0]?.()
       await waitTurns(96)
@@ -508,7 +511,7 @@ describe('V2 editor position seek integration', () => {
       expect(commands.slice(pauseIndex + 1)).toEqual([])
       expect(coordination.presentation.get()?.timeMs).toBe(5_000)
       const terminalItemTransform = itemNode.style.transform
-      expect(itemNode.querySelector<HTMLStyleElement>('style')!.style.transform).not.toBe(lastLiveTransform)
+      expect(itemState()).not.toBe(lastLiveState)
       const selectionFrame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
       expect(selectionFrame.style.display).not.toBe('none')
       const terminalPose = coordination.presentation.get()?.items.find(({ itemId }) => itemId === 'story-main:item')?.pose
@@ -591,7 +594,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination)
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(32)
 
@@ -778,7 +781,7 @@ describe('V2 editor position seek integration', () => {
 
     const state = coordination.snapshot.get()?.states.find((entry) => entry.target.persoId === 'item')?.state
     expect(state?.style).toMatchObject({ 'border-radius': '4cqw' })
-    expect(root.querySelector<HTMLElement>('[data-editor-visual-for="item"]')?.style.borderRadius).toBe('4cqw')
+    expect(root.querySelector<HTMLElement>('[data-item-id="story-main:item"]')?.style.borderRadius).toBe('4cqw')
     expect(loadedScene.decors.first?.style).not.toHaveProperty('border-radius')
     expect(loadedScene.decors.second?.style?.['border-radius']).toBe('8cqw')
     expect(actor.getSnapshot().context.scene?.decors.first?.style).not.toHaveProperty('border-radius')
@@ -895,7 +898,7 @@ describe('V2 editor position seek integration', () => {
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
       const timelineRoot = document.createElement('div')
       document.body.append(timelineRoot)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination)
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
       const panelRoot = document.createElement('div')
       document.body.append(panelRoot)
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
@@ -974,7 +977,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination)
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(24)
 
@@ -1088,14 +1091,13 @@ describe('V2 editor position seek integration', () => {
     // The jsdom fixture has no layout box for the staged instance root, so the runtime's
     // numeric-length scale falls back to 1 here. The important invariant is that authored cqw
     // geometry reaches the item instead of the root card's full-surface stretch.
-    expect(itemNode!.querySelector<HTMLStyleElement>('style')!.style.width).toContain('60cqw + max(')
-    expect(sceneRoot.querySelector<HTMLElement>('[data-editor-visual-for]')?.style.width).toBe('60px')
-    expect(itemNode!.querySelector<HTMLStyleElement>('style')!.style.height).toContain('18cqw + max(')
+    // One element: the item's root is its native root and carries the authored border-box size.
+    expect(itemNode!.style.width).toBe('60px')
+    expect(itemNode!.style.height).toBe('18px')
 
     const selectionFrame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame]')
     expect(selectionFrame?.style.display).not.toBe('none')
-    // The CS is aligned on the authored content-box. The preset border is outside that frame and
-    // must not shift its left/top origin.
+    // The CS is aligned on the authored border box: the preset border lies inside it.
     expect(selectionFrame?.style.left).toBe('160px')
     expect(selectionFrame?.style.top).toBe('144px')
     expect(selectionFrame?.style.width).toBe('480px')
@@ -1131,7 +1133,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination)
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(24)
 
@@ -1202,7 +1204,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination)
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(24)
 

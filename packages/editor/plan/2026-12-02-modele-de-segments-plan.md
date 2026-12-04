@@ -102,6 +102,69 @@ Cas chiffrés (échelle 1 → 1,4 sur 4000 ms, `loop: 4`, `alternate`, 5 passes 
 
   Le découpage par propriété laisse intactes les propriétés que le KF ne définit pas.
 
+## Décisions de l'étape 2 (utilisateur, 4 déc.)
+
+- Une propriété dont le segment saute des KF suit la transition (durée, easing, direction) du KF cible
+  qui la définit ; les transitions des KF sautés ne s'appliquent pas à elle.
+- Un KF qui ne définit pas la translation est traversé par la trajectoire : le chemin et le mouvement
+  continuent jusqu'au prochain KF qui la définit, qui porte le chemin.
+- Pour une propriété qu'un KF ne définit pas, la palette, le CS et les fantômes montrent la valeur
+  interpolée à l'instant du KF, non la cascade du KF précédent.
+
+## Étape 2 — exécution (4 déc.)
+
+Fait, suite verte (1034), typecheck et build propres :
+- `SegmentChain.propertySegments` (une propriété court entre les KF qui la définissent, transition
+  du KF cible), `SegmentChain.positions` (la trajectoire), `definedPoseProperties` (un chemin ou une
+  zone définit la position) ; Builder (`interpolation-actions.ts`) par propriété pour la pose et la
+  décoration ; action nommée `…-kf-<cible>-from-<source>` quand des KF sont sautés.
+- Valeur affichée d'une propriété non définie : interpolée (`resolvePoseStyleAtTime`,
+  `resolveDecorationRunningStyle`, `resolveEffectivePosePatch` et la palette).
+- Coupe : le KF ne définit que la position capturée, plus ce que le geste a touché (mesuré avant la
+  pose sur le chemin) et les modifications en attente ; plus de pose figée de la cible. Un KF de pose
+  qui ne définit pas la position, déplacé par le cadre, devient un point de passage (coupe).
+- Le cadre n'écrit que les champs que son type de geste peut changer (`frameGesturePatch`) : un écart
+  entre cadre affiché et cadre logique n'est pas une modification (pivot ou rotation parasites).
+- Sortie de capsule : position et taille ; rotation, échelle et pivot seulement si la capsule en
+  porte ; fusion avec l'offset du KF.
+- Les insertions par dépôt en zone et par la palette n'ont pas à passer par `cut` : la palette
+  n'écrit pas la position (la trajectoire traverse le KF), le dépôt en zone définit la position par
+  la zone, sans chemin à couper.
+
+Constat bloquant pour l'affichage (Safari, item `2d8aecd0`, KF de position ajouté à 3000 ms dans le
+segment 2045 → 4000 qui tourne de 37° à −20°) : document et état logique conformes, mais la rotation
+affichée change avant la coupe (2,4 s : 4,3° → 7,9° ; 2,8 s : −12,1° → −26,0°). Cause, contrat
+CodPlay (`packages/codplay/specs/move-v2-spec.md`, « Canaux imposés ») : pendant un segment de
+`move` capturé, le porteur interpole taille, rotation et échelle entre ses bornes ; une action
+`rotate` n'y prime que si elle démarre pendant le segment. Le `move` géométrique (D4, reporté avec
+l'intervention CodPlay) laisse ces canaux à l'état. Décision (utilisateur, 4 déc.) : terminer tout ce
+qui est possible côté Editor avant de repasser sur CodPlay ; l'écart reste jusqu'à D4.
+
+## Étapes 3 et 4 (tours) — exécution (4 déc.)
+
+Fait, suite verte (1041), typecheck et build propres :
+- Registre : chaque entrée reçoit le contexte de l'opération et rend ses écritures (`SegmentWrite`)
+  sur n'importe quel KF ; copies de décor aux identifiants déduits de l'opération (commande pure).
+- Réunion du chemin : le pont de la timeline capture l'arc passant par les trois ancrages
+  (`keyframe-insertion/path-merge.ts`) ; couper puis réunir rend l'arc (exact sur un demi-cercle ; à
+  0,4 % près sur un autre arc, précision du point de passage de la coupe, géométrie T2). L'easing :
+  la cible garde le sien.
+- Valeur affichée d'un KF : le pivot interpolé en fait partie (cause d'un écart Safari de la réunion).
+- Tours (L-11) : `offset.turns`, hors cascade ; Builder (cible du tween de `rotate`, forcée à angles
+  égaux ; non réalisés sur la tangente, avertissement `EDITOR_V2_TURNS_ON_TANGENT`) ; même calcul pour
+  la valeur à un instant ; entrée `turns` du registre (coupe : (angle parcouru − arc le plus court)
+  ÷ 360 par morceau ; réunion : angles parcourus additionnés) ; champ « Tours » de la palette, masqué
+  sur la tangente.
+- Safari : réglage des tours (un commit, état logique 269° à mi-segment), champ masqué sur la
+  tangente, réunion par la timeline ; écritures annulées. Sur un segment à chemin, l'affichage ne
+  montre pas les tours : le `move` capturé interpole la matrice (même cause que l'étape 2, D4).
+
+Reste : la boucle (`loop`, `alternate`) attend la vérification CodPlay de son plan (garde de la
+[boucle de tween](./2026-12-02-boucle-de-tween-plan.md)) ; revue manuelle, puis specs. KF de décoration
+promu, Safari (4 déc.) : il ne définit que la position, garde son opacité, coupe l'arc ; le cadre ne
+retient plus une rotation affichée qui diffère de la rotation logique (`frameGesturePatch` par type de
+geste).
+
 ## Ordre d'exécution
 
 1. **Refonte sans changement de comportement** : `SegmentChain`, registre, `SegmentOperations` ;
@@ -122,6 +185,46 @@ Cas chiffrés (échelle 1 → 1,4 sur 4000 ms, `loop: 4`, `alternate`, 5 passes 
 3. **Réunion** : règles du registre pour le chemin et l'easing ; vérifier la courbe recoupée.
 4. **Boucle et tours** : deux entrées de registre, puis leurs commandes et la palette (plan de la
    boucle de tween).
+
+## Étape 1 — exécution (4 déc.)
+
+Fait, suite verte inchangée (1030), typecheck et build propres :
+- `src/segment-model/segment-chain.ts` : `SegmentChain` (chaîne de pose, chaîne de décoration ;
+  `transition`, `path`, `clock` par segment ; `around`, `endingAt`) et `segmentProgress`. Remplace
+  `keyframe-transition.ts`, `poseKeyframesAround` et les trois `sortPoseKeyframes`. Lecteurs : Builder
+  (`interpolation-actions.ts`, `item-persos.ts`), `decor-resolution.ts`, `block-size.ts`,
+  `motion-projection.ts`, `pose-insertion.ts`, `track-row.ts`.
+- `segment-values.ts` : registre (`path`, `transitionIn`) avec `onCut` et `onMerge`.
+- `segment-operations.ts` : `cut` (commande `insertKeyframe`, KF neuf ou KF de décoration promu) et
+  `merge` (commande `deleteKeyframe`). Les ponts capturent : `resolvePoseInsertion` et
+  `resolveWaypointSplit` rendent un `CutCapture` (pose, arcs, pose de la cible) ; la timeline et le
+  cadre envoient `insertKeyframe`. `patchToDecorArgs` va dans `decor-editor/`.
+- Seuls les imports de deux tests changent (`segment-timing`, `pose-insertion`), et l'appel de
+  `deleteKeyframe` dans `sequence-editor/commands.spec.ts`.
+
+Reste :
+- Safari (4 déc., copie de test, sur le nouveau code après rechargement) : KF ajouté par la timeline
+  sur une courbe (un commit, KF, arcs et pose figée de la cible écrits, Undo exact), KF créé par le
+  dépôt du cadre sur une courbe tangente (un commit, item au centre du cadre à 0,1 px) : conformes.
+  Suppression d'un KF (le KF et son décor orphelin retirés, la cible garde son arc) : conforme.
+  KF de décoration promu : repassé le 4 déc. (voir plus bas).
+  Constat à examiner (item tangent `d2c63bf7`, coupe à 4200 ms du segment 2500 → 5000) : l'orientation
+  à 1,7 s, dans le segment 800 → 2500, passe de 39,4° à 49,6° ; la position est inchangée. Le SceneDoc
+  de l'item est identique jusqu'à cet instant (état initial et action 800 → 2500 identiques) ; seules
+  les actions des segments suivants diffèrent, sans interpolation de `rotate`. Origine non établie ;
+  à reproduire hors de l'Editor avant toute conclusion (intervention CodPlay reportée).
+  Puis revue manuelle, puis spec (`decor-style-interpolation-spec.md` cite
+  encore `build-scene.ts` pour la boucle de décor, désormais dans `interpolation-actions.ts`).
+- Étape 2 : `define` arrive avec le découpage par propriété. Trois insertions d'un KF de pose
+  restent hors de `cut`, car elles n'écrivent que le touché, sans figer ni couper le chemin : dépôt en
+  zone sur une cible temporaire, commit de palette sur une cible temporaire, promotion d'un KF de
+  décoration par un dépôt en zone (`decor-editor-bridge.ts`). Elles passent par `cut` quand il
+  n'écrit plus que le touché ; sur un segment courbe, le chemin n'y est pas coupé aujourd'hui.
+- Le résultat typé (`ok` / `refused`) arrive avec le premier refus (étape 4) ; `cut` et `merge`
+  rendent aujourd'hui la scène.
+- M6b : fait (4 déc., voir la revue, tranche 4c).
+- Chaîne de décoration : une seule définition (`carriesDecoration`, `SegmentChain.decorations`),
+  partagée par le Builder et la voie de décoration de la timeline (4 déc.).
 
 ## Acceptation
 

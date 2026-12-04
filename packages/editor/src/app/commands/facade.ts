@@ -12,6 +12,7 @@ import { setItemRotationMode } from './item-rotation/item-rotation-commands'
 import { setItemDecor } from './item-decor/item-decor-commands'
 import * as rootPlacement from './root-placement-commands'
 import * as sequenceEditor from '../../sequence-editor/commands'
+import { SegmentOperations } from '../../segment-model/segment-operations'
 import type { Command } from '../controller/types'
 import type { EditorScene } from './types'
 import { editorScenesEqual } from './scene-equality'
@@ -95,7 +96,9 @@ function executeCommand(scene: EditorScene, command: Command): { scene: EditorSc
     case 'setKeyframeChannel':
       return { scene: sequenceEditor.setKeyframeChannel(scene, command.args) }
     case 'deleteKeyframe':
-      return { scene: sequenceEditor.deleteKeyframe(scene, command.args) }
+      return { scene: SegmentOperations.merge(scene, command.args) }
+    case 'insertKeyframe':
+      return { scene: SegmentOperations.cut(scene, command.args) }
     case 'moveKeyframe':
       return { scene: sequenceEditor.moveKeyframe(scene, command.args) }
     case 'renameKeyframe':

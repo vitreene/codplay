@@ -170,13 +170,13 @@ describe('image framing on a selected picture', () => {
     expect(pictureDecor().style?.['object-position']).toBeUndefined()
     // The picture follows the pointer while it moves, before anything is written to the document.
     await turns()
-    expect(host.querySelector<HTMLElement>('.codplay-image-root')!.style.objectPosition).toBe('40% 50%')
+    expect(host.querySelector<HTMLElement>('[data-item-id="story-main:picture"]')!.style.objectPosition).toBe('40% 50%')
     icon().dispatchEvent(pointerEvent('pointerup', 148, 100))
     await turns()
 
     expect(pictureDecor().style?.['object-position']).toBe('40% 50%')
-    expect(host.querySelector<HTMLElement>('.codplay-image-root')!.style.objectPosition).toBe('40% 50%')
-    expect(host.querySelector<HTMLElement>('.codplay-image-root img')!.style.objectPosition).toBe('inherit')
+    expect(host.querySelector<HTMLElement>('[data-item-id="story-main:picture"]')!.style.objectPosition).toBe('40% 50%')
+    expect(host.querySelector<HTMLElement>('[data-item-id="story-main:picture"] img')!.style.objectPosition).toBe('inherit')
     expect(pictureDecor().offset).toEqual({ translate: { x: 10, y: 10 }, width: 40, height: 20 })
 
     actions.undo()

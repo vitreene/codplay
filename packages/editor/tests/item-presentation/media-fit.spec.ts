@@ -89,7 +89,8 @@ describe('framing of an image or a video item', () => {
     { type: 'video' as const, part: 'video' as const },
   ])('keeps the $type inside the rounded border of its frame, whatever the size of the item', async ({ type, part }) => {
     const { instance, frame, native } = await mount(sceneWithMediaItem(type, {}), part)
-    const visual = frame.querySelector<HTMLElement>('.codplay-image-root, .codplay-media-root')!
+    // One item, one element: the item's root is the native visual root itself.
+    const visual = frame
     expect(visual.contains(native)).toBe(true)
     expect(visual.style.overflow).toBe('hidden')
     expect(native.style.display).toBe('block')

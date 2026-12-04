@@ -1,7 +1,8 @@
-import { assign, setup } from 'xstate'
+import { assign, emit, enqueueActions, setup } from 'xstate'
+import type { CodPlaySnapshotPatch } from 'codplay'
 import type { SelectionFrameDelta } from '@codplay/selection-frame/v2'
 import type { DecorPatch, SelectionFrameValue } from '../../../decor-editor/types'
-import type { DecorModificationMap } from '../../../decor-editor/modified-properties'
+import { modificationsToDecorPatch, type DecorModificationMap } from '../../../decor-editor/modified-properties'
 import type { Command } from '../../controller/types'
 import { isSameAuthorTime } from '../../config/author-time'
 
@@ -12,8 +13,11 @@ import { isSameAuthorTime } from '../../config/author-time'
  * so an author intention reaches the item in the same turn.
  */
 
-/** Sparse edit registry entry: the immutable base of an edit and the properties the author changed. */
-export type DecorEditState = Readonly<{ base: DecorPatch; modifications: DecorModificationMap }>
+/**
+ * Sparse edit registry entry: the immutable base of an edit and the properties the author changed.
+ * A temporary entry (an edit between two keyframes) is also the Decor candidate of its time.
+ */
+export type DecorEditState = Readonly<{ base: DecorPatch; modifications: DecorModificationMap; temporary?: boolean }>
 
 /** Temporary edit between two keyframes, committed as one new keyframe at the next boundary. */
 export type PendingTemporaryEdit = Readonly<{ itemId: string; timeMs: number }>
@@ -33,6 +37,21 @@ export type FrameGesture = Readonly<{
   baseAuthorFrame: SelectionFrameValue | null
 }>
 
+/**
+ * Decor candidate of an edit not yet anchored to a keyframe, derived from its temporary registry
+ * entry, for the timeline: a keyframe it creates near that time takes the candidate
+ * (`snapshot.get()` excludes the live preview).
+ */
+export type DecorPreviewCandidate = Readonly<{
+  itemId: string
+  /** Author time, in the reference of `Item.keyframes[].timeMs`. */
+  timeMs: number
+  patch: DecorPatch
+}>
+
+/** Keyframe creation from the timeline, waiting for the player to present its time. */
+export type DeferredKeyframeCapture = Readonly<{ commands: readonly Command[]; timeMs: number }>
+
 export type DecorEditSessionContext = Readonly<{
   /** Current frame gesture; also kept while a cancelled gesture waits for its release. */
   gesture: FrameGesture | null
@@ -44,6 +63,8 @@ export type DecorEditSessionContext = Readonly<{
   pendingTemporary: PendingTemporaryEdit | null
   /** Whether a preview patch is applied to the runtime snapshot. */
   previewActive: boolean
+  /** Latest accepted preview, given again to an instance published under a gesture (held variant). */
+  previewPatches: readonly CodPlaySnapshotPatch[] | null
   /**
    * Result of the latest Decor preview. A frame gesture reads it right after `applyPatch`, whose
    * `onDecorChange` previews synchronously: palette and frame share this one circuit.
@@ -51,6 +72,10 @@ export type DecorEditSessionContext = Readonly<{
   lastPreviewAccepted: boolean
   /** Displayed frame kept authoritative after a commit, until the rebuilt player presents it. */
   commitCandidate: SelectionFrameValue | null
+  /** Keyframe creations waiting for their time to be presented, in request order (M6). */
+  captures: readonly DeferredKeyframeCapture[]
+  /** Time of the latest seek requested for a capture, to avoid asking it twice. */
+  requestedCaptureTimeMs: number | null
 }>
 
 export type DecorEditSessionEvent =
@@ -87,7 +112,7 @@ export type DecorEditSessionEvent =
   /** Result of the Decor preview requested by the latest change. */
   | { type: 'DECOR_PREVIEWED'; accepted: boolean }
   /** A patch was sent to the runtime snapshot. */
-  | { type: 'PREVIEW_APPLIED'; accepted: boolean }
+  | { type: 'PREVIEW_APPLIED'; accepted: boolean; patches?: readonly CodPlaySnapshotPatch[] }
   /** The runtime preview was cleared. */
   | { type: 'PREVIEW_CLEARED' }
   /** The frame to keep shown after a commit (or none). */
@@ -100,10 +125,57 @@ export type DecorEditSessionEvent =
   | { type: 'PROJECTION_FOLLOWS_TIME' }
   /** A deliberate selection (or a new document) re-establishes its own target. */
   | { type: 'PROJECTION_FOLLOWS_SELECTION' }
+  /** Stores a candidate, replacing the one at the same time. */
+  /** Removes one candidate, or all of an item's without a time. */
+  /** A timeline keyframe creation waits for its time to be presented. */
+  | { type: 'CAPTURE_DEFERRED'; capture: DeferredKeyframeCapture }
+  /** The player presents the time of the first waiting capture. */
+  | { type: 'CAPTURE_PRESENTED' }
+  /** The ready capture was dispatched (its own commit happened meanwhile). */
+  | { type: 'CAPTURE_DISPATCHED' }
+  /** A history or document boundary drops the waiting captures and their candidates. */
+  | { type: 'CAPTURES_DISCARDED' }
+
+/**
+ * Signals of the gesture region, relayed by the bridge to the controller's `editing` state: the
+ * session keeps the gesture data, the controller its phase.
+ */
+export type DecorEditSessionEmitted =
+  /** The pointer engaged a frame gesture (first preview, or Escape while pressed, without gesture data). */
+  | { type: 'gestureStarted'; gesture: FrameGesture | null }
+  /** The pointer was released or the gesture abandoned (`GESTURE_END`). */
+  | { type: 'gestureEnded' }
+  /** A waiting capture needs the player at this time. */
+  | { type: 'captureSeekRequested'; timeMs: number }
+  /** The first waiting capture's time is presented: the timeline dispatches it now. */
+  | { type: 'captureReady'; capture: DeferredKeyframeCapture }
 
 /** Registry key of one item at one author time. */
 export function editRegistryKey(itemId: string, timeMs: number): string {
   return `${itemId}\u0000${timeMs}`
+}
+
+/**
+ * Closest candidate within the tolerance, without confusing an adjacent, independently edited time:
+ * the temporary registry entries of the item that carry an edit.
+ */
+export function findDecorPreviewCandidate(
+  registry: ReadonlyMap<string, DecorEditState>,
+  itemId: string,
+  timeMs: number,
+  toleranceMs: number,
+): DecorPreviewCandidate | null {
+  if (!Number.isFinite(timeMs)) return null
+  const candidates = [...registry].flatMap(([key, state]) => {
+    const [keyItemId, keyTimeMs] = key.split('\u0000')
+    const candidateTimeMs = Number(keyTimeMs)
+    return keyItemId === itemId && state.temporary === true && state.modifications.size > 0
+      && Math.abs(candidateTimeMs - timeMs) <= toleranceMs
+      ? [{ itemId, timeMs: candidateTimeMs, patch: modificationsToDecorPatch(state.modifications) }]
+      : []
+  })
+  return candidates.reduce<DecorPreviewCandidate | null>((closest, candidate) => closest === null
+    || Math.abs(candidate.timeMs - timeMs) < Math.abs(closest.timeMs - timeMs) ? candidate : closest, null)
 }
 
 /** Registry without one entry. */
@@ -118,9 +190,15 @@ export const decorEditSessionMachine = setup({
   types: {
     context: {} as DecorEditSessionContext,
     events: {} as DecorEditSessionEvent,
+    emitted: {} as DecorEditSessionEmitted,
   },
   actions: {
     clearGesture: assign({ gesture: null }),
+    emitGestureStarted: emit(({ event }) => ({
+      type: 'gestureStarted' as const,
+      gesture: event.type === 'GESTURE_START' ? event.gesture : null,
+    })),
+    emitGestureEnded: emit({ type: 'gestureEnded' as const }),
     clearPending: assign({ pendingCommands: null, pendingTemporary: null }),
   },
   guards: {
@@ -134,21 +212,25 @@ export const decorEditSessionMachine = setup({
     pendingCommands: null,
     pendingTemporary: null,
     previewActive: false,
+    previewPatches: null,
     lastPreviewAccepted: false,
     commitCandidate: null,
+    captures: [],
+    requestedCaptureTimeMs: null,
   },
   type: 'parallel',
   states: {
     gesture: {
       initial: 'idle',
       on: {
-        GESTURE_END: { target: '.idle', actions: 'clearGesture' },
+        // Only the release ends the controller's phase: a reset (reprojection) keeps the pointer down.
+        GESTURE_END: { target: '.idle', actions: ['clearGesture', 'emitGestureEnded'] },
       },
       states: {
         idle: {
           on: {
-            GESTURE_START: { target: 'active', actions: assign({ gesture: ({ event }) => event.gesture }) },
-            GESTURE_ESCAPE: 'cancelled',
+            GESTURE_START: { target: 'active', actions: [assign({ gesture: ({ event }) => event.gesture }), 'emitGestureStarted'] },
+            GESTURE_ESCAPE: { target: 'cancelled', actions: 'emitGestureStarted' },
           },
         },
         active: {
@@ -236,8 +318,13 @@ export const decorEditSessionMachine = setup({
       on: {
         DECOR_PREVIEW_REQUESTED: { actions: assign({ lastPreviewAccepted: false }) },
         DECOR_PREVIEWED: { actions: assign({ lastPreviewAccepted: ({ event }) => event.accepted }) },
-        PREVIEW_APPLIED: { actions: assign({ previewActive: ({ context, event }) => context.previewActive || event.accepted }) },
-        PREVIEW_CLEARED: { actions: assign({ previewActive: false }) },
+        PREVIEW_APPLIED: {
+          actions: assign({
+            previewActive: ({ context, event }) => context.previewActive || event.accepted,
+            previewPatches: ({ context, event }) => event.accepted ? event.patches ?? context.previewPatches : context.previewPatches,
+          }),
+        },
+        PREVIEW_CLEARED: { actions: assign({ previewActive: false, previewPatches: null }) },
         COMMIT_CANDIDATE: { actions: assign({ commitCandidate: ({ event }) => event.candidate }) },
         PRESENTATION_SETTLED: { target: '.live', actions: assign({ commitCandidate: null }) },
       },
@@ -258,6 +345,64 @@ export const decorEditSessionMachine = setup({
               guard: ({ context }) => context.previewActive,
               actions: assign({ commitCandidate: ({ context, event }) => context.commitCandidate ?? event.fallback }),
             },
+          },
+        },
+      },
+    },
+    /**
+     * Timeline keyframe creations deferred until the player presents their time (M6): the pose to
+     * freeze is the one presented then, never the previous frame of an asynchronous seek.
+     */
+    capture: {
+      initial: 'idle',
+      on: {
+        CAPTURE_DEFERRED: {
+          target: '.awaitingSeek',
+          actions: enqueueActions(({ context, event, enqueue }) => {
+            enqueue.assign({ captures: [...context.captures, event.capture] })
+            if (context.requestedCaptureTimeMs === event.capture.timeMs) return
+            enqueue.assign({ requestedCaptureTimeMs: event.capture.timeMs })
+            enqueue.emit({ type: 'captureSeekRequested', timeMs: event.capture.timeMs })
+          }),
+        },
+      },
+      states: {
+        idle: {},
+        awaitingSeek: {
+          on: {
+            CAPTURE_PRESENTED: { target: 'dispatching' },
+            CAPTURES_DISCARDED: {
+              target: 'idle',
+              actions: assign(({ context }) => ({
+                captures: [],
+                requestedCaptureTimeMs: null,
+                // A dropped creation also drops the candidate it was to take.
+                registry: context.captures.flatMap((capture) => capture.commands)
+                  .reduce((registry, command) => command.name === 'createNamedKeyframe'
+                    && registry.get(editRegistryKey(command.args.itemId, command.args.timeMs))?.temporary === true
+                    ? withoutEntry(registry, editRegistryKey(command.args.itemId, command.args.timeMs))
+                    : registry, context.registry),
+              })),
+            },
+          },
+        },
+        /** The ready capture is being dispatched; the document change it commits drops nothing. */
+        dispatching: {
+          entry: emit(({ context }) => ({ type: 'captureReady' as const, capture: context.captures[0]! })),
+          on: {
+            CAPTURES_DISCARDED: {},
+            CAPTURE_DISPATCHED: [
+              {
+                guard: ({ context }) => context.captures.length > 1,
+                target: 'awaitingSeek',
+                actions: enqueueActions(({ context, enqueue }) => {
+                  const next = context.captures[1]!
+                  enqueue.assign({ captures: context.captures.slice(1), requestedCaptureTimeMs: next.timeMs })
+                  enqueue.emit({ type: 'captureSeekRequested', timeMs: next.timeMs })
+                }),
+              },
+              { target: 'idle', actions: assign({ captures: [], requestedCaptureTimeMs: null }) },
+            ],
           },
         },
       },

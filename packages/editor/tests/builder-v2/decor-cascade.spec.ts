@@ -1,6 +1,5 @@
 import { parseColor } from 'ace'
 import { describe, expect, it } from 'vitest'
-import { resolveKeyframeDecorStyle, resolveKeyframePoseStyle } from '../../src/builder-v2/decor-resolution'
 import { resolveEffectiveKeyframePatch } from '../../src/app/bridges/decor-edit/decor-patches'
 import type { EditorScene } from '../../src/app/commands/types'
 
@@ -41,18 +40,22 @@ function cascadeScene(): EditorScene {
   }
 }
 
-describe('the palette reads the cascade the Builder compiles', () => {
-  it.each(['kf-0', 'kf-tint', 'kf-move', 'kf-same-time', 'kf-last'])('agrees at %s', (keyframeId) => {
+describe('the palette shows, at each keyframe, what the Builder compiles there', () => {
+  // A keyframe shows what it defines; for any other property, the value running at its time on that
+  // property's own segment (the out(2) default easing gives 0.75 at mid-segment).
+  it.each([
+    { keyframeId: 'kf-0', color: 'red', border: '1cqw', translate: { x: 10, y: 10 } },
+    { keyframeId: 'kf-tint', color: 'green', border: '2.5cqw', translate: { x: 40, y: 17.5 } },
+    { keyframeId: 'kf-move', color: 'green', border: '3cqw', translate: { x: 50, y: 20 } },
+    { keyframeId: 'kf-same-time', color: 'blue', border: '3cqw', translate: { x: 50, y: 20 } },
+    { keyframeId: 'kf-last', color: 'blue', border: '3cqw', translate: { x: 80, y: 40 } },
+  ])('agrees at $keyframeId', ({ keyframeId, color, border, translate }) => {
     const scene = cascadeScene()
-    const item = scene.items[0]!
-    const keyframe = item.keyframes.find((candidate) => candidate.id === keyframeId)!
-    const palette = resolveEffectiveKeyframePatch(scene, item, keyframeId, undefined)
-    const decoration = resolveKeyframeDecorStyle(scene, item, keyframe)
-    const pose = resolveKeyframePoseStyle(scene, item, keyframe)
-
-    expect(parseColor(palette.style!.color!)).toEqual(decoration.color)
-    expect(palette.style!['border-width']).toBe(decoration['border-width'])
-    expect(palette.offset?.translate).toEqual({ x: pose.x, y: pose.y })
+    const palette = resolveEffectiveKeyframePatch(scene, scene.items[0]!, keyframeId, undefined)
+    expect(parseColor(palette.style!.color!)).toEqual(parseColor(color))
+    expect(palette.style!['border-width']).toBe(border)
+    expect(palette.offset?.translate?.x).toBeCloseTo(translate.x, 6)
+    expect(palette.offset?.translate?.y).toBeCloseTo(translate.y, 6)
   })
 
   it('lets a decoration KF see the pose KF of the same instant that precedes it', () => {

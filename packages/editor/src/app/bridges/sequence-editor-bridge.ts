@@ -3,9 +3,10 @@ import { SequenceEditorController } from '../../sequence-editor/controller'
 import { mountSequenceEditor } from '../../sequence-editor/mount'
 import { resolveKeyframeAlignment } from './decor-edit/decor-target'
 import { resolveKeyframeInsertionPatch } from './decor-edit/decor-patches'
-import { patchToDecorArgs } from './decor-edit/decor-commands'
-import { insertsPoseAt, resolvePoseInsertion, type PoseInsertion } from './keyframe-insertion/pose-insertion'
-import { mergePatch } from '../../decor-editor/merge'
+import { patchToDecorArgs } from '../../decor-editor/patch-to-decor-args'
+import { insertsPoseAt, resolvePoseInsertion } from './keyframe-insertion/pose-insertion'
+import { resolvePathMerge } from './keyframe-insertion/path-merge'
+import type { CutCapture } from '../../segment-model/segment-values'
 import { captureFreePoses } from './capsule-exit/capture-free-poses'
 import type { controllerMachine } from '../controller/controller-machine'
 import type { EditorScene, Item } from '../commands/types'
@@ -14,6 +15,7 @@ import type { BridgeHandle } from './types'
 import { createId } from '../commands/ids'
 import type { EditorCoordinationBridge, EditorDecorPreviewCandidate } from './editor-coordination-bridge'
 import { isSameAuthorTime } from '../config/author-time'
+import type { EditorActionsFacade } from '../facades/editor-actions-facade'
 
 /**
  * Pont `sequenceEditor` — `specs/editor-v2-integration-spec.md`. Module de câblage
@@ -25,6 +27,7 @@ export function createSequenceEditorBridge(
   container: HTMLElement,
   machine: Actor<typeof controllerMachine>,
   coordination: EditorCoordinationBridge,
+  actions: EditorActionsFacade,
 ): BridgeHandle {
   const controller = new SequenceEditorController(machine.getSnapshot().context.scene ?? undefined)
   coordination.attachSequenceEditor(controller)
@@ -41,15 +44,8 @@ export function createSequenceEditorBridge(
     persisted: boolean
   }
 
-  type PendingSnapshotCapture = {
-    commands: Command[]
-    timeMs: number
-  }
-
-  const pendingSnapshotCaptures: PendingSnapshotCapture[] = []
-  let requestedSnapshotTimeMs: number | null = null
   let lastCommittedScene = machine.getSnapshot().context.scene
-  let committingDeferredCapture = false
+  const session = coordination.editSession
 
   /** True when the player reports a ready logical frame at the author's insertion time. */
   function snapshotIsPresentedAt(timeMs: number): boolean {
@@ -64,30 +60,16 @@ export function createSequenceEditorBridge(
       && isSameAuthorTime(snapshot.timeMs, progress.playerTimeMs)
   }
 
-  /** Defers an insertion until the seek acknowledgement has made its target snapshot readable. */
-  function requestSnapshotAt(timeMs: number): void {
-    if (requestedSnapshotTimeMs === timeMs) return
-    requestedSnapshotTimeMs = timeMs
-    coordination.requestSeek(timeMs)
-  }
-
   /** Drops deferred keyframe commands and their preview candidates at a history/document boundary. */
   function discardPendingSnapshotCaptures(): void {
-    for (const pending of pendingSnapshotCaptures) {
-      const command = pending.commands.find((entry) => entry.name === 'createNamedKeyframe')
-      if (command?.name === 'createNamedKeyframe') {
-        coordination.decorPreview.clear(command.args.itemId, command.args.timeMs)
-      }
-    }
-    pendingSnapshotCaptures.length = 0
-    requestedSnapshotTimeMs = null
+    session.send({ type: 'CAPTURES_DISCARDED' })
   }
 
   /** Sends one command batch after enriching any keyframe insertion from the presented state. */
   function dispatchCommands(commands: Command[]): void {
     const captures: KeyframeCapture[] = []
-    const enrichedCommands = commands.flatMap((command) => enrichIfKeyframeCreation(enrichIfCapsuleExit(command), captures))
-    machine.send({ type: 'RUN_TRANSACTION', commands: enrichedCommands })
+    const enrichedCommands = commands.flatMap((command) => enrichIfKeyframeCreation(enrichIfKeyframeDeletion(enrichIfCapsuleExit(command)), captures))
+    actions.runTransaction(enrichedCommands)
 
     // A document transaction supersedes the live preview. The candidate is cleared only after it
     // has been consumed, and a captured keyframe is selected explicitly so a raw seek such as
@@ -109,13 +91,25 @@ export function createSequenceEditorBridge(
       const command = commands[0]!
       const progress = coordination.transport.getProgress()
       if (keyframeNeedsPresentedSnapshot(command) && progress !== null && !snapshotIsPresentedAt(command.args.timeMs)) {
-        pendingSnapshotCaptures.push({ commands, timeMs: command.args.timeMs })
-        requestSnapshotAt(command.args.timeMs)
+        session.send({ type: 'CAPTURE_DEFERRED', capture: { commands, timeMs: command.args.timeMs } })
         return
       }
     }
     dispatchCommands(commands)
   })
+
+  /** Adds to the removal of a keyframe of the trajectory the arc its two segments merge into. */
+  function enrichIfKeyframeDeletion(command: Command): Command {
+    if (command.name !== 'deleteKeyframe') return command
+    const host = coordination.getSceneHost()
+    const { scene } = machine.getSnapshot().context
+    const item = scene?.items.find((candidate) => candidate.id === command.args.itemId)
+    // The root frame is the one element whose box may be measured directly.
+    const rootWidthPx = host?.getBoundingClientRect().width ?? 0
+    if (host === null || !scene || !item || !(rootWidthPx > 0)) return command
+    const captured = resolvePathMerge(scene, item, command.args.keyframeId, rootWidthPx)
+    return captured === null ? command : { ...command, args: { ...command.args, captured } }
+  }
 
   /** Adds to a move towards the root the frames that keep the item looking the same there. */
   function enrichIfCapsuleExit(command: Command): Command {
@@ -129,10 +123,10 @@ export function createSequenceEditorBridge(
   }
 
   /**
-   * The pose the item presents at `timeMs`, to freeze in a keyframe added between two of its poses,
-   * and the cut of its trajectory; null without a presented frame (no player, no scene host).
+   * What a keyframe added between two poses of the item cuts: the pose it presents at `timeMs` and
+   * the cut of its path; null without a presented frame (no player, no scene host).
    */
-  function presentedPoseInsertion(scene: EditorScene, item: Item, timeMs: number): PoseInsertion | null {
+  function presentedPoseInsertion(scene: EditorScene, item: Item, timeMs: number): CutCapture | null {
     const snapshot = coordination.snapshot.get()
     const host = coordination.getSceneHost()
     // The root frame is the one element whose box may be measured directly.
@@ -144,18 +138,17 @@ export function createSequenceEditorBridge(
       timeMs,
       snapshot,
       rootWidthPx,
-      pixelRatio: host.ownerDocument.defaultView?.devicePixelRatio ?? 1,
-      styleDefaults: coordination.getStyleDefaults(scene, item.id),
     })
   }
 
   /**
    * `KEYFRAME.ADD` (`sequence-editor/machine.ts`) est une fonction PURE, sans accès à
    * `snapshot`/`scene` réels — elle ne peut pas calculer l'état interpolé courant elle-même
-   * (`specs/decor-style-interpolation-spec.md`). Ce pont, lui, a accès aux deux : il enrichit
-   * la commande `createNamedKeyframe` d'un `setDecor` séparé quand la map de propriétés modifiées
-   * fournit un candidat d'édition, jamais depuis un node ou une pose runtime. Sans candidat,
-   * l'insertion conserve le décor adjacent et ne fige aucune valeur interpolée.
+   * (`specs/decor-style-interpolation-spec.md`). Ce pont, lui, a accès aux deux. Entre deux poses,
+   * le keyframe coupe le segment : il capture le présenté et la coupe devient `insertKeyframe`
+   * (`SegmentOperations.cut`), avec le candidat d'édition en attente. Ailleurs, il enrichit
+   * `createNamedKeyframe` d'un `setDecor` séparé quand la map de propriétés modifiées fournit un
+   * candidat ; sans candidat, l'insertion conserve le décor adjacent.
    */
   function enrichIfKeyframeCreation(command: Command, captures: KeyframeCapture[]): Command[] {
     if (command.name !== 'createNamedKeyframe') return [command]
@@ -170,30 +163,37 @@ export function createSequenceEditorBridge(
     const candidate = coordination.decorPreview.getForKeyframe(itemId, timeMs)
     // An edit waiting on the keyframe (sparse, user-made) takes precedence over the frozen pose.
     const edited = item.type === 'bloc' ? null : resolveKeyframeInsertionPatch(scene, item, timeMs, content, candidate?.patch)
-    // `mergePatch` leaves the segment-local path out of the cascade: the cut path is carried over by hand.
-    const patch = insertion === null
-      ? edited
-      : { ...mergePatch(insertion.patch, edited ?? {}), ...(insertion.patch.path === undefined ? {} : { path: insertion.patch.path }) }
-    if (patch === null) {
+    // Le décor adjacent proposé par la machine n'est pas partagé : le keyframe reçoit un décor neuf.
+    const decorId = createId('decor')
+    if (insertion !== null) {
+      captures.push({ itemId, keyframeId, candidate, persisted: true })
+      return [{
+        name: 'insertKeyframe',
+        args: {
+          itemId,
+          keyframe: { kind: 'new', keyframeId, decorId, timeMs },
+          captured: insertion,
+          ...(edited === null ? {} : { edits: edited }),
+        },
+      }]
+    }
+    if (edited === null) {
       captures.push({ itemId, keyframeId, candidate, persisted: false })
       return [command]
     }
     // `resolveKeyframeInsertionPatch` ne renvoie un patch non-null que si la map des propriétés
     // modifiées n'est pas vide — au moins un champ diverge donc forcément ici, `patchToDecorArgs`
     // (`touched` sur les mêmes champs) ne peut pas renvoyer `null` pour ce même patch.
-    const decorArgs = patchToDecorArgs(patch)
+    const decorArgs = patchToDecorArgs(edited)
     if (decorArgs === null) {
       captures.push({ itemId, keyframeId, candidate, persisted: false })
       return [command]
     }
-    // Le décor adjacent proposé par la machine n'est pas partagé : le candidat reçoit un décor neuf,
-    // que `createNamedKeyframe` crée et que `setDecor` remplit dans la MÊME transaction.
-    const decorId = createId('decor')
+    // `createNamedKeyframe` crée le décor neuf et `setDecor` le remplit dans la MÊME transaction.
     captures.push({ itemId, keyframeId, candidate, persisted: true })
     return [
       { ...command, args: { ...command.args, decorId } },
       { name: 'setDecor', args: { decorId, patch: decorArgs } },
-      ...(insertion?.splitCommands ?? []),
     ]
   }
 
@@ -210,29 +210,31 @@ export function createSequenceEditorBridge(
       && coordination.decorPreview.getForKeyframe(command.args.itemId, command.args.timeMs) !== null
   }
 
+  // Deferred keyframe captures (M6): the session asks for their time, then hands each one back
+  // once the player presents it; the commit it makes does not discard the others.
+  const unsubscribeCaptureSeek = session.on('captureSeekRequested', ({ timeMs }) => coordination.requestSeek(timeMs))
+  const unsubscribeCaptureReady = session.on('captureReady', ({ capture }) => {
+    dispatchCommands([...capture.commands])
+    session.send({ type: 'CAPTURE_DISPATCHED' })
+  })
   const unsubscribeSeekApplied = coordination.onSeekApplied(() => {
-    const pending = pendingSnapshotCaptures[0]
-    if (!pending || !snapshotIsPresentedAt(pending.timeMs)) return
-    pendingSnapshotCaptures.shift()
-    requestedSnapshotTimeMs = null
-    committingDeferredCapture = true
-    try {
-      dispatchCommands(pending.commands)
-    } finally {
-      committingDeferredCapture = false
-    }
-    const next = pendingSnapshotCaptures[0]
-    if (next) requestSnapshotAt(next.timeMs)
+    const pending = session.getSnapshot().context.captures[0]
+    if (pending !== undefined && snapshotIsPresentedAt(pending.timeMs)) session.send({ type: 'CAPTURE_PRESENTED' })
   })
 
   const unsubscribeSelection = controller.onSelectionRequest((itemIds, keyframeId) => {
-    machine.send({ type: 'SELECT_ITEM', itemIds, keyframeId })
+    actions.selectItem(itemIds, keyframeId)
+  })
+  // A keyframe drag or a range drawing is an editing gesture: the controller leaves reading meanwhile.
+  const unsubscribeEditGesture = controller.onEditGesture((active) => {
+    if (active) actions.beginAuthorGesture()
+    else actions.endAuthorGesture()
   })
   const unsubscribeHistoryBoundary = machine.on('historyBoundary', () => discardPendingSnapshotCaptures())
   const unsubscribeCommitted = machine.on('sceneCommitted', ({ scene, selection }) => {
     if (scene !== lastCommittedScene) {
       lastCommittedScene = scene
-      if (!committingDeferredCapture) discardPendingSnapshotCaptures()
+      discardPendingSnapshotCaptures()
     }
     controller.syncFromCenter(scene, { itemIds: selection.itemIds, keyframeId: selection.keyframeId })
   })
@@ -249,8 +251,11 @@ export function createSequenceEditorBridge(
       unsubscribeLoaded.unsubscribe()
       unsubscribeCommand()
       unsubscribeSeekApplied()
+      unsubscribeCaptureSeek.unsubscribe()
+      unsubscribeCaptureReady.unsubscribe()
       discardPendingSnapshotCaptures()
       unsubscribeSelection()
+      unsubscribeEditGesture()
       handle.destroy()
       controller.destroy()
     },

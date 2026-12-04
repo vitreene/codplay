@@ -22,12 +22,7 @@
  */
 
 import type { EditorScene, Item, Keyframe, KeyframeChannel, MarkerTrack, Marker, Transition, Waveform } from './types'
-
-function requireItem(scene: EditorScene, itemId: string): Item {
-  const item = scene.items.find((i) => i.id === itemId)
-  if (!item) throw new Error(`no item '${itemId}' in scene`)
-  return item
-}
+import type { SegmentCutArgs, SegmentMergeArgs } from '../segment-model/segment-operations'
 
 function updateItemInScene(scene: EditorScene, itemId: string, updater: (item: Item) => Item): EditorScene {
   return { ...scene, items: scene.items.map((item) => (item.id === itemId ? updater(item) : item)) }
@@ -67,7 +62,7 @@ function pruneOrphanDecors(scene: EditorScene): EditorScene {
 }
 
 /** Returns every decor id still owned by the scene, including initial and root references. */
-function referencedDecorIds(scene: EditorScene): Set<string> {
+export function referencedDecorIds(scene: EditorScene): Set<string> {
   const used = new Set<string>()
   if (scene.rootDecorId !== undefined) used.add(scene.rootDecorId)
   for (const item of scene.items) {
@@ -126,20 +121,6 @@ export function setKeyframeChannel(
       keyframe.id === args.keyframeId ? { ...keyframe, channel: args.channel } : keyframe
     )),
   }))
-}
-
-export function deleteKeyframe(scene: EditorScene, args: { itemId: string; keyframeId: string }): EditorScene {
-  const item = requireItem(scene, args.itemId)
-  const removedKf = item.keyframes.find((k) => k.id === args.keyframeId)
-  const sceneAfterRemove = updateItemInScene(scene, args.itemId, (i) => ({
-    ...i,
-    keyframes: i.keyframes.filter((k) => k.id !== args.keyframeId),
-  }))
-  if (!removedKf) return sceneAfterRemove
-  const stillUsed = referencedDecorIds(sceneAfterRemove).has(removedKf.decorId)
-  if (stillUsed) return sceneAfterRemove
-  const decors = Object.fromEntries(Object.entries(sceneAfterRemove.decors).filter(([id]) => id !== removedKf.decorId))
-  return { ...sceneAfterRemove, decors }
 }
 
 export function moveKeyframe(scene: EditorScene, args: { itemId: string; keyframeId: string; timeMs: number }): EditorScene {
@@ -326,7 +307,10 @@ export function setSceneDuration(scene: EditorScene, args: { durationMs: number;
 export type SequenceEditorCommand =
   | { name: 'createNamedKeyframe'; args: Parameters<typeof createNamedKeyframe>[1] }
   | { name: 'setKeyframeChannel'; args: Parameters<typeof setKeyframeChannel>[1] }
-  | { name: 'deleteKeyframe'; args: Parameters<typeof deleteKeyframe>[1] }
+  /** Merges the segments around a keyframe (`SegmentOperations.merge`). */
+  | { name: 'deleteKeyframe'; args: SegmentMergeArgs }
+  /** Cuts a pose segment with a keyframe (`SegmentOperations.cut`). */
+  | { name: 'insertKeyframe'; args: SegmentCutArgs }
   | { name: 'moveKeyframe'; args: Parameters<typeof moveKeyframe>[1] }
   | { name: 'renameKeyframe'; args: Parameters<typeof renameKeyframe>[1] }
   | { name: 'lockKeyframeBound'; args: Parameters<typeof lockKeyframeBound>[1] }

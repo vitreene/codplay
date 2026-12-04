@@ -163,6 +163,11 @@ export interface OffsetData {
   anchor?: { alignSelf?: string; justifySelf?: string }
   translate?: { x?: number | null; y?: number | null }
   rotate?: number
+  /**
+   * Whole turns added to the rotation of the segment ending here, signed (positive: clockwise);
+   * local to that segment, never cascaded (`plan/2026-12-02-boucle-de-tween-plan.md`, L-11).
+   */
+  turns?: number
   scale?: { x: number; y: number }
   ratio?: number | null
   /** Rotation axis in local-box fractions; omitted means the box center. */

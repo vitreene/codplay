@@ -129,14 +129,14 @@ describe('editor V2 player interpolation', () => {
 
     const item = root.querySelector<HTMLElement>('[data-item-id="story-main:item"]')
     expect(item).not.toBeNull()
-    expect(getComputedStyle(item!).transform).toBe('translate(20cqw, 15cqw) rotate(0deg)')
-    expect(item!.querySelector<HTMLElement>('[id$="-transform"]')?.style.transform)
-      .toBe('rotate(7.5deg) scale(1, 1)')
-    expect(getComputedStyle(item!).width).toBe('30cqw')
-    expect(getComputedStyle(item!).height).toBe('17cqw')
+    // One element: CodPlay projects the logical state onto the item's root (cqw → px at 800 px wide).
+    expect(item!.children).toHaveLength(0)
+    expect(item!.style.transform).toBe('translate(160px, 120px) rotate(7.5deg)')
+    expect(item!.style.width).toBe('240px')
+    expect(item!.style.height).toBe('136px')
     // The halfway color is ACE's single-space (OKLCH) interpolation, read back from the rendered style.
     const expected = resolveInterval(prepareInterval('#ff0000', '#0000ff'), 0.5) as ColorValue
-    const rendered = parseColor(root.querySelector<HTMLElement>('[data-editor-visual-for="item"]')!.style.backgroundColor)
+    const rendered = parseColor(root.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!.style.backgroundColor)
     const wrapHue = (hue: number): number => ((hue % 360) + 360) % 360
     expect(rendered.coords[0]).toBeCloseTo(expected.coords[0]!, 2)
     expect(rendered.coords[1]).toBeCloseTo(expected.coords[1]!, 2)
@@ -208,7 +208,7 @@ describe('editor V2 player interpolation', () => {
     await instance.telco.seek(500 + built.preRollMs)
     const style = instance.snapshot.get()?.states.find((entry) => entry.target.persoId === 'item')?.state.style as Record<string, unknown> | undefined
     expect(style?.['border-radius']).toBe('4cqw')
-    expect(root.querySelector<HTMLElement>('[data-editor-visual-for="item"]')?.style.borderRadius).toBe('4cqw')
+    expect(root.querySelector<HTMLElement>('[data-item-id="story-main:item"]')?.style.borderRadius).toBe('4cqw')
   })
 
   it('interpolates a destination-only numeric rotation from the identity angle', async () => {
@@ -245,9 +245,7 @@ describe('editor V2 player interpolation', () => {
     expect(style?.rotate).toBeCloseTo(20.5)
 
     const item = root.querySelector<HTMLElement>('[data-item-id="story-main:item"]')
-    expect(getComputedStyle(item!).transform).toContain('rotate(0deg)')
-    expect(item!.querySelector<HTMLElement>('[id$="-transform"]')?.style.transform)
-      .toBe('rotate(20.5deg) scale(1, 1)')
+    expect(item!.style.transform).toContain('rotate(20.5deg)')
   })
 
   it('rotates across ±180° along the shortest arc while the authored angles stay normalized', async () => {
@@ -293,15 +291,12 @@ describe('editor V2 player interpolation', () => {
     await instance.telco.seek(500 + built.preRollMs)
     const style = instance.snapshot.get()?.states.find((entry) => entry.target.persoId === 'item')?.state.style as Record<string, unknown> | undefined
     expect(style?.rotate).toBeCloseTo(180.5)
-    // The frame carries the 167° rotation baseline and the anchor the remaining +13.5°: 180.5° in
-    // total. The long arc would have presented 0.5° (−166.5° on the anchor).
+    // The short arc presents 180.5°; the long one would have presented 0.5°.
     const item = root.querySelector<HTMLElement>('[data-item-id="story-main:item"]')
-    expect(getComputedStyle(item!).transform).toContain('rotate(167deg)')
-    expect(item!.querySelector<HTMLElement>('[id$="-transform"]')?.style.transform)
-      .toBe('rotate(13.5deg) scale(1, 1)')
+    expect(item!.style.transform).toContain('rotate(180.5deg)')
   })
 
-  it('keeps the content-box anchor fixed while border-width itself interpolates', async () => {
+  it('keeps the border-box place and size fixed while border-width itself interpolates', async () => {
     codplay = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS, pauseOnDocumentHidden: false })
     const source = interpolationScene()
     source.decors.first!.offset = { translate: { x: 20, y: 15 }, width: 30, height: 20 }
@@ -343,12 +338,11 @@ describe('editor V2 player interpolation', () => {
     expect(snapshotStyle?.y).toMatchObject({ kind: 'length', value: 15 })
     expect(Number.parseFloat(String(snapshotStyle?.['border-width']))).toBeCloseTo(2.8)
 
+    // Border box: the border grows inwards; place and size stay those of the item, on one element.
     const item = root.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
-    // jsdom retains the responsive CSS expression. The browser fixture validates its pixels.
-    expect(getComputedStyle(item).transform).toContain('translate(calc(20cqw - max(')
-    const visual = root.querySelector<HTMLElement>('[data-editor-visual-for="item"]')!
-    expect(visual.style.borderWidth).toBe('2.8000000000000003cqw')
-    expect(visual.style.width).toBe('240px')
+    expect(item.style.transform).toBe('translate(160px, 120px)')
+    expect(item.style.borderWidth).toBe('2.8000000000000003cqw')
+    expect(item.style.width).toBe('240px')
 
   })
 

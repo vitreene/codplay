@@ -1,3 +1,4 @@
+import type { ItemHold } from '../../builder-v2/types'
 /**
  * Contexte et événements du contrôleur central — `specs/editor-v2-integration-spec.md`.
  */
@@ -186,6 +187,13 @@ export type ControllerEvent =
   | { type: 'PHASE_ABORT' }
   /** Raised by the controller itself when a document command is refused. */
   | { type: 'COMMAND_FAILED'; failure: CommandFailure }
+  /**
+   * An author editing gesture begins (Selection Frame, block move): the scene leaves reading until
+   * `AUTHOR_GESTURE_END`. Seek, Play, scene change, creation and Undo/Redo have no transition there.
+   */
+  | { type: 'AUTHOR_GESTURE_START'; hold: ItemHold | null }
+  /** The editing gesture is over (released, cancelled or abandoned). */
+  | { type: 'AUTHOR_GESTURE_END' }
 
 // ─── Événements émis — les ponts utilisent machine.on aux frontières utiles, pas subscribe sur chaque snapshot. ───
 
@@ -215,4 +223,9 @@ export type ControllerEmitted =
   | { type: 'playbackActiveChanged'; active: boolean }
   /** La coordination arrête le player et répond par `PLAYBACK_HANDED_OFF`. */
   | { type: 'playbackHandoffRequested'; command: PlaybackHandoffCommand }
+  /**
+   * Entry and exit of the `editing` state. `hold` names the item a `move` places at the presented
+   * time: the player bridge neutralizes its reading (it shows it still, at that pose) while active.
+   */
+  | { type: 'authorGestureChanged'; active: boolean; hold: ItemHold | null }
   | { type: 'creationModeChanged'; mode: { itemType: ItemType; placementMode: RootPlacementMode } | null }

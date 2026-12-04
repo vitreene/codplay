@@ -1,4 +1,4 @@
-import type { Actor } from 'xstate'
+import { createActor, type Actor } from 'xstate'
 import type {
   CodPlayInstance,
   CodPlaySnapshot,
@@ -6,11 +6,11 @@ import type {
   CodPlaySnapshotSetResult,
 } from 'codplay'
 import type { SequenceEditorController } from '../../sequence-editor/controller'
-import type { DecorPatch } from '../../decor-editor/types'
 import type { StyleDefaultCapture } from '../../builder-v2/types'
 import type { EditorScene } from '../commands/types'
 import type { controllerMachine } from '../controller/controller-machine'
 import type { PlaybackHandoffCommand } from '../controller/types'
+import { decorEditSessionMachine, editRegistryKey, findDecorPreviewCandidate, type DecorPreviewCandidate } from './decor-edit/decor-edit-session-machine'
 import {
   EditorPlayerCommandFacade,
   type EditorPlayerCommandResult,
@@ -46,27 +46,20 @@ export type EditorCoordinationPresentation = Readonly<{
   get: () => EditorPlayerPresentationFrame | null
 }>
 
-/**
- * Candidate de décor conservé par l'intégration pendant une édition qui n'est pas encore
- * ancrée à un keyframe. `snapshot.get()` exclut la preview active ; ce port est donc le relais
- * V2 explicite entre `decor-editor` et la création d'un keyframe par `sequence-editor`.
- */
-export type EditorDecorPreviewCandidate = Readonly<{
-  itemId: string
-  /** Temps auteur, dans la même référence que `Item.keyframes[].timeMs`. */
-  timeMs: number
-  patch: DecorPatch
-}>
+/** Decor candidate handed from `decor-editor` to the timeline's keyframe creation. */
+export type EditorDecorPreviewCandidate = DecorPreviewCandidate
 
-/** Port de handoff des previews de décor, sans accès à l'instance CodPlay. */
+/**
+ * Port de handoff des previews de décor, sans accès à l'instance CodPlay. Les candidats sont les
+ * éditions temporaires du registre de la session (M6b) : aucun état en double.
+ */
 export type EditorCoordinationDecorPreview = Readonly<{
   /** Retourne le candidat le plus proche dans la tolérance demandée. */
   getAt: (itemId: string, timeMs: number, toleranceMs?: number) => EditorDecorPreviewCandidate | null
   /** Raccourci de capture pour la grille de keyframes (demi-pas de 100 ms par défaut). */
   getForKeyframe: (itemId: string, timeMs: number) => EditorDecorPreviewCandidate | null
-  set: (candidate: EditorDecorPreviewCandidate) => void
-  clear: (itemId: string, timeMs?: number) => void
-  clearAll: () => void
+  /** Retire le candidat consommé par un keyframe : son édition temporaire est soldée. */
+  clear: (itemId: string, timeMs: number) => void
 }>
 
 const KEYFRAME_PREVIEW_TOLERANCE_MS = 50
@@ -88,7 +81,11 @@ export class EditorCoordinationBridge {
   readonly snapshot: EditorCoordinationSnapshot
   readonly presentation: EditorCoordinationPresentation
   readonly decorPreview: EditorCoordinationDecorPreview
-  private readonly decorPreviewCandidates = new Map<string, Map<number, EditorDecorPreviewCandidate>>()
+  /**
+   * The Decor edit session shared by the Decor bridge (gestures, registry, preview) and the
+   * timeline (candidates, deferred keyframe captures): one session of edition, one owner.
+   */
+  readonly editSession = createActor(decorEditSessionMachine).start()
   private sequence: SequenceReconciliationPort | null = null
   private sceneHost: HTMLElement | null = null
   private styleDefaultScene: EditorScene | null = null
@@ -125,12 +122,14 @@ export class EditorCoordinationBridge {
     this.presentation = {
       get: () => this.player.getPresentationFrame(),
     }
+    const registry = () => this.editSession.getSnapshot().context.registry
     this.decorPreview = {
-      getAt: (itemId, timeMs, toleranceMs = 1) => this.findDecorPreview(itemId, timeMs, toleranceMs),
-      getForKeyframe: (itemId, timeMs) => this.findDecorPreview(itemId, timeMs, KEYFRAME_PREVIEW_TOLERANCE_MS),
-      set: (candidate) => this.setDecorPreview(candidate),
-      clear: (itemId, timeMs) => this.clearDecorPreview(itemId, timeMs),
-      clearAll: () => this.clearAllDecorPreviews(),
+      getAt: (itemId, timeMs, toleranceMs = 1) => findDecorPreviewCandidate(registry(), itemId, timeMs, toleranceMs),
+      getForKeyframe: (itemId, timeMs) => findDecorPreviewCandidate(registry(), itemId, timeMs, KEYFRAME_PREVIEW_TOLERANCE_MS),
+      clear: (itemId, timeMs) => {
+        const key = editRegistryKey(itemId, timeMs)
+        if (registry().get(key)?.temporary === true) this.editSession.send({ type: 'REGISTRY_SET', key, state: null })
+      },
     }
     const handoffSubscription = machine.on('playbackHandoffRequested', ({ command }) => {
       void this.handOffPlayback(command)
@@ -254,7 +253,7 @@ export class EditorCoordinationBridge {
   /** Releases bridge subscriptions and the module references it owns. */
   destroy(): void {
     this.stopHandoffSubscription()
-    this.clearAllDecorPreviews()
+    this.editSession.stop()
     this.sequence = null
     this.sceneHost = null
     this.styleDefaultScene = null
@@ -289,46 +288,5 @@ export class EditorCoordinationBridge {
     if (timelineMs !== result.progress.timelineMs) await this.execute({ type: 'seek', timelineMs })
     this.reconcilePlaybackTime(timelineMs)
     this.machine.send({ type: 'PLAYBACK_HANDED_OFF', timelineMs })
-  }
-
-  /** Stores one immutable-by-convention candidate, replacing a previous candidate at the same time. */
-  private setDecorPreview(candidate: EditorDecorPreviewCandidate): void {
-    if (!Number.isFinite(candidate.timeMs)) return
-    const byTime = this.decorPreviewCandidates.get(candidate.itemId) ?? new Map<number, EditorDecorPreviewCandidate>()
-    byTime.set(candidate.timeMs, candidate)
-    this.decorPreviewCandidates.set(candidate.itemId, byTime)
-  }
-
-  /** Finds the closest candidate without confusing an adjacent, independently edited time. */
-  private findDecorPreview(itemId: string, timeMs: number, toleranceMs: number): EditorDecorPreviewCandidate | null {
-    const byTime = this.decorPreviewCandidates.get(itemId)
-    if (!byTime || !Number.isFinite(timeMs)) return null
-    let closest: EditorDecorPreviewCandidate | null = null
-    let closestDistance = Number.POSITIVE_INFINITY
-    for (const candidate of byTime.values()) {
-      const distance = Math.abs(candidate.timeMs - timeMs)
-      if (distance <= toleranceMs && distance < closestDistance) {
-        closest = candidate
-        closestDistance = distance
-      }
-    }
-    return closest
-  }
-
-  /** Removes one candidate, or all candidates for an item when no time is supplied. */
-  private clearDecorPreview(itemId: string, timeMs?: number): void {
-    if (timeMs === undefined) {
-      this.decorPreviewCandidates.delete(itemId)
-      return
-    }
-    const byTime = this.decorPreviewCandidates.get(itemId)
-    if (!byTime) return
-    byTime.delete(timeMs)
-    if (byTime.size === 0) this.decorPreviewCandidates.delete(itemId)
-  }
-
-  /** Drops all uncommitted candidates on document replacement or bridge destruction. */
-  private clearAllDecorPreviews(): void {
-    this.decorPreviewCandidates.clear()
   }
 }

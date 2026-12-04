@@ -383,6 +383,57 @@ describe('controllerMachine — playing state', () => {
   })
 })
 
+describe('controllerMachine — author editing gesture', () => {
+  it('leaves reading during a gesture: seek, Play, pause, rewind, scene change, creation and history have no transition', () => {
+    const actor = createActor(controllerMachine).start()
+    const seeks: number[] = []
+    const handoffs: string[] = []
+    const flushes: string[] = []
+    actor.on('seek', (e) => seeks.push(e.timelineMs))
+    actor.on('playbackHandoffRequested', (e) => handoffs.push(e.command))
+    actor.on('flushPending', (e) => flushes.push(e.type))
+
+    actor.send({ type: 'AUTHOR_GESTURE_START' })
+    expect(actor.getSnapshot().value).toBe('editing')
+
+    actor.send({ type: 'SEEK', timelineMs: 1200 })
+    actor.send({ type: 'SEEK_RELEASED', timelineMs: 1200 })
+    actor.send({ type: 'TELCO_ACTION_REQUEST' })
+    actor.send({ type: 'TELCO_PAUSE_REQUEST' })
+    actor.send({ type: 'TELCO_REWIND_REQUEST' })
+    actor.send({ type: 'SCENE_SWITCH_REQUEST', sceneSwitch: { prepare: async () => null, activate: async () => undefined } })
+    actor.send({ type: 'CREATE_MODE_ENTER', itemType: 'bloc', placementMode: 'transform' })
+    actor.send({ type: 'HISTORY_BOUNDARY' })
+
+    expect(actor.getSnapshot().value).toBe('editing')
+    expect(seeks).toEqual([])
+    expect(handoffs).toEqual([])
+    expect(flushes).toEqual([])
+  })
+
+  it('commits the gesture inside the phase, then returns to idle and announces each boundary', () => {
+    const actor = createActor(controllerMachine).start()
+    actor.send({ type: 'SCENE_LOADED', scene: keyedSceneFixture() })
+    const changes: boolean[] = []
+    actor.on('authorGestureChanged', (e) => changes.push(e.active))
+
+    actor.send({ type: 'AUTHOR_GESTURE_START' })
+    actor.send({ type: 'RUN_COMMAND', command: { name: 'moveKeyframe', args: { itemId: 'item-1', keyframeId: 'kf-b', timeMs: 1500 } } })
+    expect(actor.getSnapshot().context.scene?.items[0]?.keyframes[1]?.timeMs).toBe(1500)
+    actor.send({ type: 'AUTHOR_GESTURE_END' })
+
+    expect(actor.getSnapshot().value).toBe('idle')
+    expect(changes).toEqual([true, false])
+  })
+
+  it('does not start a gesture phase during playback', () => {
+    const actor = createActor(controllerMachine).start()
+    actor.send({ type: 'TELCO_ACTION_REQUEST' })
+    actor.send({ type: 'AUTHOR_GESTURE_START' })
+    expect(actor.getSnapshot().matches('playing')).toBe(true)
+  })
+})
+
 describe('controllerMachine — zones visibility (ephemeral toggle)', () => {
   it('TOGGLE_ZONES_VISIBLE flips the flag', () => {
     const actor = createActor(controllerMachine)

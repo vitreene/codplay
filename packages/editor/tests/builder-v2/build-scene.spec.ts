@@ -126,8 +126,8 @@ describe('buildSceneDocV2 — current native editor increment', () => {
     const persos = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos
     const back = persos.find((perso) => perso.id === 'back')!
     const front = persos.find((perso) => perso.id === 'front')!
-    expect(back.initial).toHaveProperty('editorFrameClassName', expect.stringContaining('editor-stack-0'))
-    expect(front.initial).toHaveProperty('editorFrameClassName', expect.stringContaining('editor-stack-1'))
+    expect(back.initial).toHaveProperty('className', expect.stringContaining('editor-stack-0'))
+    expect(front.initial).toHaveProperty('className', expect.stringContaining('editor-stack-1'))
     expect(front.initial.style).toMatchObject({ 'z-index': 9 })
     expect(result.styleSheet).toContain('.editor-stack-0{z-index:0}')
     expect(result.styleSheet).toContain('.editor-stack-1{z-index:1}')

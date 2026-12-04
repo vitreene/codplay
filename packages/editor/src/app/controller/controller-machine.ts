@@ -4,8 +4,8 @@
  * passe par `runCommand`/`transaction` (voie d'écriture unique) ; rien d'autre n'écrit
  * `context.scene`.
  *
- * Les états macro (`idle`/`creating`/`playing`/`switchingScene`) portent le cycle de geste, de
- * lecture et de changement de scène. La cible d'édition Zone/Bloc reste une valeur de contexte
+ * Les états macro (`idle`/`creating`/`editing`/`playing`/`switchingScene`) portent le cycle de
+ * geste, de lecture et de changement de scène. La cible d'édition Zone/Bloc reste une valeur de contexte
  * possédée par cet acteur ; elle conditionne les transitions de sélection sans remplacer le cycle
  * de vie.
  */
@@ -296,6 +296,13 @@ export const controllerMachine = setup({
       type: 'playbackHandoffRequested' as const,
       command: event.type === 'TELCO_REWIND_REQUEST' ? 'rewind' as const : 'pause' as const,
     })),
+    /** Entry and exit of `editing`: the player bridge neutralizes, then restores, reading. */
+    emitAuthorGestureActive: emit(({ event }) => ({
+      type: 'authorGestureChanged' as const,
+      active: true,
+      hold: event.type === 'AUTHOR_GESTURE_START' ? event.hold : null,
+    })),
+    emitAuthorGestureInactive: emit(() => ({ type: 'authorGestureChanged' as const, active: false, hold: null })),
     keepSceneSwitch: assign({
       sceneSwitch: ({ context, event }) => event.type === 'SCENE_SWITCH_REQUEST' ? event.sceneSwitch : context.sceneSwitch,
     }),
@@ -374,6 +381,30 @@ export const controllerMachine = setup({
       entry: 'clearSceneSwitch',
       on: {
         CREATE_MODE_ENTER: { target: 'creating', actions: ['enterCreateMode', 'emitCreationModeChanged'] },
+        AUTHOR_GESTURE_START: { target: 'editing' },
+      },
+    },
+    /**
+     * An author editing gesture is underway: the scene is not in reading. Nothing moves; the gesture
+     * modifies the selected items, then the scene is rebuilt from the committed document. Reading,
+     * scene change, creation and history have no transition here (the single cursor protects this in
+     * practice; the machine makes it certain). Document commands stay root events: the gesture
+     * commits before it ends.
+     */
+    editing: {
+      entry: 'emitAuthorGestureActive',
+      exit: 'emitAuthorGestureInactive',
+      on: {
+        AUTHOR_GESTURE_END: { target: 'idle' },
+        SEEK: {},
+        SEEK_RELEASED: {},
+        TELCO_ACTION_REQUEST: {},
+        TELCO_PAUSE_REQUEST: {},
+        TELCO_REWIND_REQUEST: {},
+        SCENE_SWITCH_REQUEST: {},
+        HISTORY_BOUNDARY: {},
+        RESTORE_DOCUMENT: {},
+        CREATE_MODE_ENTER: {},
       },
     },
     creating: {

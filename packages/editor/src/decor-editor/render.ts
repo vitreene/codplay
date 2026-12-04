@@ -647,10 +647,11 @@ function renderPlainSliderField(
       controller.notifyInteractionEnd()
     })
     return () => {
+      control.parentElement!.hidden = field.hiddenOnTangent === true && controller.getPoseState()?.tangent === true
       const { locked, reason } = poseLock(controller, field.needsPose === true)
       input.disabled = locked
       pill.disabled = locked
-      control.parentElement!.title = locked ? reason : ''
+      control.parentElement!.title = locked ? reason : field.help ?? ''
       reset?.update()
       if (document.activeElement === input || document.activeElement === pill) return
       const state = controller.resolveField<number | undefined>(path)

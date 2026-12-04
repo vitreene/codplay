@@ -1,4 +1,4 @@
-import { createActor, type Actor } from 'xstate'
+import type { Actor } from 'xstate'
 import type { CodPlayPresentationItem, CodPlayPresentationPose, CodPlaySnapshot, CodPlaySnapshotPatch } from 'codplay'
 import { createRotationModifier, createSelectionFrameV2 } from '@codplay/selection-frame/v2'
 import type { SelectionFrameDelta, SelectionFrameV2CreationResult, SelectionFrameV2Handle } from '@codplay/selection-frame/v2'
@@ -32,9 +32,7 @@ import { mergePatch } from '../../decor-editor/merge'
 import { offsetValuesPxToPatch, pxToCqw, } from '../../decor-editor/units'
 import { clearOffsetPlacementGeometry, hasExplicitPlacementGeometry, missingZoneFillStyle } from '../commands/offset-placement'
 // Read the stable identifier without importing the builder barrel, which loads the whole compiler.
-import { EDITOR_V2_STORY_ID } from '../../builder-v2/types'
-import { composeItemPresentationPose, readItemTransformProjection } from '../../item-presentation/item-style-projection'
-import { resolveDecorationStyleAtTime } from '../../builder-v2/decor-resolution'
+import { EDITOR_V2_STORY_ID, type ItemHold } from '../../builder-v2/types'
 import { createMotionOverlay } from '../../motion-editor/overlay'
 import { resolveTransitionControlsState } from '../../motion-editor/item-transitions/transition-controls-state'
 import type { MotionOverlayGhost, MotionOverlayHandle, MotionOverlayRole, MotionOverlaySegment } from '../../motion-editor/overlay'
@@ -45,7 +43,6 @@ import { createFramingDrag, type FramingDrag } from '../../image-framing/framing
 import { IMAGE_FRAMING_DECOR_PATH } from '../config/image-framing'
 import { DEFAULT_MEDIA_FIT } from '../config/media-defaults'
 import {
-  decorEditSessionMachine,
   editRegistryKey,
   type DecorEditState,
   type FrameGesture,
@@ -72,10 +69,6 @@ import {
   presentationPoseToSelectionFrame,
   type MotionGeometryPose,
 } from '../../motion-editor/geometry'
-import {
-  ZERO_CONTENT_BOX_INSETS_PX,
-} from '../../motion-editor/content-box'
-import { resolveContentInsetsPx, type FrameBorderInsetsPx } from '../../motion-editor/border-insets'
 import { OVERLAY_LAYERS } from '../config/overlay-layers'
 
 import type { Target } from './decor-edit/decor-target'
@@ -83,7 +76,7 @@ import { itemIdentity } from './decor-edit/item-identity'
 import { poseEditState } from './decor-edit/pose-edit-state'
 import { autoTextItems, autoTextStyleAt } from '../../builder-v2/auto-text/with-auto-text-styles'
 import { inheritedBoundAt } from '../../scene-bounds/scene-bounds'
-import { resolveDecorationKeyframeAlignment, resolveTarget, sortPoseKeyframes, temporaryInsertionTimeMs } from './decor-edit/decor-target'
+import { resolveDecorationKeyframeAlignment, resolveTarget, temporaryInsertionTimeMs } from './decor-edit/decor-target'
 import {
   itemPlacedByCapsule,
   resolveDocumentDecorBase,
@@ -91,7 +84,9 @@ import {
   resolveTemporaryOffset,
   resolveTemporaryPatch,
 } from './decor-edit/decor-patches'
-import { buildDecorCommands, keyframeCreationAt, materializeZoneFillStyle, patchToDecorArgs } from './decor-edit/decor-commands'
+import { buildDecorCommands, keyframeCreationAt, materializeZoneFillStyle, patchToContentArgs } from './decor-edit/decor-commands'
+import type { CutCapture } from '../../segment-model/segment-values'
+import { patchToDecorArgs } from '../../decor-editor/patch-to-decor-args'
 import {
   capsulePlacesItem,
   placementReferenceAt,
@@ -123,6 +118,7 @@ import {
   type MotionProjectionView,
 } from './decor-edit/motion-projection'
 import { applyFrameDelta, zoneOffsetGesturePatch } from './decor-edit/frame-delta'
+import { SegmentChain } from '../../segment-model/segment-chain'
 
 /**
  * Pont `decorEditor` — `specs/editor-v2-integration-spec.md`. `defaults`/`chain`
@@ -176,7 +172,10 @@ export function createDecorEditorBridge(
   let displayFramePx: SelectionFrameValue | null = null
   let frameLogicalValue: SelectionFrameValue | null = null
   /** Phases of the current Decor edit (étape 3d) ; read synchronously after each `send`. */
-  const session = createActor(decorEditSessionMachine).start()
+  const session = coordination.editSession
+  // The session keeps the gesture data; the controller its phase (`editing`), where reading is neutralized.
+  const unsubscribeGestureStarted = session.on('gestureStarted', ({ gesture: started }) => actions.beginAuthorGesture(gestureHold(started)))
+  const unsubscribeGestureEnded = session.on('gestureEnded', () => actions.endAuthorGesture())
   /** Current frame gesture, kept while a cancelled gesture waits for its release. */
   const gesture = (): FrameGesture | null => session.getSnapshot().context.gesture
   /** Whether Escape cancelled the gesture whose pointer is still down. */
@@ -200,8 +199,7 @@ export function createDecorEditorBridge(
   const setCommitCandidate = (candidate: SelectionFrameValue | null): void => {
     session.send({ type: 'COMMIT_CANDIDATE', candidate })
   }
-  /** Current border geometry used only to move between the outer pose origin and content-box origin. */
-  let frameBorderInsetsPx: FrameBorderInsetsPx = ZERO_CONTENT_BOX_INSETS_PX
+  /** Segment of the selected item that the Selection Frame and the overlay currently edit. */
   let activeMotion: ActiveMotion | null = null
   /** Coalesced root-resize projection; runs after the runtime's own resize observer. */
   let resizeFrameRequest: number | null = null
@@ -266,18 +264,20 @@ export function createDecorEditorBridge(
       : presented
   }
 
-  /** Updates the rendering projection and the sparse registry for the active Decor target. */
-  function setDecorEditState(itemId: string, timeMs: number, base: DecorPatch, current: DecorPatch): DecorModificationMap {
+  /**
+   * Updates the rendering projection and the sparse registry for the active Decor target; a temporary
+   * entry is also the Decor candidate of its time for the timeline (M6b).
+   */
+  function setDecorEditState(itemId: string, timeMs: number, base: DecorPatch, current: DecorPatch, temporary: boolean): DecorModificationMap {
     const modifications = collectDecorModifications(base, current)
-    session.send({ type: 'REGISTRY_SET', key: editRegistryKey(itemId, timeMs), state: modifications.size === 0 ? null : { base, modifications } })
+    session.send({ type: 'REGISTRY_SET', key: editRegistryKey(itemId, timeMs), state: modifications.size === 0 ? null : { base, modifications, temporary } })
     controller.setModifiedProperties(itemId, [...modifications.keys()])
     return modifications
   }
 
-  /** Removes one temporary edit state and its preview candidate after a commit or cancellation. */
+  /** Removes one temporary edit state, and so its candidate, after a commit or cancellation. */
   function clearDecorEditState(itemId: string, timeMs: number): void {
     session.send({ type: 'TEMPORARY_CLEARED', itemId, timeMs })
-    coordination.decorPreview.clear(itemId, timeMs)
   }
 
   /** Builds the sparse document transaction for a Decor edit made between two real keyframes. */
@@ -306,7 +306,6 @@ export function createDecorEditorBridge(
 
   /** Commits a temporary Decor edit as one sparse keyframe, if it still has a target. */
   function commitTemporaryDecor(pending: PendingTemporaryEdit, state: DecorEditState | undefined): void {
-    coordination.decorPreview.clear(pending.itemId, pending.timeMs)
     const scene = machine.getSnapshot().context.scene
     if (scene === null) return
     const transaction = buildTemporaryDecorCommit(scene, pending.itemId, pending.timeMs, state)
@@ -369,7 +368,6 @@ export function createDecorEditorBridge(
     if (hadPreview) {
       clearSnapshotPreview()
     }
-    coordination.decorPreview.clearAll()
     if (hadPendingCommands || hadPreview || hadTemporaryEdit) actions.abortDecorEdit()
   }
 
@@ -472,18 +470,29 @@ export function createDecorEditorBridge(
       : null
   }
 
-  /** Composes one runtime pose with the CSS matrix and axis captured by its transform anchor. */
-  function presentedItemPose(itemId: string, pose: CodPlayPresentationPose) {
-    const itemNode = sceneHost === null ? null : itemFrameNode(sceneHost, itemId)
-    const transformAnchor = itemNode === null
-      ? null
-      : itemNode.ownerDocument.getElementById(`${itemNode.id}-transform`)
-    if (transformAnchor === null || transformAnchor.parentElement !== itemNode) return { pose }
-    const projection = readItemTransformProjection(transformAnchor)
-    return {
-      pose: composeItemPresentationPose(pose, projection),
-      rotationOrigin: projection.rotationOrigin,
-    }
+  /**
+   * The item a `move` places at the presented time, to be shown still at its displayed pose while the
+   * gesture lasts (P1): reading is neutralized for it, so its preview — logical state — is what it
+   * shows. Null when its own node already shows its state (`source`), for a capsule, or without frame.
+   */
+  function gestureHold(started: FrameGesture | null): ItemHold | null {
+    const target = frameTarget
+    const rootWidth = sceneRootWidthPx()
+    if (started === null || target === null || target.itemType === 'capsule' || rootWidth === null) return null
+    const presented = runtimeEntry(target.itemId)
+    if (presented === undefined || presented.representation === 'source') return null
+    const parent = parentTransform(target.itemId)
+    const frame = parent === null ? started.basePx : frameRelativeToParent(started.basePx, parent)
+    return { itemId: target.itemId, offset: frameToOffsetPatch(frame, rootWidth) as OffsetData }
+  }
+
+  /**
+   * The pose CodPlay publishes is the item's own (one item, one element); its pivot is the one the
+   * item's logical state declares, never read from the rendered node.
+   */
+  function presentedItemPose(itemId: string, pose: CodPlayPresentationPose): { pose: CodPlayPresentationPose; rotationOrigin?: SelectionFrameValue['rotationOrigin'] } {
+    const rotationOrigin = readRotationOrigin(snapshotItemStyle(coordination.snapshot.get(), itemId)['transform-origin'])
+    return rotationOrigin === undefined ? { pose } : { pose, rotationOrigin }
   }
 
   /** Reads a zone-owned runtime box and converts its author projection back to cqw. */
@@ -491,7 +500,6 @@ export function createDecorEditorBridge(
     itemId: string,
     rootWidthPx: number,
     rotationOrigin: SelectionFrameValue['rotationOrigin'],
-    insets: FrameBorderInsetsPx,
   ): SelectionFrameValue | null {
     const item = currentEntry(itemId)
     if (item === null) return null
@@ -499,7 +507,6 @@ export function createDecorEditorBridge(
     const frame = presentationPoseToSelectionFrame(
       presented.pose,
       presented.rotationOrigin ?? rotationOrigin,
-      insets,
     )
     return {
       ...frame,
@@ -510,17 +517,6 @@ export function createDecorEditorBridge(
     }
   }
 
-  /** Resolves border geometry from the current Decor/snapshot without reading the item DOM. */
-  function resolveFrameBorderInsets(
-    snapshot: CodPlaySnapshot | null,
-    itemId: string,
-    patch: DecorPatch,
-    rootWidthPx: number,
-  ): FrameBorderInsetsPx {
-    const style: Record<string, unknown> = { ...(patch.style ?? {}), ...snapshotItemStyle(snapshot, itemId) }
-    return resolveContentInsetsPx(style, rootWidthPx, coordination.getSceneHost()?.ownerDocument.defaultView?.devicePixelRatio ?? 1)
-  }
-
   /** Gesture state read by the tangent and authored-rotation projections, at the time of the call. */
   function gestureContext(): GestureMotionContext {
     return {
@@ -528,7 +524,6 @@ export function createDecorEditorBridge(
       authorTimeMs: lastKnownTimelineMs,
       gestureActive: gesture() !== null,
       projectedSegments: motionGeometry.get().segments,
-      frameInsets: frameBorderInsetsPx,
       authorFrame: authorFramePx,
     }
   }
@@ -553,32 +548,10 @@ export function createDecorEditorBridge(
       frameTarget,
       displayFrame: displayFramePx,
       authorFrame: authorFramePx,
-      frameInsets: frameBorderInsetsPx,
       commitCandidate: commitCandidate(),
       frameOwnsEndpoint: gesture() !== null || awaitingPresentation(),
       gestureActive: gesture() !== null,
-      endpointInsets: motionEndpointInsets,
     }
-  }
-
-  /** Resolves the border belonging to one endpoint, including its current accepted preview. */
-  function motionEndpointInsets(scene: EditorScene, item: Item, keyframeId: string, rootWidthPx: number): FrameBorderInsetsPx {
-    const keyframe = item.keyframes.find((candidate) => candidate.id === keyframeId)
-    const isCurrentPreview = previewActive()
-      && frameTarget?.itemId === item.id
-      && frameTarget.keyframeId === keyframeId
-      && keyframe !== undefined
-      && isSameAuthorTime(lastKnownTimelineMs, keyframe.timeMs)
-    if (isCurrentPreview) return frameBorderInsetsPx
-    return resolveContentInsetsPx(
-      resolveDecorationStyleAtTime(
-        scene,
-        item,
-        keyframe?.timeMs ?? 0,
-        coordination.getStyleDefaults(scene, item.id),
-      ), rootWidthPx,
-      coordination.getSceneHost()?.ownerDocument.defaultView?.devicePixelRatio ?? 1,
-    )
   }
 
   /** Rebuilds the active motion projection from the committed document and selected keyframe. */
@@ -600,7 +573,7 @@ export function createDecorEditorBridge(
   }
 
   /** Projects the current runtime pose and its affine content inset into the visible CS. */
-  function presentedContentBoxFrameForItem(
+  function presentedFrameForItem(
     itemId: string,
     rotationOrigin: SelectionFrameValue['rotationOrigin'],
   ): SelectionFrameValue | null {
@@ -608,7 +581,7 @@ export function createDecorEditorBridge(
     if (item === null) return null
     // Capsules retain their existing native list layout; only leaf items use content composition.
     if (frameTarget?.itemType === 'capsule') {
-      return presentationPoseToSelectionFrame(item.pose, rotationOrigin, frameBorderInsetsPx)
+      return presentationPoseToSelectionFrame(item.pose, rotationOrigin)
     }
     if (authorFramePx === null) return null
     const presented = presentedItemPose(itemId, item.pose)
@@ -617,7 +590,6 @@ export function createDecorEditorBridge(
       authorFramePx.width,
       authorFramePx.height,
       presented.rotationOrigin ?? rotationOrigin,
-      frameBorderInsetsPx,
     )
   }
 
@@ -646,8 +618,6 @@ export function createDecorEditorBridge(
       previewFrame === undefined ? displayFramePx : previewFrame,
       sceneRootWidthPx(),
       frameTarget?.itemId === itemId ? frameTarget : null,
-      runtimeEntry(itemId),
-      parentTransform(itemId),
     )
     return Object.keys(style).length === 0 ? null : [{
       target: { storyId: EDITOR_V2_STORY_ID, persoId: itemId },
@@ -664,16 +634,13 @@ export function createDecorEditorBridge(
     previewFrame?: SelectionFrameValue | null,
   ): boolean {
     // Snapshot V2 currently carries the live style channel. A temporary edit may nevertheless
-    // touch content, classes, custom data, zoneId or a future decor module. Record the complete
-    // candidate independently so creation of a KF can capture those properties as well.
-    if (recordCandidate) {
-      coordination.decorPreview.set({ itemId, timeMs: lastKnownTimelineMs, patch })
-    }
+    // touch content, classes, custom data, zoneId or a future decor module: its registry entry
+    // keeps the complete candidate, so creation of a KF can capture those properties as well.
     const snapshotPatches = toSnapshotPatches(itemId, patch, previewFrame)
     if (snapshotPatches === null) return recordCandidate
     const result = coordination.snapshot.set(snapshotPatches)
     const accepted = result?.ok === true
-    session.send({ type: 'PREVIEW_APPLIED', accepted })
+    session.send({ type: 'PREVIEW_APPLIED', accepted, patches: snapshotPatches })
     return accepted
   }
 
@@ -682,7 +649,7 @@ export function createDecorEditorBridge(
     const { scene, selection } = machine.getSnapshot().context
     const item = scene?.items.find((candidate) => candidate.id === selection.itemIds[0])
     if (item?.rotationMode !== 'tangent') return true
-    const first = sortPoseKeyframes(item)[0]
+    const first = SegmentChain.poseKeyframes(item)[0]
     return first !== undefined && isSameAuthorTime(lastKnownTimelineMs, first.timeMs)
   }
 
@@ -697,7 +664,7 @@ export function createDecorEditorBridge(
     }
     // An item in its own node, or contained in another one, keeps its authored coordinates.
     if (target.isTemporary && !editsAuthoredGeometry(target.itemId)) {
-      return authorFrameForGesture(basePx, authoredRotate, frameBorderInsetsPx)
+      return authorFrameForGesture(basePx, authoredRotate)
     }
     return { ...authorFramePx, rotationOrigin: authorFramePx.rotationOrigin === undefined ? undefined : { ...authorFramePx.rotationOrigin } }
   }
@@ -760,19 +727,18 @@ export function createDecorEditorBridge(
       delta,
       displayedBase,
       authoredBase: gesture()?.baseAuthorFrame
-        ?? (tangentMotion ? authorFrameForGesture(displayedBase, authoredBaseRotate, frameBorderInsetsPx) : displayedBase),
+        ?? (tangentMotion ? authorFrameForGesture(displayedBase, authoredBaseRotate) : displayedBase),
       authoredBaseRotate,
       tangentMotion,
       sourceRepresentation: represented?.representation === 'source',
       zoneOffsetGesture,
       parent,
-      insets: frameBorderInsetsPx,
       displayForAuthor: (frame) => scene === null ? frame : displayFrameForAuthorFrame(scene, target, frame, gestureContext()),
     })
     session.send({ type: 'DECOR_PREVIEW_REQUESTED' })
     const framePatch = zoneOffsetGesture && scene !== null
       ? zoneOffsetPatchForFrameGesture(delta, displayedBase, candidateAuthorFrame, rootWidth, scene, target, parent)
-      : frameGesturePatch(patchBaseFrame, candidateAuthorFrame, rootWidth)
+      : frameGesturePatch(patchBaseFrame, candidateAuthorFrame, rootWidth, delta.kind)
     if (framePatch === null) return base
     controller.applyPatch(framePatch)
     if (!session.getSnapshot().context.lastPreviewAccepted) return base
@@ -850,12 +816,12 @@ export function createDecorEditorBridge(
     const sourceDocumentFrame = convertDisplayedFrames
       ? dropGesture?.kind === 'rotate' && dropGesture.baseAuthorFrame !== null
         ? dropGesture.baseAuthorFrame
-        : authorFrameForGesture(drop.sourceFrame, gestureAuthorRotate, frameBorderInsetsPx)
+        : authorFrameForGesture(drop.sourceFrame, gestureAuthorRotate)
       : gestureUsesAuthorSource ? dropGesture?.baseAuthorFrame ?? drop.sourceFrame : drop.sourceFrame
     const requestedTargetDocumentFrame = convertDisplayedFrames
       ? dropGesture !== null && authorFramePx !== null
         ? authorFramePx
-        : authorFrameForGesture(drop.targetFrame, gestureAuthorRotate, frameBorderInsetsPx)
+        : authorFrameForGesture(drop.targetFrame, gestureAuthorRotate)
       : gestureUsesAuthorSource ? authorFramePx ?? drop.targetFrame : drop.targetFrame
     // A previous palette/CS phase may still be waiting for its host-level flush. Finish it before
     // resolving the drop so this gesture cannot be overwritten by an older pending command.
@@ -874,34 +840,36 @@ export function createDecorEditorBridge(
     if (rootWidth === null) return null
 
     const selectedKeyframe = item.keyframes.find((keyframe) => keyframe.id === sourceTarget.keyframeId)
-    const insertsPose = sourceTarget.isTemporary
-      || (selectedKeyframe !== undefined && resolveKeyframeChannel(selectedKeyframe) === 'decor')
+    // A keyframe that does not define the position yet (decoration-only, or a pose of another
+    // property) becomes a waypoint: moving it cuts the trajectory, like a newly-created one.
+    const becomesWaypoint = selectedKeyframe !== undefined
+      && !SegmentChain.positions(scene, item).keyframes.includes(selectedKeyframe)
+    const insertsPose = sourceTarget.isTemporary || becomesWaypoint
     const originalSegment = insertsPose
       // The split is written in authored coordinates, relative to the parent.
       ? resolveMotionOverlaySegments(scene, item, sourceTarget.keyframeId, rootWidth, null, lastKnownTimelineMs, { ...motionView(), parent: null })
         .segments.find((segment) => segment.active === true)
       : undefined
-    const { targetDocumentFrame, splitPatch, splitCommands } = resolveWaypointSplit(
-      scene, item, originalSegment, requestedTargetDocumentFrame, frameBorderInsetsPx, rootWidth,
-    )
+    const { targetDocumentFrame, path } = resolveWaypointSplit(originalSegment, requestedTargetDocumentFrame)
 
-    // Movement-surface frames are already content-box frames. Persist those author coordinates;
-    // the builder derives the border-box layout translation at runtime.
+    // Movement-surface frames are the item's border box, its authored geometry: persisted as they are.
     const targetOffset = frameToOffsetPatch(targetDocumentFrame, rootWidth)
-    // A pose gesture is the explicit exception to sparse Decor capture: the new waypoint must
-    // freeze the complete frame, otherwise its missing width/rotation/etc. would keep resolving
-    // from a different pose and the two resulting trajectory segments would not be stable.
-    // The displayed matrix can include parent and presentation transforms.
-    // Freeze the logical scale, including any authored tween, at the inserted waypoint.
+    // What a waypoint cuts (`SegmentOperations.cut`): the frame it presents, its logical scale
+    // included (an authored tween too), and the cut of the path. The displayed matrix can include
+    // parent and presentation transforms.
     const authoredScale = insertsPose
       ? resolveTemporaryOffset(presentedSnapshotAt(lastKnownTimelineMs), item.id,
         resolveDocumentDecorBase(scene, sourceTarget, lastKnownTimelineMs)).offset?.scale
       : undefined
-    const capturedPosePatch: DecorPatch = { offset: {
-      ...targetOffset,
-      scale: authoredScale ?? { x: 1, y: 1 },
-    } }
-    const gestureOffsetPatch = frameGesturePatch(sourceDocumentFrame, targetDocumentFrame, rootWidth)
+    const captured: CutCapture = {
+      pose: { ...targetOffset, scale: authoredScale ?? { x: 1, y: 1 } },
+      ...(path === undefined ? {} : { path }),
+    }
+    const gestureOffsetPatch = frameGesturePatch(sourceDocumentFrame, targetDocumentFrame, rootWidth, dropGesture?.kind)
+    // What the gesture touched besides the position, which a cut takes on the path: measured before the
+    // frame is set on the path, which only places it.
+    const { translate: _translate, ...touchedOffset } = frameGesturePatch(sourceDocumentFrame, requestedTargetDocumentFrame, rootWidth, dropGesture?.kind).offset ?? {}
+    const touchedPatch: DecorPatch = Object.keys(touchedOffset).length === 0 ? {} : { offset: touchedOffset }
 
     if (!sourceTarget.isTemporary) {
       // An exact real KF is edited at its own time; so is the initial state (no KF selected: before the
@@ -915,23 +883,27 @@ export function createDecorEditorBridge(
       const decorPatch = editState === undefined || editState.modifications.size === 0
         ? {}
         : modificationsToDecorPatch(editState.modifications)
-      // Promoting a decoration-only point creates a new spatial waypoint at an interpolated time.
-      // It therefore needs the same complete pose capture as a newly-created middle KF. An
-      // already-spatial KF keeps the historical sparse movement patch: its pose endpoint already
-      // exists and untouched Decor values must continue to cascade.
-      const promotesDecorKeyframe = selectedKeyframe !== undefined && resolveKeyframeChannel(selectedKeyframe) === 'decor'
-      const posePatch = promotesDecorKeyframe ? capturedPosePatch : gestureOffsetPatch
-      const sparsePatch = { ...mergePatch(posePatch, decorPatch), ...splitPatch }
-      const commands: Command[] = []
-      if (promotesDecorKeyframe) {
-        commands.push({ name: 'setKeyframeChannel', args: { itemId: item.id, keyframeId: sourceTarget.keyframeId!, channel: 'pose' } })
-      }
-      commands.push(...buildDecorCommands(
-        scene,
-        sourceTarget,
-        materializeZoneFillStyle(resolveDocumentDecorBase(scene, sourceTarget, lastKnownTimelineMs), sparsePatch),
-      ))
-      commands.push(...splitCommands)
+      // A keyframe becoming a waypoint cuts the trajectory like a newly-created middle KF. A keyframe
+      // already on it keeps the sparse movement patch: its position endpoint already exists.
+      const contentArgs = patchToContentArgs(decorPatch, item.contentId === null ? undefined : scene.contents[item.contentId], sourceTarget.itemType)
+      const commands: Command[] = becomesWaypoint
+        ? [
+          {
+            name: 'insertKeyframe',
+            args: {
+              itemId: item.id,
+              keyframe: { kind: 'promoted', keyframeId: sourceTarget.keyframeId!, forkDecorId: createId('decor') },
+              captured,
+              edits: mergePatch(touchedPatch, decorPatch),
+            },
+          },
+          ...(contentArgs === null ? [] : [{ name: 'assignContent' as const, args: { itemId: item.id, content: contentArgs } }]),
+        ]
+        : buildDecorCommands(
+          scene,
+          sourceTarget,
+          materializeZoneFillStyle(resolveDocumentDecorBase(scene, sourceTarget, lastKnownTimelineMs), mergePatch(gestureOffsetPatch, decorPatch)),
+        )
       if (commands.length === 0) return null
       clearDecorEditState(sourceTarget.itemId, lastKnownTimelineMs)
       retainSnapshotPreviewUntilPresentation()
@@ -954,22 +926,25 @@ export function createDecorEditorBridge(
     if (targetTimeMs === null) return null
 
     const editState = editRegistry().get(editRegistryKey(sourceTarget.itemId, lastKnownTimelineMs))
-    const sparsePatch = {
-      ...(editState === undefined
-        ? capturedPosePatch
-        : mergePatch(capturedPosePatch, modificationsToDecorPatch(editState.modifications))),
-      ...splitPatch,
-    }
-    const targetPatch = patchToDecorArgs(sparsePatch)
-    if (targetPatch === null) return null
-
-    const created = keyframeCreationAt({ itemId: item.id, timeMs: targetTimeMs, channel: 'pose', bound: sourceTarget.bound })
-    const targetKeyframeId = created.keyframeId
-    const commands: Command[] = [
-      created.command,
-      { name: 'setDecor', args: { decorId: created.decorId, patch: targetPatch } },
-      ...splitCommands,
-    ]
+    const targetKeyframeId = createId('kf')
+    const commands: Command[] = [{
+      name: 'insertKeyframe',
+      args: {
+        itemId: item.id,
+        keyframe: {
+          kind: 'new',
+          keyframeId: targetKeyframeId,
+          decorId: createId('decor'),
+          timeMs: targetTimeMs,
+          ...(sourceTarget.bound === undefined ? {} : { bound: sourceTarget.bound }),
+        },
+        captured,
+        // The keyframe defines what the gesture touched and the edits waiting there.
+        edits: editState === undefined
+          ? touchedPatch
+          : mergePatch(touchedPatch, modificationsToDecorPatch(editState.modifications)),
+      },
+    }]
     clearDecorEditState(sourceTarget.itemId, lastKnownTimelineMs)
     retainSnapshotPreviewUntilPresentation()
     actions.commitDecorEdit(commands)
@@ -1026,17 +1001,6 @@ export function createDecorEditorBridge(
     const baseState = gesture()?.baseDecorState ?? null
     session.send({ type: 'REGISTRY_SET', key: editKey, state: baseState })
     controller.setModifiedProperties(target.itemId, baseState === null ? [] : [...baseState.modifications.keys()])
-    if (target.isTemporary) {
-      if (baseState === null || baseState.modifications.size === 0) {
-        coordination.decorPreview.clear(target.itemId, lastKnownTimelineMs)
-      } else {
-        coordination.decorPreview.set({
-          itemId: target.itemId,
-          timeMs: lastKnownTimelineMs,
-          patch: applyDecorModifications(baseState.base, baseState.modifications),
-        })
-      }
-    }
     return baseState === null ? {} : modificationsToDecorPatch(baseState.modifications)
   }
 
@@ -1069,7 +1033,7 @@ export function createDecorEditorBridge(
 
     const firstPoseKeyframe = beforeTarget.isTemporary
       ? undefined
-      : sortPoseKeyframes(beforeItem)[0]
+      : SegmentChain.poseKeyframes(beforeItem)[0]
     const sourcePlacement = beforeTarget.keyframeId !== null
       ? placementReferenceAt(beforeScene, beforeItem, beforeTarget.keyframeId)
       : firstPoseKeyframe === undefined
@@ -1144,7 +1108,7 @@ export function createDecorEditorBridge(
         isTemporary: false,
       }, patch))
     } else {
-      const firstPoseKeyframe = sortPoseKeyframes(item)[0]
+      const firstPoseKeyframe = SegmentChain.poseKeyframes(item)[0]
       if (firstPoseKeyframe === undefined) {
         commands.push(...buildDecorCommands(scene, target, patch))
       } else {
@@ -1389,7 +1353,7 @@ export function createDecorEditorBridge(
       return
     }
     if (motion !== null && motion.itemId !== target.itemId) activeMotion = null
-    const frameGeometry = resolveMotionGeometryPose(displayFramePx, frameBorderInsetsPx)
+    const frameGeometry = resolveMotionGeometryPose(displayFramePx)
     publishMotionGeometrySnapshot(frameGeometry, [], [], canDraw)
     motionOverlay.setTransitions(scene === null || item === undefined ? null : resolveTransitionControlsState({
       scene, item, ghosts: [], selectionGeometry: frameGeometry,
@@ -1409,21 +1373,6 @@ export function createDecorEditorBridge(
     // endpoints around it. Calling syncSelection here would discard that candidate.
     if (session.getSnapshot().matches({ edit: 'pending' }) && frameLogicalValue !== null) {
       const target = resolveTarget(scene, selection, lastKnownTimelineMs)
-      const attachedPatch = target === null
-        ? null
-        : controller.getPatches().find((entry) => entry.itemId === target.itemId)?.patch
-      const patch = attachedPatch ?? (target === null
-        ? {}
-        : resolveDecorEditBase(scene, target, lastKnownTimelineMs))
-      const temporaryCandidate = target?.isTemporary === true
-        ? coordination.decorPreview.getAt(target.itemId, lastKnownTimelineMs)
-        : null
-      const snapshot = target?.isTemporary === true && temporaryCandidate === null
-        ? presentedSnapshotAt(lastKnownTimelineMs)
-        : null
-      if (target !== null) {
-        frameBorderInsetsPx = resolveFrameBorderInsets(snapshot, target.itemId, patch, rootWidth)
-      }
       authorFramePx = logicalFrameToPx(frameLogicalValue, rootWidth)
       displayFramePx = target === null ? authorFramePx : displayFrameForAuthorFrame(scene, target, authorFramePx, gestureContext())
       syncMotionOverlay()
@@ -1644,7 +1593,7 @@ export function createDecorEditorBridge(
         const { scene, selection } = machine.getSnapshot().context
         const itemId = selection.itemIds[0]
         const item = scene && itemId ? scene.items.find((candidate) => candidate.id === itemId) : undefined
-        const firstKeyframe = item === undefined ? undefined : sortPoseKeyframes(item)[0]
+        const firstKeyframe = item === undefined ? undefined : SegmentChain.poseKeyframes(item)[0]
         if (item === undefined || firstKeyframe === undefined) return
         // Selecting the route start reconstructs the first outgoing segment through the normal
         // bridge path; no separate player or timeline circuit is created for this artefact click.
@@ -1760,7 +1709,6 @@ export function createDecorEditorBridge(
     session.send({ type: 'PROJECTION_FOLLOWS_SELECTION' })
     session.send({ type: 'GESTURE_END' })
     setCommitCandidate(null)
-    frameBorderInsetsPx = ZERO_CONTENT_BOX_INSETS_PX
     activeMotion = null
     motionGeometry.publish({ selection: null, segments: [], ghosts: [], initialGhost: null })
   }
@@ -1778,7 +1726,6 @@ export function createDecorEditorBridge(
       session.send({ type: 'PROJECTION_FOLLOWS_SELECTION' })
       session.send({ type: 'GESTURE_RESET' })
       setCommitCandidate(null)
-      frameBorderInsetsPx = ZERO_CONTENT_BOX_INSETS_PX
       publishMotionGeometrySnapshot(null, [], [], false)
       controller.detach()
       return
@@ -1813,7 +1760,7 @@ export function createDecorEditorBridge(
         const previousState = editRegistry().get(editKey)
         const candidateBase = previousState?.base ?? base
         modifiedProperties = modificationsFromDecorPatch(candidateBase, temporaryCandidate.patch)
-        session.send({ type: 'REGISTRY_SET', key: editKey, state: { base: candidateBase, modifications: modifiedProperties } })
+        session.send({ type: 'REGISTRY_SET', key: editKey, state: { base: candidateBase, modifications: modifiedProperties, temporary: true } })
         patch = applyDecorModifications(candidateBase, modifiedProperties)
         controller.setModifiedProperties(target.itemId, [...modifiedProperties.keys()])
         // A scene rebuild destroys the runtime preview. Re-apply the accepted candidate only when
@@ -1857,9 +1804,6 @@ export function createDecorEditorBridge(
     const posePatch = target.keyframeId === null
       ? patch
       : resolveEffectivePosePatch(scene, item, target.keyframeId, target.contentId === null ? undefined : scene.contents[target.contentId])
-    const resolvedBorderInsets = rootWidth === null
-      ? ZERO_CONTENT_BOX_INSETS_PX
-      : resolveFrameBorderInsets(logicalSnapshot, target.itemId, patch, rootWidth)
     const logicalFrameFromState = rootWidth === null
       ? null
       : readLogicalFrame(logicalSnapshot, target.itemId, posePatch)
@@ -1867,7 +1811,7 @@ export function createDecorEditorBridge(
       ?? readRotationOrigin(patch.style?.['transform-origin'])
     const logicalFrame = !visible ? null : logicalFrameFromState
       ?? (rootWidth !== null && itemPlacedByCapsule(scene, item, lastKnownTimelineMs, target.keyframeId)
-        ? readPresentedLogicalFrame(target.itemId, rootWidth, rotationOrigin, resolvedBorderInsets)
+        ? readPresentedLogicalFrame(target.itemId, rootWidth, rotationOrigin)
         : null)
     frameTarget = target
     frameLogicalValue = logicalFrame
@@ -1875,10 +1819,9 @@ export function createDecorEditorBridge(
     // is authoritative only when the snapshot belongs to the current author time; otherwise the
     // presentation port remains the safe fallback for parent transforms and stale seek handoffs.
     authorFramePx = rootWidth === null || logicalFrame === null ? null : logicalFrameToPx(logicalFrame, rootWidth)
-    frameBorderInsetsPx = resolvedBorderInsets
     const presentedFrame = authorFramePx === null
       ? null
-      : presentedContentBoxFrameForItem(target.itemId, authorFramePx.rotationOrigin)
+      : presentedFrameForItem(target.itemId, authorFramePx.rotationOrigin)
     const nextDisplayFrame = authorFramePx === null
       ? null
       : commitCandidate()
@@ -1933,12 +1876,11 @@ export function createDecorEditorBridge(
     const editKey = editRegistryKey(target.itemId, lastKnownTimelineMs)
     const currentState = editRegistry().get(editKey)
     const base = currentState?.base ?? resolveDecorEditBase(scene, target, lastKnownTimelineMs)
-    const modifications = setDecorEditState(entry.itemId, lastKnownTimelineMs, base, entry.patch)
+    const modifications = setDecorEditState(entry.itemId, lastKnownTimelineMs, base, entry.patch, target.isTemporary)
     const sparsePatch = modificationsToDecorPatch(modifications)
 
     if (modifications.size === 0) {
       session.send({ type: 'PENDING_DISCARDED', temporary: target.isTemporary })
-      coordination.decorPreview.clear(entry.itemId, lastKnownTimelineMs)
       clearSnapshotPreview()
       session.send({ type: 'DECOR_PREVIEWED', accepted: true })
       return
@@ -1948,12 +1890,9 @@ export function createDecorEditorBridge(
     // its sparse patch is committed as one new KF at the phase boundary. No interpolated value is
     // copied into the candidate merely because it was visible in the palette.
     const rootWidth = sceneRootWidthPx()
-    const nextBorderInsets = rootWidth === null
-      ? null
-      : resolveFrameBorderInsets(null, entry.itemId, entry.patch, rootWidth)
     const authorBase = gesture()?.baseAuthorFrame
       ?? (displayFramePx !== null && target.isTemporary && targetUsesTangent(scene, target, gestureContext())
-        ? authorFrameForGesture(displayFramePx, authoredRotationAtGestureStart(scene, target, displayFramePx, gestureContext()), frameBorderInsetsPx)
+        ? authorFrameForGesture(displayFramePx, authoredRotationAtGestureStart(scene, target, displayFramePx, gestureContext()))
         : authorFramePx)
     const authorPatch = rootWidth === null || authorBase === null
       ? null
@@ -1962,16 +1901,15 @@ export function createDecorEditorBridge(
     const authorCandidate = rootWidth === null || logicalCandidate === null
       ? null
       : logicalFrameToPx(logicalCandidate, rootWidth)
-    const displayedCandidate = authorCandidate === null || nextBorderInsets === null || rootWidth === null
+    const displayedCandidate = authorCandidate === null || rootWidth === null
       ? displayFramePx
-      : displayFrameForAuthorFrame(scene, target, authorCandidate, gestureContext(), nextBorderInsets)
+      : displayFrameForAuthorFrame(scene, target, authorCandidate, gestureContext())
     const previewAccepted = previewPatch(entry.itemId, sparsePatch, target.isTemporary, displayedCandidate)
     session.send({ type: 'DECOR_PREVIEWED', accepted: previewAccepted })
-    if (previewAccepted && nextBorderInsets !== null) {
-      frameBorderInsetsPx = nextBorderInsets
+    if (previewAccepted && rootWidth !== null) {
       if (!isFramePoseGesture && rootWidth !== null && authorCandidate !== null && displayedCandidate !== null) {
         setAuthorFrame(authorCandidate, rootWidth)
-        displayFramePx = presentedContentBoxFrameForItem(entry.itemId, displayedCandidate.rotationOrigin) ?? displayedCandidate
+        displayFramePx = presentedFrameForItem(entry.itemId, displayedCandidate.rotationOrigin) ?? displayedCandidate
       }
       if (!isFramePoseGesture) syncMotionOverlay()
     }
@@ -2039,7 +1977,6 @@ export function createDecorEditorBridge(
         item.id,
         rootWidth,
         authorFramePx?.rotationOrigin,
-        frameBorderInsetsPx,
       )
       return logicalFrame === null ? null : logicalFrameToPx(logicalFrame, rootWidth)
     })()
@@ -2077,7 +2014,6 @@ export function createDecorEditorBridge(
     session.send({ type: 'PREVIEW_CLEARED' })
     session.send({ type: 'PROJECTION_FOLLOWS_SELECTION' })
     session.send({ type: 'PRESENTATION_SETTLED' })
-    coordination.decorPreview.clearAll()
     ensureMounted()
     const selection = machine.getSnapshot().context.selection
     syncSelection(scene, selection)
@@ -2090,7 +2026,6 @@ export function createDecorEditorBridge(
     session.send({ type: 'PREVIEW_CLEARED' })
     session.send({ type: 'PROJECTION_FOLLOWS_SELECTION' })
     session.send({ type: 'PRESENTATION_SETTLED' })
-    coordination.decorPreview.clearAll()
     const selection = machine.getSnapshot().context.selection
     syncSelection(scene, selection)
   })
@@ -2125,6 +2060,13 @@ export function createDecorEditorBridge(
    * `telco.seek()`.
    */
   const unsubscribeSeekApplied = machine.on('seekApplied', () => {
+    // Under a gesture, the only presentation is the instance published for it (the held variant,
+    // P1): the gesture's current preview is given to it again, the projection stays the gesture's.
+    const patches = session.getSnapshot().context.previewPatches
+    if (gesture() !== null) {
+      if (patches !== null) coordination.snapshot.set(patches)
+      return
+    }
     if (awaitingPresentation()) {
       session.send({ type: 'PRESENTATION_SETTLED' })
       // The contribution belonged to the old instance, which the rebuild has now discarded.
@@ -2227,7 +2169,11 @@ export function createDecorEditorBridge(
       mountHandle?.destroy()
       capsuleDefinitionEditor?.destroy()
       container.replaceChildren()
-      session.stop()
+      // A gesture cut short by the teardown still ends the controller's `editing` phase. The
+      // session itself belongs to the coordination.
+      session.send({ type: 'GESTURE_END' })
+      unsubscribeGestureStarted.unsubscribe()
+      unsubscribeGestureEnded.unsubscribe()
       controller.destroy()
     },
   }

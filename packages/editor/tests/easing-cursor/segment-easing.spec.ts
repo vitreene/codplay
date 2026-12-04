@@ -11,7 +11,6 @@ import { EditorActionsFacade } from '../../src/app/facades/editor-actions-facade
 import { EDITOR_ENGINE_OPTIONS } from '../../src/item-presentation/engine-options'
 import { stopIndexOfEasing } from '../../src/motion-editor/easing-cursor/easing-cursor'
 import { resolveMotionOverlaySegments } from '../../src/app/bridges/decor-edit/motion-projection'
-import { ZERO_CONTENT_BOX_INSETS_PX } from '../../src/motion-editor/content-box'
 
 /** One text moving in a straight line from x = 10 to x = 90 between 1 s and 5 s, then holding. */
 function movingScene(): EditorScene {
@@ -79,8 +78,8 @@ describe('easing of a segment, set by the cursor', () => {
   it('shows on the segment the string the cursor stands on, and no position for the default curve', () => {
     const { actions, scene } = editor()
     const segmentOf = () => resolveMotionOverlaySegments(scene(), scene().items[0]!, 'kf-b', 800, null, 5000, {
-      authorTimeMs: 5000, frameTarget: null, displayFrame: null, authorFrame: null, frameInsets: ZERO_CONTENT_BOX_INSETS_PX,
-      parent: null, commitCandidate: null, frameOwnsEndpoint: false, gestureActive: false, endpointInsets: () => ZERO_CONTENT_BOX_INSETS_PX,
+      authorTimeMs: 5000, frameTarget: null, displayFrame: null, authorFrame: null,
+      parent: null, commitCandidate: null, frameOwnsEndpoint: false, gestureActive: false,
     }).segments[0]!
     expect(segmentOf().easing).toBeUndefined()
     actions.setSegmentEasing('mover', 'kf-b', 'out(4)')

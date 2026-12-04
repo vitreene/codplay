@@ -1,7 +1,7 @@
 import { parseEase } from 'ace'
 import { describe, expect, it } from 'vitest'
 import { buildSceneDocV2, EDITOR_V2_STORY_ID } from '../../src/builder-v2'
-import { resolveSegmentProgress, resolveSegmentTiming } from '../../src/builder-v2/keyframe-transition'
+import { SegmentChain, segmentProgress } from '../../src/segment-model/segment-chain'
 import type { EditorScene, Item, Keyframe } from '../../src/app/commands/types'
 import { DEFAULT_EASING } from '../../src/sequence-editor/constants'
 
@@ -45,14 +45,14 @@ function segmentScene(options: { path?: string; rotationMode?: Item['rotationMod
 /** Resolves the timing of the scene's only segment. */
 function timingOf(scene: EditorScene) {
   const item = scene.items[0]!
-  return resolveSegmentTiming(scene, item, item.keyframes[0]!, item.keyframes[1]!)
+  return SegmentChain.poses(scene, item).segments[0]!.clock
 }
 
 describe('segment timing shared by the Builder and the editing bridges', () => {
   it('runs a straight segment without transition over the whole interval', () => {
     const timing = timingOf(segmentScene())
     expect(timing).toEqual({ startAtMs: 0, durationMs: 1_000, ease: DEFAULT_EASING })
-    expect(resolveSegmentProgress(timing, 250)).toBeCloseTo(parseEase(DEFAULT_EASING)(0.25), 10)
+    expect(segmentProgress(timing, 250)).toBeCloseTo(parseEase(DEFAULT_EASING)(0.25), 10)
   })
 
   it('gives a segment without easing the ACE default, out(2), the same as a tween without ease', () => {
@@ -63,13 +63,13 @@ describe('segment timing shared by the Builder and the editing bridges', () => {
   it('runs a straight segment along its transition window', () => {
     const after = timingOf(segmentScene({ target: { transitionIn: SHORT_TRANSITION } }))
     expect(after).toEqual({ startAtMs: 0, durationMs: 400, ease: 'linear' })
-    expect(resolveSegmentProgress(after, 200)).toBeCloseTo(0.5, 10)
-    expect(resolveSegmentProgress(after, 700)).toBe(1)
+    expect(segmentProgress(after, 200)).toBeCloseTo(0.5, 10)
+    expect(segmentProgress(after, 700)).toBe(1)
 
     const before = timingOf(segmentScene({ target: { transitionIn: { ...SHORT_TRANSITION, direction: 'before' } } }))
     expect(before).toEqual({ startAtMs: 600, durationMs: 400, ease: 'linear' })
-    expect(resolveSegmentProgress(before, 300)).toBe(0)
-    expect(resolveSegmentProgress(before, 800)).toBeCloseTo(0.5, 10)
+    expect(segmentProgress(before, 300)).toBe(0)
+    expect(segmentProgress(before, 800)).toBeCloseTo(0.5, 10)
   })
 
   it('runs a path segment, explicit or implied by tangent orientation, over the whole interval', () => {
@@ -80,7 +80,7 @@ describe('segment timing shared by the Builder and the editing bridges', () => {
   })
 
   it('reports a finished segment when it has no duration', () => {
-    expect(resolveSegmentProgress({ startAtMs: 500, durationMs: 0, ease: 'linear' }, 0)).toBe(1)
+    expect(segmentProgress({ startAtMs: 500, durationMs: 0, ease: 'linear' }, 0)).toBe(1)
   })
 
   it('compiles the path move with the same clock', () => {

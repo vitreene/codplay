@@ -1,21 +1,21 @@
 import { captureHtmlPose, createHtmlPoseCaptureContext } from 'codplay/runtime/motion/html-pose'
-import { resolveInitialOffset, resolveInitialStyle, resolveKeyframeDecorStyle, resolveKeyframeOffset } from '../../../builder-v2/decor-resolution'
+import { resolveInitialOffset, resolveKeyframeOffset } from '../../../builder-v2/decor-resolution'
 import { automaticCell, capsulePlacesItem, placementReferenceAt, type PlacementReference } from '../../../capsule-editor/capsule-placement'
 import { cqwToPx } from '../../../decor-editor/units'
-import { resolveContentInsetsPx } from '../../../motion-editor/border-insets'
-import { poseFrameToContentBoxFrame } from '../../../motion-editor/content-box'
 import type { EditorScene, FreePose, Item, OffsetData } from '../../commands/types'
-import { sortPoseKeyframes } from '../decor-edit/decor-target'
 import { frameToOffsetPatch } from '../decor-edit/frame-projection'
 import { frameThroughTransform } from '../decor-edit/parent-transform'
 import { itemFrameNode } from '../presentation-reading'
+import { SegmentChain } from '../../../segment-model/segment-chain'
 
 /**
  * Frames, in scene coordinates (cqw), that keep an item looking the same once it leaves its capsule
  * for the root: one for its initial state and one per pose keyframe. Each starts from the rendered
  * area (cell or zone) that places the item at that pose, with the capsule's rotation and scale, then
- * applies the item's own offset. Null when the capsule does not place the item or is not rendered.
- * A capsule that moves is captured at the presented instant.
+ * applies the item's own offset. Each pose defines its position and its size; its rotation, scale
+ * and pivot only when the capsule turns or scales it, so that the rotation and scale segments of the
+ * item are not cut (`plan/2026-12-02-modele-de-segments-plan.md`, step 2). Null when the capsule does
+ * not place the item or is not rendered. A capsule that moves is captured at the presented instant.
  */
 export function captureFreePoses(host: HTMLElement, scene: EditorScene, item: Item): FreePose[] | null {
   if (item.parentId === null || !capsulePlacesItem(scene, item)) return null
@@ -23,9 +23,8 @@ export function captureFreePoses(host: HTMLElement, scene: EditorScene, item: It
   if (capsule === null) return null
   const context = createHtmlPoseCaptureContext(host)
   const root = captureHtmlPose(host, context)
-  const pixelRatio = host.ownerDocument.defaultView?.devicePixelRatio ?? 1
 
-  const poses = [null, ...sortPoseKeyframes(item)].map((keyframe): FreePose | null => {
+  const poses = [null, ...SegmentChain.poseKeyframes(item)].map((keyframe) => {
     const area = placementAreaNode(host, capsule, scene, item, placementReferenceAt(scene, item, keyframe?.id ?? null))
     if (area === null) return null
     const { origin, layoutOrigin, matrix, parentMatrix, localWidth, localHeight } = captureHtmlPose(area.node, context)
@@ -35,23 +34,27 @@ export function captureFreePoses(host: HTMLElement, scene: EditorScene, item: It
     const at = area.isItem ? layoutOrigin! : origin
     const transform = { a: axes.a, b: axes.b, c: axes.c, d: axes.d, e: at.x - root.origin.x, f: at.y - root.origin.y }
     const offset: OffsetData = (keyframe === null ? resolveInitialOffset(scene, item) : resolveKeyframeOffset(scene, item, keyframe)) ?? {}
-    // The item fills its area, border and padding included; a free frame places its content.
-    const style = keyframe === null ? resolveInitialStyle(scene, item) : resolveKeyframeDecorStyle(scene, item, keyframe)
-    const insets = resolveContentInsetsPx(style, root.localWidth, pixelRatio)
-    const content = poseFrameToContentBoxFrame({
+    // The item fills its area, border and padding included: its free frame is that same border box.
+    const local = {
       x: cqwToPx(offset.translate?.x ?? 0, root.localWidth),
       y: cqwToPx(offset.translate?.y ?? 0, root.localWidth),
-      width: localWidth - insets.left - insets.right,
-      height: localHeight - insets.top - insets.bottom,
+      width: localWidth,
+      height: localHeight,
       rotate: offset.rotate ?? 0,
       scaleX: offset.scale?.x ?? 1,
       scaleY: offset.scale?.y ?? 1,
       rotationOrigin: offset.rotationOrigin ?? { fx: 0.5, fy: 0.5 },
-    }, insets)
-    const frame = frameThroughTransform(content, transform)
-    return { keyframeId: keyframe?.id ?? null, offset: frameToOffsetPatch(frame, root.localWidth) as OffsetData }
+    }
+    const frame = frameThroughTransform(local, transform)
+    const turnsOrScales = [axes.a - 1, axes.b, axes.c, axes.d - 1].some((value) => Math.abs(value) > 1e-6)
+    return { keyframeId: keyframe?.id ?? null, offset: frameToOffsetPatch(frame, root.localWidth) as OffsetData, turnsOrScales }
   })
-  return poses.every((pose) => pose !== null) ? poses : null
+  if (!poses.every((pose) => pose !== null)) return null
+  const carried = poses.some((pose) => pose!.turnsOrScales)
+  return poses.map((pose): FreePose => {
+    const { translate, width, height } = pose!.offset
+    return { keyframeId: pose!.keyframeId, offset: carried ? pose!.offset : { translate, width, height } }
+  })
 }
 
 /**

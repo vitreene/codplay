@@ -4,7 +4,6 @@ import { applyDefaultTextFontSize, applyDefaultZonePlacementStyle } from '../com
 import { itemTransitionDurationMs, type ChoosableTransitionKey } from '../config/item-transitions'
 import { boundKeyframesOf } from '../../scene-bounds/scene-bounds'
 import type { Easing, EditorScene, OffsetData, RootPlacementMode, ZoneRect } from '../commands/types'
-import { sortPoseKeyframes } from '../bridges/decor-edit/decor-target'
 import type { StoredMedia } from '../media/media-types'
 import { createId } from '../commands/ids'
 import { createEmptyEditorScene } from '../scenes/editor-scene'
@@ -12,7 +11,9 @@ import { removeTrajectoryCommands } from '../commands/item-trajectory'
 import { creationPlace } from '../commands/item-creation/creation-place'
 import type { controllerMachine } from '../controller/controller-machine'
 import type { AuthoringMode, Command } from '../controller/types'
+import type { ItemHold } from '../../builder-v2/types'
 import type { EditorScenePersistence } from '../persistence/editor-scene-persistence'
+import { SegmentChain } from '../../segment-model/segment-chain'
 
 /** Arguments of one named document command. */
 type CommandArgs<Name extends Command['name']> = Extract<Command, { name: Name }>['args']
@@ -158,8 +159,27 @@ export class EditorActionsFacade {
     this.controller.send({ type: 'CLEAR_SELECTION' })
   }
 
+  /**
+   * An author editing gesture begins: the scene leaves reading until `endAuthorGesture`. `hold` is
+   * the item a `move` places at the presented time, to be shown still at its displayed pose.
+   */
+  beginAuthorGesture(hold: ItemHold | null = null): void {
+    this.controller.send({ type: 'AUTHOR_GESTURE_START', hold })
+  }
+
+  /** The author editing gesture is over. */
+  endAuthorGesture(): void {
+    this.controller.send({ type: 'AUTHOR_GESTURE_END' })
+  }
+
+  /** Whether an author editing gesture is underway: history has no transition then. */
+  private editing(): boolean {
+    return this.controller.getSnapshot().matches('editing')
+  }
+
   /** Flushes the current module phase, then restores the latest valid before snapshot. */
   undo(): void {
+    if (this.editing()) return
     this.controller.send({ type: 'HISTORY_BOUNDARY' })
     const snapshot = this.history.undo()
     if (snapshot !== null) this.controller.send({ type: 'RESTORE_DOCUMENT', ...snapshot })
@@ -167,6 +187,7 @@ export class EditorActionsFacade {
 
   /** Flushes the current module phase, then restores the latest valid after snapshot. */
   redo(): void {
+    if (this.editing()) return
     this.controller.send({ type: 'HISTORY_BOUNDARY' })
     const snapshot = this.history.redo()
     if (snapshot !== null) this.controller.send({ type: 'RESTORE_DOCUMENT', ...snapshot })
@@ -223,7 +244,7 @@ export class EditorActionsFacade {
    */
   setSegmentEasing(itemId: string, keyframeId: string, easing: Easing): void {
     const item = this.controller.getSnapshot().context.scene?.items.find((candidate) => candidate.id === itemId)
-    const poses = item === undefined ? [] : sortPoseKeyframes(item)
+    const poses = item === undefined ? [] : SegmentChain.poseKeyframes(item)
     const index = poses.findIndex((keyframe) => keyframe.id === keyframeId)
     const target = poses[index]
     const source = poses[index - 1]

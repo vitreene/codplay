@@ -50,7 +50,7 @@ describe('authored opacity of an item', () => {
     const root = document.createElement('div')
     document.body.append(root)
     const instance = owner.instances.create({ instanceId: scene.id, ...compiled, root })
-    const visual = () => root.querySelector<HTMLElement>('[data-editor-visual-for="block"]')!
+    const visual = () => root.querySelector<HTMLElement>('[data-item-id="story-main:block"]')!
     return {
       result,
       async opacityAt(authorMs: number): Promise<number> {

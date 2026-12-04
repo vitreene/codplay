@@ -29,6 +29,11 @@ export interface OffsetPatch {
   anchor?: FlexAnchor
   translate?: { x?: number | null; y?: number | null } // cqw
   rotate?: number // degrés
+  /**
+   * Whole turns added to the rotation of the segment ending here, signed (positive: clockwise);
+   * local to that segment, never cascaded (`plan/2026-12-02-boucle-de-tween-plan.md`, L-11).
+   */
+  turns?: number
   scale?: { x: number; y: number }
   /** Rotation axis in local-box fractions; omitted means the box center. */
   rotationOrigin?: { fx: number; fy: number }
@@ -108,6 +113,8 @@ export interface ItemPoseState {
   reason: string | null
   /** The item moves: its poses are at different places, or a segment follows a curve. */
   trajectory: boolean
+  /** The item follows the tangent of its trajectory: its rotation is the trajectory's. */
+  tangent: boolean
 }
 
 /** The file of a media item, as the panel tells it: its name and its size in pixels when known. */

@@ -73,15 +73,14 @@ describe('motion-editor geometry', () => {
       scaleY: 0.5,
       rotationOrigin: { fx: 0.5, fy: 0.5 },
     }
-    const insets = { top: 4, right: 6, bottom: 4, left: 6 }
-    const anchor = motionPathAnchorForFrame(frame, insets)
-    const tangentFrame = frameWithTangentAtPathAnchor(frame, anchor, 90, insets)
+    const anchor = motionPathAnchorForFrame(frame)
+    const tangentFrame = frameWithTangentAtPathAnchor(frame, anchor, 90)
     const center = frameVisualCenter(tangentFrame)
 
     expect(anchor).toEqual({ x: 120, y: 90 })
     expect(center.x).toBeCloseTo(120, 8)
     expect(center.y).toBeCloseTo(90, 8)
-    expect(motionPathAnchorForFrame(tangentFrame, insets)).toEqual(anchor)
+    expect(motionPathAnchorForFrame(tangentFrame)).toEqual(anchor)
     expect(tangentFrame.rotate).toBe(90)
   })
 
@@ -96,20 +95,20 @@ describe('motion-editor geometry', () => {
       scaleY: 0.8,
       rotationOrigin: { fx: 0.3, fy: 0.7 },
     }
-    const insets = { top: 4, right: 8, bottom: 6, left: 12 }
-    const anchor = motionPathAnchorForFrame(frame, insets)
-    const rotated = frameWithRotationAtPathAnchor(frame, 63, anchor, insets)
-    const actualAnchor = motionPathAnchorForFrame(rotated, insets)
+    const anchor = motionPathAnchorForFrame(frame)
+    const rotated = frameWithRotationAtPathAnchor(frame, 63, anchor)
+    const actualAnchor = motionPathAnchorForFrame(rotated)
 
     expect(actualAnchor.x).toBeCloseTo(anchor.x, 8)
     expect(actualAnchor.y).toBeCloseTo(anchor.y, 8)
     expect(rotated.rotate).toBe(63)
-    const restored = frameWithRotationAtPathAnchor(rotated, frame.rotate, anchor, insets)
+    const restored = frameWithRotationAtPathAnchor(rotated, frame.rotate, anchor)
     expect(restored.x).toBeCloseTo(frame.x, 8)
     expect(restored.y).toBeCloseTo(frame.y, 8)
   })
 
-  it('resolves one shared outer-frame and path-axis projection for asymmetric borders', () => {
+  // temp (T1): the path is anchored at the visual centre, as CodPlay's `move` places it.
+  it('resolves one shared outer-frame projection, its path anchored at the visual centre (T1)', () => {
     const frame = {
       x: 100,
       y: 80,
@@ -120,17 +119,13 @@ describe('motion-editor geometry', () => {
       scaleY: 0.85,
       rotationOrigin: { fx: 0.25, fy: 0.8 },
     }
-    const insets = { top: 7, right: 13, bottom: 2, left: 3 }
-    const geometry = resolveMotionGeometryPose(frame, insets)
-    expect(geometry.borderFrame.width).toBe(176)
-    expect(geometry.borderFrame.height).toBe(99)
-    expect(geometry.pathAnchor.x).toBeCloseTo(
-      geometry.borderFrame.x + frame.rotationOrigin.fx * geometry.borderFrame.width, 8,
-    )
-    expect(geometry.pathAnchor.y).toBeCloseTo(
-      geometry.borderFrame.y + frame.rotationOrigin.fy * geometry.borderFrame.height, 8,
-    )
-    expect(geometry.pathAnchor).not.toEqual(frameVisualCenter(geometry.borderFrame))
+    const geometry = resolveMotionGeometryPose(frame)
+    // Border box: the frame is the item's own box, a border lies inside it.
+    expect(geometry.frame.width).toBe(160)
+    expect(geometry.frame.height).toBe(90)
+    const center = frameVisualCenter(geometry.frame)
+    expect(geometry.pathAnchor.x).toBeCloseTo(center.x, 8)
+    expect(geometry.pathAnchor.y).toBeCloseTo(center.y, 8)
   })
 
   it('compares the complete frame pose, including its heading', () => {
@@ -143,7 +138,7 @@ describe('motion-editor geometry', () => {
     expect(sameFramePose(frame, { ...frame, rotate: 360 })).toBe(true)
   })
 
-  it('keeps a sheared affine item on its off-centre path axis during rotation', () => {
+  it('keeps a sheared affine item on its path anchor during rotation (T1: visual centre)', () => {
     const matrix = { a: 1.3, b: 0.4, c: 0.2, d: 0.9 }
     const frame = {
       x: 100,
@@ -159,22 +154,17 @@ describe('motion-editor geometry', () => {
         matrix,
       },
     }
-    const insets = { top: 4, right: 8, bottom: 6, left: 12 }
-    const geometry = resolveMotionGeometryPose(frame, insets)
-    const expectedAxis = selectionFrameLocalToScene(
-      geometry.borderFrame,
-      frame.rotationOrigin.fx * geometry.borderFrame.width,
-      frame.rotationOrigin.fy * geometry.borderFrame.height,
-    )
-    const rotated = frameWithRotationAtPathAnchor(frame, 63, geometry.pathAnchor, insets)
+    const geometry = resolveMotionGeometryPose(frame)
+    const expectedAxis = frameVisualCenter(geometry.frame)
+    const rotated = frameWithRotationAtPathAnchor(frame, 63, geometry.pathAnchor)
     const rotatedMatrix = selectionFrameLinearTransform(rotated)
     const sourceColumnDot = matrix.a * matrix.c + matrix.b * matrix.d
     const rotatedColumnDot = rotatedMatrix.a * rotatedMatrix.c + rotatedMatrix.b * rotatedMatrix.d
 
     expect(geometry.pathAnchor.x).toBeCloseTo(expectedAxis.x, 8)
     expect(geometry.pathAnchor.y).toBeCloseTo(expectedAxis.y, 8)
-    expect(motionPathAnchorForFrame(rotated, insets).x).toBeCloseTo(geometry.pathAnchor.x, 8)
-    expect(motionPathAnchorForFrame(rotated, insets).y).toBeCloseTo(geometry.pathAnchor.y, 8)
+    expect(motionPathAnchorForFrame(rotated).x).toBeCloseTo(geometry.pathAnchor.x, 8)
+    expect(motionPathAnchorForFrame(rotated).y).toBeCloseTo(geometry.pathAnchor.y, 8)
     expect(Math.hypot(rotatedMatrix.a, rotatedMatrix.b)).toBeCloseTo(Math.hypot(matrix.a, matrix.b), 8)
     expect(Math.hypot(rotatedMatrix.c, rotatedMatrix.d)).toBeCloseTo(Math.hypot(matrix.c, matrix.d), 8)
     expect(rotatedColumnDot).toBeCloseTo(sourceColumnDot, 8)
@@ -340,37 +330,33 @@ describe('motion-editor geometry', () => {
     expect(frame.rotationOrigin).toEqual({ fx: 0, fy: 0 })
   })
 
-  it.each([
-    { pivot: { fx: 0, fy: 0 }, x: 95, y: 86 },
-    { pivot: { fx: 0.5, fy: 0.5 }, x: 65, y: 116 },
-  ])('projects the content inset through rotation and scale with pivot $pivot', ({ pivot, x, y }) => {
+  it.each([{ fx: 0, fy: 0 }, { fx: 0.5, fy: 0.5 }])('projects a presented pose centred on its box, whatever the pivot %o', (pivot) => {
     const frame = presentationPoseToSelectionFrame({
       origin: { x: 100, y: 80 },
       matrix: { a: 0, b: 2, c: -1, d: 0 },
       localWidth: 40,
       localHeight: 20,
-    }, pivot, { left: 3, top: 5, right: 7, bottom: 11 })
+    }, pivot)
 
-    expect(frame.x).toBeCloseTo(x, 6)
-    expect(frame.y).toBeCloseTo(y, 6)
-    expect(frameVisualCenter(frame).x).toBeCloseTo(85, 6)
-    expect(frameVisualCenter(frame).y).toBeCloseTo(126, 6)
+    // Centre of the presented box: origin + M · (20, 10).
+    expect(frameVisualCenter(frame).x).toBeCloseTo(90, 6)
+    expect(frameVisualCenter(frame).y).toBeCloseTo(120, 6)
     expect(frame.width).toBe(40)
     expect(frame.height).toBe(20)
   })
 
-  it('keeps current content dimensions independent of the motion frame dimensions', () => {
+  it('keeps the given dimensions centred on the presented box', () => {
     const pose = {
       origin: { x: 100, y: 80 }, matrix: { a: 0, b: 2, c: -1, d: 0 },
       localWidth: 100, localHeight: 80,
     }
-    const insets = { left: 3, top: 5, right: 7, bottom: 11 }
-    const frame = presentationItemPoseToContentFrame(pose, 40, 20, { fx: 0.5, fy: 0.5 }, insets)
-    expect(frame).toMatchObject({ width: 40, height: 20, x: 43, y: 166 })
-    expect(frameVisualCenter(frame)).toEqual({ x: 63, y: 176 })
-    const resized = presentationItemPoseToContentFrame(pose, 60, 12, { fx: 0, fy: 0 }, insets)
+    const frame = presentationItemPoseToContentFrame(pose, 40, 20, { fx: 0.5, fy: 0.5 })
+    expect(frame).toMatchObject({ width: 40, height: 20 })
+    // Centre of the presented box: origin + M · (50, 40).
+    expect(frameVisualCenter(frame)).toEqual({ x: 60, y: 180 })
+    const resized = presentationItemPoseToContentFrame(pose, 60, 12, { fx: 0, fy: 0 })
     expect(resized).toMatchObject({ width: 60, height: 12 })
-    expect(frameVisualCenter(resized)).toEqual({ x: 63, y: 176 })
+    expect(frameVisualCenter(resized)).toEqual({ x: 60, y: 180 })
   })
 
   it('keeps a straight segment implicit and creates a normalized SVG arc for a moved midpoint', () => {

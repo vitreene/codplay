@@ -1,7 +1,7 @@
 import type { Decor, EditorScene, Item, Keyframe } from '../app/commands/types'
 import { resolveKeyframeChannel } from '../app/commands/types'
 import { parseColor, prepareTween, resolveTween, type ColorValue, type InterpolationValue } from 'ace'
-import { resolveKeyframeTransition } from './keyframe-transition'
+import { definedPoseProperties, rotationTweenTarget, segmentTurns, SegmentChain, type PropertySegment } from '../segment-model/segment-chain'
 import type { StyleDefaultCapture } from './types'
 import { cssColorToCssOklch } from '../decor-editor/color-adapter'
 import { normalizeAngleDegrees } from '../motion-editor/geometry'
@@ -67,49 +67,86 @@ export function resolveKeyframeDecorStyle(
     )
 }
 
-/** Returns decoration events independently of pose waypoints and their segment-local options. */
-export function sortDecorationKeyframes(scene: EditorScene, item: Item): Keyframe[] {
-  return [...item.keyframes].sort((left, right) => left.timeMs - right.timeMs).filter((keyframe, index) => {
-    if (index === 0 || resolveKeyframeChannel(keyframe) === 'decor') return true
-    const decor = scene.decors[keyframe.decorId]
-    return decor !== undefined && (Object.keys(resolveDecorChannelStyle(decor)).length > 0
-      || Object.keys(decor).some((property) => !['id', 'offset', 'path', 'orientToPath'].includes(property)))
-  })
-}
-
-/** Uses the built ACE tween and its transient initial CSS defaults for one endpoint projection. */
+/**
+ * The decoration style an item shows at one author time: the cascade of its last decoration keyframe
+ * up to that time, and the properties running there interpolated by ACE on their own segments, with
+ * the transient initial CSS defaults for a property its source does not set.
+ */
 export function resolveDecorationStyleAtTime(
   scene: EditorScene,
   item: Item,
   timeMs: number,
   styleDefaults?: StyleDefaultCapture,
 ): Record<string, unknown> {
-  const keyframes = sortDecorationKeyframes(scene, item)
-  const targetIndex = keyframes.findIndex((keyframe) => keyframe.timeMs > timeMs)
-  if (targetIndex === 0) {
-    return { ...styleDefaults?.values, ...resolveDecorChannelStyle(scene.decors[item.initialDecorId]) }
+  const keyframes = SegmentChain.decorations(scene, item).keyframes
+  const source = keyframes.filter((keyframe) => keyframe.timeMs <= timeMs).at(-1)
+  const base = source === undefined
+    ? resolveDecorChannelStyle(scene.decors[item.initialDecorId])
+    : resolveKeyframeDecorStyle(scene, item, source)
+  return {
+    ...styleDefaults?.values,
+    ...base,
+    ...resolveDecorationRunningStyle(scene, item, timeMs, styleDefaults),
   }
-  const source = targetIndex < 0 ? keyframes.at(-1) : keyframes[targetIndex - 1]
-  if (source === undefined) {
-    return { ...styleDefaults?.values, ...resolveDecorChannelStyle(scene.decors[item.initialDecorId]) }
-  }
-  const sourceStyle = resolveKeyframeDecorStyle(scene, item, source)
-  const target = keyframes[targetIndex]
-  if (target === undefined) return { ...styleDefaults?.values, ...sourceStyle }
-  const toStyle = resolveKeyframeDecorStyle(scene, item, target)
-  const fromStyle = resolveStyleDefaultsForTarget(sourceStyle, toStyle, styleDefaults)
-  const { durationMs, startAtMs, ease } = resolveKeyframeTransition(source, target)
-  return Object.entries(computeStyleDiff(fromStyle, toStyle)).reduce((resolved, [property, value]) => {
-    if (durationMs <= 0 || !isInterpolableStylePair(fromStyle[property], value)) return resolved
-    const [from, to] = alignColorSpaces(fromStyle[property], value)
-    const tween = prepareTween({
-      from: from as InterpolationValue,
-      to: to as InterpolationValue,
-      duration: durationMs,
-      ease,
-    })
-    return { ...resolved, [property]: resolveTween(tween, timeMs - startAtMs) }
-  }, fromStyle)
+}
+
+/**
+ * The decoration properties running at one author time, interpolated by ACE on their own segments:
+ * the value a keyframe that does not define a property shows for it.
+ */
+export function resolveDecorationRunningStyle(
+  scene: EditorScene,
+  item: Item,
+  timeMs: number,
+  styleDefaults?: StyleDefaultCapture,
+): Record<string, unknown> {
+  const segments = SegmentChain.decorations(scene, item)
+    .propertySegments((keyframe) => definedDecorationProperties(scene.decors[keyframe.decorId]))
+  return runningStyle(segments, timeMs, (segment) => {
+    const toStyle = resolveKeyframeDecorStyle(scene, item, segment.target)
+    return [resolveStyleDefaultsForTarget(resolveKeyframeDecorStyle(scene, item, segment.source), toStyle, styleDefaults), toStyle]
+  })
+}
+
+/**
+ * The pose properties running at one author time, interpolated by ACE on their own segments: the
+ * value a keyframe that does not define a property shows for it.
+ */
+export function resolvePoseStyleAtTime(scene: EditorScene, item: Item, timeMs: number): Record<string, unknown> {
+  const segments = SegmentChain.poses(scene, item)
+    .propertySegments((keyframe) => definedPoseProperties(scene.decors[keyframe.decorId]))
+  return runningStyle(segments, timeMs, (segment) => [
+    resolveKeyframePoseStyle(scene, item, segment.source),
+    resolveKeyframePoseStyle(scene, item, segment.target),
+  ], (segment) => item.rotationMode === 'tangent' ? 0 : segmentTurns(scene, segment.target))
+}
+
+/**
+ * The properties of the segments running strictly around one time, as the Builder's tweens resolve
+ * them there (same transition, same shortest arc and turns for a rotation). A property ACE cannot
+ * interpolate is not running: it changes at its target.
+ */
+function runningStyle(
+  segments: readonly PropertySegment[],
+  timeMs: number,
+  endpoints: (segment: PropertySegment) => readonly [Record<string, unknown>, Record<string, unknown>],
+  turns: (segment: PropertySegment) => number = () => 0,
+): Record<string, unknown> {
+  return Object.fromEntries(segments
+    .filter(({ source, target }) => source.timeMs < timeMs && timeMs < target.timeMs)
+    .flatMap((segment) => {
+      const [fromStyle, toStyle] = endpoints(segment)
+      const { durationMs, startAtMs, ease } = segment.transition
+      return segment.properties.flatMap((property) => {
+        if (durationMs <= 0 || !isInterpolableStylePair(fromStyle[property], toStyle[property])) return []
+        const [from, aligned] = alignColorSpaces(fromStyle[property], toStyle[property])
+        const to = property === 'rotate' && typeof from === 'number' && typeof aligned === 'number'
+          ? rotationTweenTarget(from, aligned, turns(segment))
+          : aligned
+        const tween = prepareTween({ from: from as InterpolationValue, to: to as InterpolationValue, duration: durationMs, ease })
+        return [[property, resolveTween(tween, timeMs - startAtMs)]]
+      })
+    }))
 }
 
 /** Fills only destination fields missing from the authored cascade with measured initial CSS. */
@@ -152,14 +189,24 @@ export function resolveKeyframePoseStyle(
   return item.rotationMode === 'tangent' ? { ...pose, rotate: resolveInitialPathRotation(scene, item) } : pose
 }
 
+/** The decoration properties a decor defines itself: its style and its custom CSS. */
+export function definedDecorationProperties(decor: Decor | undefined): ReadonlySet<string> {
+  return new Set(Object.keys(resolveDecorChannelStyle(decor)))
+}
+
 /** Resolves offset fields through the pose chain, retaining nulls that clear inherited geometry. */
 export function resolveKeyframeOffset(
   scene: EditorScene,
   item: Item,
   keyframe: Keyframe,
 ): Decor['offset'] {
-  return resolveDecorLayers(scene, item, keyframe, 'pose')
+  const folded = resolveDecorLayers(scene, item, keyframe, 'pose')
     .reduce<Decor['offset']>((offset, decor) => mergeOffsetData(offset, decor?.offset), undefined)
+  if (folded === undefined) return undefined
+  // Turns belong to the segment ending at their keyframe: they never cascade (L-11).
+  const { turns: _cascaded, ...offset } = folded
+  const own = scene.decors[keyframe.decorId]?.offset?.turns
+  return own === undefined ? offset : { ...offset, turns: own }
 }
 
 /**

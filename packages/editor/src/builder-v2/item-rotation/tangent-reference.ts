@@ -1,7 +1,5 @@
 import type { EditorScene, Item, Keyframe } from '../../app/commands/types'
-import { resolveDecorationStyleAtTime, resolveKeyframePoseStyle } from '../decor-resolution'
-import type { StyleDefaultCapture } from '../types'
-import { resolveContentInsetsPx } from '../../motion-editor/border-insets'
+import { resolveKeyframePoseStyle } from '../decor-resolution'
 import { motionPathTangentAngle, normalizeAngleDegrees, resolveMotionGeometryPose } from '../../motion-editor/geometry'
 import { resolveInitialPathRotation, STRAIGHT_MOTION_PATH } from '../../motion-editor/item-rotation/item-rotation'
 
@@ -15,10 +13,9 @@ export function resolveTangentReferenceAngle(
   source: Keyframe,
   destination: Keyframe,
   projection: MotionProjection,
-  styleDefaults?: StyleDefaultCapture,
 ): number | undefined {
   const initialAngle = resolveInitialPathRotation(scene, item)
-  const tangent = resolveTangentSegmentAngle(scene, item, source, destination, 1, projection, styleDefaults)
+  const tangent = resolveTangentSegmentAngle(scene, item, source, destination, 1, projection)
   return tangent === undefined ? undefined : tangent + initialAngle
 }
 
@@ -30,7 +27,6 @@ export function resolveTangentSegmentAngle(
   destination: Keyframe,
   progress: number,
   projection: MotionProjection,
-  styleDefaults?: StyleDefaultCapture,
 ): number | undefined {
   const initialAngle = resolveInitialPathRotation(scene, item)
   const endpoints = [source, destination].map((keyframe) => {
@@ -49,29 +45,29 @@ export function resolveTangentSegmentAngle(
       scaleY: typeof style.scaleY === 'number' ? style.scaleY : 1,
       ...(origin === undefined ? {} : { rotationOrigin: { fx: origin[0]!, fy: origin[1]! } }),
     }
-    const insets = resolveContentInsetsPx(
-      resolveDecorationStyleAtTime(scene, item, keyframe.timeMs, styleDefaults),
-      projection.rootWidthPx, projection.pixelRatio,
-    )
-    return resolveMotionGeometryPose(frame, insets).pathAnchor
+    return resolveMotionGeometryPose(frame).pathAnchor
   })
   if (endpoints[0] === undefined || endpoints[1] === undefined) return undefined
   const path = scene.decors[destination.decorId]?.path ?? STRAIGHT_MOTION_PATH
   return motionPathTangentAngle(path, endpoints[0], endpoints[1], progress)
 }
 
-/** Chooses the outgoing segment's starting offset so its displayed angle meets the incoming end. */
+/**
+ * Chooses the outgoing segment's starting offset so its displayed angle meets the end of the incoming
+ * segment (`incomingSource` → `incomingTarget`, the last one that moves: a pause between them is
+ * transparent), by the shortest turn; the offset then reaches the initial angle along the segment.
+ */
 export function resolveTangentJoinRotationOffset(
   scene: EditorScene,
   item: Item,
-  previous: Keyframe,
+  incomingSource: Keyframe,
+  incomingTarget: Keyframe,
   source: Keyframe,
   destination: Keyframe,
   projection: MotionProjection,
-  styleDefaults?: StyleDefaultCapture,
 ): number | undefined {
-  const incomingAngle = resolveTangentReferenceAngle(scene, item, previous, source, projection, styleDefaults)
-  const outgoingTangent = resolveTangentSegmentAngle(scene, item, source, destination, 0, projection, styleDefaults)
+  const incomingAngle = resolveTangentReferenceAngle(scene, item, incomingSource, incomingTarget, projection)
+  const outgoingTangent = resolveTangentSegmentAngle(scene, item, source, destination, 0, projection)
   if (incomingAngle === undefined || outgoingTangent === undefined) return undefined
   const initialAngle = resolveInitialPathRotation(scene, item)
   const outgoingAngle = outgoingTangent + initialAngle

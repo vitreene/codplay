@@ -74,16 +74,17 @@ describe('free poses of an item leaving its capsule for the root', () => {
   })
 
   it.each([
-    { rotate: 0, x: 11, y: 6 },
-    // The border offset of the content turns with the item around its pivot, at the area's corner.
-    { rotate: 90, x: 9, y: 6 },
-  ])('keeps the content of a bordered item inside its area, at the same place (rotation $rotate)', ({ rotate, x, y }) => {
+    { rotate: 0, x: 10, y: 5 },
+    // The pivot is at the area's corner: the item turns there, its layout place stays the area's.
+    { rotate: 90, x: 10, y: 5 },
+  ])('keeps a bordered item on its area, border included, at the same place (rotation $rotate)', ({ rotate, x, y }) => {
     const scene = sceneWith({
       style: { 'border-width': '1cqw', 'border-style': 'solid', width: '100%', height: '100%' },
       offset: { rotate, rotationOrigin: { fx: 0, fy: 0 } },
     })
     const [initial] = captureFreePoses(render(), scene, scene.items[1]!)!
-    expect([initial!.offset.width, initial!.offset.height]).toEqual([18, 8])
+    // Border box: the border grows inwards, the item keeps the size of its area.
+    expect([initial!.offset.width, initial!.offset.height]).toEqual([20, 10])
     expect(initial!.offset.translate!.x).toBeCloseTo(x, 6)
     expect(initial!.offset.translate!.y).toBeCloseTo(y, 6)
   })
@@ -98,6 +99,13 @@ describe('free poses of an item leaving its capsule for the root', () => {
     expect(initial!.offset.translate!.x).toBeCloseTo(10, 6)
     expect(initial!.offset.translate!.y).toBeCloseTo(5, 6)
     expect([initial!.offset.width, initial!.offset.height]).toEqual([20, 10])
+  })
+
+  it('defines only the position and size of each pose when the capsule neither turns nor scales it', () => {
+    const scene = sceneWith({ offset: { rotate: 12, rotationOrigin: { fx: 0, fy: 0 } } })
+    const poses = captureFreePoses(render(), scene, scene.items[1]!)!
+    // The rotation stays the item's own: its rotation segments are not cut by the exit.
+    expect(poses.map(({ offset }) => Object.keys(offset).sort())).toEqual(poses.map(() => ['height', 'translate', 'width']))
   })
 
   it('reads the automatic place of a pose on its own cell, wherever the item is now', () => {

@@ -9,18 +9,16 @@ import {
 } from '@codplay/selection-frame/v2'
 import type { CodPlayPresentationPose } from 'codplay'
 import type { SelectionFrameValue } from '../decor-editor/types'
-import { contentBoxFrameToPoseFrame, ZERO_CONTENT_BOX_INSETS_PX, type ContentBoxInsetsPx } from './content-box'
 
 export type MotionPoint = Readonly<{ x: number; y: number }>
 export type MotionGeometryPose = Readonly<{
-  /** Content-box frame shared with the Selection Frame and authoring commands. */
+  /**
+   * The item's frame — its border box, the geometry of every item — shared by the Selection Frame,
+   * the ghosts, the movement surface and the authoring commands.
+   */
   frame: SelectionFrameValue
-  /** Outer border-box frame shared with visible ghosts and the movement hit surface. */
-  borderFrame: SelectionFrameValue
-  /** Transformed transform-origin point of the outer border box, shared with the trajectory. */
+  /** Point of the frame anchored on the trajectory. */
   pathAnchor: MotionPoint
-  /** Border insets used to derive both frames and the path anchor. */
-  insets: ContentBoxInsetsPx
 }>
 /** Returns the midpoint of two scene-local points. */
 export function midpoint(from: MotionPoint, to: MotionPoint): MotionPoint {
@@ -47,31 +45,20 @@ export function frameWithRotationAtVisualCenter(
   })
 }
 
-/** Resolves the transformed centre of the visible border box from its content frame. */
-export function motionPathAnchorForFrame(
-  frame: SelectionFrameValue,
-  insets: ContentBoxInsetsPx = ZERO_CONTENT_BOX_INSETS_PX,
-): MotionPoint {
-  return resolveMotionGeometryPose(frame, insets).pathAnchor
+/** Resolves the point of one frame anchored on the trajectory. */
+export function motionPathAnchorForFrame(frame: SelectionFrameValue): MotionPoint {
+  return resolveMotionGeometryPose(frame).pathAnchor
 }
 
-/** Resolves the content frame, visible border frame and rotation axis as one affine projection. */
-export function resolveMotionGeometryPose(
-  frame: SelectionFrameValue,
-  insets: ContentBoxInsetsPx = ZERO_CONTENT_BOX_INSETS_PX,
-): MotionGeometryPose {
-  const borderFrame = updateSelectionFrameAffineOrigin({
-    ...contentBoxFrameToPoseFrame(frame, insets),
-    width: frame.width + insets.left + insets.right,
-    height: frame.height + insets.top + insets.bottom,
-  })
-  const axisX = (frame.rotationOrigin?.fx ?? 0.5) * borderFrame.width
-  const axisY = (frame.rotationOrigin?.fy ?? 0.5) * borderFrame.height
+/** Resolves one frame and its trajectory anchor as one affine projection. */
+export function resolveMotionGeometryPose(frame: SelectionFrameValue): MotionGeometryPose {
+  const projected = updateSelectionFrameAffineOrigin({ ...frame })
+  // temp (T1, `plan/2026-12-02-item-un-seul-element-plan.md`): the path is anchored at the visual
+  // centre, as CodPlay's `move` places it, not at the pivot. Removed with decision P2 and the shared
+  // ACE pose-on-path computation (P3).
   return {
-    frame,
-    borderFrame,
-    pathAnchor: selectionFrameLocalToScene(borderFrame, axisX, axisY),
-    insets,
+    frame: projected,
+    pathAnchor: selectionFrameLocalToScene(projected, projected.width / 2, projected.height / 2),
   }
 }
 
@@ -80,10 +67,9 @@ export function frameWithRotationAtPathAnchor(
   frame: SelectionFrameValue,
   rotate: number,
   pathAnchor: MotionPoint,
-  insets: ContentBoxInsetsPx = ZERO_CONTENT_BOX_INSETS_PX,
 ): SelectionFrameValue {
   const rotated = frameWithRotationAtVisualCenter(frame, rotate)
-  const rotatedAnchor = motionPathAnchorForFrame(rotated, insets)
+  const rotatedAnchor = motionPathAnchorForFrame(rotated)
   return updateSelectionFrameAffineOrigin({
     ...rotated,
     x: rotated.x + pathAnchor.x - rotatedAnchor.x,
@@ -96,13 +82,11 @@ export function frameWithTangentAtPathAnchor(
   frame: SelectionFrameValue,
   pathAnchor: MotionPoint,
   tangentAngle: number,
-  insets: ContentBoxInsetsPx = ZERO_CONTENT_BOX_INSETS_PX,
 ): SelectionFrameValue {
   return frameWithRotationAtPathAnchor(
     frame,
     normalizeAngleDegrees(tangentAngle + (frame.rotate ?? 0)),
     pathAnchor,
-    insets,
   )
 }
 
@@ -137,37 +121,26 @@ export function sameFramePose(left: SelectionFrameValue, right: SelectionFrameVa
     && Math.abs(leftMatrix.d - rightMatrix.d) < unitEpsilon
 }
 
-/** Projects a runtime box and its local content inset into the SelectionFrameV2 vocabulary. */
+/** Projects a runtime box into the SelectionFrameV2 vocabulary. */
 export function presentationPoseToSelectionFrame(
   pose: CodPlayPresentationPose,
   rotationOrigin?: SelectionFrameValue['rotationOrigin'],
-  contentInsets?: ContentBoxInsetsPx,
 ): SelectionFrameValue {
   const width = finiteDimension(pose.localWidth)
   const height = finiteDimension(pose.localHeight)
-  return selectionFrameFromPresentedPose(
-    pose,
-    width,
-    height,
-    rotationOrigin,
-    {
-      x: width / 2 + (contentInsets?.left ?? 0),
-      y: height / 2 + (contentInsets?.top ?? 0),
-    },
-  )
+  return selectionFrameFromPresentedPose(pose, width, height, rotationOrigin, { x: width / 2, y: height / 2 })
 }
 
-/** Projects the native content centred inside a motion frame whose size may follow another clock. */
+/** Projects a frame of the given size centred on a presented pose. */
 export function presentationItemPoseToContentFrame(
   pose: CodPlayPresentationPose,
   width: number,
   height: number,
   rotationOrigin: SelectionFrameValue['rotationOrigin'],
-  insets: ContentBoxInsetsPx,
 ): SelectionFrameValue {
   return selectionFrameFromPresentedPose(pose, width, height, rotationOrigin, {
-    x: pose.localWidth / 2 - (insets.right - insets.left) / 2,
-    y: pose.localHeight / 2 - (insets.bottom - insets.top) / 2,
+    x: pose.localWidth / 2,
+    y: pose.localHeight / 2,
   })
 }
 

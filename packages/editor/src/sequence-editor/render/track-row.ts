@@ -5,6 +5,7 @@ import { childrenInFrontOrder, getTrackRowHeight, getParentClipMarkers } from '.
 import { createKeyframeHandle } from './keyframe-handle'
 import { timeToPixel, pixelToTime } from './geometry'
 import { isKeyframeAvailable, isTimedByCapsule } from '../../scene-bounds/scene-bounds'
+import { carriesDecoration, SegmentChain } from '../../segment-model/segment-chain'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
@@ -37,26 +38,10 @@ function sortTimelineKeyframes(item: Item): Item['keyframes'] {
   return [...item.keyframes].sort((left, right) => left.timeMs - right.timeMs)
 }
 
-/** Returns only spatial keyframes; decoration-only points never form a movement segment. */
-function sortPoseKeyframes(item: Item): Item['keyframes'] {
-  return sortTimelineKeyframes(item).filter((keyframe) => resolveKeyframeChannel(keyframe) === 'pose')
-}
-
-/** Reports whether a pose keyframe carries an authored decoration payload of its own. */
-function carriesDecoration(scene: MachineContext['scene'], keyframe: Item['keyframes'][number]): boolean {
-  const decor = scene.decors[keyframe.decorId]
-  if (decor === undefined) return false
-  if ((decor.style !== undefined && Object.keys(decor.style).length > 0)
-    || decor.classes !== undefined
-    || decor.custom !== undefined
-    || decor.zoneId !== undefined) return true
-  return Object.keys(decor).some((property) => !['id', 'offset', 'path'].includes(property))
-}
-
 /** Returns the decoration event chain without duplicating pose-only movement points. */
 function sortDecorationKeyframes(ctx: MachineContext, item: Item): Item['keyframes'] {
   return sortTimelineKeyframes(item).filter((keyframe) => (
-    resolveKeyframeChannel(keyframe) === 'decor' || carriesDecoration(ctx.scene, keyframe)
+    resolveKeyframeChannel(keyframe) === 'decor' || carriesDecoration(ctx.scene.decors[keyframe.decorId])
   ))
 }
 
@@ -94,7 +79,7 @@ export function renderTrackRows(
   for (const item of flattenFiltered(scene.items, collapsed)) {
     const rowHeight = getTrackRowHeight(item, layoutProfile)
     const rowEl = buildTrackRow(item, rowHeight)
-    const poseKeyframes = sortPoseKeyframes(item)
+    const poseKeyframes = SegmentChain.poseKeyframes(item)
     const introKeyframeId = poseKeyframes[0]?.id
     const outroKeyframeId = poseKeyframes.length > 1 ? poseKeyframes.at(-1)?.id : undefined
     const decorationKeyframes = sortDecorationKeyframes(ctx, item)

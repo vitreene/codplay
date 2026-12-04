@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createActor } from 'xstate'
+import { modificationsFromDecorPatch } from '../../src/decor-editor/modified-properties'
 import { decorEditSessionMachine, editRegistryKey, type DecorEditState, type FrameGesture } from '../../src/app/bridges/decor-edit/decor-edit-session-machine'
 
 const GESTURE: FrameGesture = {
@@ -51,6 +52,25 @@ describe('Decor edit session — frame gesture region', () => {
     session.send({ type: 'GESTURE_RESET' })
     expect(session.getSnapshot().matches({ gesture: 'idle' })).toBe(true)
     expect(session.getSnapshot().context.gesture).toBeNull()
+  })
+})
+
+describe('Decor edit session — gesture phase signals', () => {
+  it('signals the start once per press and the end only at release, not at a reprojection', () => {
+    const session = createActor(decorEditSessionMachine)
+    const signals: string[] = []
+    session.on('gestureStarted', () => signals.push('started'))
+    session.on('gestureEnded', () => signals.push('ended'))
+    session.start()
+
+    session.send({ type: 'GESTURE_START', gesture: GESTURE })
+    session.send({ type: 'GESTURE_RESET' })
+    session.send({ type: 'GESTURE_START', gesture: GESTURE })
+    session.send({ type: 'GESTURE_END' })
+    session.send({ type: 'GESTURE_ESCAPE' })
+    session.send({ type: 'GESTURE_END' })
+
+    expect(signals).toEqual(['started', 'started', 'ended', 'started', 'ended'])
   })
 })
 
@@ -152,5 +172,64 @@ describe('Decor edit session — projection region', () => {
     expect(session.getSnapshot().matches({ projection: 'followsTime' })).toBe(true)
     session.send({ type: 'PROJECTION_FOLLOWS_SELECTION' })
     expect(session.getSnapshot().matches({ projection: 'followsSelection' })).toBe(true)
+  })
+})
+
+describe('Decor edit session — deferred keyframe captures (M6)', () => {
+  const creation = (timeMs: number) => ({
+    commands: [{ name: 'createNamedKeyframe' as const, args: { itemId: 'item', keyframeId: `kf-${timeMs}`, timeMs, decorId: `decor-${timeMs}` } }],
+    timeMs,
+  })
+
+  it('asks each time once, hands captures back in order, and keeps the others through the commit of one', () => {
+    const session = createActor(decorEditSessionMachine)
+    const seeks: number[] = []
+    const ready: number[] = []
+    session.on('captureSeekRequested', ({ timeMs }) => seeks.push(timeMs))
+    session.on('captureReady', ({ capture }) => {
+      ready.push(capture.timeMs)
+      // The dispatched creation commits a document change, which asks to discard: ignored here.
+      session.send({ type: 'CAPTURES_DISCARDED' })
+      session.send({ type: 'CAPTURE_DISPATCHED' })
+    })
+    session.start()
+
+    session.send({ type: 'CAPTURE_DEFERRED', capture: creation(500) })
+    session.send({ type: 'CAPTURE_DEFERRED', capture: creation(500) })
+    session.send({ type: 'CAPTURE_DEFERRED', capture: creation(900) })
+    expect(seeks).toEqual([500, 900])
+
+    session.send({ type: 'CAPTURE_PRESENTED' })
+    expect(ready).toEqual([500])
+    expect(session.getSnapshot().context.captures.map((capture) => capture.timeMs)).toEqual([500, 900])
+    expect(seeks).toEqual([500, 900, 500])
+    session.send({ type: 'CAPTURE_PRESENTED' })
+    session.send({ type: 'CAPTURE_PRESENTED' })
+    expect(ready).toEqual([500, 500, 900])
+    expect(session.getSnapshot().matches({ capture: 'idle' })).toBe(true)
+  })
+
+  it('drops the waiting captures and the candidates they were to take at a boundary', () => {
+    const session = startSession()
+    // The candidates are the temporary edits of the registry (M6b).
+    for (const [timeMs, color] of [[500, 'red'], [2000, 'blue']] as const) {
+      session.send({ type: 'REGISTRY_SET', key: editRegistryKey('item', timeMs), state: { base: {}, modifications: modificationsFromDecorPatch({}, { style: { color } }), temporary: true } })
+    }
+    session.send({ type: 'CAPTURE_DEFERRED', capture: creation(500) })
+    session.send({ type: 'CAPTURES_DISCARDED' })
+    expect(session.getSnapshot().matches({ capture: 'idle' })).toBe(true)
+    expect([...session.getSnapshot().context.registry.keys()]).toEqual([editRegistryKey('item', 2000)])
+  })
+})
+
+describe('Decor edit session — latest accepted preview', () => {
+  it('keeps the latest accepted preview patches, for an instance published under a gesture, until cleared', () => {
+    const session = startSession()
+    const patches = [{ target: { storyId: 'story-main', persoId: 'item' }, timeMs: 2500, state: { style: { x: 12 } } }]
+    session.send({ type: 'PREVIEW_APPLIED', accepted: true, patches })
+    session.send({ type: 'PREVIEW_APPLIED', accepted: false, patches: [] })
+    expect(session.getSnapshot().context.previewPatches).toBe(patches)
+    session.send({ type: 'PREVIEW_CLEARED' })
+    expect(session.getSnapshot().context.previewPatches).toBeNull()
   })
 })

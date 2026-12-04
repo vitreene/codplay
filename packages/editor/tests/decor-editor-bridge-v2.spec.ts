@@ -14,7 +14,14 @@ import { EditorCoordinationBridge } from '../src/app/bridges/editor-coordination
 import { EditorPlayerCommandFacade } from '../src/app/commands/editor-player-command-facade'
 import { controllerMachine } from '../src/app/controller/controller-machine'
 import type { EditorScene, Item } from '../src/app/commands/types'
-import type { SelectionFrameValue } from '../src/decor-editor/types'
+import type { DecorPatch, SelectionFrameValue } from '../src/decor-editor/types'
+import { editRegistryKey } from '../src/app/bridges/decor-edit/decor-edit-session-machine'
+import { modificationsFromDecorPatch } from '../src/decor-editor/modified-properties'
+
+/** Records a temporary Decor edit in the session registry: the candidate of its time (M6b). */
+function temporaryEdit(coordination: EditorCoordinationBridge, itemId: string, timeMs: number, patch: DecorPatch): void {
+  coordination.editSession.send({ type: 'REGISTRY_SET', key: editRegistryKey(itemId, timeMs), state: { base: {}, modifications: modificationsFromDecorPatch({}, patch), temporary: true } })
+}
 
 function snapshotFor(style: Record<string, unknown>): CodPlaySnapshot {
   return {
@@ -212,17 +219,24 @@ describe('decor-editor bridge V2', () => {
     expect(patch).toEqual({ style: { color: 'rgba(255, 0, 0, 1)', opacity: '0.5', 'future-property': 'future-value' } })
   })
 
-  it('keeps the private frame placement out of captured authored Decor', () => {
+  it('keeps the placement classes of the item root out of captured authored Decor', () => {
     const snapshot = snapshotFor({ opacity: 0.5 })
     const withPlacement = {
       ...snapshot,
       states: snapshot.states.map((entry) => ({ ...entry, state: {
-        ...entry.state, editorFrameClassName: 'generated-placement', futureModule: { enabled: true },
+        ...entry.state,
+        className: 'editor-item ac-cell-r1-c2-rs1-cs1 editor-stack-3 authored-class',
+        futureModule: { enabled: true },
       } })),
     }
     expect(resolveTemporaryPatch(withPlacement, 'item-1')).toEqual({
-      style: { opacity: '0.5' }, futureModule: { enabled: true },
+      style: { opacity: '0.5' }, className: 'authored-class', futureModule: { enabled: true },
     })
+    const placementOnly = {
+      ...snapshot,
+      states: snapshot.states.map((entry) => ({ ...entry, state: { ...entry.state, className: 'editor-item editor-stack-0' } })),
+    }
+    expect(resolveTemporaryPatch(placementOnly, 'item-1')).toEqual({ style: { opacity: '0.5' } })
   })
 
   it('ignore une autre cible dans le snapshot', () => {
@@ -314,10 +328,10 @@ describe('decor-editor bridge V2', () => {
     actor.start()
     const coordination = new EditorCoordinationBridge(actor, new EditorPlayerCommandFacade())
     const candidate = { itemId: 'item-1', timeMs: 2487.5, patch: { style: { color: 'red' } } }
-    coordination.decorPreview.set(candidate)
+    temporaryEdit(coordination, candidate.itemId, candidate.timeMs, candidate.patch)
 
-    expect(coordination.decorPreview.getAt('item-1', 2487.5)).toBe(candidate)
-    expect(coordination.decorPreview.getForKeyframe('item-1', 2500)).toBe(candidate)
+    expect(coordination.decorPreview.getAt('item-1', 2487.5)).toEqual(candidate)
+    expect(coordination.decorPreview.getForKeyframe('item-1', 2500)).toEqual(candidate)
     expect(coordination.decorPreview.getForKeyframe('item-1', 2600)).toBeNull()
 
     coordination.decorPreview.clear('item-1', candidate.timeMs)

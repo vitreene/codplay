@@ -9,9 +9,7 @@ import { createDecorEditorBridge } from '../src/app/bridges/decor-editor-bridge'
 import { EditorPlayerCommandFacade } from '../src/app/commands/editor-player-command-facade'
 import { EditorActionsFacade } from '../src/app/facades/editor-actions-facade'
 import { buildSceneDocV2, EDITOR_V2_STORY_ID } from '../src/builder-v2'
-import { ITEM_MOTION_REFERENCE_ANGLE, ITEM_MOTION_ROTATION_BASELINE } from '../src/item-presentation/item-motion-reference'
 import { assertJsonCompatible } from '../src/app/persistence/json-serialization'
-import { readItemTransformProjection } from '../src/item-presentation/item-style-projection'
 import {
   frameVisualCenter,
   frameWithTangentAtPathAnchor,
@@ -171,27 +169,14 @@ function rotateNeedle(
 }
 
 /** Reads the authored preview angle in jsdom; browser fixtures check the composed physical pose. */
+/** Rotation the item's single element shows, from its own transform (rotate function or matrix). */
 function readTransformRotationDegrees(element: HTMLElement): number {
-  const anchor = element.querySelector<HTMLElement>('[data-editor-visual-for]')?.parentElement
-  const authorRule = element.querySelector<HTMLStyleElement>('[data-part="editor-item-style"]')?.textContent ?? ''
-  const transform = element.style.transform.includes('rotate(')
-    ? element.style.transform
-    : authorRule.includes('rotate') ? authorRule
-    : anchor?.style.transform.includes('matrix(')
-    ? anchor.style.transform
-    : getComputedStyle(element).transform
+  const transform = element.style.transform
   const rotation = transform.match(/rotate\(([-\d.]+)deg\)/)?.[1]
   if (rotation !== undefined) return Number.parseFloat(rotation)
-  const ruleRotation = transform.match(/rotate:\s*([-\d.]+)deg/i)?.[1]
-  if (ruleRotation !== undefined) return Number.parseFloat(ruleRotation)
-  const cssRotate = element.style.cssText.match(/(?:^|;)\s*rotate:\s*([-\d.]+)deg/i)
-    ?? element.style.rotate.match(/([-\d.]+)deg/)
-  if (cssRotate?.[1] !== undefined) return Number.parseFloat(cssRotate[1])
   const matrix = transform.match(/matrix\(([^)]+)\)/)?.[1]
-  const matrix3d = transform.match(/matrix3d\(([^)]+)\)/)?.[1]
-  if (matrix === undefined && matrix3d === undefined) return Number.NaN
-  const values = (matrix ?? matrix3d)!.split(',').map(Number)
-  const [a, b] = values
+  if (matrix === undefined) return Number.NaN
+  const [a, b] = matrix.split(',').map(Number)
   return Math.atan2(b!, a!) * 180 / Math.PI
 }
 
@@ -267,7 +252,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     const path = sceneRoot.querySelector<SVGPathElement>('[data-motion-path]')!
     const ghost = sceneRoot.querySelector<HTMLElement>('[data-motion-ghost="target"]')!
     const tangent = sceneRoot.querySelector<HTMLElement>('#editor-motion-path-orientation')!
-    const visibleItem = () => sceneRoot.querySelector('[data-editor-visual-for="item"]')
+    const visibleItem = () => sceneRoot.querySelector('[data-item-id="story-main:item"]')
     const selected = { itemIds: ['item'], keyframeId: 'first-kf' }
     const visiblePose = frame.style.transform
     const visibleScene = actor.getSnapshot().context.scene!
@@ -354,7 +339,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     expect(frame.style.display).not.toBe('none')
   })
 
-  it('uses the live item transform axis for the Selection Frame pivot', async () => {
+  it('uses the pivot declared on the item root for the Selection Frame pivot', async () => {
     originalResizeObserver = globalThis.ResizeObserver
     globalThis.ResizeObserver = class {
       observe(): void {}
@@ -394,8 +379,8 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     actor.send({ type: 'SELECT_ITEM', itemIds: ['item'], keyframeId: 'first-kf' })
     await waitTurns(24)
     const itemNode = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
-    const transformAnchor = itemNode.ownerDocument.getElementById(`${itemNode.id}-transform`)!
-    expect(readItemTransformProjection(transformAnchor).rotationOrigin).toEqual({ fx: 0, fy: 1 })
+    // One element: the authored pivot is declared on the item root itself.
+    expect(itemNode.style.transformOrigin).toBe('0% 100%')
     const presentationPort = coordination.presentation as unknown as {
       get: () => EditorPlayerPresentationFrame | null
     }
@@ -421,9 +406,8 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     const frame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
     const pivot = frame.querySelector<HTMLElement>('[data-selection-frame-pivot]')!
     const liveItem = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
-    const liveAnchor = liveItem.ownerDocument.getElementById(`${liveItem.id}-transform`)!
-    expect(liveAnchor).toBe(transformAnchor)
-    expect(readItemTransformProjection(liveAnchor).rotationOrigin).toEqual({ fx: 0, fy: 1 })
+    expect(liveItem).toBe(itemNode)
+    expect(liveItem.style.transformOrigin).toBe('0% 100%')
     expect(pivot.style.left).toBe('0px')
     expect(Number.parseFloat(pivot.style.top)).toBeCloseTo(Number.parseFloat(frame.style.height), 5)
     const initialRotation = readFrameRotation(frame)
@@ -466,7 +450,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     actor.send({ type: 'SEEK', timelineMs: 2_500 })
     await waitTurns()
 
-    let item = sceneRoot.querySelector<HTMLElement>('[data-editor-visual-for="item"]')
+    let item = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')
     expect(item).not.toBeNull()
     const colorInput = decorPanel.querySelector<HTMLInputElement>('input[type="color"]')
     expect(colorInput).not.toBeNull()
@@ -482,7 +466,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
 
     colorInput!.dispatchEvent(new Event('change', { bubbles: true }))
     await waitTurns()
-    item = sceneRoot.querySelector<HTMLElement>('[data-editor-visual-for="item"]')!
+    item = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
     const committedScene = actor.getSnapshot().context.scene!
     expect(committedScene).not.toBe(documentScene)
     const committedItem = committedScene.items.find(candidate => candidate.id === 'item')!
@@ -498,7 +482,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     expect(actions.getHistoryState()).toEqual({ canUndo: false, canRedo: true })
     actions.redo()
     await waitTurns()
-    item = sceneRoot.querySelector<HTMLElement>('[data-editor-visual-for="item"]')!
+    item = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
     expect(actor.getSnapshot().context.scene).toBe(committedScene)
     expect(actions.getHistoryState()).toEqual({ canUndo: true, canRedo: false })
 
@@ -653,7 +637,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     await waitTurns(24)
     const frame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
     const tip = sceneRoot.querySelector<HTMLElement>('[data-selection-frame-needle-tip]')!
-    const native = sceneRoot.querySelector<HTMLElement>('[data-editor-visual-for="item"]')!
+    const native = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
     expect(coordination.presentation.get()?.items.find(item => item.itemId === 'story-main:item')?.representation).toBe('source')
 
     const snapshotPort = coordination.snapshot as unknown as {
@@ -677,11 +661,9 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     for (const property of ['width', 'height', 'scaleX', 'scaleY', 'transform-origin']) {
       expect(previewStyle).toHaveProperty(property)
     }
-    // In its source node, the item is placed by the snapshot geometry itself. An anchor matrix,
-    // computed against the pose before the preview, would apply the rotation a second time in a
-    // browser; jsdom does not recompute that pose, so the contract is checked on the patch.
+    // In its source node, the item is placed by the snapshot geometry itself: the preview is state.
     expect(previewStyle).not.toHaveProperty('--editor-item-preview-transform')
-    expect(readTransformRotationDegrees(native.parentElement!.parentElement!)).toBe(57)
+    expect(readTransformRotationDegrees(native)).toBe(57)
     // The affine rotation needle is covered independently by the V2 Selection Frame test.
     expect(current.decors.middle!.offset?.rotate).toBe(57)
     expect(current.decors.middle!.offset?.scale).toEqual({ x: 1.4, y: 0.7 })
@@ -969,7 +951,6 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     await waitTurns(24)
 
     const frame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
-    const item = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
     const eastHandle = sceneRoot.querySelector<HTMLElement>('[data-selection-frame-handle="e"]')!
     const baseStyle = coordination.snapshot.get()!.states
       .find((state) => state.target.persoId === 'item')!.state.style as Record<string, unknown>
@@ -979,21 +960,9 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
         ? Number.parseFloat(value.match(/rotate\(([-\d.]+)deg\)/)?.[1] ?? 'NaN')
         : Math.atan2(matrix[1]!, matrix[0]!) * 180 / Math.PI
     }
-    const transformAngle = (value: string): number => {
-      const matrix = value.match(/matrix\(([^)]+)\)/)?.[1]?.split(',').map(Number)
-      const matrixAngle = matrix === undefined ? 0 : Math.atan2(matrix[1]!, matrix[0]!) * 180 / Math.PI
-      const rotations = [...value.matchAll(/rotate\(([-\d.]+)deg\)/g)]
-        .reduce((sum, match) => sum + Number(match[1]), 0)
-      return matrixAngle + rotations
-    }
-    const renderedItemAngle = (): number => [item, ...item.querySelectorAll<HTMLElement>('[data-part="editor-item-transform"], [data-part="editor-item-visual"]')]
-      .reduce((sum, element) => sum + transformAngle(element.style.transform), 0)
     const initialFrameAngle = angle(frame.style.transform)
     const rootAngle = tangentAngle * 180 / Math.PI
-    item.style.setProperty('transform', `matrix(${Math.cos(tangentAngle)}, ${Math.sin(tangentAngle)}, ${-Math.sin(tangentAngle)}, ${Math.cos(tangentAngle)}, 0, 0)`, 'important')
-    const initialItemAngle = renderedItemAngle()
     expect(initialFrameAngle).toBeCloseTo(rootAngle, 1)
-    expect(initialItemAngle).toBeCloseTo(initialFrameAngle, 1)
 
     const snapshotPort = coordination.snapshot as unknown as {
       set: (patches: Parameters<typeof coordination.snapshot.set>[0]) => ReturnType<typeof coordination.snapshot.set>
@@ -1004,20 +973,25 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
       snapshotPreviews.push(patches)
       return setSnapshot(patches)
     }
+    // The item is placed by `move` (`local`): the gesture neutralizes its reading and holds it still
+    // at its displayed pose (P1); its preview is then logical state only.
+    const gestures: Array<{ active: boolean; hold: unknown }> = []
+    actor.on('authorGestureChanged', ({ active, hold }) => gestures.push({ active, hold }))
 
     eastHandle.dispatchEvent(pointerEvent('pointerdown', 100, 100))
     eastHandle.dispatchEvent(pointerEvent('pointermove', 120, 100))
     const previewStyle = snapshotPreviews.at(-1)?.[0]?.state.style
     expect(previewStyle).toHaveProperty('width')
-    expect(previewStyle?.['--editor-item-preview-transform']).toEqual(expect.stringMatching(/^matrix\(/))
-    expect(previewStyle).not.toHaveProperty(ITEM_MOTION_REFERENCE_ANGLE)
-    expect(previewStyle).not.toHaveProperty(ITEM_MOTION_ROTATION_BASELINE)
-    expect(renderedItemAngle()).toBeCloseTo(angle(frame.style.transform), 1)
+    expect(previewStyle).not.toHaveProperty('--editor-item-preview-transform')
+    expect(previewStyle).not.toHaveProperty('--editor-item-motion-reference-angle')
+    expect(previewStyle).not.toHaveProperty('--editor-item-motion-rotation-baseline')
+    expect(gestures.at(-1)).toMatchObject({ active: true, hold: { itemId: 'item' } })
+    expect((gestures.at(-1)!.hold as { offset: { rotate: number } }).offset.rotate).toBeCloseTo(initialFrameAngle, 1)
     expect(angle(frame.style.transform)).toBeCloseTo(initialFrameAngle, 1)
 
     eastHandle.dispatchEvent(pointerEvent('pointercancel', 120, 100))
     await waitTurns(24)
-    expect(renderedItemAngle()).toBeCloseTo(initialItemAngle, 1)
+    expect(gestures.at(-1)).toEqual({ active: false, hold: null })
     expect(angle(frame.style.transform)).toBeCloseTo(initialFrameAngle, 1)
     expect(actor.getSnapshot().context.scene).toBe(documentScene)
 
@@ -1026,12 +1000,10 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     southHandle.dispatchEvent(pointerEvent('pointermove', 100, 120))
     const heightPreviewStyle = snapshotPreviews.at(-1)?.[0]?.state.style
     expect(heightPreviewStyle).toHaveProperty('height')
-    expect(heightPreviewStyle?.['--editor-item-preview-transform']).toEqual(expect.stringMatching(/^matrix\(/))
-    expect(renderedItemAngle()).toBeCloseTo(angle(frame.style.transform), 1)
+    expect(heightPreviewStyle).not.toHaveProperty('--editor-item-preview-transform')
     expect(angle(frame.style.transform)).toBeCloseTo(initialFrameAngle, 1)
     southHandle.dispatchEvent(pointerEvent('pointercancel', 100, 120))
     await waitTurns(24)
-    expect(renderedItemAngle()).toBeCloseTo(initialItemAngle, 1)
     expect(angle(frame.style.transform)).toBeCloseTo(initialFrameAngle, 1)
     expect(actor.getSnapshot().context.scene).toBe(documentScene)
   })
@@ -1185,7 +1157,8 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
       'transform-origin': '0% 100%',
     })
     expect(Number(previewStyle?.rotate)).toBeCloseTo(displayedAngle, 1)
-    expect(previewStyle?.['--editor-item-preview-transform']).toEqual(expect.stringMatching(/^matrix\(/))
+    // The preview is logical state only: the item, held still by the gesture, shows it as it is.
+    expect(previewStyle).not.toHaveProperty('--editor-item-preview-transform')
 
     frame.dispatchEvent(pointerEvent('pointercancel', 200, 190))
     await waitTurns(24)
@@ -1246,11 +1219,10 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     }
     const readOverlayFrame = readFrameValue
     const targetDocumentFrame: SelectionFrameValue = { x: 50, y: 50, width: 20, height: 20, rotate: 0 }
-    const testInsets = { top: 0.6, right: 0.6, bottom: 0.6, left: 0.6 }
-    const targetInsets = { top: 4.6, right: 0.6, bottom: 0.6, left: 8.6 }
+    // Border box: a border lies inside the item, so an endpoint has no content inset.
     const sourceDocumentFrame: SelectionFrameValue = { x: 10, y: 10, width: 20, height: 20, rotate: 0 }
-    const sourcePathAnchor = motionPathAnchorForFrame(sourceDocumentFrame, testInsets)
-    const targetPathAnchor = motionPathAnchorForFrame(targetDocumentFrame, targetInsets)
+    const sourcePathAnchor = motionPathAnchorForFrame(sourceDocumentFrame)
+    const targetPathAnchor = motionPathAnchorForFrame(targetDocumentFrame)
     const sourceTangent = motionPathTangentAngle(
       'M 0 0 A 0.7 0.7 0 0 1 1 0',
       sourcePathAnchor,
@@ -1276,7 +1248,6 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
       sourceDocumentFrame,
       sourcePathAnchor,
       sourceTangent,
-      testInsets,
     )
     const actualSourceGhost = readOverlayFrame(sourceGhost)
     expect(frameVisualCenter(actualSourceGhost).x).toBeCloseTo(frameVisualCenter(projectedSourceGhost).x, 1)
@@ -1391,7 +1362,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     expect(decorPanel.querySelector('.dedit-field__control[data-decor-property-path="style.border-width"]')
       ?.classList.contains('dedit-field__control--modified')).toBe(false)
 
-    const liveItem = sceneRoot.querySelector<HTMLElement>('[data-editor-visual-for="item"]')!
+    const liveItem = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
     expect(liveItem.style.getPropertyValue('border-width')).toBe('5cqw')
     expect(liveItem.style.getPropertyValue('border-style')).toBe('solid')
     expect(coordination.transport.getProgress()?.timelineMs).toBe(2_500)
@@ -1405,7 +1376,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     actor.send({ type: 'SEEK', timelineMs: 3_500 })
     await waitTurns(24)
 
-    const committedItemNode = sceneRoot.querySelector<HTMLElement>('[data-editor-visual-for="item"]')
+    const committedItemNode = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')
     expect(committedItemNode?.style.getPropertyValue('border-width')).not.toBe('')
     expect(committedItemNode?.style.getPropertyValue('border-style')).toBe('solid')
   })
@@ -1483,7 +1454,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     picker.value = '#ff8800'
     picker.dispatchEvent(new Event('input', { bubbles: true }))
     await waitTurns(24)
-    const liveItem = sceneRoot.querySelector<HTMLElement>('[data-editor-visual-for="item"]')!
+    const liveItem = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
     expect(liveItem.style.getPropertyValue('background-color')).not.toBe('')
     expect(picker.dataset.colorState).toBe('set')
     expect(picker.value).toBe('#ff8800')
@@ -1618,12 +1589,12 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
 
     const targetGhost = sceneRoot.querySelector<HTMLElement>('[data-motion-ghost="target"]')
     expect(targetGhost).not.toBeNull()
-    // The target keeps its own 2cqw border. Its 16px physical inset moves the ghost's outer
-    // border-box origin to 384px, independently of source edits.
-    expect(Number.parseFloat(targetGhost!.style.left)).toBeCloseTo(384, 6)
-    expect(Number.parseFloat(targetGhost!.style.top)).toBeCloseTo(384, 6)
-    expect(Number.parseFloat(targetGhost!.style.width)).toBeCloseTo(192, 6)
-    expect(Number.parseFloat(targetGhost!.style.height)).toBeCloseTo(192, 6)
+    // Border box: the target's own 2cqw border lies inside it. Its ghost is its authored frame,
+    // independently of source edits.
+    expect(Number.parseFloat(targetGhost!.style.left)).toBeCloseTo(400, 6)
+    expect(Number.parseFloat(targetGhost!.style.top)).toBeCloseTo(400, 6)
+    expect(Number.parseFloat(targetGhost!.style.width)).toBeCloseTo(160, 6)
+    expect(Number.parseFloat(targetGhost!.style.height)).toBeCloseTo(160, 6)
 
     const borderWidthInput = decorPanel.querySelector<HTMLInputElement>(
       '[data-decor-property-path="style.border-width"] input[type="range"]',
@@ -1635,8 +1606,8 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     borderWidthInput!.dispatchEvent(new Event('change', { bubbles: true }))
     await waitTurns(24)
 
-    expect(Number.parseFloat(targetGhost!.style.left)).toBeCloseTo(384, 6)
-    expect(Number.parseFloat(targetGhost!.style.top)).toBeCloseTo(384, 6)
+    expect(Number.parseFloat(targetGhost!.style.left)).toBeCloseTo(400, 6)
+    expect(Number.parseFloat(targetGhost!.style.top)).toBeCloseTo(400, 6)
   })
 
   it('sérialise la pose extérieure après un déplacement du CS content-box bordé', async () => {
@@ -1678,13 +1649,9 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     const committedItem = committed.items.find(candidate => candidate.id === 'item')!
     const middle = committedItem.keyframes.find(keyframe => keyframe.timeMs === 2_500)
     expect(middle?.channel).toBe('pose')
-    // The displayed content origin moved from 30cqw by 40px. The persisted pose remains in the
-    // content-box coordinate system, so the new offset is 35cqw.
-    expect(committed.decors[middle!.decorId]?.offset).toMatchObject({
-      translate: { x: 35, y: 30 },
-      width: 20,
-      height: 20,
-    })
+    // The displayed origin moved from 30cqw by 40px, so the new offset is 35cqw. The new keyframe
+    // defines only the position the gesture moved: the size keeps running through it.
+    expect(committed.decors[middle!.decorId]?.offset).toEqual({ translate: { x: 35, y: 30 } })
     const frame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
     expect(Number.parseFloat(frame.style.left)).toBeCloseTo(280, 6)
     expect(Number.parseFloat(frame.style.top)).toBeCloseTo(240, 6)
@@ -2003,7 +1970,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     expect(sceneRoot.querySelector('[data-motion-path]')?.getAttribute('d')).not.toBe(pathAtSecondTarget)
   })
 
-  it('promeut un KF décor en KF pose et capture sa pose complète lors d’un mouvement', async () => {
+  it('promeut un KF décor en KF pose qui ne définit que la position déplacée', async () => {
     originalResizeObserver = globalThis.ResizeObserver
     globalThis.ResizeObserver = class {
       observe(): void {}
@@ -2072,11 +2039,14 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     expect(sceneRoot.querySelector('[data-motion-keyframe-id="decor-kf"]')).toBeNull()
     const moveZone = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
     expect(moveZone).not.toBeNull()
-    expect(readFrameMatrix(moveZone)).toEqual([0.6, 0, 0, 0.7])
+    // The Selection Frame is never scaled: it takes the apparent size of the item (160 × 0.6, 160 × 0.7).
+    expect(readFrameMatrix(moveZone)).toEqual([1, 0, 0, 1])
+    expect(Number.parseFloat(moveZone.style.width)).toBeCloseTo(96)
+    expect(Number.parseFloat(moveZone.style.height)).toBeCloseTo(112)
     const poseStyle = coordination.snapshot.get()?.states.find(state => state.target.persoId === 'item')?.state.style
     expect(poseStyle).toMatchObject({ scaleX: expect.closeTo(1.4), scaleY: expect.closeTo(1) })
-    const initialWidth = Number.parseFloat(moveZone.style.width)
-    const initialHeight = Number.parseFloat(moveZone.style.height)
+    const initialWidth = Number.parseFloat(moveZone.style.width) / 0.6
+    const initialHeight = Number.parseFloat(moveZone.style.height) / 0.7
     moveZone.dispatchEvent(pointerEvent('pointerdown', 100, 100))
     moveZone.dispatchEvent(pointerEvent('pointermove', 180, 140))
     moveZone.dispatchEvent(pointerEvent('pointerup', 180, 140))
@@ -2087,11 +2057,10 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     const promoted = committedItem.keyframes.find((keyframe) => keyframe.id === 'decor-kf')!
     expect(promoted.channel).toBe('pose')
     expect(committedItem.keyframes).toHaveLength(3)
-    expect(committed.decors[promoted.decorId]?.offset).toMatchObject({
-      width: initialWidth / 8,
-      height: initialHeight / 8,
-      scale: { x: expect.closeTo(1.4), y: expect.closeTo(1) },
-    })
+    // Size and scale keep running through the promoted keyframe (here 160 × 160 px, scale 1.4).
+    expect(Object.keys(committed.decors[promoted.decorId]!.offset!)).toEqual(['translate'])
+    expect(initialWidth / 8).toBeCloseTo(20)
+    expect(initialHeight / 8).toBeCloseTo(20)
     expect(sceneRoot.querySelectorAll('[data-motion-path]')).toHaveLength(2)
   })
 
@@ -2534,11 +2503,9 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     const target = actor.getSnapshot().context.scene!.items.find((candidate) => candidate.id === 'item')!.keyframes.find((keyframe) => keyframe.timeMs === 500)!
     const frame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
     const targetBefore = actor.getSnapshot().context.scene!.decors[target.decorId]?.offset
-    // A newly-created pose KF freezes the complete affine waypoint. Width/height are therefore
-    // intentionally materialized even though this gesture only repositioned the item; otherwise
-    // the second half of the split route would resolve those dimensions from the wrong endpoint.
-    expect(targetBefore?.width).toBeCloseTo(20)
-    expect(targetBefore?.height).toBeCloseTo(20)
+    // A newly-created pose KF defines only what the gesture touched: the size keeps running.
+    expect(targetBefore?.width).toBeUndefined()
+    expect(targetBefore?.height).toBeUndefined()
     expect(targetBefore?.translate?.x).toBeCloseTo((middleBaseLeft + 80) / 8)
     expect(targetBefore?.translate?.y).toBeCloseTo((middleBaseTop + 40) / 8)
 
@@ -2727,7 +2694,11 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     const runtimeMotion = coordination.presentation.get()?.items.find((item) => item.itemId === 'story-main:item')
     const itemNode = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
     expect(runtimeMotion).toMatchObject({ progress: 1, representation: 'source' })
-    expect(getComputedStyle(itemNode).transform).toContain('translate(60cqw, 60cqw)')
+    // The item stays at the last keyframe's pose: (60, 60) cqw in its logical state, turned by 90°.
+    const lastPose = coordination.snapshot.get()?.states.find((entry) => entry.target.persoId === 'item')?.state.style as Record<string, unknown>
+    expect(lastPose.x).toMatchObject({ kind: 'length', value: 60 })
+    expect(lastPose.y).toMatchObject({ kind: 'length', value: 60 })
+    expect(itemNode.style.transform).toContain('rotate(90deg)')
     const built = buildSceneDocV2(documentScene)
     expect(built.ok).toBe(true)
     if (!built.ok) return

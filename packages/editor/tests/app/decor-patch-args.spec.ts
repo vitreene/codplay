@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { patchToDecorArgs } from '../../src/app/bridges/decor-edit/decor-commands'
+import { patchToDecorArgs } from '../../src/decor-editor/patch-to-decor-args'
 
 describe('decor fields written by an edit', () => {
   it('writes what the patch sets, and nothing when it sets nothing', () => {

@@ -1,14 +1,11 @@
-import { resolveSegmentTiming, type SegmentTiming } from '../../../builder-v2/keyframe-transition'
 import type { OffsetPatch } from '../../../decor-editor/types'
 import { resolveKeyframeChannel } from '../../commands/types'
 import { createId } from '../../commands/ids'
 import type { EditorScene, Item, OffsetData } from '../../commands/types'
 import type { Command } from '../../controller/types'
 import type { MotionOverlayRole, MotionOverlaySegment } from '../../../motion-editor/overlay'
-import { sortPoseKeyframes, type Target } from './decor-target'
-import { resolveSegmentProgress } from '../../../builder-v2/keyframe-transition'
+import { type Target } from './decor-target'
 import type { SelectionFrameValue } from '../../../decor-editor/types'
-import type { FrameBorderInsetsPx } from '../../../motion-editor/border-insets'
 import type { MotionOverlayGhost } from '../../../motion-editor/overlay'
 import { STRAIGHT_MOTION_PATH } from '../../../motion-editor/item-rotation/item-rotation'
 import {
@@ -31,10 +28,10 @@ import {
   resolveMotionPath,
   placedByCapsuleAtPoseKeyframe,
 } from './decor-patches'
-import { frameToOffsetPatch, logicalFrameToPx, readLogicalFrame } from './frame-projection'
+import { logicalFrameToPx, readLogicalFrame } from './frame-projection'
 import { frameThroughTransform, type ParentTransform } from './parent-transform'
-import { mergePatch } from '../../../decor-editor/merge'
-import type { DecorPatch } from '../../../decor-editor/types'
+import type { PathCut } from '../../../segment-model/segment-values'
+import { SegmentChain, segmentProgress, type SegmentClock } from '../../../segment-model/segment-chain'
 
 /** Motion segments of an item: the keyframe pair a gesture edits, its pose clock and its path commands. */
 
@@ -45,24 +42,20 @@ export type ActiveMotion = Readonly<{
   targetKeyframeId: string
   sourceTimeMs: number
   targetTimeMs: number
-  /** Pose clock of the segment, shared with the Builder (`resolveSegmentTiming`). */
-  timing: SegmentTiming
+  /** Pose clock of the segment, shared with the Builder (`SegmentChain`). */
+  timing: SegmentClock
   path?: string
   orientToPath?: boolean
   role: MotionOverlayRole
 }>
 
-/**
- * Gesture state of the Decor bridge read by the overlay projection: the Selection Frame frames,
- * the edited target and the endpoint border insets (which follow an accepted preview).
- */
+/** Gesture state of the Decor bridge read by the overlay projection: the Selection Frame frames and the edited target. */
 export type MotionProjectionView = Readonly<{
   /** Author time the bridge projects (`Keyframe.timeMs` reference). */
   authorTimeMs: number
   frameTarget: Target | null
   displayFrame: SelectionFrameValue | null
   authorFrame: SelectionFrameValue | null
-  frameInsets: FrameBorderInsetsPx
   /** Transform of the parent of a contained item; null at the scene root. */
   parent: ParentTransform | null
   /** Frame kept authoritative after a commit, until the player presents it. */
@@ -70,7 +63,6 @@ export type MotionProjectionView = Readonly<{
   /** A gesture runs or a commit awaits presentation: the edited endpoint follows the frame. */
   frameOwnsEndpoint: boolean
   gestureActive: boolean
-  endpointInsets: (scene: EditorScene, item: Item, keyframeId: string, rootWidthPx: number) => FrameBorderInsetsPx
 }>
 
 /** Gesture state read by the tangent and authored-rotation projections of the Selection Frame. */
@@ -80,13 +72,11 @@ export type GestureMotionContext = Readonly<{
   gestureActive: boolean
   /** Segments last published by the overlay projection. */
   projectedSegments: readonly MotionOverlaySegment[]
-  frameInsets: FrameBorderInsetsPx
   authorFrame: SelectionFrameValue | null
 }>
 
 type MotionEndpointProjection = Readonly<{
   geometry: MotionGeometryPose
-  insets: FrameBorderInsetsPx
   authorFrame: SelectionFrameValue
 }>
 
@@ -96,21 +86,23 @@ function frameInScene(frame: SelectionFrameValue, parent: ParentTransform | null
 }
 
 /** Resolves the adjacent pair represented by the current selection or playhead. */
-export function resolveMotionPair(item: Item, selectedKeyframeId: string | null, timelineMs: number): {
+export function resolveMotionPair(scene: EditorScene, item: Item, selectedKeyframeId: string | null, timelineMs: number): {
   sourceKeyframe: Item['keyframes'][number]
   targetKeyframe: Item['keyframes'][number]
 } | null {
-  const keyframes = sortPoseKeyframes(item)
+  // The trajectory joins the keyframes that define the position; it runs through the others.
+  const keyframes = SegmentChain.positions(scene, item).keyframes
   const selectedKeyframe = selectedKeyframeId === null
     ? undefined
     : item.keyframes.find((keyframe) => keyframe.id === selectedKeyframeId)
   const selectedIndex = selectedKeyframeId === null
     ? -1
     : keyframes.findIndex((keyframe) => keyframe.id === selectedKeyframeId)
-  // A selected first pose KF owns the outgoing segment; every later pose KF owns the incoming
-  // segment. A decoration-only KF has no spatial endpoint, so its movement preview attaches to
-  // the pose segment containing its time and can promote that KF on commit.
-  const pairIndex = selectedKeyframe !== undefined && resolveKeyframeChannel(selectedKeyframe) === 'decor'
+  // A selected first position KF owns the outgoing segment; every later one owns the incoming
+  // segment. A KF that does not define the position (decoration-only, or a pose KF of another
+  // property) has no spatial endpoint: its movement preview attaches to the segment containing its
+  // time, and a move there cuts that segment.
+  const pairIndex = selectedKeyframe !== undefined && selectedIndex < 0
     ? keyframes.findIndex((keyframe, index) => {
       const next = keyframes[index + 1]
       return next !== undefined
@@ -153,7 +145,7 @@ export function activeMotionFromSegment(
     targetKeyframeId,
     sourceTimeMs: sourceKeyframe.timeMs,
     targetTimeMs: targetKeyframe.timeMs,
-    timing: resolveSegmentTiming(scene, item, sourceKeyframe, targetKeyframe),
+    timing: SegmentChain.positions(scene, item).endingAt(targetKeyframe.id)!.clock,
     ...(segment.path === undefined ? {} : { path: segment.path }),
     ...(segment.orientToPath === true ? { orientToPath: true } : {}),
     role: segment.role ?? 'target',
@@ -198,7 +190,7 @@ export function resolveGestureMotion(
   targetKeyframe: Item['keyframes'][number]
   path: string | undefined
   orientToPath: boolean
-  timing: SegmentTiming
+  timing: SegmentClock
 } | null {
   const motion = activeMotion
   const motionContainsTarget = motion !== null
@@ -211,7 +203,7 @@ export function resolveGestureMotion(
       sourceKeyframe: item.keyframes.find((keyframe) => keyframe.id === motion.sourceKeyframeId),
       targetKeyframe: item.keyframes.find((keyframe) => keyframe.id === motion.targetKeyframeId),
     }
-    : resolveMotionPair(item, target.keyframeId, authorTimeMs)
+    : resolveMotionPair(scene, item, target.keyframeId, authorTimeMs)
   if (pair === null || pair.sourceKeyframe === undefined || pair.targetKeyframe === undefined) return null
   return {
     sourceKeyframe: pair.sourceKeyframe,
@@ -220,7 +212,7 @@ export function resolveGestureMotion(
     orientToPath: item.rotationMode === 'tangent',
     timing: motionContainsTarget
       ? motion.timing
-      : resolveSegmentTiming(scene, item, pair.sourceKeyframe, pair.targetKeyframe),
+      : SegmentChain.positions(scene, item).endingAt(pair.targetKeyframe.id)!.clock,
   }
 }
 
@@ -236,10 +228,10 @@ export function resolveMotionOverlaySegments(
 ): { selection: MotionGeometryPose | null; segments: MotionOverlaySegment[] } {
   const selectionGeometry = view.displayFrame === null
     ? null
-    : resolveMotionGeometryPose(view.displayFrame, view.frameInsets)
+    : resolveMotionGeometryPose(view.displayFrame)
   if (itemPlacedByCapsule(scene, item, timelineMs, selectedKeyframeId)) return { selection: selectionGeometry, segments: [] }
-  const keyframes = sortPoseKeyframes(item)
-  const selectedPair = resolveMotionPair(item, selectedKeyframeId, timelineMs)
+  const keyframes = SegmentChain.positions(scene, item).keyframes
+  const selectedPair = resolveMotionPair(scene, item, selectedKeyframeId, timelineMs)
   const activeSourceId = currentMotion?.sourceKeyframeId ?? selectedPair?.sourceKeyframe.id
   const activeTargetId = currentMotion?.targetKeyframeId ?? selectedPair?.targetKeyframe.id
   const content = item.contentId === null ? undefined : scene.contents[item.contentId]
@@ -260,7 +252,6 @@ export function resolveMotionOverlaySegments(
       && !view.frameTarget.isTemporary
       && view.frameTarget.keyframeId === keyframe.id
       && selectedTargetIsAtTimeline
-    const insets = view.endpointInsets(scene, item, keyframe.id, rootWidthPx)
     const authorFrame = frameInScene(isSelectedEndpoint && view.authorFrame !== null
       ? view.authorFrame
       : logicalFrameToPx(logicalFrame, rootWidthPx), view.parent)
@@ -269,10 +260,8 @@ export function resolveMotionOverlaySegments(
     const previewFrame = isSelectedEndpoint && view.frameOwnsEndpoint
       ? view.commitCandidate ?? view.displayFrame
       : null
-    const geometry = resolveMotionGeometryPose(previewFrame ?? authorFrame, insets)
     endpointGeometry.set(keyframe.id, {
-      geometry,
-      insets,
+      geometry: resolveMotionGeometryPose(previewFrame ?? authorFrame),
       authorFrame,
     })
   }
@@ -296,8 +285,6 @@ export function resolveMotionOverlaySegments(
       ? currentMotion.path
       : resolveMotionPath(scene, item, targetKeyframe.id)
     const orientToPath = item.rotationMode === 'tangent'
-    const sourceInsets = sourceEndpoint.insets
-    const targetInsets = targetEndpoint.insets
     const sourceCenter = sourceGeometry.pathAnchor
     const targetCenter = targetGeometry.pathAnchor
     const tangentPath = orientToPath ? path ?? STRAIGHT_MOTION_PATH : undefined
@@ -313,7 +300,6 @@ export function resolveMotionOverlaySegments(
         sourceDocumentFrame,
         sourceCenter,
         sourceTangent,
-        sourceInsets,
       )
     const targetFrame = targetTangent === undefined
       ? targetDocumentFrame
@@ -321,7 +307,6 @@ export function resolveMotionOverlaySegments(
         targetDocumentFrame,
         targetCenter,
         targetTangent,
-        targetInsets,
       )
     const control = path === undefined
       ? midpoint(sourceCenter, targetCenter)
@@ -330,15 +315,15 @@ export function resolveMotionOverlaySegments(
       ? currentMotion?.role ?? (selectedPair?.sourceKeyframe.id === sourceKeyframe.id ? 'source' : 'target')
       : undefined
     const isTemporary = pairIsActive
-      && (selectedKeyframe === undefined || resolveKeyframeChannel(selectedKeyframe) === 'decor')
+      && (selectedKeyframe === undefined || !keyframes.includes(selectedKeyframe))
       && timelineMs > sourceKeyframe.timeMs
       && timelineMs < targetKeyframe.timeMs
     const sourcePose = sourceTangent === undefined
       ? sourceGeometry
-      : resolveMotionGeometryPose(sourceFrame, sourceInsets)
+      : resolveMotionGeometryPose(sourceFrame)
     const targetPose = targetTangent === undefined
       ? targetGeometry
-      : resolveMotionGeometryPose(targetFrame, targetInsets)
+      : resolveMotionGeometryPose(targetFrame)
     segments.push({
       id: `${item.id}:${sourceKeyframe.id}->${targetKeyframe.id}`,
       sourceKeyframeId: sourceKeyframe.id,
@@ -356,7 +341,7 @@ export function resolveMotionOverlaySegments(
       ...(role === undefined ? {} : { role }),
       ...(isTemporary ? {
         isTemporary: true,
-        splitProgress: resolveSegmentProgress(resolveSegmentTiming(scene, item, sourceKeyframe, targetKeyframe), timelineMs),
+        splitProgress: segmentProgress(SegmentChain.positions(scene, item).endingAt(targetKeyframe.id)!.clock, timelineMs),
         ...(!view.gestureActive ? {} : { posePreview: true }),
       } : {}),
     })
@@ -376,7 +361,7 @@ export function resolveMotionOverlayGhosts(
   view: MotionProjectionView,
 ): MotionOverlayGhost[] {
   if (itemPlacedByCapsule(scene, item, timelineMs, selectedKeyframeId)) return []
-  const keyframes = sortPoseKeyframes(item)
+  const keyframes = SegmentChain.poseKeyframes(item)
   const content = item.contentId === null ? undefined : scene.contents[item.contentId]
   const activeSegment = projectedSegments.find((candidate) => candidate.active === true)
   const selectedIndex = selectedKeyframeId === null
@@ -407,12 +392,9 @@ export function resolveMotionOverlayGhosts(
     const fallbackFrame = projectedGeometry === undefined
       ? readLogicalFrame(null, item.id, fallbackPatch)
       : null
-    const fallbackInsets = projectedGeometry === undefined
-      ? view.endpointInsets(scene, item, keyframe.id, rootWidthPx)
-      : undefined
     const geometry = projectedGeometry
       ?? (fallbackFrame === null ? undefined : resolveMotionGeometryPose(
-        frameInScene(logicalFrameToPx(fallbackFrame, rootWidthPx), view.parent), fallbackInsets!,
+        frameInScene(logicalFrameToPx(fallbackFrame, rootWidthPx), view.parent),
       ))
     if (geometry === undefined) return []
     const atCurrentKeyframe = view.frameTarget?.itemId === item.id
@@ -427,7 +409,7 @@ export function resolveMotionOverlayGhosts(
       ? selectionGeometry
       : currentFrame === null
         ? geometry
-        : resolveMotionGeometryPose(currentFrame, geometry.insets)
+        : resolveMotionGeometryPose(currentFrame)
     const chainDistance = anchorIndices.length === 0
       ? index
       : Math.min(...anchorIndices.map((anchorIndex) => Math.abs(index - anchorIndex)))
@@ -454,7 +436,6 @@ export function resolveTangentGestureProjection(
   scene: EditorScene,
   target: Target,
   candidateFrame: SelectionFrameValue,
-  candidateInsets: FrameBorderInsetsPx,
   context: GestureMotionContext,
 ): { angle: number; pathAnchor: { x: number; y: number } } | null {
   const item = scene.items.find((candidate) => candidate.id === target.itemId)
@@ -468,17 +449,17 @@ export function resolveTangentGestureProjection(
   if (projectedSegment === undefined) return null
   const candidateIsSource = target.keyframeId === motion.sourceKeyframe.id
   const candidateIsTarget = target.keyframeId === motion.targetKeyframe.id
-  const pathAnchor = motionPathAnchorForFrame(candidateFrame, candidateInsets)
+  const pathAnchor = motionPathAnchorForFrame(candidateFrame)
   const sourceAnchor = candidateIsSource ? pathAnchor : projectedSegment.sourceGeometry.pathAnchor
   const targetAnchor = candidateIsTarget ? pathAnchor : projectedSegment.targetGeometry.pathAnchor
   const selectedKeyframe = target.keyframeId === null
     ? undefined
     : item.keyframes.find((keyframe) => keyframe.id === target.keyframeId)
   const timelineMs = selectedKeyframe?.timeMs ?? context.authorTimeMs
-  const easedProgress = resolveSegmentProgress(motion.timing, timelineMs)
+  const easedProgress = segmentProgress(motion.timing, timelineMs)
   const tangentProgress = candidateIsSource ? 0 : candidateIsTarget ? 1 : easedProgress
   if (!candidateIsSource && !candidateIsTarget && context.gestureActive) {
-    const waypoint = motionPathAnchorForFrame(candidateFrame, candidateInsets)
+    const waypoint = motionPathAnchorForFrame(candidateFrame)
     const split = splitMotionPath(tangentPath, sourceAnchor, waypoint, targetAnchor, easedProgress)
     const angle = split.after === undefined
       ? undefined
@@ -495,11 +476,10 @@ export function displayFrameForAuthorFrame(
   target: Target,
   value: SelectionFrameValue,
   context: GestureMotionContext,
-  insets = context.frameInsets,
 ): SelectionFrameValue {
-  const projection = resolveTangentGestureProjection(scene, target, value, insets, context)
+  const projection = resolveTangentGestureProjection(scene, target, value, context)
   const displayedFrame = projection === null ? value : frameWithTangentAtPathAnchor(
-    value, projection.pathAnchor, projection.angle, insets,
+    value, projection.pathAnchor, projection.angle,
   )
   return { ...displayedFrame, rotate: normalizeAngleDegrees(displayedFrame.rotate ?? 0) }
 }
@@ -535,51 +515,40 @@ export function authoredRotationAtGestureStart(
   const targetFrame = readLogicalFrame(null, item.id, targetPatch)
   const sourceAngle = sourceFrame?.rotate ?? 0
   const targetAngle = targetFrame?.rotate ?? 0
-  const easedProgress = resolveSegmentProgress(motion.timing, context.authorTimeMs)
+  const easedProgress = segmentProgress(motion.timing, context.authorTimeMs)
 
   // Same shortest-arc rule as the Builder's rotation tween, so the gesture starts from the shown angle.
   return sourceAngle + normalizeAngleDegrees(targetAngle - sourceAngle) * easedProgress
 }
 
 /**
- * Splits the path of the segment a waypoint is inserted into: the waypoint frame is moved onto the
- * path, its own decor takes the first half (`splitPatch`) and the segment target keeps the second
- * half with its frozen pose (`splitCommands`). A straight segment is not split.
+ * Projects the cut of the path of the segment a waypoint is inserted into: the waypoint frame moved
+ * onto the path, and the two arcs, which `SegmentOperations.cut` writes. A straight segment is not
+ * split.
  */
 export function resolveWaypointSplit(
-  scene: EditorScene,
-  item: Item,
   originalSegment: MotionOverlaySegment | undefined,
   requestedTargetFrame: SelectionFrameValue,
-  insets: FrameBorderInsetsPx,
-  rootWidthPx: number,
-): { targetDocumentFrame: SelectionFrameValue; splitPatch: DecorPatch; splitCommands: Command[] } {
+): { targetDocumentFrame: SelectionFrameValue; path: PathCut | undefined } {
   const split = originalSegment?.path === undefined ? null : splitMotionPath(
     originalSegment.path,
     originalSegment.sourceGeometry.pathAnchor,
-    motionPathAnchorForFrame(requestedTargetFrame, insets),
+    motionPathAnchorForFrame(requestedTargetFrame),
     originalSegment.targetGeometry.pathAnchor,
     originalSegment.splitProgress ?? 0.5,
   )
-  if (split === null || originalSegment === undefined) {
-    return { targetDocumentFrame: requestedTargetFrame, splitPatch: {}, splitCommands: [] }
-  }
+  if (split === null || originalSegment === undefined) return { targetDocumentFrame: requestedTargetFrame, path: undefined }
   const targetDocumentFrame = frameWithRotationAtPathAnchor(
     requestedTargetFrame,
     requestedTargetFrame.rotate ?? 0,
     split.waypoint,
-    insets,
   )
-  const splitPatch: DecorPatch = split.before === undefined ? {} : { path: split.before }
-  const preservedTargetPatch = originalSegment.targetKeyframeId === undefined ? null : resolveEffectivePosePatch(
-    scene, item, originalSegment.targetKeyframeId,
-  )
-  const preservedTargetFrame = preservedTargetPatch === null ? null : readLogicalFrame(null, item.id, preservedTargetPatch)
-  const preservedTargetOffset = preservedTargetFrame === null ? undefined : mergePatch(preservedTargetPatch!, {
-    offset: frameToOffsetPatch(logicalFrameToPx(preservedTargetFrame, rootWidthPx), rootWidthPx),
-  }).offset
-  const splitCommands = originalSegment.targetKeyframeId === undefined
-    ? []
-    : buildMotionPathCommands(scene, item.id, originalSegment.targetKeyframeId, split.after, preservedTargetOffset)
-  return { targetDocumentFrame, splitPatch, splitCommands }
+  return {
+    targetDocumentFrame,
+    path: {
+      ...(originalSegment.targetKeyframeId === undefined ? {} : { targetKeyframeId: originalSegment.targetKeyframeId }),
+      before: split.before,
+      after: split.after,
+    },
+  }
 }

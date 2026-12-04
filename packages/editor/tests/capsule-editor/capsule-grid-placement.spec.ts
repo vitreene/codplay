@@ -50,8 +50,8 @@ function persosOf(scene: EditorScene) {
 
 /** Grid cell class of one perso's frame. */
 function cellOf(persos: ReturnType<typeof persosOf>, id: string): string | undefined {
-  const initial = persos.find((perso) => perso.id === id)!.initial as { editorFrameClassName?: string; className?: string }
-  return (initial.editorFrameClassName ?? initial.className)?.match(/ac-cell-r\d+-c\d+/)?.[0]
+  const initial = persos.find((perso) => perso.id === id)!.initial as { className?: string }
+  return initial.className?.match(/ac-cell-r\d+-c\d+/)?.[0]
 }
 
 describe('row and column capsules — a line of cells counted by the author', () => {
@@ -162,13 +162,15 @@ describe('capsule placement — implicit zones of the grid', () => {
     expect(result.styleSheet).toContain('.editor-placement-target.editor-placement-target>*{grid-area:1/1}')
   })
 
-  it('keeps the border of a capsule that fills its cell inside it, like any item', () => {
+  it('keeps the border of a capsule inside it, like any item, through the shared item class', () => {
     const inner = { ...child('inner', 'cap', 'm'), type: 'capsule' as const, capsule: { kind: 'grille' as const, distribution: { mode: 'sequential' as const } } }
     const style = { width: '100%', height: '100%', 'border-width': '1cqw', 'border-style': 'solid' }
-    const initialOf = (decorStyle: Record<string, string>) => persosOf(sceneWith('grille', [inner], { 'inner-decor': { id: 'inner-decor', style: decorStyle } }))
-      .find((perso) => perso.id === 'inner')!.initial
-    expect(initialOf(style)).toMatchObject({ style: { 'box-sizing': 'border-box' } })
-    expect((initialOf({ ...style, height: '10cqw' }) as { style: object }).style).not.toHaveProperty('box-sizing')
+    const result = buildSceneDocV2(sceneWith('grille', [inner], { 'inner-decor': { id: 'inner-decor', style } }))
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
+    const initial = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((perso) => perso.id === 'inner')!.initial as { className: string; style: object }
+    expect(initial.className.split(' ')).toContain('editor-item')
+    expect(initial.style).not.toHaveProperty('box-sizing')
+    expect(result.styleSheet).toContain('.editor-item{box-sizing:border-box}')
   })
 
   it('rejects a cell on an item its parent does not place', () => {

@@ -65,6 +65,18 @@ describe('KEYFRAME.REMOVE', () => {
 // ─── Drag start → move (avec snap) → end ────────────────────────────────────
 
 describe('drag keyframe', () => {
+  it('signals an editing gesture for the whole drag, released or cancelled', () => {
+    const actor = boot(ONE_TRACK)
+    const signals: boolean[] = []
+    actor.on('editGestureChanged', (event) => signals.push(event.active))
+    actor.send({ type: 'DRAG.START_KEYFRAME', trackId: 'track-01', keyframeId: 'kf-02' })
+    actor.send({ type: 'DRAG.END' })
+    actor.send({ type: 'DRAG.START_KEYFRAME', trackId: 'track-01', keyframeId: 'kf-02' })
+    actor.send({ type: 'DRAG.CANCEL' })
+    expect(signals).toEqual([true, false, true, false])
+    actor.stop()
+  })
+
   it('DRAG.START_KEYFRAME → state dragging-keyframe (interaction reste locale)', () => {
     const actor = boot(ONE_TRACK)
     actor.send({ type: 'DRAG.START_KEYFRAME', trackId: 'track-01', keyframeId: 'kf-02' })

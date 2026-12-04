@@ -2,7 +2,6 @@ import { invertMatrix } from 'ace'
 import { selectionFrameLinearTransform } from '@codplay/selection-frame/v2'
 import type { SelectionFrameDelta } from '@codplay/selection-frame/v2'
 import type { SelectionFrameValue } from '../../../decor-editor/types'
-import { ZERO_CONTENT_BOX_INSETS_PX } from '../../../motion-editor/content-box'
 import { normalizeAngleDegrees, presentationItemPoseToContentFrame } from '../../../motion-editor/geometry'
 import { frameRotationOrigin } from './frame-delta'
 
@@ -33,7 +32,7 @@ export function frameThroughTransform(frame: SelectionFrameValue, transform: Par
     localWidth: frame.width,
     localHeight: frame.height,
   }
-  return presentationItemPoseToContentFrame(pose, frame.width, frame.height, origin, ZERO_CONTENT_BOX_INSETS_PX)
+  return presentationItemPoseToContentFrame(pose, frame.width, frame.height, origin)
 }
 
 /** Maps one scene frame back into the parent's coordinates; unchanged under a flattened parent. */
