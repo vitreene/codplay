@@ -36,13 +36,14 @@ import type {
 import { isMeasurableHtmlElement } from '../element-guards'
 import {
   HtmlComponentMaterializer,
+  type HtmlMaterializationWarning,
   type HtmlMaterializerRuntimeContext,
 } from '../component-materializer'
 import { HtmlPersoEmitSourceAdapter } from '../perso-emit-source-adapter'
 import { HtmlScrollObservationSource, HtmlScrollProgressSource } from '../scroll-container'
 import { HtmlMotionContainerResolver } from '../motion-container'
 import { MotionMaterializer } from '../../motion'
-import { HtmlNodeTransformWriter } from '../node-transform-writer'
+import { HtmlNodeTransformWriter, type HtmlTransformWarning } from '../node-transform-writer'
 import type {
   RuntimePreloadMediaHandle,
   RuntimePreloadMediaResources,
@@ -93,6 +94,8 @@ export class HtmlPlayerRunner {
   private seeking = false
   private lastSourcePlaybackState: PlayerLifecycleState | undefined
   private readonly reportSourceDiagnostic: (diagnostic: Diagnostic) => void
+  /** Runtime warnings already published, by code and perso. */
+  private readonly reportedRuntimeWarnings = new Set<string>()
   private sourceAdaptersDestroyed = false
 
   /** Keeps the established internal motion probe path during decomposition. */
@@ -124,7 +127,10 @@ export class HtmlPlayerRunner {
       deferredAccessibilityAttributes: new Map(),
     }
     // Single writer of the persos' root geometry, shared by the components and the motion presentation.
-    const transformWriter = new HtmlNodeTransformWriter(this.materializerContext)
+    const reportTransformWarning = (warning: HtmlTransformWarning): void => this.reportRuntimeWarning(warning)
+    const transformWriter = new HtmlNodeTransformWriter(this.materializerContext, {
+      onWarning: reportTransformWarning,
+    })
     this.fillResourceMetadata(options.resourceMetadata)
     this.fillResourceMedia(options.resourceMedia)
 
@@ -156,12 +162,16 @@ export class HtmlPlayerRunner {
       getCurrentTimeMs: () => this.player.getCurrentTimeMs(),
       getPersistOnlyMode: () => this.player.includesPersistOnlyInCurrent(),
       transformWriter,
+      reportTransformWarning,
     })
 
     const componentMaterializer = new HtmlComponentMaterializer(
       this.nodes,
       this.materializerContext,
-      { transformWriter },
+      {
+        transformWriter,
+        onWarning: (warning: HtmlMaterializationWarning) => this.reportRuntimeWarning(warning),
+      },
     )
     const materializer = new MotionMaterializer(
       componentMaterializer,
@@ -450,6 +460,31 @@ export class HtmlPlayerRunner {
       this.motionController.resize()
     }
     this.player.refresh({ emitMotionOccurrences: hadCapturedMotion })
+  }
+
+  /**
+   * Publishes one runtime warning as an instance warning, once per code and perso for the runner
+   * lifetime: a case the transform composition leaves open (plan `transform-layer-composition-plan.md`,
+   * « Cas non tranchés » and Q5), or an authoring case the materialization cannot honour. The current
+   * behaviour is kept; the warning identifies the case so it can be settled when it occurs.
+   */
+  private reportRuntimeWarning(warning: HtmlTransformWarning | HtmlMaterializationWarning): void {
+    const key = `${warning.code}:${warning.persoKey ?? ''}`
+    if (this.reportedRuntimeWarnings.has(key)) return
+    this.reportedRuntimeWarnings.add(key)
+    const perso = warning.persoKey === undefined ? undefined : this.player?.getSolvedScene()?.persos[warning.persoKey]
+    this.reportSourceDiagnostic({
+      severity: 'warning',
+      code: warning.code,
+      message: warning.message,
+      details: {
+        ...(perso === undefined ? {} : { refs: { storyId: perso.storyId, persoId: perso.persoId } }),
+        context: {
+          ...(warning.persoKey === undefined ? {} : { persoKey: warning.persoKey }),
+          ...(warning.context ?? {}),
+        },
+      },
+    })
   }
 
   /** Returns the current host materialization epoch for diagnostics. */

@@ -66,13 +66,22 @@ l’harmonisation de l’écriture from/to ci-dessus.
 
 ## Propriétés CSS découvertes à la compilation
 
-Un item ne reçoit ses propriétés de transformation que par les propriétés
-déclarées de son perso ; une règle CSS qui pose `transform`, `rotate`, `scale`
-ou `translate` sur un item est hors contrat
+Un item ne reçoit ses propriétés de transformation, pivot compris, que par les
+propriétés déclarées de son perso ; une règle CSS qui pose `transform`, `rotate`,
+`scale`, `translate` ou `transform-origin` sur un item est hors contrat
 ([composition des transformations en couches](../transform-layer-composition-plan.md), condition 5).
 Sujet à cadrer : une phase de la compilation du SceneDoc qui découvre ces
 propriétés dans les règles CSS appliquées à un perso et les inclut dans ses
 propriétés déclarées.
+
+## Composition des transformations 3D
+
+La composition des transformations en couches est 2D
+([plan](../transform-layer-composition-plan.md), P2) : les canaux 3D de l'état
+(`perspective`, `translateZ`, `rotateX`, `rotateY`, `scaleZ`) ne sont pas
+écrits quand l'écrivain compose une matrice (couches ou porteur `move`), et le
+runtime l'avertit (`RUNTIME_TRANSFORM_3D_UNCOMPOSED`). Sujet à cadrer : une
+composition 4×4 (`matrix3d`), couches et porteur compris.
 
 ## Observation des changements de snapshot
 

@@ -65,6 +65,21 @@ médias, l'hôte appelle séparément
 et initialise une occurrence avec un `CompiledScene` validé ; en l'absence de
 `root`, elle utilise un conteneur de matérialisation interne détaché. Le
 propriétaire appelle `codplay.destroy()` à la fin de son propre cycle de vie.
+Un composant enregistré par `engine.components.register` reçoit à chaque
+`update()` l'entrée de composant décrite par la
+[spécification des composants](./component-materialization-v2-spec.md#application-de-létat),
+y compris `transform`, les données de composition des transformations de son
+perso. La géométrie de sa racine est écrite par le service de transformation
+du runtime ; le composant ne la réécrit pas.
+
+Les avertissements du runtime HTML (composition des transformations, capture
+des bornes `move`, markup à plusieurs racines) sont publiés avec la sévérité
+`warning`, une fois par code et par perso, par le canal de diagnostics de
+l'instance (`instance.diagnostic.onDiagnostic`) et par la sortie
+`engine.diagnosticOutput` du propriétaire. Un abonnement ne reçoit pas les
+diagnostics publiés avant lui : ceux émis pendant `instances.create` (montage
+des composants) parviennent à `engine.diagnosticOutput`.
+
 Le
 [registre d'instances](../src/facade/engine-facade/instance-registry.ts) et la
 [spécification preload](./preload-v2-spec.md) décrivent ces chemins.
@@ -219,7 +234,16 @@ composant `input` monté ; son contrat vérifié est dans la
 [spécification de projection input](./input-projection-spec.md).
 `instance.presentation.get()` lit le cadre numérique courant produit par le
 runner, avec le temps et les poses des éléments présentés. Il ne publie aucun
-nœud DOM. Snapshot, projection et présentation sont des surfaces de lecture ou
+nœud DOM. `representation` indique qui montre la pose publiée : `source` quand
+le nœud matérialisé affiche sa propre géométrie déclarée, sans contribution
+motion ; `local` quand motion écrit la pose sur la racine du perso, par
+l'écrivain de sa géométrie, ou sur son clone dans le fantôme d'un parent
+reparenté — un conteneur
+qui se réagence pendant le segment n'y reçoit que sa taille, sa position
+restant celle de la mise en page ; `reparent` quand un fantôme de l'overlay la
+présente à la place de la source masquée. Après un segment sans
+`orientToPath`, la pose reste publiée avec `source` ; une pose orientée reste
+`local`. Snapshot, projection et présentation sont des surfaces de lecture ou
 de preview et n'ajoutent pas d'entrée au journal.
 
 Leurs preuves ciblées sont les [tests snapshot](../tests/facade/snapshot.spec.ts),
@@ -243,3 +267,9 @@ Leurs preuves ciblées sont les [tests snapshot](../tests/facade/snapshot.spec.t
 
 Les suites de façade, de montage interinstances, de telco, de snapshot, de
 projection input et de dispatch couvrent les parcours cités ci-dessus.
+
+La publication des avertissements du runtime HTML est vérifiée par
+[`player-runner.spec.ts`](../tests/runtime/runner-html/player-runner.spec.ts)
+(un avertissement de composition par perso, avec ses références) et par
+[`layout-markup-roots.spec.ts`](../tests/facade/layout-markup-roots.spec.ts)
+(avertissement de montage reçu par `engine.diagnosticOutput`).

@@ -162,7 +162,13 @@ function parseLengthPx(value: string | undefined, reference: number): number {
   return value.endsWith('%') ? (parsed / 100) * reference : parsed
 }
 
-/** Reads the layout offset of one node in its immediate parent coordinate system. */
+/**
+ * Reads the layout offset of one node from the border-box origin of its immediate parent. Layout
+ * offsets (`offsetLeft`/`offsetTop`) start at the padding edge of the offset parent: when the parent
+ * is the offset parent, its border (`clientLeft`/`clientTop`) is added; when the parent lies between
+ * the node and the offset parent, the difference of both offsets already starts at the parent's
+ * border-box origin, border included.
+ */
 function captureLayoutOffset(
   node: Element,
   parent: Element | null,
@@ -187,8 +193,8 @@ function captureLayoutOffset(
 
   const parentPosition = captureOffsetToOffsetParent(parent, offsetParent)
   return {
-    x: nodePosition.x - parentPosition.x + parent.clientLeft - scrollX,
-    y: nodePosition.y - parentPosition.y + parent.clientTop - scrollY,
+    x: nodePosition.x - parentPosition.x - scrollX,
+    y: nodePosition.y - parentPosition.y - scrollY,
   }
 }
 

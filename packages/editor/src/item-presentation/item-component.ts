@@ -57,16 +57,22 @@ export function createItemComponent<Initial extends Record<string, unknown>>(Nat
       const fillsFrameHeight = visualStyle.height === '100%'
       // The native style service formats the author rule; only motion writes inline frame
       // geometry. Captures reveal the current rule when they release their contributions.
+      // The pivot is the exception: it is declared on the frame itself, where the single writer of
+      // the root geometry reads it and composes the `move` pose around it. Left in the private rule,
+      // it would make CSS apply the written matrix around another origin than the one it was
+      // composed for, and shift the item during a segment as soon as the pose turns or scales.
+      const { 'transform-origin': pivot, ...ruleStyle } = frameStyle
       const styleElement = this.styleElement!
-      this.services.apply(styleElement, { style: frameStyle })
+      this.services.apply(styleElement, { style: ruleStyle })
       const rule = `#${this.frameId} { ${styleElement.style.cssText} }`
       if (styleElement.textContent !== rule) styleElement.textContent = rule
       this.services.apply(this.node, {
         className: this.perso.initial.editorFrameClassName,
         attr: { 'data-item-id': itemId },
+        style: pivot === undefined ? {} : { 'transform-origin': pivot },
       })
-      const [fx, fy] = (styleElement.style.transformOrigin || '50% 50%')
-        .split(/\s+/).map((value) => Number.parseFloat(value))
+      const [fx, fy] = (typeof pivot === 'string' && pivot.trim() !== '' ? pivot : '50% 50%')
+        .trim().split(/\s+/).map((value) => Number.parseFloat(value))
       const anchorLeft = fillsFrameWidth ? '0px' : '50%'
       const anchorTop = fillsFrameHeight ? '0px' : '50%'
       const anchorTransform = inverse === undefined

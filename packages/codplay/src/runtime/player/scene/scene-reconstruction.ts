@@ -22,7 +22,10 @@ export type RuntimePlayerSceneContext = Readonly<{
   moduleServiceInstances: ReadonlyMap<string, RuntimeModuleServiceInstance>
 }>
 
-/** Resolves one scene without consulting a structural timeline being built. */
+/**
+ * Resolves one scene without consulting a structural timeline being built. `includeTransforms: false`
+ * leaves out the transform composition data, for a scene that serves only the structural order.
+ */
 export function reconstructPlayerScene(
   context: RuntimePlayerSceneContext,
   timeMs: number,
@@ -31,12 +34,13 @@ export function reconstructPlayerScene(
   includePersistOnly = true,
   snapshotContribution?: RuntimeSnapshotContribution,
   includeMoveOccurrences = true,
+  includeTransforms = true,
 ): SolvedScene {
   const options: MaterializeOptions = { includePersistOnly, includeMoveOccurrences }
   const materialized = includeBoundary
     ? materializeScene(context.compiledScene, timeMs, context.trackJournal, options)
     : materializeSceneBeforeBoundary(context.compiledScene, timeMs, context.trackJournal, options)
-  const resolved = resolveScene(materialized, context.functions)
+  const resolved = resolveScene(materialized, context.functions, { transforms: includeTransforms })
   return solveScene(applyRuntimeSnapshotContribution(resolved, snapshotContribution), {
     mountTargets: [
       ...context.mountTargets,

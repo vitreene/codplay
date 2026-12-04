@@ -173,6 +173,29 @@ describe('V2 HTML pose host math', () => {
     expect(pose.layoutOrigin).toEqual(pose.origin)
   })
 
+  it('counts once the border of a parent lying between the item and its offset parent', () => {
+    const root = createRoot(100, 50)
+    const parent = document.createElement('section')
+    const item = document.createElement('article')
+    root.append(parent)
+    parent.append(item)
+    parent.style.cssText = 'width:200px;height:120px;border-style:solid;border-width:4px 3px'
+    item.style.cssText = 'width:20px;height:10px'
+    // Both offsets start at the root padding edge: the parent border is inside their difference.
+    defineLayout(parent, root, 10, 20)
+    defineLayout(item, root, 10 + 3 + 30, 20 + 4 + 40)
+    Object.defineProperties(parent, {
+      clientLeft: { value: 3 },
+      clientTop: { value: 4 },
+    })
+    forbidItemRect(parent)
+    forbidItemRect(item)
+
+    const pose = captureHtmlPose(item, createHtmlPoseCaptureContext(root))
+
+    expect(pose.origin).toEqual({ x: 100 + 43, y: 50 + 64 })
+  })
+
   it('uses layout dimensions when CSS dimensions are unavailable without reading an item rectangle', () => {
     const root = createRoot()
     const item = document.createElement('article')

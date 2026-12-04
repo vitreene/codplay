@@ -114,25 +114,57 @@ export function hasActiveCapturedMove(actions: readonly MaterializedAction[], ti
   return resolveActiveMoveSegments(actions, timeMs).some((segment) => segment.kind === 'position')
 }
 
+/**
+ * Styles of the ordinary actions that start during a `move` segment of the perso active at `timeMs`,
+ * other than the action carrying the `move`.
+ */
+function collectSimultaneousStyles(
+  actions: readonly MaterializedAction[],
+  timeMs: number,
+): readonly CompiledRecord[] {
+  const segments = resolveActiveMoveSegments(actions, timeMs)
+  if (segments.length === 0) return []
+  return actions.flatMap((occurrence) => {
+    if (isLayerAction(occurrence.action)) return []
+    const simultaneous = segments.some((segment) => segment.occurrence !== occurrence
+      && occurrence.startAt >= segment.startAt
+      && occurrence.startAt < segment.endAt)
+    const style = occurrence.action.style
+    return simultaneous && isPlainRecord(style) ? [style as CompiledRecord] : []
+  })
+}
+
 /** Collects the channels imposed on the presented pose at `timeMs` (see the module comment). */
 export function resolveImposedChannels(
   actions: readonly MaterializedAction[],
   timeMs: number,
 ): readonly ResolvedImposedChannel[] {
-  const segments = resolveActiveMoveSegments(actions, timeMs)
-  if (segments.length === 0) return []
   const imposed = new Set<ResolvedImposedChannel>()
-  for (const occurrence of actions) {
-    if (isLayerAction(occurrence.action)) continue
-    const simultaneous = segments.some((segment) => segment.occurrence !== occurrence
-      && occurrence.startAt >= segment.startAt
-      && occurrence.startAt < segment.endAt)
-    if (!simultaneous) continue
-    const style = occurrence.action.style
-    if (!isPlainRecord(style)) continue
-    for (const channel of IMPOSABLE_CHANNELS) if ((style as CompiledRecord)[channel] !== undefined) imposed.add(channel)
+  for (const style of collectSimultaneousStyles(actions, timeMs)) {
+    for (const channel of IMPOSABLE_CHANNELS) if (style[channel] !== undefined) imposed.add(channel)
   }
   return IMPOSABLE_CHANNELS.filter((channel) => imposed.has(channel))
+}
+
+/**
+ * Lists the translation axes (`x`, `y`, or their aliases) declared by an ordinary action that starts
+ * during an active `move` segment of the same perso, other than the action carrying the `move`. The
+ * composition leaves this case open: the translation keeps its current effect and the case is reported
+ * (plan `transform-layer-composition-plan.md`, « Cas non tranchés »).
+ */
+export function resolveSimultaneousTranslation(
+  actions: readonly MaterializedAction[],
+  timeMs: number,
+): readonly ('x' | 'y')[] {
+  const axes = new Set<'x' | 'y'>()
+  for (const style of collectSimultaneousStyles(actions, timeMs)) {
+    for (const property of Object.keys(style)) {
+      const channel = resolveScalarTransformProperty(property)
+      if (channel === 'translateX') axes.add('x')
+      else if (channel === 'translateY') axes.add('y')
+    }
+  }
+  return (['x', 'y'] as const).filter((axis) => axes.has(axis))
 }
 
 /** Reads one layer translation as a logical length or a unitless number. */

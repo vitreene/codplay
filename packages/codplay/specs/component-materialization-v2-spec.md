@@ -105,6 +105,16 @@ par le composant est échantillonnée au temps du player ; sa phase `content`
 précède les animations de phase `commit` des hosts de rendu. Le composant
 conserve ses ressources natives et les libère à sa destruction.
 
+`ComponentUpdateInput.transform` porte les données de composition du perso à
+`timeMs` : ses [couches](./action-sequence-tween-v2-spec.md#couche-de-transformation),
+les canaux imposés pendant un segment `move`, le porteur d'un `move`
+géométrique et la présence d'un segment `move` capturé. Le champ est absent
+quand le perso n'en a aucun. Le runtime met à jour le composant quand ces
+données seules changent ; un état vivant garde celles de la dernière scène
+résolue. Leur écrivain est le service de transformation de la racine du
+composant, selon la [spécification des transformations](./transform-properties-v2-spec.md#composition-en-couches) ;
+un composant n'a pas à les appliquer lui-même.
+
 ### Résolution des services
 
 [`RuntimeCapabilityCatalog`](../src/runtime/catalog/runtime-capability-catalog.ts)
@@ -163,6 +173,14 @@ respectifs sont dans `tests/runtime/components/`.
 lit un template via le parseur DOM du navigateur et retourne soit une racine,
 soit la collection ordonnée de ses racines réelles. Plusieurs racines ne
 produisent pas d’enveloppe supplémentaire.
+
+Les services `className`, `style` et `attr` s'appliquent à la racine
+matérialisée : avec plusieurs racines, ils ne s'appliquent à aucun nœud. Quand
+un perso déclare l'une de ces propriétés dans son état initial ou dans une
+action, alors que son markup a plusieurs racines, le runtime émet une fois
+l'avertissement `RUNTIME_MARKUP_MULTIPLE_ROOTS`, avec la clé du perso et les
+propriétés concernées. Une valeur portée par les données d'un événement n'est
+connue qu'à son occurrence et n'est pas signalée.
 
 Les attributs `data-part` désignent des outlets : l’attribut est consommé et la
 référence vers l’élément est conservée. Un commentaire de la forme
@@ -248,7 +266,14 @@ ensemble.
   vérifie les identifiants opaques, l'isolation player-local, le retrait des
   cibles et leur conversion vers le registre de montage.
 - [`template-materializer.spec.ts`](../tests/runtime/runner-html/template-materializer.spec.ts)
-  vérifie les marqueurs, les ancres et les racines multiples.
+  vérifie les marqueurs, les ancres et les racines multiples ;
+  [`layout-markup-roots.spec.ts`](../tests/facade/layout-markup-roots.spec.ts)
+  vérifie l'avertissement d'un markup à plusieurs racines qui déclare des
+  propriétés de racine, et son absence pour une racine unique ou sans ces
+  propriétés.
+- [`runtime-component-runtime.spec.ts`](../tests/runtime/components/runtime-component-runtime.spec.ts)
+  vérifie la remise des données de composition avec l'état et la mise à jour
+  quand elles seules changent.
 - [`component-materializer.spec.ts`](../tests/runtime/runner-html/component-materializer.spec.ts)
   vérifie l’application et la réconciliation des services HTML, le nettoyage
   du seul contenu possédé, la conservation des enfants et le reparent d'un

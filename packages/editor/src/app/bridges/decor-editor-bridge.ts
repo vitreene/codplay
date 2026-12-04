@@ -1995,7 +1995,7 @@ export function createDecorEditorBridge(
       })
       const presented = coordination.presentation.get()?.items.find((item) => item.itemId === `${EDITOR_V2_STORY_ID}:${itemId}`)
       if (presented !== undefined && frameTarget.itemType !== 'capsule') {
-        const inverse = itemPreviewInverse(presented.pose)
+        const inverse = itemPreviewInverse(presented)
         if (inverse !== undefined) style[ITEM_PREVIEW_INVERSE_PROPERTY] = inverse
       }
     }

@@ -108,6 +108,32 @@ Les tests `html-pose`, `layout-snapshot`, `motion-presentation-host` et
 `list-dnd-preview` vérifient ce circuit et interdisent la lecture de rectangles
 d’items.
 
+Pour un perso qui a des couches ou des canaux imposés, la borne ne retient du
+DOM que l'emplacement de mise en page et l'apport de la classe appliquée avec
+`move`. Sa transformation propre vient de la matrice que son écrivain a
+composée, recalculée sur la scène de la borne ; l'apport de classe est
+`K = mesurée · écrite⁻¹`, et la pose de borne est
+`emplacement mesuré · K · base`, où la base est la composition des canaux de
+l'état sans couches ni canaux imposés. Un pulse actif à l'instant de capture
+n'entre donc pas dans la borne ; une échelle de la classe appliquée avec `move`
+y entre. Une racine de capture à couches est ancrée sur son rectangle rendu,
+puis sa contribution est retirée. Sans couche ni canal de transformation
+imposé, ainsi que pour les parts internes des composants, la mesure est
+inchangée.
+
+Cas laissés ouverts, avec comportement conservé et avertissement :
+
+- `RUNTIME_CAPTURE_SINGULAR_TRANSFORM` : matrice écrite singulière (échelle
+  nulle) ; la borne garde la transformation mesurée, couches et canaux imposés
+  compris ;
+- `RUNTIME_CAPTURE_UNCOMPOSABLE_CHANNEL` : canal d'état d'une unité non
+  composable sur un perso à canaux imposés ; la borne garde la transformation
+  mesurée, canaux imposés compris ;
+- `RUNTIME_CAPTURE_UNCOMPOSED_TRANSFORM` : transformation d'état hors des
+  canaux composés (chaîne `transform`, canaux 3D) sur un perso à canaux imposés
+  sans couche ; écrite par la sérialisation des canaux, elle entre dans `K`
+  comme un apport de classe.
+
 ## Présentation d'une frame
 
 La présentation d'une frame n'écrit que des résultats calculés et ne lit pas le
@@ -119,9 +145,19 @@ DOM.
   transformation) est lue une seule fois, à la création de la couche, pour la
   placer sur elle. Un ancêtre extérieur à CodPlay qui s'anime pendant un
   segment n'est pas pris en charge.
-- Une contribution inline du présentateur n'est écrite que si sa valeur change ;
-  elle remplace la précédente sans la retirer d'abord. Une écriture de l'auteur
-  intervenue entre deux frames reste la valeur restaurée à la fin.
+- La racine d'un perso n'est pas écrite inline par le présentateur local : sa
+  pose `move` est remise à l'écrivain de sa géométrie, qui la compose avec ses
+  couches et ses canaux imposés
+  ([transformations](./transform-properties-v2-spec.md#composition-en-couches)).
+  En fin de présentation, la racine revient à son état.
+- En représentation `reparent`, le présentateur overlay écrit le clone : il y
+  compose les couches et canaux imposés du perso avec la même fonction ACE que
+  l'écrivain de la racine, et reflète à chaque frame la géométrie à couches des
+  descendants présentés dans le clone.
+- Une contribution inline du présentateur (clone, fantôme) n'est écrite que si
+  sa valeur change ; elle remplace la précédente sans la retirer d'abord. Une
+  écriture de l'auteur intervenue entre deux frames reste la valeur restaurée à
+  la fin.
 - Le graphe motion est reconstruit seulement quand ses frontières ou ses
   barrières de reset changent.
 
@@ -172,6 +208,16 @@ l'aperçu Elcé fonctionne.
   et [list-dnd-preview.spec.ts](../tests/runtime/runner-html/list-dnd-preview.spec.ts)
   couvrent bordures, padding, pivot, échelle, parent/enfant, scroll et ancrage
   décalé sans mesure de rectangle des items.
+- [layout-snapshot.spec.ts](../tests/runtime/runner-html/layout-snapshot.spec.ts)
+  vérifie le pulse exclu de la borne, l'échelle de la classe conservée à la
+  borne d'arrivée et l'ancrage d'une racine de capture à couches ;
+  [node-transform-writer.spec.ts](../tests/runtime/runner-html/node-transform-writer.spec.ts)
+  vérifie les matrices écrite et de base remises à la capture et les cas
+  laissés ouverts.
+- [motion-presentation-writer.spec.ts](../tests/runtime/runner-html/motion-presentation-writer.spec.ts)
+  vérifie la racine locale écrite par son écrivain sans style inline motion,
+  son retour à l'état, et les couches composées sur le clone reparenté et sur
+  ses descendants.
 
 ## Limites
 

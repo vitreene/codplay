@@ -326,6 +326,23 @@ export const V2_DEMO_REGISTRY: readonly V2DemoDefinition[] = [
       };
     },
   },
+  {
+    id: "transform-layers",
+    path: "?demo=transform-layers",
+    title: "Couches de transformation",
+    description: "Pulse et sauts composés en couches sur un déplacement reparenté et un déplacement local (validation du runtime).",
+    load: async () => {
+      const [module, stylesheet] = await Promise.all([
+        import("./demos/transform-layers/main"),
+        import("./demos/transform-layers/style.css?url"),
+      ]);
+      return {
+        createScene: module.createScene,
+        stylesheetUrl: resolveStylesheetUrl(stylesheet.default),
+        initialEvents: module.TRANSFORM_LAYERS_INITIAL_EVENTS,
+      };
+    },
+  },
 ];
 
 /** Ordered V2 demo IDs shown by the curated Fame page. */

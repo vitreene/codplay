@@ -311,6 +311,31 @@ function continuousCompiledScene(): CompiledScene {
   return build.compiledScene
 }
 
+/** Builds one item with a `style.transform` string and a pulse layer (Q5). */
+function layeredTransformStringCompiledScene(): CompiledScene {
+  const scene: SceneDoc = {
+    id: 'html-runner-layer-warning',
+    stories: {
+      main: {
+        id: 'main',
+        persos: [{
+          id: 'item',
+          type: 'tag',
+          initial: { tag: 'article', move: '@root', style: { transform: 'skewX(5deg)' } },
+          actions: {
+            pulse: { composition: 'add', style: { scale: { to: 1.2, duration: 400, ease: 'linear' } } },
+          },
+        }],
+        listen: [],
+        eventimes: [{ name: 'pulse', startAt: 100 }],
+      },
+    },
+  } as unknown as SceneDoc
+  const build = new SceneBuilder(runtimeCatalog().validationSnapshot(), { createdAt: '2026-08-18T00:00:00.000Z' }).build(scene)
+  if (!build.ok) throw new Error(build.diagnostics.errors.map((entry) => entry.message).join('\n'))
+  return build.compiledScene
+}
+
 /** Builds a compiled scene carrying explicit logical cqw values to the HTML boundary. */
 function cqwCompiledScene(): CompiledScene {
   const scene: SceneDoc = {
@@ -1055,6 +1080,29 @@ describe('HtmlPlayerRunner', () => {
         refs: { storyId: 'main', persoId: 'layout' },
       }),
     }))
+    runner.destroy()
+  })
+
+  it('publishes a transform composition warning once per perso through the diagnostic callback', () => {
+    installFakeDom()
+    const root = new FakeElement()
+    const diagnostics: Array<{ code: string; severity: string; details?: { refs?: unknown } }> = []
+    const runner = new HtmlPlayerRunner({
+      id: 'transform-warning-runner',
+      compiledScene: layeredTransformStringCompiledScene(),
+      root: root as unknown as HTMLElement,
+      catalog: runtimeCatalog(),
+      onEmitDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+    })
+
+    expect(runner.init().ok).toBe(true)
+    expect(runner.seek(150).ok).toBe(true)
+    expect(runner.seek(300).ok).toBe(true)
+    const warnings = diagnostics.filter((diagnostic) => diagnostic.code === 'RUNTIME_LAYER_TRANSFORM_STRING')
+    expect(warnings).toEqual([expect.objectContaining({
+      severity: 'warning',
+      details: expect.objectContaining({ refs: { storyId: 'main', persoId: 'item' } }),
+    })])
     runner.destroy()
   })
 

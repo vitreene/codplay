@@ -163,13 +163,16 @@ export class RuntimePlayerSceneState {
     this.synchronizeFromScene(scene)
   }
 
-  /** Rebuilds the canonical structural timeline from compiled and runtime facts. */
+  /**
+   * Rebuilds the canonical structural timeline from compiled and runtime facts. Its scenes serve only
+   * the structural order, which reads placements: they leave out the transform composition data.
+   */
   private rebuildStructuralTimeline(includePersistOnly: boolean): void {
     for (const instance of this.context.moduleServiceInstances.values()) instance.resetStructuralOrder?.()
     this.structuralTimeline = new StructuralTimeline(
       this.context.compiledScene,
-      (timeMs) => this.reconstructBaseScene(timeMs, undefined, true, includePersistOnly, undefined, false),
-      (timeMs) => this.reconstructBaseScene(timeMs, undefined, false, includePersistOnly, undefined, false),
+      (timeMs) => this.reconstructBaseScene(timeMs, undefined, true, includePersistOnly, undefined, false, false),
+      (timeMs) => this.reconstructBaseScene(timeMs, undefined, false, includePersistOnly, undefined, false, false),
       (previousOrder, scene, deltas) => resolveStructuralOrder(
         this.context.moduleServiceInstances,
         previousOrder,
@@ -199,6 +202,7 @@ export class RuntimePlayerSceneState {
     includePersistOnly = true,
     snapshotContribution?: RuntimeSnapshotContribution,
     includeMoveOccurrences = true,
+    includeTransforms = true,
   ): SolvedScene {
     return reconstructPlayerScene({
       compiledScene: this.context.compiledScene,
@@ -206,7 +210,7 @@ export class RuntimePlayerSceneState {
       trackJournal: this.context.trackJournal,
       mountTargets: this.context.mountTargets,
       moduleServiceInstances: this.context.moduleServiceInstances,
-    }, timeMs, childrenByTarget, includeBoundary, includePersistOnly, snapshotContribution, includeMoveOccurrences)
+    }, timeMs, childrenByTarget, includeBoundary, includePersistOnly, snapshotContribution, includeMoveOccurrences, includeTransforms)
   }
 
   /** Decides whether one advancing frame needs a fresh logical scene. */

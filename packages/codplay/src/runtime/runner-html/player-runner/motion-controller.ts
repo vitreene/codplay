@@ -14,6 +14,7 @@ import { HtmlMotionPresentationHost } from '../motion-presentation-host'
 import {
   captureHtmlLiveMotionBoundary,
   captureHtmlMotionBoundaries,
+  reportUnflaggedImposedChannels,
   createMotionFirstSnapshotKey,
   mergeCurrentPresentationPoses,
   resolveHtmlMotionActionTransition,
@@ -254,6 +255,14 @@ export class HtmlPlayerMotionController {
         ...(liveStoryId === undefined ? {} : { storyId: liveStoryId }),
       })
       this.context.presentSceneForGeometryCapture(first.before)
+      // The live FIRST is the scene before the capture commits; the current scene is the live LAST.
+      reportUnflaggedImposedChannels(
+        first.before,
+        currentScene,
+        liveIntents.map((intent) => intent.itemId),
+        first.timeMs,
+        this.context.reportTransformWarning,
+      )
       firstSnapshot = captureHtmlLayoutSnapshot(
         liveContainer.element,
         this.context.nodes.persoNodes,
@@ -279,6 +288,7 @@ export class HtmlPlayerMotionController {
           includePersistOnly: true,
           resolveMotionContainer: (input) => this.context.motionContainerResolver.resolve(input),
           ownTransforms: this.captureOwnTransforms,
+          reportTransformWarning: this.context.reportTransformWarning,
         })
     let presentationBoundaries: readonly MotionBoundary[] = []
     if (liveIntents.length > 0) {
@@ -465,6 +475,7 @@ export class HtmlPlayerMotionController {
         ),
         resolveMotionContainer: (input) => this.context.motionContainerResolver.resolve(input),
         ownTransforms: this.captureOwnTransforms,
+        reportTransformWarning: this.context.reportTransformWarning,
       })
       const sharedBoundaries = shareCapture
         ? capture(replayCaptureIntents, true)
@@ -485,6 +496,7 @@ export class HtmlPlayerMotionController {
             ),
             resolveMotionContainer: (input) => this.context.motionContainerResolver.resolve(input),
             ownTransforms: this.captureOwnTransforms,
+            reportTransformWarning: this.context.reportTransformWarning,
           }))
         : []
 

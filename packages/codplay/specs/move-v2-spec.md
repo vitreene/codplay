@@ -83,6 +83,44 @@ absente équivaut à `0°`. Sans `orientToPath`, la rotation garde sa sémantiqu
 historique. La pose orientée reste la pose présentée au KF cible et après la
 fin du segment.
 
+## Composition avec les couches
+
+Pendant un segment, `move` fournit le porteur de l'item : centre visuel sur le
+chemin, taille interpolée entre les bornes, matrice interpolée, cap de la
+tangente et `rotateOffset` avec `orientToPath`. Les
+[couches](./action-sequence-tween-v2-spec.md#couche-de-transformation) de
+l'item se composent sur ce porteur selon la
+[spécification des transformations](./transform-properties-v2-spec.md#composition-en-couches) :
+un pulse ou un saut suit l'item sans modifier sa trajectoire, et le pivot reste
+sur le chemin, décalé seulement par les translations des couches.
+
+**Canaux imposés.** `width`, `height`, `rotate`, `scale`, `scaleX` et `scaleY`
+déclarés par une action ordinaire qui démarre pendant un segment actif du même
+perso, autre que celle du `move`, priment à chaque instant jusqu'à la fin du
+segment. `move` n'interpole alors que ce qui lui est propre : cap de la
+tangente et effet de la classe mesurée. L'item reste centré sur le chemin à la
+taille imposée. Sans telle action, la taille présentée est celle de `move`,
+y compris quand le changement vient de la mise en page (classe, cible). En fin
+de segment, la borne capturée porte déjà la taille finale. La taille est celle
+que déclare l'auteur, dans le `box-sizing` qu'il choisit.
+
+**`move` géométrique.** Un `move` vers une géométrie déclarée, sans cible, suit
+le même modèle sans capture : pendant son segment, il fournit le porteur et
+n'écrit pas dans les canaux de l'état, dont l'échelle et l'inclinaison
+s'appliquent au porteur ; segment terminé, la géométrie finale est dans l'état.
+
+**Cas laissés ouverts.** Le comportement présent est conservé et le runtime
+émet un avertissement :
+
+- `RUNTIME_MOVE_SIMULTANEOUS_TRANSLATION` : `x` ou `y` déclaré par une action
+  ordinaire simultanée au segment, autre que celle du `move`, garde son effet
+  sans être composé avec le porteur ;
+- `RUNTIME_MOVE_FIRST_IMPOSED_CHANNEL` : un canal imposé de valeur non neutre
+  à une borne FIRST qui ne le signale pas, alors que la borne LAST le signale
+  (FIRST d'un `move` structurel, FIRST vivante, action simultanée qui démarre
+  après le départ) ; la borne garde la valeur de l'état, et le canal imposé
+  s'y ajoute pendant le segment.
+
 ## Invariants vérifiés
 
 - La destination et l’ordre sont des données de placement ; la transition est
@@ -123,3 +161,14 @@ Le transport et la pose tangentielle sont également vérifiés par
 [`motion-graph.spec.ts`](../tests/runtime/motion/motion-graph.spec.ts) et le
 test d’intégration éditeur
 [`motion-path.spec.ts`](../../editor/tests/builder-v2/motion-path.spec.ts).
+
+La composition avec les couches est vérifiée par
+[`transform-layers.spec.ts`](../tests/runtime/player/transform-layers.spec.ts)
+(canaux imposés détectés pendant un segment et non détectés hors segment,
+translation simultanée signalée, segment capturé distinct d'un segment
+géométrique), [`node-transform-writer.spec.ts`](../tests/runtime/runner-html/node-transform-writer.spec.ts)
+(pulse sur un porteur, taille imposée centrée, échelle et inclinaison de
+l'état sur un porteur géométrique),
+[`geometric-move.spec.ts`](../tests/facade/geometric-move.spec.ts) et
+[`motion-capture.spec.ts`](../tests/runtime/runner-html/motion-capture.spec.ts)
+(canal imposé non signalé à la borne FIRST).

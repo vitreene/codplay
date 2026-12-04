@@ -6,6 +6,7 @@ export {
   resolveLiveActionState as resolveLiveCaptureActionState,
   resolveScene,
 } from './resolve'
+export type { ResolveSceneOptions } from './resolve'
 export { applyRuntimeSnapshotContribution } from './snapshot'
 export { solveScene } from './solve'
 export {

@@ -57,10 +57,21 @@ Les endpoints auteur et leur indépendance aux visites sont décrits dans la
 ## Présentation et preview
 
 Le composant applique la géométrie auteur dans une règle CSS privée, formatée
-par le service style natif. Le présentateur motion possède les contributions
-inline du cadre. La libération de ces contributions lors d’une capture révèle
-la règle auteur courante. Ce partage préserve aussi une pose motion identique
-lors d’une nouvelle présentation logique.
+par le service style natif. Les contributions inline du cadre appartiennent au
+circuit motion : le présentateur remet le porteur du `move` à l’écrivain unique
+de la géométrie de la racine
+([transformations CodPlay](../../codplay/specs/transform-properties-v2-spec.md#composition-en-couches)),
+qui l’écrit sur le cadre. La libération de ces contributions lors d’une capture
+révèle la règle auteur courante. Ce partage préserve aussi une pose motion
+identique lors d’une nouvelle présentation logique.
+
+Le pivot (`transform-origin`, issu du `rotationOrigin` du décor) fait exception :
+il est déclaré sur le cadre lui-même, par le service style de la racine, et non
+dans la règle privée. L’écrivain compose la pose `move` autour de ce pivot et
+l’écrit avec elle. La matrice
+écrite s’applique donc autour de l’origine pour laquelle elle a été calculée :
+pendant un segment, le cadre suit la pose publiée, quelle que soit la position
+du pivot.
 
 Quand l’état natif porte `width` ou `height: 100%`, l’ancre privée remplit
 l’axe correspondant du cadre motion au lieu de rétrécir le visuel à sa taille
@@ -69,9 +80,14 @@ zone ; aucun offset auteur n’est ajouté. Les axes sans cette valeur restent
 centrés à leur taille intrinsèque.
 
 La preview passe par `snapshot.set` sur l’unique perso. Le bridge transmet le
-candidat affiché et, lorsqu’une pose motion est publiée, son inverse affine
-calculé par ACE dans `--editor-item-preview-inverse`. Le composant exprime ce
-candidat dans son ancre privée ; la contribution inline motion reste intacte.
+candidat affiché et, lorsque le présentateur motion montre la pose publiée
+(`representation` `local` ou `reparent`), son inverse affine calculé par ACE
+dans `--editor-item-preview-inverse`. Le composant exprime ce candidat dans son
+ancre privée ; la contribution inline motion reste intacte. Avec `source`, le
+cadre affiche sa géométrie déclarée : aucun inverse n’est transmis et le
+candidat atteint le cadre par la règle privée. C’est le cas après un segment
+non orienté, dont la pose reste publiée alors que le cadre n’en porte plus la
+contribution ; un segment orienté laisse sa pose écrite et garde l’inverse.
 Cette donnée est éphémère et absente de `snapshot.get()` et du document.
 `snapshot.clear` rétablit le centrage normal et la pose publiée.
 Le déplacement initié sur le body du Selection Frame met à jour cette même
@@ -115,7 +131,11 @@ Seek existant vers la durée auteur. Les Stop répétés conservent leur garde.
 - [`item-component.spec.ts`](../tests/item-presentation/item-component.spec.ts) :
   état unique, horloges indépendantes, isolation entre owners et instances,
   identité des images après changement de source/reparent/Seek/reset,
-  surface média native, rate, commandes et destruction.
+  surface média native, rate, commandes et destruction ; pivot déclaré sur le
+  cadre, hors de la règle privée, au repos et pendant un segment `move`.
+- [`item-preview.spec.ts`](../tests/item-presentation/item-preview.spec.ts) :
+  inverse de preview présent pendant un segment et après un segment orienté,
+  absent après un segment non orienté, avec le player réel.
 - [`geometry.spec.ts`](../tests/motion-editor/geometry.spec.ts) et
   [`border-insets.spec.ts`](../tests/motion-editor/border-insets.spec.ts) :
   dimensions de contenu indépendantes du cadre, affine, pivot et unités mixtes.

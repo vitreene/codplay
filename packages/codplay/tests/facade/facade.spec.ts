@@ -455,6 +455,44 @@ describe('CodPlay facade', () => {
     codplay.destroy()
   })
 
+  it('publishes which node shows each presented pose', async () => {
+    /** Reads the published representation and the root's written transform at one time. */
+    async function presentedAt(orientToPath: boolean, timeMs: number) {
+      const codplay = createCodPlay()
+      const build = codplay.build({ scene: {
+        id: 'facade-representation',
+        stories: { main: {
+          id: 'main',
+          persos: [{
+            id: 'item', type: 'tag',
+            initial: { move: '@root', tag: 'div', content: 'item', style: { x: 10, y: 10, width: 20, height: 20 } },
+            actions: { travel: {
+              style: { x: { from: 10, to: 60, duration: 1000 } },
+              move: { target: '@root', transition: { duration: 1000, path: 'M 0 0 A 0.7 0.7 0 0 1 1 0', orientToPath } },
+            } },
+          }],
+          eventimes: [{ name: 'travel', startAt: 300 }],
+        } },
+      } })
+      if (!build.ok) throw new Error('build')
+      const root = document.createElement('div')
+      const instance = codplay.instances.create({ instanceId: `representation-${orientToPath}-${timeMs}`, ...build, root })
+      await instance.telco.seek(timeMs)
+      const item = instance.presentation.get()?.items.find((entry) => entry.itemId === 'main:item')
+      const written = root.querySelector<HTMLElement>('div')!.style.transform
+      codplay.destroy()
+      return { representation: item?.representation, written }
+    }
+
+    // During a segment, motion writes the pose on the perso's root.
+    expect(await presentedAt(false, 800)).toEqual({ representation: 'local', written: expect.stringMatching(/^matrix\(/) })
+    // After a plain segment, the root shows its own declared geometry again (x 60, y 10), while its pose stays
+    // published.
+    expect(await presentedAt(false, 1310)).toEqual({ representation: 'source', written: 'translate(60px, 10px)' })
+    // A path-aligned pose stays written after its segment.
+    expect(await presentedAt(true, 1310)).toEqual({ representation: 'local', written: expect.stringMatching(/^matrix\(/) })
+  })
+
   it('restores the committed motion graph when a post-reset seek fails during preparation', async () => {
     const codplay = createCodPlay({
       engine: {

@@ -59,6 +59,50 @@ describe('Editor item presentation', () => {
     expect(visual.parentElement!.style.transform).toBe('translate(-50%,-50%)')
   })
 
+  it('declares the rotation origin on the frame, where its geometry writer composes the move pose around it', async () => {
+    const owner = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS })
+    owners.push(owner)
+    const built = owner.build({ scene: {
+      id: 'item-origin-test',
+      stories: { main: {
+        id: 'main',
+        persos: [{
+          id: 'item', type: 'tag',
+          initial: {
+            move: '@root', tag: 'div', content: 'Turned item',
+            attr: { 'data-item-id': 'main:item' },
+            style: { x: 10, y: 10, width: 20, height: 20, rotate: 30, 'transform-origin': '0% 0%' },
+          },
+          actions: {
+            pose: {
+              style: { x: { from: 10, to: 60, duration: 1000 }, y: { from: 10, to: 25, duration: 1000 } },
+              move: { target: '@root', transition: { duration: 1000, path: 'M 0 0 A 0.7 0.7 0 0 1 1 0' } },
+            },
+          },
+        }],
+        eventimes: [{ name: 'pose', startAt: 300 }],
+      } },
+    } })
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    const root = document.createElement('div')
+    document.body.append(root)
+    const instance = owner.instances.create({ instanceId: 'turned-item', ...built, root })
+    const frame = root.querySelector<HTMLElement>('[data-item-id="main:item"]')!
+    const rule = () => frame.querySelector<HTMLStyleElement>('style')!.textContent ?? ''
+
+    // At rest: the pivot is a declaration of the frame itself, not of its private rule.
+    await instance.telco.seek(250)
+    expect(frame.style.transformOrigin).toBe('0% 0%')
+    expect(rule()).not.toContain('transform-origin')
+
+    // During the move segment, the writer's matrix is applied around the pivot it was composed for.
+    await instance.telco.seek(800)
+    expect(instance.presentation.get()?.items.find((entry) => entry.itemId === 'main:item')?.activeSegmentId).toBeDefined()
+    expect(frame.style.transform).toMatch(/^matrix\(/)
+    expect(frame.style.transformOrigin).toBe('0% 0%')
+  })
+
   it('does not change another owner using the native tag component', () => {
     const nativeOwner = new CodPlay()
     const editorOwner = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS })

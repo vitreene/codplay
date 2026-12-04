@@ -1,6 +1,7 @@
 import type { RuntimePlayer, SolvedScene } from '../../player'
 import { captureHtmlLayoutSnapshot } from '../layout-snapshot'
 import type { HtmlOwnTransformSource } from '../../motion/html-pose'
+import type { HtmlTransformWarning } from '../node-transform-writer'
 import type {
   LayoutSnapshot,
   MotionBoundary,
@@ -44,6 +45,8 @@ export function captureHtmlMotionBoundaries(input: Readonly<{
   resolveMotionContainer?: (input: HtmlMotionContainerSceneInput) => HtmlMotionContainerResolution
   /** Written matrices of perso roots: bounds hold neither layers nor imposed channels. */
   ownTransforms?: HtmlOwnTransformSource
+  /** Receives the cases the transform composition leaves open at a captured bound. */
+  reportTransformWarning?: (warning: HtmlTransformWarning) => void
 }>): readonly MotionBoundary[] {
   const currentScene = input.player.getSolvedScene()
   if (currentScene === undefined || input.intents.length === 0) return []
@@ -120,7 +123,17 @@ export function captureHtmlMotionBoundaries(input: Readonly<{
       const rootKey = motionContainer?.key
 
       input.player.presentSceneForGeometryCapture(beforeScene)
-      let before = resolveFirstSnapshot(group, input.firstSnapshots)
+      const visibleFirst = resolveFirstSnapshot(group, input.firstSnapshots)
+      if (visibleFirst === undefined) {
+        reportUnflaggedImposedChannels(
+          beforeScene,
+          afterScene,
+          group.intents.map((intent) => intent.itemId),
+          group.startAt,
+          input.reportTransformWarning,
+        )
+      }
+      let before = visibleFirst
         ?? captureHtmlLayoutSnapshot(captureRoot, input.nodes, beforeScene, selection, rootKey, input.ownTransforms)
       const afterStart = afterStartScene === undefined
         ? undefined
@@ -177,6 +190,52 @@ export function captureHtmlMotionBoundaries(input: Readonly<{
     input.player.presentSceneForGeometryCapture(scene)
     return captureHtmlLayoutSnapshot(root, input.nodes, scene, selection, rootKey, input.ownTransforms)
   }
+}
+
+/** Imposable transform channels and their neutral value. */
+const NEUTRAL_TRANSFORM_CHANNELS: Readonly<Record<string, number>> = { rotate: 0, scale: 1, scaleX: 1, scaleY: 1 }
+
+/**
+ * Reports the imposed transform channels that the FIRST bound of a segment does not flag while its LAST
+ * bound does (plan `transform-layer-composition-plan.md`, « Cas non tranchés »): FIRST of a structural
+ * `move` or live FIRST, resolved before the segment start, or an action simultaneous to the segment that
+ * starts after it. At `firstScene` the action is not active yet and the state holds a non-neutral value
+ * that the bound keeps; the imposed channel then applies over it during the segment: a jump when the
+ * action starts. Behaviour unchanged.
+ */
+export function reportUnflaggedImposedChannels(
+  firstScene: SolvedScene,
+  lastScene: SolvedScene,
+  itemIds: readonly string[],
+  startAt: number,
+  report: ((warning: HtmlTransformWarning) => void) | undefined,
+): void {
+  if (report === undefined) return
+  for (const itemId of new Set(itemIds)) {
+    const flagged = new Set<string>(firstScene.persos[itemId]?.transform?.imposed ?? [])
+    const style = firstScene.persos[itemId]?.state.style
+    const values = typeof style === 'object' && style !== null ? style as Readonly<Record<string, unknown>> : {}
+    const channels = (lastScene.persos[itemId]?.transform?.imposed ?? []).filter((channel) => (
+      !flagged.has(channel) && isNonNeutralTransformValue(channel, values[channel])
+    ))
+    if (channels.length === 0) continue
+    report({
+      code: 'RUNTIME_MOVE_FIRST_IMPOSED_CHANNEL',
+      message: `${channels.join(', ')} imposed by an action simultaneous to the move segment starting at ${startAt} ms`
+        + ' holds a non-neutral state value at a FIRST bound that does not flag it: the bound keeps that value and'
+        + ' the imposed channel applies over it during the segment.',
+      persoKey: itemId,
+      context: { channels, startAt },
+    })
+  }
+}
+
+/** Reports whether one state value of an imposable transform channel differs from its neutral value. */
+function isNonNeutralTransformValue(channel: string, value: unknown): boolean {
+  const neutral = NEUTRAL_TRANSFORM_CHANNELS[channel]
+  if (neutral === undefined || value === undefined || value === null) return false
+  const number = typeof value === 'number' ? value : Number.parseFloat(String(value))
+  return Number.isFinite(number) && number !== neutral
 }
 
 /** Resolves the optional current-presentation snapshot for one motion group. */

@@ -4,6 +4,9 @@ import type {
 } from './component-types'
 import { BaseComponent } from './base-component'
 
+/** Root properties applied to the materialized root by the HTML services. */
+const ROOT_SERVICE_PROPERTIES = ['className', 'style', 'attr'] as const
+
 /** Provides the HTML/SVG markup projection contract for current V2 components. */
 export abstract class BaseHTMLComponent<Initial extends Record<string, unknown>>
   extends BaseComponent<Initial> {
@@ -22,6 +25,21 @@ export abstract class BaseHTMLComponent<Initial extends Record<string, unknown>>
   _materialize(rootNode: unknown, parts: readonly MaterializedPart[]): void {
     this.node = rootNode
     this.parts = parts.map((part) => ({ ...part }))
+  }
+
+  /**
+   * Lists the root properties applied by the services (`className`, `style`, `attr`) that the perso
+   * declares in its initial state or in the payload of its actions, in that order. A value carried
+   * by event data (action `true`) is only known when the event occurs and is not listed.
+   */
+  listDeclaredRootProperties(): readonly string[] {
+    const sources: unknown[] = [this.perso.initial, ...Object.values(this.perso.actions ?? {})]
+    return ROOT_SERVICE_PROPERTIES.filter((property) => sources.some((source) => (
+      typeof source === 'object'
+        && source !== null
+        && !Array.isArray(source)
+        && (source as Readonly<Record<string, unknown>>)[property] !== undefined
+    )))
   }
 
   /** Returns the internal parts discovered by the HTML materialization boundary. */

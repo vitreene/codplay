@@ -29,6 +29,7 @@ import {
   layerSourceOf,
   hasActiveCapturedMove,
   resolveImposedChannels,
+  resolveSimultaneousTranslation,
   splitLayerStyle,
 } from './transform-layers'
 import type {
@@ -41,19 +42,32 @@ import type {
   ResolvedTransformLayer,
 } from './types'
 
+/** Options of one scene resolution. */
+export type ResolveSceneOptions = Readonly<{
+  /**
+   * Produces the transform composition data of each perso: layers (`composition: 'add'`), imposed
+   * channels, carrier of a geometric move. `false` for a resolution that serves only the structural
+   * order: placements are resolved from the active actions and do not depend on that data. A
+   * geometric move then writes its geometry into the state, as without composition. Default `true`.
+   */
+  transforms?: boolean
+}>
+
 /** Resolves discrete patches and continuous ACE values for one materialized scene. */
 export function resolveScene(
   materialized: MaterializedScene,
   functions: CompiledFunctionCollection = {},
+  options: ResolveSceneOptions = {},
 ): ResolvedScene {
   const persos: Record<string, ResolvedPerso> = {}
+  const resolvesTransforms = options.transforms !== false
   for (const perso of Object.values(materialized.persos)) {
     persos[perso.key] = {
       key: perso.key,
       storyId: perso.storyId,
       persoId: perso.persoId,
       type: perso.type,
-      ...resolvePerso(perso, functions),
+      ...resolvePerso(perso, functions, resolvesTransforms),
       actions: perso.actions,
       ...resolvePlacement(perso),
     }
@@ -97,12 +111,22 @@ type TransformCollector = {
   geometricMove?: Readonly<{ move: CompiledGeometryMove; style: CompiledRecord; elapsedMs: number }>
 }
 
-/** Resolves one perso without mutating compiled or materialized input data. */
+/**
+ * Resolves one perso without mutating compiled or materialized input data. Without
+ * `resolvesTransforms`, no transform composition data is collected nor produced.
+ */
 function resolvePerso(
   perso: MaterializedPerso,
   functions: CompiledFunctionCollection,
+  resolvesTransforms: boolean,
 ): Pick<ResolvedPerso, 'state' | 'transform'> {
   const state = cloneRecord(perso.initial)
+  if (!resolvesTransforms) {
+    for (const activeAction of perso.actions) {
+      applyAction(state, activeAction.action, activeAction.elapsedMs, functions, perso.type, undefined, activeAction)
+    }
+    return { state }
+  }
   const collector: TransformCollector = { layers: [] }
   for (const activeAction of perso.actions) {
     applyAction(state, activeAction.action, activeAction.elapsedMs, functions, perso.type, collector, activeAction)
@@ -113,8 +137,9 @@ function resolvePerso(
 
 /**
  * Completes the transform composition data of one perso: its layers, the channels imposed by an
- * action simultaneous to a `move` segment, and the carrier of a geometric move during its segment.
- * After its segment a geometric move has written its final geometry into the state.
+ * action simultaneous to a `move` segment, the translation axes such an action declares (reported by
+ * the writer, not composed), and the carrier of a geometric move during its segment. After its segment
+ * a geometric move has written its final geometry into the state.
  */
 function resolvePersoTransform(
   state: Record<string, CompiledValue>,
@@ -132,11 +157,19 @@ function resolvePersoTransform(
     state.style = { ...style, ...resolveGeometricMove(geometric.move, geometric.style, geometric.elapsedMs) }
   }
   const moveSegment = hasActiveCapturedMove(actions, timeMs)
-  if (collector.layers.length === 0 && imposed.length === 0 && carrier === undefined && !moveSegment) return undefined
+  const simultaneousTranslation = resolveSimultaneousTranslation(actions, timeMs)
+  if (
+    collector.layers.length === 0
+    && imposed.length === 0
+    && carrier === undefined
+    && !moveSegment
+    && simultaneousTranslation.length === 0
+  ) return undefined
   return {
     layers: collector.layers,
     imposed,
     ...(carrier === undefined ? {} : { carrier }),
+    ...(simultaneousTranslation.length === 0 ? {} : { simultaneousTranslation }),
     ...(moveSegment ? { moveSegment: true } : {}),
   }
 }
@@ -245,7 +278,32 @@ function applyLayerAction(
       : resolveStyleValue(property, layerChannelIdentity(property, value), value, elapsedMs)
   }
   const source = occurrence === undefined ? 'live' : layerSourceOf(occurrence)
-  collector.layers.push(createTransformLayer(source, resolved, orientToPath === true))
+  const layer = createTransformLayer(source, resolved, orientToPath === true)
+  // A layer whose animations are over and back to its identity disappears (plan, « Durée de vie »).
+  if (elapsedMs >= layerAnimationEndMs(split.channels) && isIdentityLayer(layer)) return
+  collector.layers.push(layer)
+}
+
+/**
+ * Instant, from the action start, at which every animated channel of a layer has ended (delay,
+ * repetitions and defaults of the style tweens included); 0 for static channels.
+ */
+function layerAnimationEndMs(channels: Readonly<Record<string, CompiledValue>>): number {
+  let end = 0
+  for (const value of Object.values(channels)) {
+    const timing = resolveStyleTweenTiming(value)
+    if (timing !== undefined) end = Math.max(end, timing.delay + timing.totalDuration)
+  }
+  return end
+}
+
+/** Reports whether a layer leaves the pose unchanged: no translation, no rotation, unit scale. */
+function isIdentityLayer(layer: ResolvedTransformLayer): boolean {
+  return layer.translate[0] === 0
+    && layer.translate[1] === 0
+    && layer.rotate === 0
+    && layer.scaleX === 1
+    && layer.scaleY === 1
 }
 
 /** Identity of one layer channel, in the shape of its target: 0 (length or angle) or 1 (scale). */

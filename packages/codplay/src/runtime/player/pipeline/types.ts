@@ -103,6 +103,12 @@ export type ResolvedTransform = Readonly<{
   imposed: readonly ResolvedImposedChannel[]
   carrier?: ResolvedTransformCarrier
   /**
+   * Translation axes declared by an ordinary action simultaneous to a `move` segment, other than the
+   * action of the `move`. The composition leaves this case open: the writer reports it, the
+   * translation keeps its current effect (plan `transform-layer-composition-plan.md`).
+   */
+  simultaneousTranslation?: readonly ('x' | 'y')[]
+  /**
    * A captured `move` segment (a move to a target) is active: its carrier comes from the motion
    * presentation, after the component updates, so the item's transform writer waits for it.
    */

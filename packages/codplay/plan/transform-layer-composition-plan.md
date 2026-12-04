@@ -1,6 +1,6 @@
 # Plan — composition des transformations en couches
 
-Statut : **Plan d'implémentation à valider**. Remplace le plan de composition additive par canal. Discussion d'origine :
+Statut : **Réalisé** — actions 1 à 10 faites, clients natifs et Elcé vérifiés ; la suite Editor relève de son propre plan. Remplace le plan de composition additive par canal. Discussion d'origine :
 [note du 3 déc.](./notes/2026-12-03-move-local-layer-composition-note.md).
 
 ## Besoin
@@ -78,8 +78,9 @@ D(t) = Σ_k R(α_k) · d_k(t)                 translations des couches
 5. **Transformations déclarées dans le perso** : les propriétés de transformation d'un item passent par les
    propriétés déclarées du perso (canaux de style). Exception admise, non encouragée : la classe dont `move`
    mesure l'effet (appliquée avec lui) peut porter une transformation ; elle fait partie de la pose mesurée,
-   donc du porteur. Toute autre règle CSS qui pose `transform`, `rotate`, `scale` ou `translate` sur un item est
-   hors contrat : l'auteur évite ce conflit. Limite de la cascade CSS, non traitée : la propriété `transform`
+   donc du porteur. Toute autre règle CSS qui pose `transform`, `rotate`, `scale`, `translate` ou
+   `transform-origin` sur un item est hors contrat : l'auteur évite ce conflit. Le pivot suit le même régime que
+   les propriétés de transformation. Limite de la cascade CSS, non traitée : la propriété `transform`
    de la classe est remplacée par le `transform` inline dès que le perso a un canal de transformation ; seules
    `translate`, `rotate` et `scale` de la classe se combinent. La découverte de ces propriétés à la compilation relève d'un
    chantier distinct
@@ -124,6 +125,13 @@ D(t) = Σ_k R(α_k) · d_k(t)                 translations des couches
 - **P1. Rotation et échelle d'une action simultanée** : `rotate` et `scale` déclarés par une action ordinaire
   active pendant le segment, autre que celle du `move`, suivent la règle de la taille (Q7) : leur valeur prime à
   chaque instant ; `move` n'interpole que ce qui lui est propre (cap de la tangente, classe mesurée).
+- **P2. Canaux composés** : toutes les propriétés de transformation 2D de l'état (`x`, `y`, `rotate`,
+  `scale`, `scaleX`, `scaleY`, `skew`, `skewX`, `skewY`) entrent dans la composition, dans l'ordre canonique ACE.
+  Un porteur géométrique ne porte ni échelle ni inclinaison : celles de l'état s'y appliquent ; un porteur
+  capturé les porte par ses bornes. Les canaux 3D (`perspective`, `translateZ`, `rotateX`, `rotateY`,
+  `scaleZ`) restent hors de la composition, qui est 2D : quand l'écrivain compose une matrice (couches ou
+  porteur), ils ne sont pas écrits et le runtime émet un avertissement. Leur composition relève d'une évolution
+  ([backlog](./evolutions/evolution-backlog.md#composition-des-transformations-3d)).
 
 ## Cas non tranchés
 
@@ -131,14 +139,15 @@ Tranchés sur un cas concret, quand il se présente. D'ici là, le comportement 
 émet un avertissement qui identifie le cas.
 
 - `x`/`y` déclarés par une action ordinaire active pendant un segment `move`, autre que celle du `move`.
-- Canal imposé de valeur non neutre à une borne qui ne le signale pas : FIRST d'un `move` structurel (résolue
-  avant l'instant de départ) ou FIRST vivante, où l'action simultanée n'est pas encore active. La borne garde la
-  valeur de l'état, et le canal imposé s'y ajoute pendant le segment : saut au départ.
+- Canal imposé de valeur non neutre à une borne FIRST qui ne le signale pas, alors que la borne LAST le signale :
+  FIRST d'un `move` structurel (résolue avant l'instant de départ), FIRST vivante, ou action simultanée qui
+  démarre après le départ du segment. La borne garde la valeur de l'état, et le canal imposé s'y ajoute pendant
+  le segment : saut au démarrage de l'action.
 - Matrice écrite singulière (échelle nulle) à une borne : l'apport de classe `K` n'est pas défini ; la borne
   garde la transformation mesurée, couches et canaux imposés compris.
 - Canal d'état non composable (unité autre que longueur logique, degré ou facteur) sur un perso à canaux imposés
   sans couche : la borne garde la transformation mesurée, canaux imposés compris.
-- Transformation d'état hors des canaux composés (chaîne `transform`, `skew`, …) sur un perso à canaux imposés
+- Transformation d'état hors des canaux composés (chaîne `transform`, canaux 3D) sur un perso à canaux imposés
   sans couche : écrite par la sérialisation actuelle, elle entre dans `K` comme un apport de classe.
 
 ## Étapes de l'étude
@@ -204,9 +213,10 @@ Tranchés sur un cas concret, quand il se présente. D'ici là, le comportement 
    `scale` appliquée avec `move` présente dans la borne d'arrivée.
 8. **Avertissements.** Cas non tranchés de la section précédente ; chaîne `style.transform` sur un perso qui a
    des couches (Q5).
-9. **Démo de validation** : la démo `position` reçoit un item en trajectoire courbe avec pulse (`add`) et un
-   saut déclenché par un clic (`add`, puis `add` + `orientToPath`), par le vrai runtime ; Play, Seek, resize,
-   reprise au milieu d'un saut. Revue de l'utilisateur au navigateur.
+9. **Démo de validation** : une démo dédiée, `transform-layers`, distincte des démos de présentation, montre un
+   item reparenté (overlay) et un item local en trajectoire courbe avec pulse (`add`), et un saut déclenché par un
+   clic (`add`, puis `add` + `orientToPath`), par le vrai runtime ; Play, Seek, resize, reprise au milieu d'un
+   saut. Revue de l'utilisateur au navigateur.
 10. **Specs** après validation : [ACE](../specs/ace-calculation-v2-spec.md),
     [actions temporelles](../specs/action-sequence-tween-v2-spec.md),
     [transformations](../specs/transform-properties-v2-spec.md), [move](../specs/move-v2-spec.md),
@@ -218,8 +228,10 @@ Tranchés sur un cas concret, quand il se présente. D'ici là, le comportement 
 
 - Composants natifs (`tag`, `img`, `media`, …) et Elcé : la projection passe par le service de style ; aucun
   changement de leur code attendu, à vérifier dans Elcé (aperçu, plein écran).
-- Editor : son composant d'item écrit sa géométrie dans une règle `<style>` privée et laisse la pose au
-  présentateur local sur le cadre ; l'action 6 retire cette écriture. La simplification de l'item Editor
+- Editor : son composant d'item écrit sa géométrie dans une règle `<style>` privée. Son cadre est la racine du
+  perso : après l'action 6, le présentateur local remet le porteur du `move` à l'écrivain de la géométrie de la
+  racine, qui l'écrit sur ce cadre, autour du pivot déclaré sur lui. La règle privée reste hors du contrat des
+  transformations déclarées dans le perso. La simplification de l'item Editor
   ([évaluation](../../editor/plan/notes/2026-12-03-item-nesting-vs-transform-layers-note.md)) relève d'un plan
-  Editor, mené ensuite sur la branche d'Editor. Sur la branche `codplay`, après l'action 6, l'item Editor n'est
-  plus positionné par `move` : ses tests et son application sont hors de l'acceptation de ce plan.
+  Editor, mené ensuite sur la branche d'Editor ; ses tests et son application sont hors de l'acceptation de ce
+  plan.

@@ -34,6 +34,15 @@ import type { ResolvedTransform } from '../player/pipeline/types'
 
 export type { HtmlMaterializerRuntimeContext } from '../../services/html-materializer-service-types'
 
+/** One authoring case the materialization cannot honour, reported without changing the behaviour. */
+export type HtmlMaterializationWarning = Readonly<{
+  code: string
+  message: string
+  /** Key of the perso concerned. */
+  persoKey: string
+  context?: Readonly<Record<string, unknown>>
+}>
+
 /** Mutable DOM maps owned by one HTML player host. */
 export type HtmlComponentMaterializerNodes = Readonly<{
   persoNodes: Map<string, unknown>
@@ -51,31 +60,60 @@ export class HtmlComponentMaterializer implements RuntimeMaterializer {
   private mountedPersos = new Set<string>()
   private lastStructuralRevision: string | undefined
   private structureDirty = true
+  /** Receives the authoring cases the materialization cannot honour; nothing is reported without it. */
+  private readonly onWarning: ((warning: HtmlMaterializationWarning) => void) | undefined
   /** Single writer of the root geometry, when the host composes transform layers and `move` carriers. */
   private readonly transformWriter: HtmlNodeTransformWriter | undefined
 
   /**
    * Creates one HTML materializer attached to the host-owned node registries. With `transformWriter`
    * (created on the same context), the geometry of each perso's root is written by that writer; its
-   * host then ends each presentation with `completePresentation`.
+   * host then ends each presentation with `completePresentation`. `onWarning` receives the authoring
+   * cases the materialization cannot honour.
    */
   constructor(
     nodes: HtmlComponentMaterializerNodes,
     context: HtmlMaterializerRuntimeContext = { numericLengthScale: 1 },
-    options: Readonly<{ transformWriter?: HtmlNodeTransformWriter }> = {},
+    options: Readonly<{
+      transformWriter?: HtmlNodeTransformWriter
+      onWarning?: (warning: HtmlMaterializationWarning) => void
+    }> = {},
   ) {
     this.nodes = nodes
     this.context = context
     this.context.deferredAccessibilityAttributes ??= new Map()
+    this.onWarning = options.onWarning
     this.transformWriter = options.transformWriter
     if (this.transformWriter !== undefined) this.context.rootGeometry = this.transformWriter
   }
 
-  /** Registers one perso's root with its transform composition data, before its component update. */
+  /**
+   * Registers one perso's root with its transform composition data, before its component update. The
+   * component id is the perso key, which the writer's warnings carry.
+   */
   updateComponentTransform(componentId: string, transform: ResolvedTransform | undefined): void {
     const node = this.nodes.persoNodes.get(componentId)
     if (this.transformWriter === undefined || !isHtmlElementNode(node)) return
-    this.transformWriter.register(node, transform)
+    this.transformWriter.register(node, transform, componentId)
+  }
+
+  /**
+   * Reports the root properties of a perso whose markup has several roots: the services apply
+   * `className`, `style` and `attr` to one root node, so these values apply to no node. The
+   * materialization keeps the roots without a wrapper (component materialization spec).
+   */
+  private reportUnappliedRootProperties(
+    component: BaseHTMLComponent<Record<string, unknown>>,
+    identity: RuntimeComponentIdentity,
+  ): void {
+    const properties = component.listDeclaredRootProperties()
+    if (properties.length === 0) return
+    this.onWarning?.({
+      code: 'RUNTIME_MARKUP_MULTIPLE_ROOTS',
+      message: `The markup of ${identity.componentId} has several roots: ${properties.join(', ')} apply to no node.`,
+      persoKey: identity.componentId,
+      context: { componentType: identity.componentType, properties },
+    })
   }
 
   /** Writes the root geometry kept waiting during the presentation. */
@@ -99,6 +137,7 @@ export class HtmlComponentMaterializer implements RuntimeMaterializer {
       partMarkerPrefix: this.context.partMarkerPrefix,
     })
     const rootNode = materialization.rootNode
+    if (Array.isArray(rootNode)) this.reportUnappliedRootProperties(component, identity)
     const publicParts = selectPublicParts(materialization.parts, mountablePartIds)
     const markup = publicParts.length === 0
       ? undefined

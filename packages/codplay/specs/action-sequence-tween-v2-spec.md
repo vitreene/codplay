@@ -87,6 +87,49 @@ Une référence de fonction absente de la collection provoque une erreur explici
 Le test player confirme que la reconstruction par Seek et celle de Play
 produisent le même état logique pour cette forme de `TweenAction`.
 
+### Couche de transformation
+
+Une action déclarée avec `composition: 'add'` forme une couche de
+transformation : ses canaux de transformation s'ajoutent à la pose de l'item
+au lieu d'écrire dans son état.
+
+```ts
+actions: {
+  pulse: { composition: 'add', style: { scale: { to: 1.12, duration: 800, ease } } },
+  jump: { composition: 'add', orientToPath: true, style: { y: { to: -3, duration: 600, ease } } },
+}
+```
+
+- **Compilation** : `composition` n'accepte que `'add'` ; `orientToPath` est
+  un booléen, accepté seulement avec `composition: 'add'`. Les pas d'une
+  séquence suivent la même règle. Une couche ne compose que `x`, `y`,
+  `rotate`, `scale`, `scaleX` et `scaleY` ; tout autre canal de transformation
+  (inclinaison, canaux 3D, `transform`, `translate`) y est refusé. Les erreurs
+  portent le chemin auteur. Une scène sans ces champs produit le même artefact
+  compilé.
+- **Valeurs** : une animation sans `from` part de l'identité (`0`, ou `1` pour
+  une échelle). `x` et `y` sont des longueurs logiques ou des nombres, `rotate`
+  des degrés, les échelles des nombres ; une autre unité provoque l'erreur
+  `RUNTIME_LAYER_UNIT`.
+- **État** : une couche ne modifie pas l'état du perso et n'est pas remise à
+  zéro par une action ordinaire ultérieure sur le même canal. Les autres
+  propriétés de l'action (couleur, contenu, classes) gardent leur sens.
+- **Durée de vie et ordre** : la couche vit tant que son action est active.
+  Revenue à l'identité, ses animations terminées, elle disparaît ; tenant une
+  valeur finale non neutre, elle reste. Les couches sont rangées dans l'ordre
+  des actions actives du perso, qui est l'ordre de Seek ; chacune est une
+  fonction pure du temps écoulé depuis son occurrence, en Play comme en Seek.
+- **Axes** : par défaut, une couche agit sur les axes du parent. Avec
+  `orientToPath: true`, ses axes suivent la tangente de la trajectoire en cours
+  de l'item, que cette trajectoire oriente l'item ou non ; sans trajectoire à
+  l'instant présenté, elle agit sur les axes du parent. L'orientation ne change
+  que les translations et l'échelle non uniforme.
+
+Les couches entrent dans la composition décrite par la
+[spécification des transformations](./transform-properties-v2-spec.md#composition-en-couches).
+Une résolution qui ne sert qu'à l'ordre structurel de la scène ne calcule pas
+les couches : son état et son placement sont ceux de la résolution complète.
+
 ### Présentation HTML de l'opacité
 
 Pendant Play, le player évalue l'action active à la position temporelle de
@@ -115,6 +158,14 @@ ne certifie pas l'arrêt d'une `TweenAction` contenue dans une séquence.
   l'arrêt d'une `TweenAction` en cours par un événement live `tween:stop` émis
   par la façade : le player reste en lecture, sa timeline continue et l'action
   ne pilote plus le perso.
+- [`action-composition-compiler.spec.ts`](../tests/scene/compiled/action-composition-compiler.spec.ts)
+  vérifie les champs `composition` et `orientToPath`, les pas de séquence et le
+  refus des canaux non composables ;
+  [`transform-layers.spec.ts`](../tests/runtime/player/transform-layers.spec.ts)
+  vérifie la couche partie de l'identité sans écrire l'état, sa disparition à
+  l'identité, sa conservation après une action ordinaire, l'ordre et
+  l'orientation des couches, Seek = Play et la résolution structurelle sans
+  couches.
 
 ## Limite de certification
 

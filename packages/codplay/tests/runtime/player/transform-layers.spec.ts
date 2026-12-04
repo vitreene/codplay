@@ -60,6 +60,31 @@ describe('transform layer resolution', () => {
     expect(item.state.composition).toBeUndefined()
   })
 
+  it('drops a layer back to its identity: a finished out-and-back pulse leaves no layer', () => {
+    const compiled = compile(
+      { pulse: { composition: 'add', style: { scale: { to: 1.2, duration: 400, ease: 'linear(0, 1 50%, 0)' } } } },
+      [{ name: 'pulse', startAt: 0 }, { name: 'pulse', startAt: 400 }],
+    )
+    // Second pulse at its peak: one layer, the first pulse is back to scale 1.
+    expect(itemAt(compiled, 600).transform?.layers.map((layer) => layer.scaleX)).toEqual([1.2])
+    // Both pulses finished: no layer, no transform data.
+    expect(itemAt(compiled, 900).transform).toBeUndefined()
+  })
+
+  it('skips the layers of a resolution that serves only the structural order: same state and placement', () => {
+    const compiled = compile(
+      { pulse: { composition: 'add', style: { scale: { to: 1.2, duration: 400, ease: 'linear' }, opacity: 0.5 } } },
+      [{ name: 'pulse', startAt: 100 }],
+    )
+    const materialized = materializeScene(compiled, 300)
+    const full = resolveScene(materialized).persos['main:item']!
+    const structural = resolveScene(materialized, {}, { transforms: false }).persos['main:item']!
+    expect(full.transform?.layers).toHaveLength(1)
+    expect(structural.transform).toBeUndefined()
+    expect(structural.state).toEqual(full.state)
+    expect(structural.placement).toEqual(full.placement)
+  })
+
   it('keeps a layer when a later ordinary action replaces the same channel', () => {
     const compiled = compile(
       {
@@ -108,6 +133,22 @@ describe('transform layer resolution', () => {
     expect(itemAt(compiled, 500).transform?.imposed).toEqual(['width', 'rotate'])
     expect(itemAt(compiled, 1200).transform).toBeUndefined()
     expect(itemAt(compiled, 150).transform).toEqual({ layers: [], imposed: [], moveSegment: true })
+  })
+
+  it('marks the translation declared by an action simultaneous to a move segment, kept in the state', () => {
+    const compiled = compile(
+      {
+        travel: { move: { target: 'other', transition: { duration: 1000 } }, style: { y: 3 } },
+        nudge: { style: { x: { from: 0, to: 5, duration: 300, ease: 'linear' } } },
+      },
+      [{ name: 'travel', startAt: 100 }, { name: 'nudge', startAt: 200 }],
+    )
+    const during = itemAt(compiled, 500)
+    // `y` belongs to the action of the move: it is not a simultaneous declaration.
+    expect(during.transform?.simultaneousTranslation).toEqual(['x'])
+    expect((during.state.style as Record<string, unknown>).x).toBeDefined()
+    expect(itemAt(compiled, 150).transform?.simultaneousTranslation).toBeUndefined()
+    expect(itemAt(compiled, 1200).transform).toBeUndefined()
   })
 
   it('flags an active captured move segment, not a geometric one', () => {

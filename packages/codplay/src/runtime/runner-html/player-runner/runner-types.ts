@@ -133,6 +133,8 @@ export type HtmlPlayerMotionContext = Readonly<{
   getPersistOnlyMode: () => boolean
   /** Single writer of the persos' root geometry, which receives the carriers of captured moves. */
   transformWriter?: import('../node-transform-writer').HtmlNodeTransformWriter
+  /** Reports a case the transform composition leaves open, found while capturing move bounds. */
+  reportTransformWarning?: (warning: import('../node-transform-writer').HtmlTransformWarning) => void
 }>
 
 /** Result returned by one component surface lookup. */

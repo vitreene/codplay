@@ -13,6 +13,7 @@ export type {
 export {
   HtmlComponentMaterializer,
   type HtmlComponentMaterializerNodes,
+  type HtmlMaterializationWarning,
   type HtmlMaterializerRuntimeContext,
 } from './component-materializer'
 export {

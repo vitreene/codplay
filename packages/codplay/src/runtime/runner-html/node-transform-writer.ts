@@ -4,6 +4,7 @@ import {
   createRotateMatrix,
   createTransformLinear,
   createTranslateMatrix,
+  invertMatrix,
   multiplyMatrix,
   projectTransformAroundOrigin,
   resolveScalarTransformProperty,
@@ -74,6 +75,25 @@ export type HtmlNodeCarrier = Readonly<{
  */
 export type HtmlNodeTransformMatrices = Readonly<{ written: Matrix2D; base: Matrix2D }>
 
+/**
+ * One case the composition leaves open (plan `transform-layer-composition-plan.md`, « Cas non
+ * tranchés », and Q5): the current behaviour is kept and the case is reported, so it can be understood
+ * and settled when it occurs. The runner publishes it once per code and perso as an instance warning.
+ */
+export type HtmlTransformWarning = Readonly<{
+  code: string
+  message: string
+  /** Key of the perso concerned, when known. */
+  persoKey?: string
+  context?: Readonly<Record<string, unknown>>
+}>
+
+/** Options of the root geometry writer. */
+export type HtmlNodeTransformWriterOptions = Readonly<{
+  /** Receives the cases the composition leaves open; nothing is reported without it. */
+  onWarning?: (warning: HtmlTransformWarning) => void
+}>
+
 /** Phase of one flush: a presented frame, or a geometry capture that writes the natural state. */
 export type HtmlNodeTransformFlushPhase = 'present' | 'capture'
 
@@ -88,13 +108,25 @@ type WrittenProperties = {
 /** Everything the writer knows about one root node. */
 type NodeEntry = {
   node: HtmlElementNode
+  /** Key of the perso rooted at this node, for the warnings. */
+  persoKey: string | undefined
   transform: ResolvedTransform | undefined
   geometry: Readonly<Record<string, unknown>>
   carrier: HtmlNodeCarrier | undefined
-  /** Carrier composed by the last write, so the capture recomputes the matrix of that write. */
-  writtenCarrier: HtmlNodeCarrier | undefined
+  /**
+   * What the last write composed: the capture recomputes the matrix the DOM holds from it, even when
+   * the transform data or the state of a newer frame are already registered and not yet written.
+   */
+  lastWrite: LastWrite | undefined
   written: WrittenProperties
 }
+
+/** State, transform data and carrier composed by one write. */
+type LastWrite = Readonly<{
+  geometry: Readonly<Record<string, unknown>>
+  transform: ResolvedTransform | undefined
+  carrier: HtmlNodeCarrier | undefined
+}>
 
 /** Pivot of an item, as box fractions and logical offsets: `p = fraction · size + offset`. */
 type Pivot = Readonly<{ fraction: MatrixPoint; offset: MatrixPoint }>
@@ -104,6 +136,7 @@ const CENTER_PIVOT: Pivot = { fraction: [0.5, 0.5], offset: [0, 0] }
 /** Composes and writes the geometry of the root nodes of one HTML materialization. */
 export class HtmlNodeTransformWriter implements HtmlRootGeometryOwner {
   private readonly context: HtmlMaterializerRuntimeContext
+  private readonly onWarning: ((warning: HtmlTransformWarning) => void) | undefined
   private readonly entries = new WeakMap<object, NodeEntry>()
   /** Nodes whose write waits for the end of the current presentation. */
   private readonly pending = new Set<HtmlElementNode>()
@@ -112,31 +145,51 @@ export class HtmlNodeTransformWriter implements HtmlRootGeometryOwner {
   /** Registered roots whose perso has active layers. */
   private readonly layered = new Set<HtmlElementNode>()
 
-  /** Creates the writer of one materializer context, read for its numeric length scale. */
-  constructor(context: HtmlMaterializerRuntimeContext) {
+  /**
+   * Creates the writer of one materializer context, read for its numeric length scale. `onWarning`
+   * receives the cases the composition leaves open.
+   */
+  constructor(context: HtmlMaterializerRuntimeContext, options: HtmlNodeTransformWriterOptions = {}) {
     this.context = context
+    this.onWarning = options.onWarning
   }
 
   /**
-   * Registers one root node and the transform data of its perso, before the component update. A node
-   * registered here routes its geometry through `stage`.
+   * Registers one root node and the transform data of its perso (key `persoKey`), before the component
+   * update. A node registered here routes its geometry through `stage`. Transform data, present now or
+   * at the previous registration, change the written matrix even when the state does not change: the
+   * node waits for the `flush` of the frame, unless `stage` writes it first. A translation declared by
+   * an action simultaneous to a `move` segment is reported: the composition leaves it open.
    */
-  register(node: HtmlElementNode, transform: ResolvedTransform | undefined): void {
+  register(node: HtmlElementNode, transform: ResolvedTransform | undefined, persoKey?: string): void {
     if ((transform?.layers.length ?? 0) > 0) this.layered.add(node)
     else this.layered.delete(node)
+    const simultaneous = transform?.simultaneousTranslation ?? []
+    if (simultaneous.length > 0) {
+      this.report(persoKey, {
+        code: 'RUNTIME_MOVE_SIMULTANEOUS_TRANSLATION',
+        message: `${simultaneous.join(', ')} declared by an action simultaneous to a move segment, other than the`
+          + ' action of the move, is not composed with the move carrier: it keeps its current effect.',
+        context: { axes: simultaneous },
+      })
+    }
     const entry = this.entries.get(node)
     if (entry === undefined) {
       this.entries.set(node, {
         node,
+        persoKey,
         transform,
         geometry: {},
         carrier: undefined,
-        writtenCarrier: undefined,
+        lastWrite: undefined,
         written: { transform: false, width: false, height: false, origin: false },
       })
+      if (transform !== undefined) this.pending.add(node)
       return
     }
+    if (transform !== undefined || entry.transform !== undefined) this.pending.add(node)
     entry.transform = transform
+    if (persoKey !== undefined) entry.persoKey = persoKey
   }
 
   /** Properties routed to the writer by the style service of a registered root. */
@@ -160,6 +213,7 @@ export class HtmlNodeTransformWriter implements HtmlRootGeometryOwner {
       this.pending.add(node)
       return
     }
+    this.pending.delete(node)
     this.write(node, entry, entry.carrier)
   }
 
@@ -212,11 +266,12 @@ export class HtmlNodeTransformWriter implements HtmlRootGeometryOwner {
   /**
    * Matrices of the `transform` last written on one root node, for the capture of a `move` bound: the
    * capture isolates what CSS rules add to the written matrix, and keeps only the base of the state
-   * (plan action 7). Recomputed by the composition of the last write (state, transform data of the
-   * presented scene, carrier then composed); nothing is read back from the DOM.
+   * (plan action 7). Recomputed from what the last write composed (state, transform data, carrier), the
+   * matrix the DOM holds; nothing is read back from the DOM.
    *
    * Undefined, and the capture keeps its measurement, when:
-   * - the node is not a registered root (an internal part of a component, an overlay clone);
+   * - the node is not a registered root (an internal part of a component, an overlay clone), or the
+   *   writer has not written it yet: the DOM then holds no layer;
    * - the perso has no layer nor imposed transform channel: both matrices are then equal, and the
    *   measurement is already the pose `K · base`;
    * - a channel of the state cannot be composed (a unit other than logical lengths, degrees and
@@ -224,31 +279,66 @@ export class HtmlNodeTransformWriter implements HtmlRootGeometryOwner {
    */
   captureMatrices(node: unknown): HtmlNodeTransformMatrices | undefined {
     const entry = this.entryOf(node)
-    const transform = entry?.transform
-    if (entry === undefined || transform === undefined) return undefined
+    const last = entry?.lastWrite
+    const transform = last?.transform
+    if (entry === undefined || last === undefined || transform === undefined) return undefined
     if (transform.layers.length === 0 && resolveImposedTransformChannels(transform.imposed).size === 0) {
       return undefined
     }
-    const carrier = entry.writtenCarrier
+    const geometry = last.geometry
+    const carrier = last.carrier
     const captured = carrier !== undefined && carrier.matrix !== undefined
       ? carrier as HtmlNodeCarrier & Readonly<{ matrix: Matrix2D }>
       : undefined
+    if (transform.layers.length === 0 && captured === undefined && transform.carrier === undefined) {
+      // Without layer nor carrier, the current serialization writes what the composition does not read.
+      const uncomposed = listUncomposedTransformProperties(geometry)
+      if (uncomposed.length > 0) {
+        this.report(entry.persoKey, {
+          code: 'RUNTIME_CAPTURE_UNCOMPOSED_TRANSFORM',
+          message: `Transform declarations outside the 2D channels (${uncomposed.join(', ')}) on a perso with`
+            + ' imposed channels enter the class contribution of the captured move bound.',
+          context: { properties: uncomposed, imposed: transform.imposed },
+        })
+      }
+    }
     try {
       const matrices = captured === undefined && transform.carrier === undefined
         ? {
-            written: composeChannelLayers(entry.geometry, transform.layers),
-            base: composeChannelLayers(withoutImposedChannels(entry.geometry, transform.imposed), []),
+            written: composeChannelLayers(geometry, transform.layers),
+            base: composeChannelLayers(withoutImposedChannels(geometry, transform.imposed), []),
           }
         : {
-            written: composeCarrierLayers(entry.geometry, transform, captured, 'written').matrix,
-            base: composeCarrierLayers(entry.geometry, transform, captured, 'written', 'base').matrix,
+            written: composeCarrierLayers(geometry, transform, captured, 'written').matrix,
+            base: composeCarrierLayers(geometry, transform, captured, 'written', 'base').matrix,
           }
+      if (invertMatrix(matrices.written) === null) {
+        this.report(entry.persoKey, {
+          code: 'RUNTIME_CAPTURE_SINGULAR_TRANSFORM',
+          message: 'The written transform is singular (zero scale): the captured move bound keeps the measured'
+            + ' transform, layers and imposed channels included.',
+        })
+        return undefined
+      }
       const scale = this.lengthScale()
       return { written: toCssPixels(matrices.written, scale), base: toCssPixels(matrices.base, scale) }
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('RUNTIME_LAYER_UNIT')) return undefined
+      if (error instanceof Error && error.message.startsWith('RUNTIME_LAYER_UNIT')) {
+        this.report(entry.persoKey, {
+          code: 'RUNTIME_CAPTURE_UNCOMPOSABLE_CHANNEL',
+          message: `${error.message} The captured move bound keeps the measured transform, imposed channels`
+            + ' included.',
+          context: { imposed: transform.imposed },
+        })
+        return undefined
+      }
       throw error
     }
+  }
+
+  /** Hands one warning to the runner, with the perso concerned. */
+  private report(persoKey: string | undefined, warning: Omit<HtmlTransformWarning, 'persoKey'>): void {
+    this.onWarning?.(persoKey === undefined ? warning : { ...warning, persoKey })
   }
 
   /** Entry of a registered root node. */
@@ -286,12 +376,33 @@ export class HtmlNodeTransformWriter implements HtmlRootGeometryOwner {
 
   /** Writes one node from its staged state, its transform data and an optional captured carrier. */
   private write(node: HtmlElementNode, entry: NodeEntry, carrier: HtmlNodeCarrier | undefined): void {
-    entry.writtenCarrier = carrier
+    entry.lastWrite = { geometry: entry.geometry, transform: entry.transform, carrier }
     const transform = entry.transform
     const layers = transform?.layers ?? []
+    if (layers.length > 0 && entry.geometry.transform !== null && entry.geometry.transform !== undefined) {
+      // Q5: an opaque transform string cannot enter the composition; the matrix replaces it.
+      this.report(entry.persoKey, {
+        code: 'RUNTIME_LAYER_TRANSFORM_STRING',
+        message: 'A style.transform string on a perso with transform layers does not enter the composition and is'
+          + ' not written while the layers are active.',
+        context: { transform: String(entry.geometry.transform) },
+      })
+    }
     const geometric = transform?.carrier
     const reflowSize = carrier !== undefined && carrier.matrix === undefined ? carrier : undefined
     const captured = reflowSize === undefined ? carrier : undefined
+    if (layers.length > 0 || captured !== undefined || geometric !== undefined) {
+      // The composed matrix is 2D: the 3D channels are not written while the writer composes it.
+      const channels3d = listThreeDimensionalChannels(entry.geometry)
+      if (channels3d.length > 0) {
+        this.report(entry.persoKey, {
+          code: 'RUNTIME_TRANSFORM_3D_UNCOMPOSED',
+          message: `3D transform channels (${channels3d.join(', ')}) do not enter the 2D composition: they are not`
+            + ' written while the item has layers or a move carrier.',
+          context: { properties: channels3d },
+        })
+      }
+    }
     if (captured === undefined && geometric === undefined) {
       if (layers.length === 0) this.writeChannels(node, entry)
       else this.writeMatrix(node, entry, composeChannelLayers(entry.geometry, layers))
@@ -401,21 +512,32 @@ function readOriginValue(geometry: Readonly<Record<string, unknown>>): unknown {
   return value === null ? undefined : value
 }
 
-/** 2D channels of the state, in logical lengths, degrees and factors. */
+/**
+ * 2D channels of the state, in logical lengths, degrees and factors. In the order of the CSS
+ * serialization, their projection is `T(translate) · R(rotate) · S(scaleX, scaleY) · skew`.
+ */
 type StateChannels = Readonly<{
   translate: MatrixPoint
   rotate: number
   scaleX: number
   scaleY: number
+  /** Linear part of `skew`, `skewX`, `skewY`, in this order. */
+  skew: Matrix2D
 }>
 
-/** Reads the 2D channels of the staged state. */
+/**
+ * Reads the 2D channels of the staged state: every transform channel the 2D composition takes. The
+ * 3D channels (`perspective`, `translateZ`, `rotateX`, `rotateY`, `scaleZ`) are not read.
+ */
 function readStateChannels(geometry: Readonly<Record<string, unknown>>): StateChannels {
   let translateX = 0
   let translateY = 0
   let rotate = 0
   let scaleX = 1
   let scaleY = 1
+  let skew: readonly [number, number] = [0, 0]
+  let skewX = 0
+  let skewY = 0
   for (const [property, value] of Object.entries(geometry)) {
     if (value === null || value === undefined) continue
     const channel = resolveScalarTransformProperty(property)
@@ -428,8 +550,37 @@ function readStateChannels(geometry: Readonly<Record<string, unknown>>): StateCh
       scaleY *= factor
     } else if (channel === 'scaleX') scaleX *= readFactor(property, value)
     else if (channel === 'scaleY') scaleY *= readFactor(property, value)
+    else if (channel === 'skew') skew = readSkewAngles(property, value)
+    else if (channel === 'skewX') skewX = readAngle(property, value)
+    else if (channel === 'skewY') skewY = readAngle(property, value)
   }
-  return { translate: [translateX, translateY], rotate, scaleX, scaleY }
+  const skewLinear = multiplyMatrix(
+    createSkewMatrix(skew[0], skew[1]),
+    multiplyMatrix(createSkewMatrix(skewX, 0), createSkewMatrix(0, skewY)),
+  )
+  return { translate: [translateX, translateY], rotate, scaleX, scaleY, skew: skewLinear }
+}
+
+/** Linear part of CSS `skew(ax, ay)`, angles in degrees: `matrix(1, tan(ay), tan(ax), 1, 0, 0)`. */
+function createSkewMatrix(angleX: number, angleY: number): Matrix2D {
+  return {
+    a: 1,
+    b: Math.tan((angleY * Math.PI) / 180),
+    c: Math.tan((angleX * Math.PI) / 180),
+    d: 1,
+    e: 0,
+    f: 0,
+  }
+}
+
+/** Reads the one or two angles of `skew`: a number, a `deg` string, or two of them separated by a comma. */
+function readSkewAngles(property: string, value: unknown): readonly [number, number] {
+  if (typeof value === 'number') return [readAngle(property, value), 0]
+  const parts = String(value).split(',').map((part) => part.trim()).filter(Boolean)
+  if (parts.length === 0 || parts.length > 2) {
+    throw new Error(`RUNTIME_LAYER_UNIT: ${property} requires one or two angles in degrees to be composed.`)
+  }
+  return [readAngle(property, parts[0]), parts[1] === undefined ? 0 : readAngle(property, parts[1])]
 }
 
 /**
@@ -442,7 +593,8 @@ function composeChannelLayers(
   layers: readonly ResolvedTransformLayer[],
 ): Matrix2D {
   const channels = readStateChannels(geometry)
-  const carrier = createChannelCarrier([0, 0], [0, 0], channels.translate, createTransformLinear(channels))
+  const linear = multiplyMatrix(createTransformLinear(channels), channels.skew)
+  const carrier = createChannelCarrier([0, 0], [0, 0], channels.translate, linear)
   return composeTransformLayers(carrier, [0, 0], layers.map((layer) => toTransformLayer(layer, undefined)))
 }
 
@@ -450,19 +602,21 @@ function composeChannelLayers(
  * Layers over the carrier of a `move` (captured or geometric), imposed channels applied:
  *
  * ```
- * P = T(c) · L_move · R(rotate_a) · S(scale_a) · T(−(w, h)/2)       c: centre of the carrier
+ * P = T(c) · L_move · R(rotate_a) · S(scale_a) · Sk · T(−(w, h)/2)       c: centre of the carrier
  * X = T(−p_o) · composeTransformLayers(P, p_o, layers) · T(p_o)
  * ```
  *
  * The size is the carrier's, unless an action simultaneous to the segment imposes it (state value).
- * A geometric carrier holds no scale: the state scale applies to it as an imposed channel.
+ * A geometric carrier holds neither scale nor skew: the state scale applies to it as an imposed
+ * channel, and `Sk` is the state skew. A captured carrier holds both from its measured bounds: `Sk` is
+ * the identity.
  *
  * `output`: `'written'` returns `X` (matrix written around the CSS pivot); `'pose'` returns `M`, for a
  * node whose `transform-origin` is `0 0`.
  *
  * `part`: `'presented'` composes everything; `'base'` composes the base of the state that the capture
- * of a bound keeps (plan action 7): no layer, no imposed rotation or scale, the state scale a geometric
- * carrier applies when no action imposes it. The size stays the presented one, which the measured box
+ * of a bound keeps (plan action 7): no layer, no imposed rotation or scale, the state scale and skew a
+ * geometric carrier applies when no action imposes the scale. The size stays the presented one, which the measured box
  * has.
  */
 function composeCarrierLayers(
@@ -478,7 +632,7 @@ function composeCarrierLayers(
   const width = imposed.has('width') ? readLogicalLength('width', geometry.width) : base.width
   const height = imposed.has('height') ? readLogicalLength('height', geometry.height) : base.height
   const state = readStateChannels(part === 'base' ? withoutImposedChannels(geometry, transform.imposed) : geometry)
-  const imposedLinear = part === 'base'
+  const imposedChannels = part === 'base'
     ? createTransformLinear({
         scaleX: geometric !== undefined ? state.scaleX : 1,
         scaleY: geometric !== undefined ? state.scaleY : 1,
@@ -488,6 +642,9 @@ function composeCarrierLayers(
         scaleX: geometric !== undefined || imposed.has('scale') || imposed.has('scaleX') ? state.scaleX : 1,
         scaleY: geometric !== undefined || imposed.has('scale') || imposed.has('scaleY') ? state.scaleY : 1,
       })
+  // A geometric carrier holds neither scale nor skew: the state ones apply to it. A captured carrier
+  // holds them already, from its measured bounds.
+  const imposedLinear = geometric !== undefined ? multiplyMatrix(imposedChannels, state.skew) : imposedChannels
   const center = transformPoint(base.matrix, [base.width / 2, base.height / 2])
   const linear = multiplyMatrix(linearOnly(base.matrix), imposedLinear)
   const carrier = multiplyMatrix(
@@ -588,6 +745,35 @@ function readFactor(property: string, value: unknown): number {
   const factor = typeof value === 'string' ? Number(value) : value
   if (typeof factor === 'number' && Number.isFinite(factor)) return factor
   throw new Error(`RUNTIME_LAYER_UNIT: ${property} requires a number to be composed.`)
+}
+
+/** Transform channels that `readStateChannels` composes: every 2D channel. */
+const COMPOSED_TRANSFORM_CHANNELS: ReadonlySet<string> = new Set([
+  'translateX',
+  'translateY',
+  'rotate',
+  'rotateZ',
+  'scale',
+  'scaleX',
+  'scaleY',
+  'skew',
+  'skewX',
+  'skewY',
+])
+
+/** 3D transform channels of the state, outside the 2D composition. */
+function listThreeDimensionalChannels(geometry: Readonly<Record<string, unknown>>): readonly string[] {
+  return Object.entries(geometry).flatMap(([property, value]) => {
+    if (value === null || value === undefined) return []
+    const channel = resolveScalarTransformProperty(property)
+    return channel !== undefined && !COMPOSED_TRANSFORM_CHANNELS.has(channel) ? [property] : []
+  })
+}
+
+/** Transform declarations of the state that the composition does not read: a raw string, 3D channels. */
+function listUncomposedTransformProperties(geometry: Readonly<Record<string, unknown>>): readonly string[] {
+  const raw = geometry.transform === null || geometry.transform === undefined ? [] : ['transform']
+  return [...raw, ...listThreeDimensionalChannels(geometry)]
 }
 
 /** Transform channels (`rotate`, `scale`, `scaleX`, `scaleY`) among the imposed channels of a perso. */

@@ -1,6 +1,7 @@
 export {
   captureHtmlLiveMotionBoundary,
   captureHtmlMotionBoundaries,
+  reportUnflaggedImposedChannels,
 } from './capture-boundaries'
 export {
   createMotionFirstSnapshotKey,

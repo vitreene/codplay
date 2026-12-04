@@ -4,8 +4,10 @@ import { preparePath } from '../../../src/ace'
 import {
   captureHtmlMotionBoundaries,
   mergeCurrentPresentationPoses,
+  reportUnflaggedImposedChannels,
   resolveHtmlMotionActionTransition,
 } from '../../../src/runtime/runner-html/motion-capture'
+import type { HtmlTransformWarning } from '../../../src/runtime/runner-html/node-transform-writer'
 import type {
   ItemPresentation,
   LayoutSnapshot,
@@ -261,3 +263,49 @@ function createPose(x: number): HtmlPose {
     frameHeight: 20,
   }
 }
+
+/**
+ * Imposed channel at a FIRST bound that does not flag it (plan `transform-layer-composition-plan.md`,
+ * « Cas non tranchés »): reported, behaviour unchanged.
+ */
+describe('unflagged imposed channels at a FIRST bound', () => {
+  /** Smallest solved scene holding one item's style and imposed channels. */
+  function sceneOf(style: Record<string, unknown>, imposed: readonly string[]): SolvedScene {
+    return {
+      persos: {
+        'main:item': {
+          key: 'main:item',
+          state: { style },
+          ...(imposed.length === 0 ? {} : { transform: { layers: [], imposed, moveSegment: true } }),
+        },
+      },
+    } as unknown as SolvedScene
+  }
+
+  it('reports a non-neutral state value that the LAST bound flags as imposed', () => {
+    const warnings: HtmlTransformWarning[] = []
+    reportUnflaggedImposedChannels(
+      sceneOf({ rotate: '10deg', scale: 1 }, []),
+      sceneOf({ rotate: 45, scale: 2 }, ['rotate', 'scale']),
+      ['main:item'],
+      1200,
+      (warning) => warnings.push(warning),
+    )
+
+    expect(warnings).toEqual([expect.objectContaining({
+      code: 'RUNTIME_MOVE_FIRST_IMPOSED_CHANNEL',
+      persoKey: 'main:item',
+      context: { channels: ['rotate'], startAt: 1200 },
+    })])
+  })
+
+  it('reports nothing for a neutral value or a channel the FIRST bound flags', () => {
+    const warnings: HtmlTransformWarning[] = []
+    const last = sceneOf({ rotate: 45 }, ['rotate'])
+    reportUnflaggedImposedChannels(sceneOf({ rotate: 0 }, []), last, ['main:item'], 0, (warning) => warnings.push(warning))
+    reportUnflaggedImposedChannels(sceneOf({}, []), last, ['main:item'], 0, (warning) => warnings.push(warning))
+    reportUnflaggedImposedChannels(sceneOf({ rotate: 10 }, ['rotate']), last, ['main:item'], 0, (warning) => warnings.push(warning))
+
+    expect(warnings).toEqual([])
+  })
+})

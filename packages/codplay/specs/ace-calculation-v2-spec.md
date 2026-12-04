@@ -92,6 +92,42 @@ matrices affines aux points. La composition testée `translate × scale` appliqu
 d'abord l'échelle au point, puis la translation. Une matrice singulière n'a pas
 d'inverse et retourne `null`.
 
+## Composition des couches de transformation
+
+Ces fonctions pures composent la pose présentée d'un item à partir d'un porteur
+et de couches. Les longueurs sont des longueurs logiques dans le repère du
+parent, les angles des degrés. Le contrat auteur des couches est dans la
+[spécification des actions](./action-sequence-tween-v2-spec.md#couche-de-transformation),
+leur projection HTML dans la
+[spécification des transformations](./transform-properties-v2-spec.md#composition-en-couches).
+
+- Le **porteur** `P` est la pose affine de la boîte locale de l'item (point
+  local → point du parent) : celle de `move`, ou celle que projettent les
+  canaux de l'item. `createChannelCarrier(origine, pivot, translation, linéaire)`
+  construit la seconde comme CSS la projette :
+  `P = T(origine + pivot + translation) · linéaire · T(−pivot)`.
+- Une **couche** porte une partie linéaire, une translation et l'angle de ses
+  axes `α` (0 pour les axes du parent, cap de la tangente avec `orientToPath`).
+  `createTransformLinear` construit la partie linéaire `R(rotate) · S(scaleX, scaleY)`.
+- `composeTransformLayers(P, pivot, couches)` retourne la pose présentée :
+
+```text
+q = P · pivot
+M = T(Σₖ R(αₖ)·dₖ) · T(q) · Πₖ R(αₖ)·Lₖ·R(−αₖ) · T(−q) · P
+```
+
+  Les couches s'appliquent dans l'ordre du tableau ; sans couche, `M = P`. Le
+  pivot suit le porteur, décalé seulement par les translations des couches :
+  `M · pivot = q + Σₖ R(αₖ)·dₖ`, quelles que soient les parties linéaires.
+  Translations, rotations et échelles uniformes commutent autour du même pivot.
+- `projectTransformAroundOrigin(M, origine, pivotCss)` exprime une pose comme
+  la matrice écrite sur l'élément, appliquée autour de son `transform-origin` :
+  `X = T(−pivotCss) · T(−origine) · M · T(pivotCss)`. Pour un item placé par ses
+  seuls canaux, `X` égale `translate(x, y)` suivi de sa partie linéaire.
+- `isolateTransformContribution(mesurée, connue)` retourne `mesurée · connue⁻¹`,
+  la part d'une matrice mesurée qui ne vient pas d'une matrice connue, ou `null`
+  si la matrice connue est singulière.
+
 ## Limites de ce contrat
 
 Les tests isolés des primitives ne certifient pas leur exposition comme
@@ -99,7 +135,8 @@ contrat auteur, leur sérialisation dans `CompiledScene`, ni leur parcours
 complet à travers Player, Seek et un matérialiseur. En particulier, cette
 spécification n'établit pas de comportement ACE `blend`, de composition
 pondérée entre actions, ni l'emploi de `spring`, `polar` ou de keyframes par un
-`TweenAction` auteur.
+`TweenAction` auteur. La composition des couches est affine et 2D ; elle ne
+compose pas les canaux 3D.
 
 ## Preuves
 
@@ -111,3 +148,8 @@ pondérée entre actions, ni l'emploi de `spring`, `polar` ou de keyframes par u
   [`svg-path.spec.ts`](../tests/ace/svg-path.spec.ts).
 - Coordonnées polaires : [`polar.spec.ts`](../tests/ace/polar.spec.ts).
 - Matrices 2D : [`matrix-2d.spec.ts`](../tests/ace/matrix-2d.spec.ts).
+- Composition des couches : [`transform-layers.spec.ts`](../tests/ace/transform-layers.spec.ts)
+  (trajectoire droite sous un pulse, rotation sur un porteur orienté courbe,
+  saut sur les axes du parent ou de la tangente, largeur imposée centrée,
+  projection identique aux canaux autour du pivot, pivot excentré,
+  commutation, contribution isolée).
