@@ -13,8 +13,11 @@
       complet de composition.
 - [ ] Établir les identités et les règles de borne source des canaux qui ne
       figurent pas dans la [spécification vérifiée](../specs/transform-properties-v2-spec.md).
-- [ ] Vérifier les options `loop` et `alternate` au travers d'ACE, de la
-      résolution logique et du runner HTML, y compris leurs frontières Play/Seek.
+- [x] Vérifier les options `loop` et `alternate` au travers d'ACE, de la
+      résolution logique et du runner HTML, y compris leurs frontières Play/Seek
+      (4 déc. : [`style-loop-alternate.spec.ts`](../tests/facade/style-loop-alternate.spec.ts),
+      Seek aller et retour, Play aux frontières de passe, Seek après Play ; jsdom,
+      la validation navigateur relève de l'item suivant).
 - [ ] Compléter la validation navigateur de la présentation HTML avant de
       déclarer cette tranche entièrement `Fini`.
 

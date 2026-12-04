@@ -26,6 +26,7 @@ import type {
   CodPlaySnapshotPatch,
   CodPlaySnapshotSetResult,
   CodPlayPresentationApi,
+  CodPlayPresentationOptions,
   CodPlayPresentationFrame,
   CodPlayProjectionApi,
   CodPlayProjectionResult,
@@ -201,19 +202,23 @@ function isHTMLElement(value: unknown): value is HTMLElement {
   return typeof HTMLElement !== 'undefined' && value instanceof HTMLElement
 }
 
-/** Creates the read-only numeric presentation port without exposing runtime pose classes. */
+/**
+ * Creates the read-only numeric presentation port without exposing runtime pose classes: the items
+ * motion presents, the items a geometric `move` carries, and the items asked for.
+ */
 function createPresentationFacade(
   runner: HtmlPlayerRunner,
   isDestroyed: () => boolean,
 ): CodPlayPresentationApi {
   return {
-    get: (): CodPlayPresentationFrame | null => {
+    get: (options?: CodPlayPresentationOptions): CodPlayPresentationFrame | null => {
       if (isDestroyed()) return null
       const frame = runner.getPresentationFrame()
-      if (frame === undefined) return null
+      const presented = runner.capturePresentedPoses(options?.itemIds)
+      if (frame === undefined && presented.length === 0) return null
       return {
-        timeMs: frame.timeMs,
-        items: Object.freeze([...frame.items.values()].map((item) => Object.freeze({
+        timeMs: frame?.timeMs ?? runner.getCurrentTimeMs(),
+        items: Object.freeze([...frame?.items.values() ?? [], ...presented].map((item) => Object.freeze({
           itemId: item.itemId,
           pose: Object.freeze({
             origin: Object.freeze({ x: item.pose.origin.x, y: item.pose.origin.y }),

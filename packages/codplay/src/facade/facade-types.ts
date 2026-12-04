@@ -386,9 +386,15 @@ export type CodPlayPresentationFrame = Readonly<{
   items: readonly CodPlayPresentationItem[]
 }>
 
+/** What a presentation read asks for besides the items motion presents. */
+export type CodPlayPresentationOptions = Readonly<{
+  /** Items (`storyId:persoId`) whose current pose is published even when nothing moves them (`source`). */
+  itemIds?: readonly string[]
+}>
+
 /** Read-only presentation port for authoring overlays that must track rendered motion. */
 export type CodPlayPresentationApi = Readonly<{
-  get: () => CodPlayPresentationFrame | null
+  get: (options?: CodPlayPresentationOptions) => CodPlayPresentationFrame | null
 }>
 
 /** Common options used to create and initialize one public instance. */

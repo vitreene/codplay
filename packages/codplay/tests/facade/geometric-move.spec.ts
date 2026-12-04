@@ -167,7 +167,7 @@ describe('geometric move: the move trajectory toward a declared geometry, withou
     expect(presentedAt(declared, START + DURATION)).toMatchObject({ x: 45, y: 5, w: 20, h: 20, carrier: false })
   })
 
-  it('is neither a placement nor a motion occurrence: same frame in Seek and Play, no capture, instant 0 kept', async () => {
+  it('is neither a placement nor a captured motion: same frame in Seek and Play, its pose published, instant 0 kept', async () => {
     const instance = create(
       { x: 10, y: 10, width: 20, height: 10 },
       { to: { x: 50, y: 30, w: 40, h: 20 }, transition: { duration: DURATION, ease: 'linear', path: ARC, orientToPath: true } },
@@ -178,13 +178,45 @@ describe('geometric move: the move trajectory toward a declared geometry, withou
     await instance.telco.play()
     codplay!.engine.advance(START + 700)
     const played = itemStyle(instance)
+    const playedPresentation = instance.presentation.get()
     await instance.telco.pause()
     await instance.telco.seek(START + 700)
     expect(itemStyle(instance)).toEqual(played)
-    expect(instance.presentation.get()).toBeNull()
+    // The presentation publishes the carried item during the segment, as for a captured move.
+    const presentation = instance.presentation.get()
+    expect(presentation?.items).toEqual([expect.objectContaining({ itemId: 'main:item', representation: 'local', activeSegmentId: 'travel' })])
+    expect(presentation?.items[0]!.progress).toBeCloseTo(0.35, 9)
+    expect(presentation?.items).toEqual(playedPresentation?.items)
 
     await instance.telco.seek(0)
     expect(itemStyle(instance)).toEqual(initial)
+  })
+
+  it('publishes nothing once the segment has ended, but the pose of an item asked for, as its source', async () => {
+    const instance = create(
+      { x: 10, y: 10, width: 20, height: 10 },
+      { to: { x: 50, y: 30, w: 40, h: 20 }, transition: { duration: DURATION, ease: 'linear' } },
+    )
+    await instance.telco.seek(START + DURATION + 100)
+    expect(instance.presentation.get()).toBeNull()
+    const asked = instance.presentation.get({ itemIds: ['main:item', 'main:unknown'] })
+    expect(asked?.items).toEqual([expect.objectContaining({ itemId: 'main:item', representation: 'source', progress: 0 })])
+    expect(asked?.timeMs).toBe(START + DURATION + 100)
+  })
+
+  it('does not show a snapshot patch of a channel its segment carries; another channel shows', async () => {
+    const instance = create(
+      { x: 10, y: 10, width: 20, height: 10 },
+      { to: { x: 50, y: 30, w: 40, h: 20 }, transition: { duration: DURATION, ease: 'linear' } },
+    )
+    await instance.telco.seek(START + 700)
+    const node = [...document.querySelectorAll<HTMLElement>('div')].find((candidate) => candidate.style.transform !== '')!
+    const carried = node.style.transform
+    expect(instance.snapshot.set([{ target: { storyId: 'main', persoId: 'item' }, timeMs: START + 700, state: { style: { x: 99, opacity: 0.5 } } }]))
+      .toEqual({ ok: true })
+    // The position belongs to the move during its segment: the patch is accepted, not shown.
+    expect(node.style.transform).toBe(carried)
+    expect(node.style.opacity).toBe('0.5')
   })
 
   it('refuses a geometry combined with a target, or an invalid geometry, at compilation', () => {

@@ -53,6 +53,7 @@ export {
   type Point,
 } from './path'
 export { prepareSvgPath, type SvgPathOptions } from './svg-path'
+export { resolvePathPose, type PathPose, type PathPoseGeometry, type PathPoseInput } from './path-pose'
 export {
   preparePolarTween,
   resolvePolarTween,

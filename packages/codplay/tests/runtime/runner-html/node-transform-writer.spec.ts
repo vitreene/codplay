@@ -349,7 +349,7 @@ describe('root geometry writer: capture matrices', () => {
   })
 
   it('keeps the state scale of a geometric carrier in the base unless an action imposes it', () => {
-    const carrier = { center: [10, 10] as const, rotate: 0, width: 20, height: 10 }
+    const carrier = { center: [10, 10] as const, rotate: 0, width: 20, height: 10, progress: 0.5 }
     const free = createNode()
     const imposed = createNode()
     const writer = createWriter()
@@ -371,7 +371,7 @@ describe('root geometry writer: capture matrices', () => {
   it('applies the state skew to a geometric carrier, in the written matrix and in the base', () => {
     const node = createNode()
     const writer = createWriter()
-    writer.register(node, { layers: [pulse(1.5)], imposed: [], carrier: { center: [10, 10], rotate: 0, width: 20, height: 10 } })
+    writer.register(node, { layers: [pulse(1.5)], imposed: [], carrier: { center: [10, 10], rotate: 0, width: 20, height: 10, progress: 0.5 } })
     writer.stage(node, { skewX: 45 })
 
     // P = T(10, 10) · SkX(45) · T(−10, −5), pulse around the centre (10, 5): X = T(0, 5) · SkX(45) · S(1.5).

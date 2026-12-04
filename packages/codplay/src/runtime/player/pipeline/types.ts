@@ -95,6 +95,10 @@ export type ResolvedTransformCarrier = Readonly<{
   height: number
   /** Heading of the trajectory in degrees, when it is defined. */
   heading?: number
+  /** Eased progress of the move, in [0, 1). */
+  progress: number
+  /** Name of the action that declares the move, published as the active segment. */
+  segmentId?: string
 }>
 
 /** Transform composition data of one perso, absent when it has no layer, imposed channel or carrier. */

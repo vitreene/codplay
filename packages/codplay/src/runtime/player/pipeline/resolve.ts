@@ -108,7 +108,7 @@ function resolvePlacement(perso: MaterializedPerso): Pick<ResolvedPerso, 'placem
 /** Layers and geometric move collected while the active actions of one perso are applied. */
 type TransformCollector = {
   layers: ResolvedTransformLayer[]
-  geometricMove?: Readonly<{ move: CompiledGeometryMove; style: CompiledRecord; elapsedMs: number }>
+  geometricMove?: Readonly<{ move: CompiledGeometryMove; style: CompiledRecord; elapsedMs: number; segmentId?: string }>
 }
 
 /**
@@ -152,7 +152,7 @@ function resolvePersoTransform(
   const geometric = collector.geometricMove
   const carrier = geometric === undefined
     ? undefined
-    : resolveGeometricMoveCarrier(geometric.move, geometric.style, style, imposed, geometric.elapsedMs)
+    : resolveGeometricMoveCarrier(geometric.move, geometric.style, style, imposed, geometric.elapsedMs, geometric.segmentId)
   if (geometric !== undefined && carrier === undefined) {
     state.style = { ...style, ...resolveGeometricMove(geometric.move, geometric.style, geometric.elapsedMs) }
   }
@@ -242,7 +242,7 @@ function applyActionPayload(
   if (move?.kind === 'geometry') {
     const style = isPlainRecord(state.style) ? state.style as CompiledRecord : {}
     if (collector === undefined) state.style = { ...style, ...resolveGeometricMove(move, style, elapsedMs) }
-    else collector.geometricMove = { move, style, elapsedMs }
+    else collector.geometricMove = { move, style, elapsedMs, ...(occurrence === undefined ? {} : { segmentId: occurrence.name }) }
   }
 
   if ((componentType === 'tag' || componentType === 'text')

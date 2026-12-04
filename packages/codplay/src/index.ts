@@ -89,6 +89,7 @@ export type {
   CodPlayProjectionTarget,
   CodPlayPreloadOptions,
   CodPlayPresentationApi,
+  CodPlayPresentationOptions,
   CodPlayPresentationFrame,
   CodPlayPresentationItem,
   CodPlayPresentationMatrix,

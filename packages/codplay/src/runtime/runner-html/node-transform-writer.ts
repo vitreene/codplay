@@ -27,7 +27,7 @@ import {
   type HtmlMaterializerRuntimeContext,
   type HtmlRootGeometryOwner,
 } from '../../services/html-materializer-service-types'
-import type { ResolvedTransform, ResolvedTransformLayer } from '../player/pipeline/types'
+import type { ResolvedTransform, ResolvedTransformCarrier, ResolvedTransformLayer } from '../player/pipeline/types'
 
 /**
  * Single writer of the geometry of a perso's root node: `transform`, `width`, `height` and
@@ -144,6 +144,8 @@ export class HtmlNodeTransformWriter implements HtmlRootGeometryOwner {
   private readonly carried = new Set<HtmlElementNode>()
   /** Registered roots whose perso has active layers. */
   private readonly layered = new Set<HtmlElementNode>()
+  /** Registered roots a geometric `move` carries during its segment. */
+  private readonly geometricallyCarried = new Set<HtmlElementNode>()
 
   /**
    * Creates the writer of one materializer context, read for its numeric length scale. `onWarning`
@@ -164,6 +166,8 @@ export class HtmlNodeTransformWriter implements HtmlRootGeometryOwner {
   register(node: HtmlElementNode, transform: ResolvedTransform | undefined, persoKey?: string): void {
     if ((transform?.layers.length ?? 0) > 0) this.layered.add(node)
     else this.layered.delete(node)
+    if (transform?.carrier !== undefined) this.geometricallyCarried.add(node)
+    else this.geometricallyCarried.delete(node)
     const simultaneous = transform?.simultaneousTranslation ?? []
     if (simultaneous.length > 0) {
       this.report(persoKey, {
@@ -190,6 +194,18 @@ export class HtmlNodeTransformWriter implements HtmlRootGeometryOwner {
     if (transform !== undefined || entry.transform !== undefined) this.pending.add(node)
     entry.transform = transform
     if (persoKey !== undefined) entry.persoKey = persoKey
+  }
+
+  /**
+   * Roots a geometric `move` carries now, with their perso key and the carrier of the segment: the
+   * presentation publishes their pose, as it does for a captured `move`.
+   */
+  geometricCarriers(): readonly Readonly<{ node: HtmlElementNode; persoKey: string; carrier: ResolvedTransformCarrier }>[] {
+    return [...this.geometricallyCarried].flatMap((node) => {
+      const entry = this.entries.get(node)
+      const carrier = entry?.transform?.carrier
+      return entry?.persoKey === undefined || carrier === undefined ? [] : [{ node, persoKey: entry.persoKey, carrier }]
+    })
   }
 
   /** Properties routed to the writer by the style service of a registered root. */

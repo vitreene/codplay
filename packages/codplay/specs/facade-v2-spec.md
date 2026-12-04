@@ -225,7 +225,14 @@ inclure les patches temporaires. `set(patches)` remplace atomiquement la
 preview courante et n'accepte que des patches valides pour le temps présenté et
 des cibles présentes. Les patches restent associés à leur temps logique : ils
 sont visibles lorsque ce temps est présenté, puis peuvent être réappliqués si
-la lecture y revient. `clear()` retire la preview. Les refus sont renvoyés avec
+la lecture y revient. Limite : un patch d'un canal qu'un `move` porte pendant
+son segment est accepté mais n'est pas visible tant que ce segment est
+présenté — la position pendant un `move` géométrique, et ce que fournit le
+porteur d'un `move` capturé
+([composition avec les couches](./move-v2-spec.md#composition-avec-les-couches)) ;
+les autres canaux restent visibles
+([`geometric-move.spec.ts`](../tests/facade/geometric-move.spec.ts)). `clear()`
+retire la preview. Les refus sont renvoyés avec
 un code et publiés comme diagnostics. Ce circuit ne lit pas le DOM pour
 reconstruire l'état logique.
 

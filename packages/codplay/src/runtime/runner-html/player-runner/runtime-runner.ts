@@ -34,6 +34,8 @@ import type {
   HtmlSourceAdapterContext,
 } from '../source-adapter'
 import { isMeasurableHtmlElement } from '../element-guards'
+import { captureHtmlPose, createHtmlPoseCaptureContext } from '../../motion/html-pose'
+import type { HtmlPose } from '../../motion/html-types'
 import {
   HtmlComponentMaterializer,
   type HtmlMaterializationWarning,
@@ -61,6 +63,15 @@ import type {
   HtmlPlayerRunnerOptions,
 } from './runner-types'
 
+/** One pose the runner presents outside the motion frame (`capturePresentedPoses`). */
+export type PresentedPose = Readonly<{
+  itemId: string
+  pose: HtmlPose
+  representation: 'source' | 'local'
+  activeSegmentId?: string
+  progress: number
+}>
+
 /** Generic HTML host with one absolute-time presentation circuit. */
 export class HtmlPlayerRunner {
   readonly player: RuntimePlayer
@@ -82,6 +93,8 @@ export class HtmlPlayerRunner {
   private readonly interactionRoot: HTMLElement
   private readonly rootTargetIds: readonly string[]
   private mountContainer: HTMLElement
+  /** Single writer of the persos' root geometry. */
+  private readonly transformWriter: HtmlNodeTransformWriter
   private readonly motionContainerResolver: HtmlMotionContainerResolver
   private readonly initialPointerEvents: string
   private readonly initialInert: boolean
@@ -131,6 +144,7 @@ export class HtmlPlayerRunner {
     const transformWriter = new HtmlNodeTransformWriter(this.materializerContext, {
       onWarning: reportTransformWarning,
     })
+    this.transformWriter = transformWriter
     this.fillResourceMetadata(options.resourceMetadata)
     this.fillResourceMedia(options.resourceMedia)
 
@@ -505,6 +519,32 @@ export class HtmlPlayerRunner {
   /** Returns the latest numeric presentation frame. */
   getPresentationFrame(): import('../../motion').PresentationFrame | undefined {
     return this.motionController.getPresentationFrame()
+  }
+
+  /**
+   * Poses presented outside the motion frame, in the coordinates of the scene root, by the affine
+   * capture of the written roots: each perso a geometric `move` carries (`local`, with its segment and
+   * progress), then each perso of `persoKeys` the frame does not hold (`source`).
+   */
+  capturePresentedPoses(persoKeys: readonly string[] = []): readonly PresentedPose[] {
+    const frame = this.motionController.getPresentationFrame()
+    const context = createHtmlPoseCaptureContext(this.mountContainer)
+    const carried = this.transformWriter.geometricCarriers()
+      .filter(({ persoKey }) => frame?.items.has(persoKey) !== true)
+      .flatMap(({ node, persoKey, carrier }): PresentedPose[] => isMeasurableHtmlElement(node) ? [{
+        itemId: persoKey,
+        pose: captureHtmlPose(node, context),
+        representation: 'local',
+        ...(carrier.segmentId === undefined ? {} : { activeSegmentId: carrier.segmentId }),
+        progress: carrier.progress,
+      }] : [])
+    const requested = persoKeys
+      .filter((persoKey) => frame?.items.has(persoKey) !== true && !carried.some(({ itemId }) => itemId === persoKey))
+      .flatMap((persoKey): PresentedPose[] => {
+        const node = listMaterializedRoots(this.nodes.persoNodes.get(persoKey)).find(isMeasurableHtmlElement)
+        return node === undefined ? [] : [{ itemId: persoKey, pose: captureHtmlPose(node, context), representation: 'source', progress: 0 }]
+      })
+    return [...carried, ...requested]
   }
 
   /** Subscribes transport observers to the player-owned update circuit. */
