@@ -34,6 +34,12 @@ export interface OffsetPatch {
    * local to that segment, never cascaded (`plan/2026-12-02-boucle-de-tween-plan.md`, L-11).
    */
   turns?: number
+  /**
+   * Tangent item only: the rotation offset, in degrees, the item still carries at this keyframe beyond
+   * its initial angle — what remained of a join when a cut split its segment. The segment ending here
+   * ends at it, the next one starts from it; local to this keyframe, never cascaded.
+   */
+  tangentJoin?: number
   scale?: { x: number; y: number }
   /** Rotation axis in local-box fractions; omitted means the box center. */
   rotationOrigin?: { fx: number; fy: number }
@@ -79,6 +85,10 @@ export interface DecorPatch {
   custom?: string // mini-éditeur de code : CSS libre, responsabilité auteur
   /** Optional CodPlay V2 SVG path for the incoming segment; absent means straight and never cascades. */
   path?: string
+  /** Repetition of the properties whose segment ends at this keyframe (L-6); never cascaded. */
+  loop?: Record<string, { loop: number; alternate?: boolean }>
+  /** Pre-designed animation played from this keyframe to the next pose keyframe; never cascaded. */
+  animation?: { name: string; repetitions: number; cycleMs?: number }
   /**
    * Open extension surface for Decor modules not yet described by this editor version. The bridge
    * transports unknown properties by path instead of silently dropping them at the type boundary.

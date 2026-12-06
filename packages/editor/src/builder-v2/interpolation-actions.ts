@@ -2,7 +2,7 @@
 import type { Move } from 'codplay'
 import { prepareSvgPath } from 'ace'
 import type { EditorScene, Item, Keyframe } from '../app/commands/types'
-import { definedPoseProperties, rotationTweenTarget, segmentTurns, type PropertySegment, type SegmentChain } from '../segment-model/segment-chain'
+import { definedPoseProperties, loopKey, loopTween, rotationTweenTarget, segmentLoop, segmentTangentJoin, segmentTurns, type PropertySegment, type SegmentChain } from '../segment-model/segment-chain'
 import { resolveTangentJoinRotationOffset, type MotionProjection } from './item-rotation/tangent-reference'
 import { OFFSET_STYLE_PROPERTIES } from '../decor-editor/units'
 import { alignColorSpaces, computeStyleDiff, definedDecorationProperties, isInterpolableStylePair, resolveKeyframeDecorStyle, resolveStyleDefaultsForTarget, resolveKeyframeClassName, resolveKeyframePoseStyle } from './decor-resolution'
@@ -107,7 +107,7 @@ export function buildInterpolationActions(
     const tangentJoinRotationOffset = item.rotationMode === 'tangent'
       && incoming !== undefined && canResolveTangentSegment
       && [incoming.source, incoming.target, source, destination].every(keyframe => resolvePlacementTargetAtPoseKeyframe(scene, item, keyframe) === null)
-      ? resolveTangentJoinRotationOffset(scene, item, incoming.source, incoming.target, source, destination, projection)
+      ? resolveTangentJoinRotationOffset(scene, item, incoming.source, incoming.target, source, destination)
       : undefined
     return [segment, {
       sourceTargetId: resolvePlacementTargetAtPoseKeyframe(scene, item, source),
@@ -115,14 +115,19 @@ export function buildInterpolationActions(
       path,
       hasMotionPath,
       validMotionPath,
+      // After a captured `move` along a path, the item keeps that placement (a path tween writes its
+      // position into the state).
       followsMotionPath: !tangentPause && positionSegments.slice(0, index).some(({ segment: previous }) => {
         const previousPath = scene.decors[previous.target.decorId]?.path
         return typeof previousPath === 'string' && previousPath.trim() !== ''
+          && resolvePlacementTargetAtPoseKeyframe(scene, item, previous.source) !== resolvePlacementTargetAtPoseKeyframe(scene, item, previous.target)
       }),
       tangentJoinRotationOffset,
     }] as const
   }))
 
+  // The loops each keyframe carries that a segment realizes, as `keyframeId:key`.
+  const loopedKeys = new Set<string>()
   // Each decoration property runs between the keyframes that define it.
   const decorationSegments = decorations.propertySegments((keyframe) => definedDecorationProperties(scene.decors[keyframe.decorId]))
   for (const segment of decorationSegments) {
@@ -136,6 +141,7 @@ export function buildInterpolationActions(
     const { durationMs, ease, startAtMs } = transition
     const startAt = startAtMs + preRollMs
     const style = buildStyleTransition(fromStyle, diff, durationMs, ease)
+    applySegmentLoops(scene, item, segment, style.interpolated, durationMs, diagnostics, loopedKeys)
     const name = actionName('decor-kf', segment)
     if (Object.keys(style.interpolated).length > 0) {
       actions.push({ name, style: style.interpolated, startAt })
@@ -176,27 +182,38 @@ export function buildInterpolationActions(
     // `poseTiming`, the segment clock: a timed path moves over its whole interval from the source KF.
     const hasTimedMotionPath = hasMotionPath && destination.timeMs > source.timeMs
     const startAt = startAtMs + preRollMs
-    const style = buildStyleTransition(fromStyle, diff, durationMs, ease, true, hasTimedMotionPath, turns)
     const name = actionName('kf', segment)
-    const move = motion === undefined
+    const pathTransition = motion === undefined || !hasTimedMotionPath ? undefined : {
+      duration: poseTiming.durationMs,
+      ease: poseTiming.ease,
+      ...(motion.path === undefined ? {} : { path: motion.path }),
+      orientToPath,
+      // From the join to the initial angle, each end raised by what its keyframe still carries of a
+      // join a cut split (`offset.tangentJoin`).
+      ...(orientToPath ? {
+        rotateOffset: {
+          from: (motion.tangentJoinRotationOffset ?? rotationBaseline ?? 0) + segmentTangentJoin(scene, source),
+          to: (rotationBaseline ?? 0) + segmentTangentJoin(scene, destination),
+        },
+      } : {}),
+    }
+    // A trajectory that keeps its placement is an x/y tween along the path (D4): no capture, the
+    // same pose at Seek and Play, held by the state. A change of placement keeps `move` to its target.
+    const pathTween = pathTransition !== undefined && !placementChanged ? segmentPathTween(fromStyle, diff, pathTransition) : null
+    // Only a captured `move` measures the geometry of its bounds; a path tween interpolates the style.
+    const style = buildStyleTransition(fromStyle, diff, durationMs, ease, true, hasTimedMotionPath && pathTween === null, turns)
+    if (pathTween !== null) {
+      Object.assign(style.interpolated, pathTween)
+      delete style.discrete.x
+      delete style.discrete.y
+    }
+    applySegmentLoops(scene, item, segment, style.interpolated, durationMs, diagnostics, loopedKeys)
+    const move: Move | undefined = motion === undefined || pathTween !== null
       ? undefined
-      : hasTimedMotionPath || placementChanged
+      : pathTransition !== undefined || placementChanged
         ? {
           target: resolveMoveTarget(parentPersoId, motion.destinationTargetId),
-          transition: hasTimedMotionPath
-            ? {
-              duration: poseTiming.durationMs,
-              ease: poseTiming.ease,
-              ...(motion.path === undefined ? {} : { path: motion.path }),
-              ...(hasTimedMotionPath ? { orientToPath } : {}),
-              ...(orientToPath ? {
-                rotateOffset: {
-                  from: motion.tangentJoinRotationOffset ?? rotationBaseline ?? 0,
-                  to: rotationBaseline ?? 0,
-                },
-              } : {}),
-            }
-            : { duration: durationMs, ease },
+          transition: pathTransition ?? { duration: durationMs, ease },
         }
         : motion.followsMotionPath ? { target: resolveMoveTarget(parentPersoId, motion.destinationTargetId) } : undefined
     if (Object.keys(style.interpolated).length > 0 || move !== undefined) {
@@ -215,7 +232,77 @@ export function buildInterpolationActions(
       })
     }
   }
+  // A loop on a property whose segment does not end at its keyframe repeats nothing: it is reported.
+  for (const keyframe of holdsPose ? [] : item.keyframes) {
+    for (const key of Object.keys(scene.decors[keyframe.decorId]?.loop ?? {})) {
+      if (loopedKeys.has(`${keyframe.id}:${key}`)) continue
+      diagnostics.push({
+        level: 'warning',
+        code: 'EDITOR_V2_LOOP_WITHOUT_SEGMENT',
+        message: 'A repeated property has no segment ending at this keyframe.',
+        context: { itemId: item.id, keyframeId: keyframe.id, property: key },
+      })
+    }
+  }
   return { actions }
+}
+
+/**
+ * Writes the repetition of the looped properties of one segment on their tweens (L-7): `loop`,
+ * `alternate` and the duration of one pass, the segment's start and total duration unchanged. A loop
+ * the segment cannot realize is reported and its property runs once: a property that is not tweened
+ * (equal on both sides, discrete), the position (the trajectory never loops), an invalid count.
+ */
+function applySegmentLoops(
+  scene: EditorScene,
+  item: Item,
+  segment: PropertySegment,
+  interpolated: Record<string, unknown>,
+  durationMs: number,
+  diagnostics: BuilderDiagnostic[],
+  loopedKeys: Set<string>,
+): void {
+  for (const property of segment.properties) {
+    const loop = segmentLoop(scene, segment.target, property)
+    if (loop === undefined) continue
+    loopedKeys.add(`${segment.target.id}:${loopKey(property)}`)
+    const tween = interpolated[property]
+    const options = loopTween(loop, durationMs)
+    const issue = property === 'x' || property === 'y' ? 'position'
+      : typeof tween !== 'object' || tween === null || !('to' in tween) ? 'not-tweened'
+        : typeof options === 'string' ? options : undefined
+    if (issue !== undefined) {
+      diagnostics.push({
+        level: 'warning',
+        code: 'EDITOR_V2_LOOP_NOT_REALIZED',
+        message: 'A repeated property runs once on its segment.',
+        context: { itemId: item.id, keyframeId: segment.target.id, property: loopKey(property), reason: issue },
+      })
+      continue
+    }
+    interpolated[property] = { ...(tween as Record<string, unknown>), ...(options as Record<string, unknown>) }
+  }
+}
+
+/**
+ * The x/y tweens of a trajectory that keeps its placement: both axes follow the path between the
+ * segment's two positions, with the transition of the pose segment; the orientation rides on `x`.
+ * Null when a position is not numeric.
+ */
+function segmentPathTween(
+  fromStyle: Readonly<Record<string, unknown>>,
+  diff: Readonly<Record<string, unknown>>,
+  transition: Readonly<{ duration: number; ease: string; path?: string; orientToPath: boolean; rotateOffset?: Readonly<{ from: number; to: number }> }>,
+): Readonly<Record<'x' | 'y', Record<string, unknown>>> | null {
+  const target = { ...fromStyle, ...diff }
+  const values = [fromStyle.x, fromStyle.y, target.x, target.y]
+  if (!values.every((value): value is number => typeof value === 'number')) return null
+  const [fromX, fromY, toX, toY] = values
+  const { orientToPath, rotateOffset, ...timing } = transition
+  return {
+    x: { from: fromX, to: toX, ...timing, ...(orientToPath ? { orientToPath, ...(rotateOffset === undefined ? {} : { rotateOffset }) } : {}) },
+    y: { from: fromY, to: toY, ...timing },
+  }
 }
 
 /** Clears inherited x/y runtime offsets when a pose returns to its structural zone target. */

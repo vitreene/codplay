@@ -1,14 +1,14 @@
 import type { IconName } from '../ui/icons'
 import type { ItemIdentity, ItemType } from './types'
 
-/** Name, and picto or glyph, of each item type in the palette header. */
-export const ITEM_TYPE_PRESENTATION: Readonly<Record<ItemType, Readonly<{ label: string; icon: IconName; glyph?: string }>>> = {
-  bloc: { label: 'Bloc', icon: 'block' },
-  text: { label: 'Texte', icon: 'type', glyph: 'T' },
-  image: { label: 'Image', icon: 'image' },
-  media: { label: 'Média', icon: 'image' },
-  video: { label: 'Vidéo', icon: 'video' },
-  capsule: { label: 'Capsule', icon: 'capsule' },
+/** Picto or glyph of each item type in the palette header: the type is told by it alone. */
+export const ITEM_TYPE_PRESENTATION: Readonly<Record<ItemType, Readonly<{ icon: IconName; glyph?: string }>>> = {
+  bloc: { icon: 'block' },
+  text: { icon: 'type', glyph: 'T' },
+  image: { icon: 'image' },
+  media: { icon: 'image' },
+  video: { icon: 'video' },
+  capsule: { icon: 'capsule' },
 }
 
 /** A time in seconds with the decimal comma and two decimals: `4,70 s`. */

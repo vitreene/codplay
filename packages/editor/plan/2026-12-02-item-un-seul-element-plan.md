@@ -1,6 +1,7 @@
 # Plan — un item, un élément
 
-Statut : **Fixe** (décisions de l'utilisateur, 4 déc.) — D1 à D3 et P1 retenues, D4 reportée ; P2 et P3 reportés (T1, T2). Prérequis CodPlay réalisé :
+Statut : **Fixe** (décisions de l'utilisateur, 4 déc.) — D1 à D4, P1 à P3 retenues ; T1 et T2 retirés
+(intervention CodPlay, [surfaces de lecture](../../codplay/plan/2026-12-04-editor-reader-surfaces-plan.md)). Prérequis CodPlay réalisé :
 [composition des transformations en couches](../../codplay/plan/transform-layer-composition-plan.md).
 Analyses : [empilement du DOM d'un item](./notes/2026-12-02-empilement-item-analyse.md),
 [imbrication / couches](./notes/2026-12-03-item-nesting-vs-transform-layers-note.md),
@@ -47,13 +48,28 @@ visent cette chaîne et disparaissent avec elle.
     reste : déclaration de pistes de grille, pas un calcul.
   - Champ de D3 : le SceneDoc et ce que CodPlay rend. L'interface de l'Editor n'est pas concernée ; les
     variables CSS y sont bienvenues.
-- **D4 — Segments sans changement de placement → `move` géométrique** (`to: { x, y, w, h }`, `path`,
-  `orientToPath`, `rotateOffset`, pivot ; aucune capture, Seek = Play). `move` à cible seulement pour un
-  changement de zone, de cellule ou de parent. **Reportée** avec l'intervention CodPlay (utilisateur,
-  4 déc.) : pendant un `move` géométrique, aucune surface publique ne donne la pose présentée (sonde :
-  `presentation.get()` nul, `snapshot.get()` à l'état de départ, seul le DOM porte la matrice) ; Editor ne
-  pourrait la lire qu'en la calculant, sans doublon seulement avec P3. Jusque-là, les courbes gardent le
-  `move` à même cible, qui publie ses poses (`presentation.get()`) et fonctionne avec un seul élément.
+- **D4 — Segments sans changement de placement → tween `x` / `y` à `path`** (`path`, `orientToPath`,
+  `rotateOffset`, même transition que `move` ; aucune capture, Seek = Play, pose lue dans l'état).
+  `move` seulement pour un changement de zone, de cellule ou de parent. **Corrigée** (utilisateur,
+  5 déc.) : le `move` géométrique est une erreur, ce mode ne doit pas exister quand un tween fait la même
+  chose ; CodPlay le retire et aligne le tween à `path` (note d'analyse remise le 5 déc.). **Fait** (5 déc.) :
+  `interpolation-actions.ts` (`segmentPathTween`), coupe d'une courbe lue dans l'état
+  (`keyframe-insertion/pose-insertion.ts`), ancre au pivot (`motion-editor/geometry.ts`), cadre d'un item
+  tangent sur la rotation orientée de l'état (`decor-editor-bridge.ts`). Suite verte (1 042), typecheck,
+  build. Safari (copie « Vérif réparation (temp) ») : cadre confondu avec l'item le long des courbes
+  (≤ 0,6 px, même angle) ; KF ajouté sur une courbe : un commit, aucun saut de position (0,18 px), Annuler
+  exact.
+  - Écart C1 (CodPlay, décision ouverte de la note) : quand la taille change sur une courbe, le pivot quitte
+    l'arc tracé — 0,2 à 3 px (« Manuel »), jusqu'à 29 px (image `cb10d8b6`, largeur 14 → 60 cqw).
+  - Coupe d'un segment tangent : **corrigé** (5 déc., décision utilisateur : entrée du décor).
+    `offset.tangentJoin` (non cascadé, comme `turns`) garde sur le KF coupé ce qui reste du raccord ; le
+    morceau qui y arrive finit à l'angle initial plus ce reste, le suivant en part (`interpolation-actions.ts`,
+    entrée `tangentJoin` de `SEGMENT_VALUES`, capture `resolveCutTangentJoin` pour la timeline et le cadre ;
+    fantômes d'extrémité relevés d'autant). Le cap tangent se calcule entre les translations, comme
+    CodPlay oriente le tween à `path` (`tangent-reference.ts`), et non plus entre les pivots. Preuve :
+    `pose-insertion.spec.ts` (angle conservé à la coupe, continu, rendu par la fusion ; taille fixe et
+    variable). Safari (`d2c63bf7`, coupe à 3,2 s) : 82,29° avant et après, aucun déplacement, cadre au même
+    angle, Annuler exact ; raccord continu au KF de 2,5 s.
 
 ## Décisions sur le geste et la trajectoire
 
@@ -97,29 +113,26 @@ visent cette chaîne et disparaissent avec elle.
   ([orientation tangente](../specs/path-tangent-orientation-spec.md), `motion-editor/geometry.ts`,
   `pathAnchor`) et décale le cadre motion pour y amener le centre CodPlay (`centersMotionOnAxis`,
   `item-style-projection.ts`), compensation qui disparaît avec la chaîne. Identiques pour un pivot centré ;
-  différents pour un pivot excentré. Choix final (centre visuel, ou pivot par une option d'ancre CodPlay)
-  avec l'intervention CodPlay. **Non bloquant** (utilisateur, 4 déc.) : pont temporaire T1 pour démontrer
-  l'ensemble, nettoyé ensuite.
+  différents pour un pivot excentré. **Révisé** (utilisateur, 5 déc.) : l'ancre n'est pas un
+  automatisme comme dans `move`, c'est la position de `transform-origin`. Le tween à `path` y répond : le
+  point `transform-origin` reste fixe sous rotation, échelle et inclinaison CSS, il est donc à
+  `(x, y) + pivot · (w, h)` et suit le chemin. Le centre visuel s'obtient avec `transform-origin: 50% 50%`.
+  T1 (centre visuel) est à inverser : retour à l'ancre au pivot.
 - **P3 — Un seul calcul de pose sur chemin.** Les primitives de chemin sont déjà communes (ACE
   `prepareSvgPath` en `arc-length`, précision 2, et `resolvePathFrame`). Le placement autour d'elles est
   écrit deux fois : `geometric-move.ts` (centre, pivot, cap + `rotateOffset`, coin ; privé au runtime
   CodPlay) et `motion-editor/geometry.ts`. Pendant un geste, Editor calcule la pose candidate (tangente du
   chemin modifié) que CodPlay ne présente pas encore. Proposition : exposer ce calcul pur dans ACE, employé
   par `geometric-move.ts` et par Editor ; déplacement de code existant, sans changement de comportement ;
-  modification du core soumise à autorisation. **Reporté** (intervention CodPlay, 4 déc.) : d'ici là, le
-  calcul existant de `motion-editor/geometry.ts` reste, sans nouvelle copie.
+  modification du core soumise à autorisation. **Fait** (CodPlay, `resolvePathPose`) ; Editor coupe une
+  courbe là où `presentation.get()` présente l'item (`keyframe-insertion/pose-insertion.ts`), sans
+  calcul propre.
 
-## Ponts temporaires (précaires, à corriger)
+## Ponts temporaires
 
-Signalés dès le départ ; chacun porte `temp` dans son nom ou son commentaire et disparaît avec
-l'intervention CodPlay reportée.
-
-- **T1 — Ancre de trajectoire sur le centre visuel** (`motion-editor/geometry.ts`, `pathAnchor`) : Editor
-  aligne chemin, ghosts et cadre de sélection sur le centre visuel, comme CodPlay, au lieu du point
-  `transform-origin`. Raison : la compensation `centersMotionOnAxis` disparaît avec la chaîne. Effet
-  visible : un item à pivot excentré suit le chemin par son centre. Retrait : décision P2 et P3.
-- **T2 — Calcul de pose sur chemin dans Editor** (`motion-editor/geometry.ts`) : le calcul existant reste,
-  sans nouvelle copie. Retrait : P3 (calcul ACE commun).
+- **T1 — Ancre au centre visuel** : inversé (5 déc.), l'ancre est le point `transform-origin` (P2 révisé).
+- T2 (pose sur chemin calculée par l'Editor pour couper une courbe) est retiré ; la coupe lira l'état
+  logique quand D4 passera au tween à `path`.
 
 ## Ordre entre plans
 
@@ -136,7 +149,7 @@ l'intervention CodPlay reportée.
 3. Refonte unique du Builder : [modèle de segments](./2026-12-02-modele-de-segments-plan.md) étape 1 et
    tranche 5 de la revue. Faite le 4 déc., sauf Safari ; M6b reporté (voir le plan du modèle de segments).
 4. Modèle de segments étapes 2 à 4, puis [boucle de tween](./2026-12-02-boucle-de-tween-plan.md).
-5. Intervention CodPlay (reportée) : P3, P2, écart de la façade, puis D4 ; retrait de T1 et T2.
+5. Intervention CodPlay : P3, P2, écart de la façade, puis D4 ; retrait de T1 et T2. Fait (4 déc.).
 
 ## Cadre de sélection d'un item zoomé (4 déc.)
 
@@ -196,11 +209,8 @@ utilise la matrice affine complète ») à mettre à jour.
     décor) ; `data-editor-visual-for` retiré (doublon de `data-item-id` depuis l'élément unique).
   - **Reste** : préparation de la variante à l'avance (masquage du délai, à mesurer d'abord) ; specs après
     Safari ; mesure du style par `getComputedStyle` à examiner (règle : aucun contournement des
-    surfaces publiques). Recherches `dataset` (4 déc.) : restent `data-item-id` (accepté) et, dans la
-    sortie de capsule (`capture-free-poses.ts`), `data-editor-zone-target` / `data-editor-cell-target`
-    pour retrouver la cible de placement à mesurer. Leur donner `data-item-id` changerait le clic de
-    sélection (une cellule vide ne sélectionnerait plus la capsule) ; la géométrie d'une cible de
-    placement sans le DOM demande une surface CodPlay : lacune à traiter avec l'intervention CodPlay.
+    surfaces publiques). `dataset` : reste `data-item-id` (accepté) ; la sortie de capsule
+    (`capture-free-poses.ts`) mesure ses cibles par `presentation.get({ itemIds })` (D-D CodPlay).
   - **Constats** : CodPlay projette les longueurs logiques en px au rendu et reprojette au resize
     (`unit-values-v2-spec`) : le critère « aucun px inline au repos » devient « aucune valeur figée ». La
     `className` de l'état remplace la classe intrinsèque du composant natif (`codplay-image-root`) ; rien

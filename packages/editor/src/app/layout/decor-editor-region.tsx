@@ -94,7 +94,7 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
     return <div id={handle.id} className="app-region-content app-region-content--decor-editor">
       <div id="editor-decor-tabs-host" className="editor-decor-tabs">
         <AuthoringTools state={authoringToolsState(context, locked, coordination.getAuthorTimeMs())} actions={actions} />
-        <InspectorHeader header={inspectorHeader(context.scene, context.selection)} />
+        <InspectorHeader header={inspectorHeader(context.scene, context.selection)} actions={actions} />
         <div id="editor-decor-tabs" className="editor-inspector-switch" hidden={panelTarget === null || rootSelected}>
           <div className="ui-choice" role="tablist" aria-label="Panneau">
             <button

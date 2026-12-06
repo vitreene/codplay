@@ -9,6 +9,7 @@ import type { MotionProjection } from './item-rotation/tangent-reference'
 import { resolveInitialClassName, resolveInitialStyle, resolveKeyframeClassName, resolveKeyframePoseStyle, resolveKeyframeStyle, resolveRootClassName, resolveRootStyle, resolveOffsetAsStyle } from './decor-resolution'
 import { EDITOR_V2_ROOT_PERSO_ID, EDITOR_V2_STORY_ID, type StyleDefaultCapture, type StyleDefaultRequest, type BuilderDiagnostic } from './types'
 import { type ClassNameAction, buildInterpolationActions } from './interpolation-actions'
+import { buildAnimationActions } from './animation-actions'
 import { SegmentChain } from '../segment-model/segment-chain'
 import { resolveInitialPlacementTarget, resolveMoveTarget, resolveTransitionActions } from './capsule-resolution'
 
@@ -39,7 +40,7 @@ export function buildRootPerso(scene: EditorScene, generatedClassName: string): 
 }
 
 type MediaBroadcast = Readonly<{ type: 'START' | 'STOP' }>
-type ItemActions = Record<string, { style?: Record<string, unknown>; className?: ClassNameAction; move?: Move; broadcast?: MediaBroadcast }>
+type ItemActions = Record<string, { style?: Record<string, unknown>; className?: ClassNameAction; move?: Move; broadcast?: MediaBroadcast; composition?: 'add' }>
 
 /** State every item shares, whatever its type: placement, identity, classes and style. */
 type ItemInitial = Readonly<{
@@ -99,9 +100,7 @@ export function buildItemState(
     rotationBaseline,
     heldOffset !== undefined,
   )
-  // The state keeps the authored rotation (the logical snapshot is the author's). On the tangent, the
-  // heading is shown by `move` itself (`orientToPath` + `rotateOffset`): its carrier is active from the
-  // start of each segment and stays written after an oriented one; its captures read this state.
+  // On the tangent, the path tween writes the heading (`orientToPath` + `rotateOffset`) in the state.
   // An item held by an editing gesture shows the held pose, without its pose segments.
   const style = { ...initialStyle, ...transition.introFrom, ...(heldOffset === undefined ? {} : resolveOffsetAsStyle(heldOffset)) }
   const actions: ItemActions = { ...transition.actions }
@@ -112,7 +111,15 @@ export function buildItemState(
       ...(action.move === undefined ? {} : { move: action.move }),
     }
   }
-  const eventimes = [...transition.eventimes, ...interpolation.actions.map((action) => ({ name: action.name, startAt: action.startAt }))]
+  // The pre-designed animations of its keyframes; an item held by a gesture shows its held pose only.
+  const animations = heldOffset === undefined ? buildAnimationActions(scene, item, preRollMs, diagnostics) : []
+  for (const animation of animations) {
+    actions[animation.name] = { style: animation.style, ...(animation.composition === undefined ? {} : { composition: animation.composition }) }
+  }
+  const eventimes = [
+    ...transition.eventimes,
+    ...[...interpolation.actions, ...animations].map((action) => ({ name: action.name, startAt: action.startAt })),
+  ]
   return {
     initial: {
       move: { target: resolveMoveTarget(parentPersoId, initialTargetId) },

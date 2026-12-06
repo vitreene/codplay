@@ -52,15 +52,16 @@ describe('Builder — editing gesture hold and tangent pause', () => {
     scene.meta.durationMs = 5_000
     const { actions } = itemActions(scene)
     // Incoming heading (10,10)→(50,30): 26.57°; outgoing (50,30)→(10,50): 153.43°; shortest turn −126.87°.
-    const offset = (actions['item-kf-fourth-kf'] as { move: { transition: { rotateOffset: { from: number; to: number } } } }).move.transition.rotateOffset
+    const offset = (actions['item-kf-fourth-kf']!.style!.x as { rotateOffset: { from: number; to: number } }).rotateOffset
     expect(offset.from).toBeCloseTo(-126.87, 2)
     expect(offset.to).toBe(0)
-    expect(actions['item-kf-third-kf']?.move).toBeUndefined()
+    expect(actions['item-kf-third-kf']?.style?.x).toBeUndefined()
   })
 
-  it('emits no move for a tangent pause, so the incoming oriented pose stays shown', () => {
+  it('emits no path for a tangent pause, so the incoming oriented rotation stays in the state', () => {
     const { actions } = itemActions(pauseScene('tangent'))
-    expect(actions['item-kf-second-kf']).toHaveProperty('move.transition.orientToPath', true)
-    expect(actions['item-kf-third-kf']?.move).toBeUndefined()
+    expect(actions['item-kf-second-kf']).toHaveProperty('style.x.orientToPath', true)
+    expect(actions['item-kf-third-kf']?.style?.x).toBeUndefined()
+    expect(actions['item-kf-third-kf']?.style?.rotate).toBeUndefined()
   })
 })

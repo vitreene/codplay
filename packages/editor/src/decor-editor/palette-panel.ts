@@ -102,7 +102,24 @@ export interface InfoField {
   section?: string
 }
 
-export type PaletteField = PanelField | ZonePlacementField | InfoField
+/**
+ * The pre-designed animation of the keyframe shown (`Decor.animation`), played up to the next pose
+ * keyframe: its choice, its repetitions and the duration of one cycle (stretched when empty).
+ */
+export interface ItemAnimationField {
+  kind: 'item-animation'
+  label: string
+  section?: string
+  help?: string
+  /** The animations offered, by name, with their label. */
+  choices: ReadonlyArray<Readonly<{ name: string; label: string }>>
+  /** Label of the choice that removes the animation. */
+  none: string
+  /** Highest number of repetitions offered. */
+  maxRepetitions: number
+}
+
+export type PaletteField = PanelField | ZonePlacementField | InfoField | ItemAnimationField
 
 export type PalettePanel =
   | { id: PanelId; label: string; icon?: IconName; kind?: undefined; fields: PaletteField[]; needsPose?: boolean; actions?: ActionField[] }

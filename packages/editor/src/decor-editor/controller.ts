@@ -252,6 +252,12 @@ export class DecorEditorController {
     return items.length === 1 ? items[0]!.pose : undefined
   }
 
+  /** The pre-designed animation the single keyframe shown carries: its own, never inherited. */
+  getOwnAnimation(): Readonly<{ name: string; repetitions: number; cycleMs?: number }> | undefined {
+    const items = this.getItems()
+    return items.length === 1 ? items[0]!.patch.animation : undefined
+  }
+
   /** Asks the host to stop the item moving; the palette writes no document itself. */
   requestRemoveTrajectory(): void {
     for (const callback of this.removeTrajectoryCallbacks) callback()

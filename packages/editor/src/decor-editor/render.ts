@@ -1,5 +1,5 @@
 import type { DecorEditorController } from './controller'
-import type { ActionField, InfoField, PanelField, PanelId, ZonePlacementField } from './palette-panel'
+import type { ActionField, InfoField, ItemAnimationField, PanelField, PanelId, ZonePlacementField } from './palette-panel'
 import { findPanel } from './palette-panel'
 import { cssColorAlpha, cssColorToHex, hexToCssOklch } from './color-adapter'
 import { formatNumberForCssProperty, parseNumberFromCssValue } from './css-value-format'
@@ -168,6 +168,7 @@ function renderActivePanel(
     }
     if (field.kind === 'zone-placement') return renderZonePlacementField(group, controller, field, multi)
     if (field.kind === 'info') return renderInfoField(group, controller, field)
+    if (field.kind === 'item-animation') return renderItemAnimationField(group, controller, field, multi)
     return renderField(group, controller, needsPose ? { ...field, needsPose: true } : field, multi)
   })
   const actionUpdates = renderPanelActions(container, controller, panelDef.actions ?? [], needsPose, multi)
@@ -264,6 +265,130 @@ function renderField(
       return renderTextField(container, controller, field, multi)
     case 'font':
       return renderFontField(container, controller, field, multi)
+  }
+}
+
+/**
+ * Renders the pre-designed animation of the keyframe shown (`Decor.animation`), on the rows of the
+ * pose tab: the choice of the animation, a select (« none » removes it); once one is chosen, its
+ * repetitions, dragged or typed, and the duration of one cycle in seconds, typed; empty, the cycle is
+ * stretched over the interval up to the next pose keyframe.
+ */
+function renderItemAnimationField(
+  container: HTMLElement,
+  controller: DecorEditorController,
+  field: ItemAnimationField,
+  multi: boolean,
+): FieldUpdater {
+  /** Builds one labelled row of the field, laid out like a row of the pose tab. */
+  const line = (label: string, path: string, slider: boolean): { row: HTMLElement; control: HTMLElement } => {
+    const row = document.createElement('div')
+    row.classList.add('dedit-field')
+    if (slider) row.classList.add('dedit-field--slider', 'dedit-field--inline')
+    row.dataset.decorPropertyPath = path
+    const name = document.createElement('span')
+    name.classList.add('dedit-field__label')
+    name.textContent = label
+    const control = document.createElement('div')
+    control.classList.add('dedit-field__control')
+    row.append(name, control)
+    container.appendChild(row)
+    return { row, control }
+  }
+
+  const choice = line(field.label, 'animation', false)
+  choice.row.title = field.help ?? ''
+  const select = document.createElement('select')
+  select.setAttribute('aria-label', field.label)
+  for (const { name, label } of [{ name: '', label: field.none }, ...field.choices]) {
+    const option = document.createElement('option')
+    option.value = name
+    option.textContent = label
+    select.appendChild(option)
+  }
+  choice.control.appendChild(selectFrame(select))
+  select.addEventListener('change', () => {
+    const current = controller.getOwnAnimation()
+    if (select.value === '') controller.stripInherited('animation')
+    else controller.applyPathPatch('animation', { ...current, name: select.value, repetitions: current?.repetitions ?? 1 })
+    controller.notifyInteractionEnd()
+  })
+
+  const repetitions = line('Répétitions', 'animation.repetitions', true)
+  const range = document.createElement('input')
+  range.type = 'range'
+  range.classList.add('ui-range')
+  range.min = '1'
+  range.max = String(field.maxRepetitions)
+  range.step = '1'
+  range.setAttribute('aria-label', 'Répétitions')
+  const count = document.createElement('input')
+  count.type = 'text'
+  count.inputMode = 'numeric'
+  count.classList.add('dedit-pill', 'ui-pill', 'ui-pill--input')
+  count.setAttribute('aria-label', 'Répétitions, valeur')
+  repetitions.control.append(range, count)
+  /** Writes a whole number of repetitions within the range. */
+  const writeCount = (value: number): number => {
+    const whole = Math.min(field.maxRepetitions, Math.max(1, Math.round(value)))
+    controller.applyPathPatch('animation.repetitions', whole)
+    return whole
+  }
+  const showFill = (): void => {
+    range.style.setProperty('--fill', String((Number(range.value) - 1) / Math.max(1, field.maxRepetitions - 1)))
+  }
+  range.addEventListener('input', () => {
+    count.value = String(writeCount(Number(range.value)))
+    showFill()
+  })
+  range.addEventListener('change', () => controller.notifyInteractionEnd())
+  count.addEventListener('change', () => {
+    const typed = Number(count.value.replace(',', '.'))
+    if (count.value.trim() === '' || !Number.isFinite(typed)) {
+      count.value = range.value
+      return
+    }
+    const whole = writeCount(typed)
+    range.value = String(whole)
+    count.value = String(whole)
+    showFill()
+    controller.notifyInteractionEnd()
+  })
+
+  const cycle = line('Cycle', 'animation.cycleMs', true)
+  const seconds = document.createElement('input')
+  seconds.type = 'text'
+  seconds.inputMode = 'decimal'
+  seconds.placeholder = 'auto'
+  seconds.classList.add('dedit-pill', 'ui-pill', 'ui-pill--input')
+  seconds.setAttribute('aria-label', 'Durée du cycle, en secondes')
+  const unit = document.createElement('span')
+  unit.classList.add('dedit-anim-unit')
+  unit.textContent = 's'
+  cycle.control.append(seconds, unit)
+  seconds.addEventListener('change', () => {
+    const typed = Number(seconds.value.replace(',', '.'))
+    // Empty, the cycle is stretched over the interval.
+    if (seconds.value.trim() === '' || !Number.isFinite(typed) || typed <= 0) controller.stripInherited('animation.cycleMs')
+    else controller.applyPathPatch('animation.cycleMs', Math.round(typed * 1000))
+    controller.notifyInteractionEnd()
+  })
+
+  return () => {
+    const animation = multi ? undefined : controller.getOwnAnimation()
+    choice.row.hidden = multi
+    if (document.activeElement !== select) select.value = animation?.name ?? ''
+    repetitions.row.hidden = animation === undefined
+    cycle.row.hidden = animation === undefined
+    if (animation === undefined) return
+    if (document.activeElement !== range && document.activeElement !== count) {
+      range.value = String(animation.repetitions)
+      count.value = String(animation.repetitions)
+    }
+    showFill()
+    if (document.activeElement !== seconds) {
+      seconds.value = animation.cycleMs === undefined ? '' : String(animation.cycleMs / 1000)
+    }
   }
 }
 
@@ -748,6 +873,17 @@ function renderCheckboxField(
   }, true)
 }
 
+/** The select as a button: its value, then a chevron. */
+function selectFrame(select: HTMLSelectElement): HTMLElement {
+  const frame = document.createElement('div')
+  frame.classList.add('ui-select')
+  const chevron = document.createElement('span')
+  chevron.classList.add('ui-select__chevron')
+  chevron.innerHTML = iconSvg('chevron-down')
+  frame.append(select, chevron)
+  return frame
+}
+
 function renderSelectField(
   container: HTMLElement,
   controller: DecorEditorController,
@@ -766,14 +902,7 @@ function renderSelectField(
       optionEl.textContent = optionLabels[opt] ?? opt
       select.appendChild(optionEl)
     }
-    // The select as a button: its value (in its own font for a font), then a chevron.
-    const frame = document.createElement('div')
-    frame.classList.add('ui-select')
-    const chevron = document.createElement('span')
-    chevron.classList.add('ui-select__chevron')
-    chevron.innerHTML = iconSvg('chevron-down')
-    frame.append(select, chevron)
-    control.appendChild(frame)
+    control.appendChild(selectFrame(select))
     select.addEventListener('change', () => {
       if (select.value === '') return
       controller.applyPathPatch(path, select.value)

@@ -265,6 +265,11 @@ export class EditorActionsFacade {
     this.runCommand({ name: 'setItemRotationMode', args })
   }
 
+  /** Names an item, as the timeline and the inspector show it; blank returns to the derived name. */
+  setItemLabel(args: CommandArgs<'setItemLabel'>): void {
+    this.runCommand({ name: 'setItemLabel', args })
+  }
+
   /** Replaces the zones of one surface (a capsule's or the root's) as one Undo step. */
   setZonesSurface(args: CommandArgs<'setZonesSurface'>): void {
     this.runTransaction([{ name: 'setZonesSurface', args }])

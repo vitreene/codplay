@@ -31,7 +31,7 @@ import {
 import { logicalFrameToPx, readLogicalFrame } from './frame-projection'
 import { frameThroughTransform, type ParentTransform } from './parent-transform'
 import type { PathCut } from '../../../segment-model/segment-values'
-import { SegmentChain, segmentProgress, type SegmentClock } from '../../../segment-model/segment-chain'
+import { SegmentChain, segmentProgress, segmentTangentJoin, type SegmentClock } from '../../../segment-model/segment-chain'
 
 /** Motion segments of an item: the keyframe pair a gesture edits, its pose clock and its path commands. */
 
@@ -288,23 +288,29 @@ export function resolveMotionOverlaySegments(
     const sourceCenter = sourceGeometry.pathAnchor
     const targetCenter = targetGeometry.pathAnchor
     const tangentPath = orientToPath ? path ?? STRAIGHT_MOTION_PATH : undefined
+    // CodPlay orients a tangent item on the path between its translations (the frames' corners).
+    const sourceTranslation = { x: sourceDocumentFrame.x, y: sourceDocumentFrame.y }
+    const targetTranslation = { x: targetDocumentFrame.x, y: targetDocumentFrame.y }
     const sourceTangent = tangentPath === undefined
       ? undefined
-      : motionPathTangentAngle(tangentPath, sourceCenter, targetCenter, 0)
+      : motionPathTangentAngle(tangentPath, sourceTranslation, targetTranslation, 0)
     const targetTangent = tangentPath === undefined
       ? undefined
-      : motionPathTangentAngle(tangentPath, sourceCenter, targetCenter, 1)
+      : motionPathTangentAngle(tangentPath, sourceTranslation, targetTranslation, 1)
+    // A tangent endpoint shows the heading plus its offset, raised by what its keyframe keeps of a join.
+    const joined = (frame: SelectionFrameValue, keyframe: typeof sourceKeyframe) =>
+      ({ ...frame, rotate: (frame.rotate ?? 0) + segmentTangentJoin(scene, keyframe) })
     const sourceFrame = sourceTangent === undefined
       ? sourceDocumentFrame
       : frameWithTangentAtPathAnchor(
-        sourceDocumentFrame,
+        joined(sourceDocumentFrame, sourceKeyframe),
         sourceCenter,
         sourceTangent,
       )
     const targetFrame = targetTangent === undefined
       ? targetDocumentFrame
       : frameWithTangentAtPathAnchor(
-        targetDocumentFrame,
+        joined(targetDocumentFrame, targetKeyframe),
         targetCenter,
         targetTangent,
       )
@@ -458,15 +464,20 @@ export function resolveTangentGestureProjection(
   const timelineMs = selectedKeyframe?.timeMs ?? context.authorTimeMs
   const easedProgress = segmentProgress(motion.timing, timelineMs)
   const tangentProgress = candidateIsSource ? 0 : candidateIsTarget ? 1 : easedProgress
+  // The frame is placed by its pivot; its heading, as CodPlay orients it, is the path's tangent
+  // between the translations (the frames' corners).
+  const corner = (frame: SelectionFrameValue) => ({ x: frame.x, y: frame.y })
+  const sourceTranslation = corner(candidateIsSource ? candidateFrame : projectedSegment.sourceGeometry.frame)
+  const targetTranslation = corner(candidateIsTarget ? candidateFrame : projectedSegment.targetGeometry.frame)
   if (!candidateIsSource && !candidateIsTarget && context.gestureActive) {
-    const waypoint = motionPathAnchorForFrame(candidateFrame)
-    const split = splitMotionPath(tangentPath, sourceAnchor, waypoint, targetAnchor, easedProgress)
-    const angle = split.after === undefined
+    const split = splitMotionPath(tangentPath, sourceAnchor, pathAnchor, targetAnchor, easedProgress)
+    const translationSplit = splitMotionPath(tangentPath, sourceTranslation, corner(candidateFrame), targetTranslation, easedProgress)
+    const angle = translationSplit.after === undefined
       ? undefined
-      : motionPathTangentAngle(split.after, split.waypoint, targetAnchor, 0)
+      : motionPathTangentAngle(translationSplit.after, translationSplit.waypoint, targetTranslation, 0)
     return angle === undefined ? null : { angle, pathAnchor: split.waypoint }
   }
-  const angle = motionPathTangentAngle(tangentPath, sourceAnchor, targetAnchor, tangentProgress)
+  const angle = motionPathTangentAngle(tangentPath, sourceTranslation, targetTranslation, tangentProgress)
   return angle === undefined ? null : { angle, pathAnchor }
 }
 

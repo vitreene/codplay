@@ -3,13 +3,22 @@ import type { DecorPatch, OffsetPatch } from '../decor-editor/types'
 import { resolveKeyframePoseStyle } from '../builder-v2/decor-resolution'
 import { normalizeAngleDegrees } from '../motion-editor/geometry'
 import { definedPoseProperties, SegmentChain, segmentProgress, segmentTurns, type PropertySegment } from './segment-chain'
+import { propertyDefinedInsideLoop } from './segment-loop'
 
 /** What the item presents where a keyframe cuts its pose segment, captured by the caller. */
 export type CutCapture = Readonly<{
-  /** Pose the item presents at the cut, on its path, in document units; the cut keeps its position. */
+  /**
+   * Pose the item presents at the cut, on its path, in document units; the cut keeps its position.
+   * Empty when the cut does not define the position (a placement drop, a palette commit).
+   */
   pose: OffsetPatch
   /** The segment's path split where the item is; absent on a straight segment. */
   path?: PathCut
+  /**
+   * Tangent item: the rotation offset it presents at the cut beyond its initial angle (presented
+   * rotation − path heading − initial angle), what remains there of the segment's join.
+   */
+  tangentJoin?: number
 }>
 
 /** The two arcs of a cut path, on either side of the item. */
@@ -50,8 +59,11 @@ export type MergeContext = Readonly<{ scene: EditorScene; item: Item; keyframeId
  */
 export type SegmentValueEntry = Readonly<{
   name: string
-  /** What the cutting keyframe and the other keyframes receive when a keyframe cuts the segment. */
-  onCut: (context: CutContext) => Readonly<{ cutting?: DecorPatch; writes?: readonly SegmentWrite[] }>
+  /**
+   * What the cutting keyframe and the other keyframes receive when a keyframe cuts the segment, or the
+   * property whose value refuses the cut.
+   */
+  onCut: (context: CutContext) => Readonly<{ cutting?: DecorPatch; writes?: readonly SegmentWrite[]; refusedBy?: string }>
   /** What the keyframes of the merged segment receive when a keyframe is removed. */
   onMerge: (context: MergeContext) => readonly SegmentWrite[]
 }>
@@ -67,6 +79,34 @@ export const SEGMENT_VALUES: readonly SegmentValueEntry[] = [
       writes: path.targetKeyframeId === undefined ? [] : [{ keyframeId: path.targetKeyframeId, patch: { path: path.after } }],
     },
     onMerge: ({ captured: { path } }) => path === undefined ? [] : [{ keyframeId: path.targetKeyframeId, patch: { path: path.merged } }],
+  },
+  {
+    // A tangent segment runs its rotation offset from its join down to the initial angle. Cut, the
+    // first piece ends at what remains of the join there, the second starts from it: the item keeps
+    // its angle. Merged, the removed keyframe takes its remainder with it.
+    name: 'tangentJoin',
+    onCut: ({ captured: { tangentJoin } }) => tangentJoin === undefined || Math.abs(tangentJoin) < 1e-6
+      ? {}
+      : { cutting: { offset: { tangentJoin } } },
+    onMerge: () => [],
+  },
+  {
+    // Not cut in v1 (L-9): a keyframe that defines a looped property inside its segment is refused,
+    // the amplitude of the loop cannot come from the two pieces. A keyframe that does not define it
+    // lets the loop run. Merged, the target keeps its own loop; the removed keyframe takes its own.
+    name: 'loop',
+    onCut: ({ scene, item, timeMs, defines }) => {
+      const refusedBy = propertyDefinedInsideLoop(scene, item, timeMs, defines)
+      return refusedBy === undefined ? {} : { refusedBy }
+    },
+    onMerge: () => [],
+  },
+  {
+    // Carried by the keyframe that starts it, played up to the next pose keyframe: a pose keyframe cut
+    // inside its interval ends it there; the keyframe removed takes its animation with it.
+    name: 'animation',
+    onCut: () => ({}),
+    onMerge: () => [],
   },
   {
     // Carried by the keyframe: the cutting keyframe takes the default, the target keeps its own.

@@ -53,12 +53,15 @@ export function motionPathAnchorForFrame(frame: SelectionFrameValue): MotionPoin
 /** Resolves one frame and its trajectory anchor as one affine projection. */
 export function resolveMotionGeometryPose(frame: SelectionFrameValue): MotionGeometryPose {
   const projected = updateSelectionFrameAffineOrigin({ ...frame })
-  // temp (T1, `plan/2026-12-02-item-un-seul-element-plan.md`): the path is anchored at the visual
-  // centre, as CodPlay's `move` places it, not at the pivot. Removed with decision P2 and the shared
-  // ACE pose-on-path computation (P3).
+  // The trajectory carries the `transform-origin` point: CodPlay's x/y path tween moves the
+  // translation, and rotation, scale and skew leave the pivot in place.
   return {
     frame: projected,
-    pathAnchor: selectionFrameLocalToScene(projected, projected.width / 2, projected.height / 2),
+    pathAnchor: selectionFrameLocalToScene(
+      projected,
+      (projected.rotationOrigin?.fx ?? 0.5) * projected.width,
+      (projected.rotationOrigin?.fy ?? 0.5) * projected.height,
+    ),
   }
 }
 

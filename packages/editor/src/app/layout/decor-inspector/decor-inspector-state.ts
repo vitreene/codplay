@@ -64,12 +64,22 @@ export function authoringToolsState(context: ControllerContext, locked: boolean,
   }
 }
 
-/** What the head of the inspector says: the picto or glyph of what is edited, its type, and its name or contents. */
-export type InspectorHeader = Readonly<{ icon?: IconName; glyph?: string; title: string; subtitle: string }>
+/**
+ * What the head of the inspector says: the picto or glyph of what is edited (its type), and its name.
+ * An item's name is edited there (`rename`); the scene and a selection are only told.
+ */
+export type InspectorHeader = Readonly<{
+  icon?: IconName
+  glyph?: string
+  title: string
+  subtitle?: string
+  /** The item whose name the title edits: its label (empty when derived) and the name shown then. */
+  rename?: Readonly<{ itemId: string; label: string; placeholder: string }>
+}>
 
 /**
- * The head of the inspector: one item by its type and label (a capsule by its children and grid), a
- * selection by its count, the scene itself when nothing is selected.
+ * The head of the inspector: one item by its glyph and its editable name (a capsule also by its
+ * children and grid), a selection by its count, the scene itself when nothing is selected.
  */
 export function inspectorHeader(scene: EditorScene | null, selection: ControllerContext['selection']): InspectorHeader | null {
   if (scene === null) return null
@@ -80,10 +90,12 @@ export function inspectorHeader(scene: EditorScene | null, selection: Controller
   if (item === undefined) return null
   const presentation = ITEM_TYPE_PRESENTATION[item.type]
   const glyph = presentation.glyph === undefined ? { icon: presentation.icon } : { glyph: presentation.glyph }
-  if (item.capsule === undefined) return { ...glyph, title: presentation.label, subtitle: itemDisplayLabel(item, scene.contents) }
+  const name = itemDisplayLabel(item, scene.contents)
+  const rename = { itemId: item.id, label: item.label ?? '', placeholder: name }
+  if (item.capsule === undefined) return { ...glyph, title: name, rename }
   const grid = effectiveCapsuleGrid(item.capsule.kind, item.capsule.grid)
   const count = childrenOf(scene.items, item.id).length
-  return { ...glyph, title: presentation.label, subtitle: `${count} élément${count > 1 ? 's' : ''} · ${CAPSULE_KIND_LABELS[item.capsule.kind]} ${grid.rows} × ${grid.cols}` }
+  return { ...glyph, title: name, rename, subtitle: `${count} élément${count > 1 ? 's' : ''} · ${CAPSULE_KIND_LABELS[item.capsule.kind]} ${grid.rows} × ${grid.cols}` }
 }
 
 /** Root placement buttons and the zone visibility toggle of the scene settings. */

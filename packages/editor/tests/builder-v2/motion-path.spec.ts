@@ -3,6 +3,7 @@
 import { EDITOR_ENGINE_OPTIONS } from '../../src/item-presentation/engine-options'
 
 import { afterEach, describe, expect, it } from 'vitest'
+import { prepareSvgPath, resolvePath, resolvePathFrame } from 'ace'
 import { CodPlay } from 'codplay'
 import { buildSceneDocV2, EDITOR_V2_STORY_ID } from '../../src/builder-v2'
 import type { EditorScene } from '../../src/app/commands/types'
@@ -57,22 +58,20 @@ describe('editor V2 motion path adapter', () => {
     document.body.replaceChildren()
   })
 
-  it('maps an optional target-decor path to CodPlay V2 move without changing parentage', () => {
+  it('maps an optional target-decor path to an x/y tween along the path, without move nor change of parent', () => {
     const result = buildSceneDocV2(pathScene())
     expect(result.ok).toBe(true)
     if (!result.ok) return
     const perso = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((candidate) => candidate.id === 'item')!
-    const moveAction = perso.actions['item-kf-target-kf'] as Record<string, unknown>
-    expect(moveAction.move).toEqual({
-      target: `${EDITOR_V2_STORY_ID}__root`,
-      transition: {
-        duration: 1_000,
-        ease: 'linear',
-        path: 'M 0 0 A 0.7 0.7 0 0 1 1 0',
-        orientToPath: false,
-      },
+    const action = perso.actions['item-kf-target-kf'] as Record<string, unknown>
+    // D4: a trajectory that keeps its placement is a tween of x and y along the path.
+    expect(action).not.toHaveProperty('move')
+    const timing = { duration: 1_000, ease: 'linear', path: 'M 0 0 A 0.7 0.7 0 0 1 1 0' }
+    expect(action.style).toMatchObject({
+      x: { from: expect.any(Number), to: expect.any(Number), ...timing },
+      y: { from: expect.any(Number), to: expect.any(Number), ...timing },
     })
-    expect(moveAction.style).toEqual(expect.objectContaining({ x: expect.any(Object), y: expect.any(Object) }))
+    expect(action.style).not.toHaveProperty('x.orientToPath')
     expect(perso.type).toBe('tag')
     expect(perso.initial?.move).toEqual({ target: `${EDITOR_V2_STORY_ID}__root` })
     expect(result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos).toHaveLength(2)
@@ -94,7 +93,7 @@ describe('editor V2 motion path adapter', () => {
     scene.items[0]!.keyframes = [
       { id: 'first-kf', timeMs: 0, decorId: 'first', channel: 'pose' },
       { id: 'border-kf', timeMs: 600, decorId: 'border', channel: 'decor' },
-      { id: 'middle-kf', timeMs: 1_000, decorId: 'middle', channel: 'pose' },
+      { id: 'middle-kf', timeMs: 1_000, decorId: 'middle', channel: 'pose', transitionIn: { kind: 'interpolated', durationMs: 1_000, easing: 'linear' } },
       { id: 'target-kf', timeMs: 2_000, decorId: 'target', channel: 'pose' },
     ]
 
@@ -106,8 +105,8 @@ describe('editor V2 motion path adapter', () => {
     expect(borderAction.style).toMatchObject({ 'border-width': expect.any(Object) })
     expect(borderAction.style).not.toHaveProperty('x')
     expect(borderAction.style).not.toHaveProperty('y')
-    expect(perso.actions['item-kf-middle-kf']).toHaveProperty('move')
-    expect(perso.actions['item-kf-middle-kf']).toHaveProperty('style.x')
+    expect(perso.actions['item-kf-middle-kf']).not.toHaveProperty('move')
+    expect(perso.actions['item-kf-middle-kf']).toHaveProperty('style.x.path')
 
     const root = document.createElement('div')
     Object.defineProperty(root, 'getBoundingClientRect', {
@@ -125,25 +124,22 @@ describe('editor V2 motion path adapter', () => {
       root,
       mountTargets: [{ id: 'root-host', kind: 'root', storyId: EDITOR_V2_STORY_ID }],
     })
-    const readMotionFrame = () => instance.presentation.get()?.items.find((entry) => entry.itemId === 'story-main:item')
+    const position = () => {
+      const style = instance.snapshot.get()!.states.find((entry) => entry.target.persoId === 'item')!.state.style as Record<string, { value: number }>
+      return [style.x!.value, style.y!.value]
+    }
+    const route = prepareSvgPath('M 0 0 A 0.7 0.7 0 0 1 1 0', { precision: 2 })
 
-    // The border keyframe at 600 ms does not interrupt the pose segment: at 500 ms it is the path's
-    // own segment that is presented, between its ends. (jsdom does not compute transforms: the curve
-    // itself, the centre off the chord, is verified in the browser.)
+    // The border keyframe at 600 ms does not interrupt the pose segment: at 500 ms the item is on
+    // the path of its own segment, between its ends, in the state.
     await instance.telco.seek(500 + built.preRollMs)
-    const middleFrame = readMotionFrame()
-    expect(middleFrame?.activeSegmentId).toContain('item-kf-middle-kf')
-    expect(middleFrame!.progress).toBeGreaterThan(0)
-    expect(middleFrame!.progress).toBeLessThan(1)
+    const expected = resolvePath(route, [10, 10], [45, 30], 0.5)
+    expect(position()[0]).toBeCloseTo(expected[0], 6)
+    expect(position()[1]).toBeCloseTo(expected[1], 6)
+    expect(instance.presentation.get()?.items.find((entry) => entry.itemId === 'story-main:item')).toBeUndefined()
 
-    await instance.telco.seek(999 + built.preRollMs)
-    const beforeMiddle = instance.presentation.get()?.items.find((entry) => entry.itemId === 'story-main:item')
     await instance.telco.seek(1_000 + built.preRollMs)
-    const atMiddle = instance.presentation.get()?.items.find((entry) => entry.itemId === 'story-main:item')
-
-    expect(beforeMiddle).toMatchObject({ activeSegmentId: expect.any(String), progress: expect.any(Number) })
-    expect(beforeMiddle!.progress).toBeGreaterThan(0.99)
-    expect(atMiddle).toMatchObject({ activeSegmentId: expect.any(String), progress: 0 })
+    expect(position()).toEqual([45, 30])
   })
 
   it('compiles tangent orientation with one fixed initial rotation for every endpoint', () => {
@@ -156,16 +152,17 @@ describe('editor V2 motion path adapter', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     const perso = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((candidate) => candidate.id === 'item')!
-    const moveAction = perso.actions['item-kf-target-kf'] as Record<string, unknown>
+    const style = (perso.actions['item-kf-target-kf'] as Record<string, unknown>).style as Record<string, unknown>
 
-    expect((moveAction.move as Record<string, unknown>).transition).toEqual({
+    expect(style.x).toMatchObject({
       duration: 1_000,
       ease: 'linear',
       path: 'M 0 0 A 0.7 0.7 0 0 1 1 0',
       orientToPath: true,
       rotateOffset: { from: 12, to: 12 },
     })
-    expect((moveAction.style as Record<string, unknown> | undefined)?.rotate).toBeUndefined()
+    expect(style.y).not.toHaveProperty('orientToPath')
+    expect(style.rotate).toBeUndefined()
     expect((perso.initial?.style as Record<string, unknown> | undefined)?.rotate).toBe(12)
   })
 
@@ -183,13 +180,13 @@ describe('editor V2 motion path adapter', () => {
     const persos = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos
     const tangent = persos.find((perso) => perso.id === 'item')!
     const manual = persos.find((perso) => perso.id === 'manual-item')!
-    expect(tangent.actions['item-kf-target-kf']).toHaveProperty('move.transition.rotateOffset', { from: 17, to: 17 })
-    expect(tangent.actions['item-kf-final-kf']).toHaveProperty('move.transition', {
+    expect(tangent.actions['item-kf-target-kf']).toHaveProperty('style.x.rotateOffset', { from: 17, to: 17 })
+    expect(tangent.actions['item-kf-final-kf']).toHaveProperty('style.x', expect.objectContaining({
       duration: 500, ease: 'linear', path: 'M 0 0 L 1 0', orientToPath: true,
       rotateOffset: { from: 17, to: 17 },
-    })
+    }))
     expect(tangent.actions['item-kf-final-kf']).not.toHaveProperty('style.rotate')
-    expect(manual.actions['manual-item-kf-target-kf']).toHaveProperty('move.transition.orientToPath', false)
+    expect(manual.actions['manual-item-kf-target-kf']).not.toHaveProperty('style.x.orientToPath')
     // Manual angles take the shortest arc: −80° → 120° is a −160° turn (target −240°), not +200°.
     expect(manual.actions['manual-item-kf-final-kf']).toHaveProperty('style.rotate', {
       from: -80, to: -240, duration: 500, ease: 'linear',
@@ -220,29 +217,28 @@ describe('editor V2 motion path adapter', () => {
       mountTargets: [{ id: 'root-host', kind: 'root', storyId: EDITOR_V2_STORY_ID }],
     })
 
+    const position = () => {
+      const style = instance.snapshot.get()!.states.find((entry) => entry.target.persoId === 'item')!.state.style as Record<string, { value: number }>
+      return [style.x!.value, style.y!.value]
+    }
     await instance.telco.seek(500 + built.preRollMs)
-    const item = root.querySelector<HTMLElement>('[data-item-id="story-main:item"]')
-    expect(item).not.toBeNull()
-    const readMotionFrame = () => instance.presentation.get()?.items.find((entry) => entry.itemId === 'story-main:item')
-    const motionAtMidpoint = readMotionFrame()
-    expect(motionAtMidpoint).toMatchObject({
-      activeSegmentId: expect.any(String),
-      progress: 0.5,
-      representation: 'local',
-    })
+    expect(root.querySelector('[data-item-id="story-main:item"]')).not.toBeNull()
+    const expected = resolvePath(prepareSvgPath('M 0 0 A 0.7 0.7 0 0 1 1 0', { precision: 2 }), [10, 10], [70, 40], 0.5)
+    const atMidpoint = position()
+    expect(atMidpoint[0]).toBeCloseTo(expected[0], 6)
+    expect(atMidpoint[1]).toBeCloseTo(expected[1], 6)
+    // The same absolute seek reproduces the same state after a detour through another instant.
     await instance.telco.seek(250 + built.preRollMs)
     await instance.telco.seek(500 + built.preRollMs)
-    // The same absolute seek must reproduce the exact ACE presentation after a detour through
-    // another instant; no live DOM pose is allowed to become a new path endpoint.
-    expect(readMotionFrame()).toEqual(motionAtMidpoint)
+    expect(position()).toEqual(atMidpoint)
+    // Nothing is presented: the state holds the pose, and the item keeps its placement.
+    expect(instance.presentation.get()?.items.find((entry) => entry.itemId === 'story-main:item')).toBeUndefined()
     const state = instance.snapshot.get()?.states.find((entry) => entry.target.persoId === 'item')?.state as Record<string, unknown> | undefined
-    expect((state?.move as Record<string, unknown> | undefined)?.transition).toEqual(expect.objectContaining({
-      duration: 1_000,
-      path: expect.objectContaining({ kind: 'segments' }),
-    }))
+    expect(state?.move).toEqual({ kind: 'position', target: `${EDITOR_V2_STORY_ID}__root` })
   })
 
-  it('keeps the path tangent pose at and after the target keyframe in the real player', async () => {
+
+  it('keeps the path tangent pose in the state at and after the target keyframe in the real player', async () => {
     codplay = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS, pauseOnDocumentHidden: false })
     const scene = pathScene()
     scene.meta.durationMs = 2_000
@@ -269,18 +265,22 @@ describe('editor V2 motion path adapter', () => {
       root,
       mountTargets: [{ id: 'root-host', kind: 'root', storyId: EDITOR_V2_STORY_ID }],
     })
-    const readFrame = () => instance.presentation.get()?.items.find((entry) => entry.itemId === 'story-main:item')
-
+    const rotateOf = () => instance.snapshot.get()?.states.find((entry) => entry.target.persoId === 'item')?.state.style?.rotate
+    // The oriented rotation is the heading of the path, on the segment, at its end and after it.
+    const route = prepareSvgPath('M 0 0 L 0 1', { precision: 2 })
+    const heading = (progress: number) => {
+      const tangent = resolvePathFrame(route, [10, 10], [70, 40], progress).tangent!
+      return Math.atan2(tangent[1], tangent[0]) * 180 / Math.PI
+    }
+    await instance.telco.seek(500 + built.preRollMs)
+    expect(rotateOf()).toBeCloseTo(heading(0.5), 6)
     await instance.telco.seek(1_000 + built.preRollMs)
-    const atEnd = readFrame()
-    expect(atEnd?.representation).toBe('local')
-    expect(atEnd?.activeSegmentId).toBeDefined()
-
+    expect(rotateOf()).toBeCloseTo(heading(1), 6)
     await instance.telco.seek(1_200 + built.preRollMs)
-    const afterEnd = readFrame()
-    expect(afterEnd?.representation).toBe('local')
-    expect(afterEnd?.pose.matrix).toEqual(atEnd?.pose.matrix)
+    expect(rotateOf()).toBeCloseTo(heading(1), 6)
+    expect(instance.presentation.get()?.items.find((entry) => entry.itemId === 'story-main:item')).toBeUndefined()
   })
+
 
   it('keeps the prepared path active when Play starts from the initial seek boundary', async () => {
     codplay = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS, pauseOnDocumentHidden: false })
@@ -304,23 +304,24 @@ describe('editor V2 motion path adapter', () => {
       mountTargets: [{ id: 'root-host', kind: 'root', storyId: EDITOR_V2_STORY_ID }],
     })
 
+    const position = () => {
+      const style = instance.snapshot.get()!.states.find((entry) => entry.target.persoId === 'item')!.state.style as Record<string, { value: number }>
+      return [style.x!.value, style.y!.value]
+    }
+    await instance.telco.seek(500 + built.preRollMs)
+    const seeked = position()
     await instance.telco.seek(built.preRollMs)
-    const sourceFrame = instance.presentation.get()?.items.find((entry) => entry.itemId === 'story-main:item')
-    expect(sourceFrame?.activeSegmentId).toBeDefined()
-    expect(sourceFrame?.progress).toBe(0)
+    expect(position()).toEqual([10, 10])
 
     codplay.engine.advance(0)
     await instance.telco.play()
     codplay.engine.advance(0)
     codplay.engine.advance(500)
-
-    const midpointFrame = instance.presentation.get()?.items.find((entry) => entry.itemId === 'story-main:item')
-    expect(midpointFrame).toMatchObject({
-      activeSegmentId: sourceFrame?.activeSegmentId,
-      progress: 0.5,
-      representation: 'local',
-    })
+    // Play from the initial boundary gives the pose Seek gives.
+    expect(position()[0]).toBeCloseTo(seeked[0]!, 9)
+    expect(position()[1]).toBeCloseTo(seeked[1]!, 9)
   })
+
 
   it('rejects an invalid authored path before a partial V2 scene escapes the builder', () => {
     const scene = pathScene()
@@ -342,12 +343,13 @@ describe('editor V2 motion path adapter', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     const perso = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((candidate) => candidate.id === 'item')!
-    expect(perso.actions['item-kf-target-kf']).toHaveProperty('move')
-    expect(perso.actions['item-kf-final-kf']).toHaveProperty('move', { target: `${EDITOR_V2_STORY_ID}__root` })
-    expect(perso.actions['item-kf-final-kf']).not.toHaveProperty('move.transition')
+    expect(perso.actions['item-kf-target-kf']).toHaveProperty('style.x.path')
+    // The path is the target's own: the next straight segment is a plain tween, without path nor move.
+    expect(perso.actions['item-kf-final-kf']).not.toHaveProperty('move')
+    expect(perso.actions['item-kf-final-kf']).not.toHaveProperty('style.x.path')
   })
 
-  it('publishes the style-owned straight segment after a manual curve instead of its previous endpoint', async () => {
+  it('resolves the style-owned straight segment after a manual curve from the curve\'s end, nothing presented', async () => {
     codplay = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS, pauseOnDocumentHidden: false })
     const scene = pathScene()
     scene.decors.final = { id: 'final', offset: { translate: { x: 80, y: 45 }, rotate: 35, scale: { x: 1.4, y: 0.7 } } }
@@ -365,11 +367,7 @@ describe('editor V2 motion path adapter', () => {
     const instance = codplay.instances.create({ instanceId: 'manual-curve-to-straight', ...compiled, root })
     for (const timeMs of [1250, 1500, 1100, 1250]) {
       await instance.telco.seek(timeMs + built.preRollMs)
-      const item = instance.presentation.get()?.items.find(entry => entry.itemId === 'story-main:item')
-      expect(item?.activeSegmentId).toContain('item-kf-final-kf')
-      expect(item?.representation).toBe('source')
-      if (timeMs === 1100) expect(item?.progress).toBeLessThan(0.5)
-      if (timeMs !== 1100) expect(item?.progress).toBeCloseTo((timeMs - 1000) / 500)
+      expect(instance.presentation.get()?.items.find(entry => entry.itemId === 'story-main:item')).toBeUndefined()
     }
     const style = instance.snapshot.get()!.states.find(entry => entry.target.persoId === 'item')!.state.style
     expect(style).toMatchObject({ rotate: 10, scaleX: 1.2, scaleY: 0.85 })

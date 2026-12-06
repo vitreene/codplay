@@ -9,10 +9,11 @@
 
 import * as base from './base-commands'
 import { setItemRotationMode } from './item-rotation/item-rotation-commands'
+import { setItemLabel } from './item-label'
 import { setItemDecor } from './item-decor/item-decor-commands'
 import * as rootPlacement from './root-placement-commands'
 import * as sequenceEditor from '../../sequence-editor/commands'
-import { SegmentOperations } from '../../segment-model/segment-operations'
+import { SegmentOperations, type SegmentResult } from '../../segment-model/segment-operations'
 import type { Command } from '../controller/types'
 import type { EditorScene } from './types'
 import { editorScenesEqual } from './scene-equality'
@@ -56,6 +57,15 @@ export function runCommandWithResult(scene: EditorScene, command: Command): { sc
   return { ...result, scene: followResolvedBounds(scene, result.scene) }
 }
 
+/**
+ * The scene of a segment operation; a refusal fails the command, so the controller shows it to the
+ * author and neither the document nor the history change.
+ */
+function segmentScene(result: SegmentResult): EditorScene {
+  if (result.ok) return result.scene
+  throw new Error(`Ce keyframe définit « ${result.property} » à l’intérieur d’un segment qui le répète : retirez d’abord la répétition.`)
+}
+
 /** Dispatches one named command to its owner. */
 function executeCommand(scene: EditorScene, command: Command): { scene: EditorScene; [key: string]: unknown } {
   switch (command.name) {
@@ -71,6 +81,8 @@ function executeCommand(scene: EditorScene, command: Command): { scene: EditorSc
       return { scene: base.assignType(scene, command.args) }
     case 'setItemRotationMode':
       return { scene: setItemRotationMode(scene, command.args) }
+    case 'setItemLabel':
+      return { scene: setItemLabel(scene, command.args) }
     case 'assignContent':
       return { scene: base.assignContent(scene, command.args) }
     case 'attachItem':
@@ -96,9 +108,9 @@ function executeCommand(scene: EditorScene, command: Command): { scene: EditorSc
     case 'setKeyframeChannel':
       return { scene: sequenceEditor.setKeyframeChannel(scene, command.args) }
     case 'deleteKeyframe':
-      return { scene: SegmentOperations.merge(scene, command.args) }
+      return { scene: segmentScene(SegmentOperations.merge(scene, command.args)) }
     case 'insertKeyframe':
-      return { scene: SegmentOperations.cut(scene, command.args) }
+      return { scene: segmentScene(SegmentOperations.cut(scene, command.args)) }
     case 'moveKeyframe':
       return { scene: sequenceEditor.moveKeyframe(scene, command.args) }
     case 'renameKeyframe':

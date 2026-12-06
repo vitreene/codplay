@@ -2,7 +2,7 @@
 
 import { bindGestureSession, type GestureSessionHandle } from '../gesture-session'
 import { CHARACTERISTIC_POINTS, HANDLE_SIZE_PX } from '../handle-geometry'
-import { selectionFrameLinearTransform, selectionFrameLocalToScene } from './affine-geometry'
+import { selectionFrameApparentScales, selectionFrameLinearTransform, selectionFrameLocalToScene } from './affine-geometry'
 import type {
   SelectionFrameDelta,
   SelectionFrameHandleId,
@@ -128,11 +128,30 @@ function mountRotationModifier(context: SelectionFrameV2ModifierContext): Select
     }
   }
 
+  /**
+   * Maps a viewport point into the box the frame is drawn in, at its apparent size: a rotation turns
+   * that box rigidly on screen, so its angle is measured there, around the apparent axis.
+   */
+  function viewportPointToApparent(input: SelectionFrameValue, viewportX: number, viewportY: number): Point {
+    const local = viewportPointToLocal(input, viewportX, viewportY)
+    const apparent = selectionFrameApparentScales(input)
+    return { x: local.x * apparent.x, y: local.y * apparent.y }
+  }
+
+  /** Rotation axis of the frame in its apparent box. */
+  function apparentPivot(input: SelectionFrameValue): Point {
+    const origin = rotationOriginOf(input)
+    const apparent = selectionFrameApparentScales(input)
+    return { x: origin.fx * input.width * apparent.x, y: origin.fy * input.height * apparent.y }
+  }
+
   /** Positions the axis marker, needle and tip in frame-local coordinates. */
   function positionNeedle(): void {
     if (value === null) return
-    const width = Math.max(0, value.width)
-    const height = Math.max(0, value.height)
+    // The frame is drawn at its apparent size: the axis sits at its fraction of that box.
+    const apparent = selectionFrameApparentScales(value)
+    const width = Math.max(0, value.width) * apparent.x
+    const height = Math.max(0, value.height) * apparent.y
     const origin = rotationOriginOf(value)
     const pivotX = origin.fx * width
     const pivotY = origin.fy * height
@@ -175,10 +194,8 @@ function mountRotationModifier(context: SelectionFrameV2ModifierContext): Select
 
   /** Follows the pointer with the needle; a longer radius naturally gives finer angular motion. */
   function followPointerWithNeedle(event: PointerEvent, input: SelectionFrameValue): void {
-    const local = viewportPointToLocal(input, event.clientX, event.clientY)
-    const origin = rotationOriginOf(input)
-    const pivotX = origin.fx * input.width
-    const pivotY = origin.fy * input.height
+    const local = viewportPointToApparent(input, event.clientX, event.clientY)
+    const { x: pivotX, y: pivotY } = apparentPivot(input)
     needleAngleDeg = (Math.atan2(local.y - pivotY, local.x - pivotX) * 180) / Math.PI
     needleLengthPx = Math.max(NEEDLE_LENGTH_PX, Math.hypot(local.x - pivotX, local.y - pivotY))
     positionNeedle()
@@ -187,7 +204,7 @@ function mountRotationModifier(context: SelectionFrameV2ModifierContext): Select
   /** Converts a pointer event to one rotation or pivot delta. */
   function deltaFor(event: PointerEvent, gesture: Gesture): SelectionFrameDelta {
     if (gesture.kind === 'rotate') {
-      const local = viewportPointToLocal(gesture.startValue, event.clientX, event.clientY)
+      const local = viewportPointToApparent(gesture.startValue, event.clientX, event.clientY)
       const angle = (Math.atan2(local.y - gesture.pivot.y, local.x - gesture.pivot.x) * 180) / Math.PI
       gesture.accumulatedDeg += shortestAngleDelta(angle, gesture.previousPointerAngleDeg)
       gesture.previousPointerAngleDeg = angle
@@ -243,9 +260,8 @@ function mountRotationModifier(context: SelectionFrameV2ModifierContext): Select
   const rotateGesture = bindGestureSession<Gesture>(needleTip, {
     onStart: (event) => {
       if (value === null || context.isSuspended()) return null
-      const origin = rotationOriginOf(value)
-      const pivot = { x: origin.fx * value.width, y: origin.fy * value.height }
-      const local = viewportPointToLocal(value, event.clientX, event.clientY)
+      const pivot = apparentPivot(value)
+      const local = viewportPointToApparent(value, event.clientX, event.clientY)
       const angle = (Math.atan2(local.y - pivot.y, local.x - pivot.x) * 180) / Math.PI
       event.preventDefault()
       event.stopPropagation()

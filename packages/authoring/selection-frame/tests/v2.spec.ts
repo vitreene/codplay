@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import {
   createSelectionFrameV2,
   rotateSelectionFrameAffine,
+  selectionFrameApparentScales,
   selectionFrameLocalToScene,
   type SelectionFrameDelta,
   type SelectionFrameV2CreationResult,
@@ -213,15 +214,14 @@ describe('createSelectionFrameV2', () => {
     handle.setValue(base)
 
     const tip = root.querySelector<HTMLElement>('[data-selection-frame-needle-tip]')!
-    const pivotX = base.rotationOrigin!.fx * base.width
-    const pivotY = base.rotationOrigin!.fy * base.height
-    const start = selectionFrameLocalToScene(base, pivotX, pivotY - 36)
+    // The angle is measured in the box the frame is drawn in, at its apparent size.
+    const scales = selectionFrameApparentScales(base)
+    const pivotX = base.rotationOrigin!.fx * base.width * scales.x
+    const pivotY = base.rotationOrigin!.fy * base.height * scales.y
+    const sceneOf = (x: number, y: number) => selectionFrameLocalToScene(base, x / scales.x, y / scales.y)
+    const start = sceneOf(pivotX, pivotY - 36)
     const radians = 45 * Math.PI / 180
-    const end = selectionFrameLocalToScene(
-      base,
-      pivotX + Math.sin(radians) * 36,
-      pivotY - Math.cos(radians) * 36,
-    )
+    const end = sceneOf(pivotX + Math.sin(radians) * 36, pivotY - Math.cos(radians) * 36)
     tip.dispatchEvent(pointerEvent('pointerdown', start.x + 10, start.y + 20))
     tip.dispatchEvent(pointerEvent('pointermove', end.x + 10, end.y + 20))
 

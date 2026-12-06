@@ -3,6 +3,7 @@
 import { bindGestureSession, type GestureSessionHandle } from './gesture-session'
 import { createHandleNode, type HandleId } from './handle-geometry'
 import { createRotationModifier } from './v2/rotation-modifier'
+import { selectionFrameApparentScales } from './v2/affine-geometry'
 import type {
   SelectionFrameDelta,
   SelectionFrameHandleId,
@@ -32,6 +33,7 @@ export type {
 export { createRotationModifier } from './v2/rotation-modifier'
 export {
   rotateSelectionFrameAffine,
+  selectionFrameApparentScales,
   selectionFrameLinearTransform,
   selectionFrameLocalToScene,
   updateSelectionFrameAffineOrigin,
@@ -60,11 +62,6 @@ type CreationTrace = Readonly<{
 }>
 
 const HANDLE_IDS: readonly SelectionFrameHandleId[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
-
-/** Length of one scaled axis of the frame, or 1 when that axis collapses. */
-function apparentScale(length: number): number {
-  return Number.isFinite(length) && length > 1e-8 ? length : 1
-}
 
 /** Creates the V2-neutral move/resize overlay and composes explicit capability modules. */
 export function createSelectionFrameV2(options: SelectionFrameV2Options): SelectionFrameV2Handle {
@@ -231,10 +228,11 @@ export function createSelectionFrameV2(options: SelectionFrameV2Options): Select
     // local box and its scales.
     const width = Math.max(0, next.width)
     const height = Math.max(0, next.height)
+    const apparent = selectionFrameApparentScales(next)
     if (next.affineProjection !== undefined) {
       const { origin, matrix } = next.affineProjection
-      const scaleX = apparentScale(Math.hypot(matrix.a, matrix.b))
-      const scaleY = apparentScale(Math.hypot(matrix.c, matrix.d))
+      const scaleX = apparent.x
+      const scaleY = apparent.y
       frame.style.width = `${width * scaleX}px`
       frame.style.height = `${height * scaleY}px`
       frame.style.left = `${origin.x}px`
@@ -248,8 +246,8 @@ export function createSelectionFrameV2(options: SelectionFrameV2Options): Select
     const fy = next.rotationOrigin?.fy ?? 0.5
     const scaleX = next.scaleX ?? 1
     const scaleY = next.scaleY ?? 1
-    const apparentX = apparentScale(Math.abs(scaleX))
-    const apparentY = apparentScale(Math.abs(scaleY))
+    const apparentX = apparent.x
+    const apparentY = apparent.y
     frame.style.width = `${width * apparentX}px`
     frame.style.height = `${height * apparentY}px`
     // The axis of the transform stays on the same scene point as on the local box.

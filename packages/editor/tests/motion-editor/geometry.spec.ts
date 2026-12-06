@@ -107,8 +107,7 @@ describe('motion-editor geometry', () => {
     expect(restored.y).toBeCloseTo(frame.y, 8)
   })
 
-  // temp (T1): the path is anchored at the visual centre, as CodPlay's `move` places it.
-  it('resolves one shared outer-frame projection, its path anchored at the visual centre (T1)', () => {
+  it('resolves one shared outer-frame projection, its path anchored at the transform-origin point', () => {
     const frame = {
       x: 100,
       y: 80,
@@ -123,9 +122,10 @@ describe('motion-editor geometry', () => {
     // Border box: the frame is the item's own box, a border lies inside it.
     expect(geometry.frame.width).toBe(160)
     expect(geometry.frame.height).toBe(90)
-    const center = frameVisualCenter(geometry.frame)
-    expect(geometry.pathAnchor.x).toBeCloseTo(center.x, 8)
-    expect(geometry.pathAnchor.y).toBeCloseTo(center.y, 8)
+    // The pivot: what CodPlay's x/y path tween leaves in place under rotation, scale and skew.
+    const pivot = selectionFrameLocalToScene(geometry.frame, 0.25 * 160, 0.8 * 90)
+    expect(geometry.pathAnchor.x).toBeCloseTo(pivot.x, 8)
+    expect(geometry.pathAnchor.y).toBeCloseTo(pivot.y, 8)
   })
 
   it('compares the complete frame pose, including its heading', () => {
@@ -138,7 +138,7 @@ describe('motion-editor geometry', () => {
     expect(sameFramePose(frame, { ...frame, rotate: 360 })).toBe(true)
   })
 
-  it('keeps a sheared affine item on its path anchor during rotation (T1: visual centre)', () => {
+  it('keeps a sheared affine item on its path anchor during rotation', () => {
     const matrix = { a: 1.3, b: 0.4, c: 0.2, d: 0.9 }
     const frame = {
       x: 100,
@@ -155,7 +155,7 @@ describe('motion-editor geometry', () => {
       },
     }
     const geometry = resolveMotionGeometryPose(frame)
-    const expectedAxis = frameVisualCenter(geometry.frame)
+    const expectedAxis = selectionFrameLocalToScene(geometry.frame, 0.25 * 160, 0.75 * 90)
     const rotated = frameWithRotationAtPathAnchor(frame, 63, geometry.pathAnchor)
     const rotatedMatrix = selectionFrameLinearTransform(rotated)
     const sourceColumnDot = matrix.a * matrix.c + matrix.b * matrix.d

@@ -174,7 +174,14 @@ export function resolveEffectiveKeyframePatch(
   const decoration = running.length === 0
     ? cascade
     : mergePatch(cascade, { style: Object.fromEntries(running.map(([property, value]) => [property, formatLogicalValue(value)])) })
-  return mergePatch(decoration, resolveEffectivePosePatch(scene, item, keyframeId, content))
+  // A loop and an animation belong to their keyframe: they never cascade.
+  const { loop: _loop, animation: _animation, ...effective } = mergePatch(decoration, resolveEffectivePosePatch(scene, item, keyframeId, content))
+  const own = scene.decors[keyframe.decorId]
+  return {
+    ...effective,
+    ...(own?.loop === undefined ? {} : { loop: own.loop }),
+    ...(own?.animation === undefined ? {} : { animation: own.animation }),
+  }
 }
 
 /**
@@ -198,10 +205,17 @@ export function resolveEffectivePosePatch(
   const running = Object.entries(resolvePoseStyleAtTime(scene, item, keyframe.timeMs))
     .filter(([property]) => !defined.has(property))
   const withRunning = running.length === 0 ? cascade : mergePatch(cascade, { offset: runningOffset(Object.fromEntries(running)) })
-  // Turns belong to the segment ending at their keyframe: they never cascade (L-11).
-  const { turns: _cascaded, ...offset } = withRunning.offset ?? {}
-  const ownTurns = scene.decors[keyframe.decorId]?.offset?.turns
-  const patch = withRunning.offset === undefined ? withRunning : { ...withRunning, offset: ownTurns === undefined ? offset : { ...offset, turns: ownTurns } }
+  // Turns and the tangent join belong to their keyframe's segments: they never cascade (L-11).
+  const { turns: _turns, tangentJoin: _tangentJoin, ...offset } = withRunning.offset ?? {}
+  const own = scene.decors[keyframe.decorId]?.offset
+  const patch = withRunning.offset === undefined ? withRunning : {
+    ...withRunning,
+    offset: {
+      ...offset,
+      ...(own?.turns === undefined ? {} : { turns: own.turns }),
+      ...(own?.tangentJoin === undefined ? {} : { tangentJoin: own.tangentJoin }),
+    },
+  }
   return item.rotationMode === 'tangent'
     ? mergePatch(patch, { offset: { rotate: resolveInitialPathRotation(scene, item) } })
     : patch
@@ -276,9 +290,13 @@ export function resolveDocumentDecorBase(scene: EditorScene, target: Target, tim
     return resolveCurrentPatch(scene.decors[target.writeDecorId!] ?? { id: target.writeDecorId! }, content)
   }
   // Temporary targets: between two KFs, or on an inherited bound (after the last KF for an outro,
-  // before the first one for an intro). The base is the cascade the item shows there.
+  // before the first one for an intro). The base is the cascade the item shows there; a loop of the
+  // keyframe it comes from is not its own, nor its animation.
   const alignment = resolveDecorationKeyframeAlignment(item, timeMs)
-  if (alignment.kind === 'between') return resolveEffectiveKeyframePatch(scene, item, alignment.prevKeyframeId, content)
-  if (alignment.kind === 'after-last') return resolveEffectiveKeyframePatch(scene, item, alignment.keyframeId, content)
-  return resolveCurrentPatch(scene.decors[item.initialDecorId] ?? { id: item.initialDecorId }, content)
+  const { loop: _loop, animation: _animation, ...base } = alignment.kind === 'between'
+    ? resolveEffectiveKeyframePatch(scene, item, alignment.prevKeyframeId, content)
+    : alignment.kind === 'after-last'
+      ? resolveEffectiveKeyframePatch(scene, item, alignment.keyframeId, content)
+      : resolveCurrentPatch(scene.decors[item.initialDecorId] ?? { id: item.initialDecorId }, content)
+  return base
 }

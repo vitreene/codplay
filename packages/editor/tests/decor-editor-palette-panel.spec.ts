@@ -23,8 +23,8 @@ function config(): PaletteConfig {
 }
 
 describe('panelsForType', () => {
-  it('un bloc voit Forme, Pose, Presets puis CSS, sans Texte ni Média', () => {
-    expect(panelsForType('bloc', DEFAULT_PALETTE)).toEqual(['shape', 'pose', 'presets', 'custom'])
+  it('un bloc voit Forme, Pose, Animation, Presets puis CSS, sans Texte ni Média', () => {
+    expect(panelsForType('bloc', DEFAULT_PALETTE)).toEqual(['shape', 'pose', 'animation', 'presets', 'custom'])
   })
 
   it('un item texte voit le panneau typo', () => {

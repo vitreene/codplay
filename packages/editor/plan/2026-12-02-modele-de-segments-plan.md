@@ -136,9 +136,8 @@ segment 2045 → 4000 qui tourne de 37° à −20°) : document et état logique
 affichée change avant la coupe (2,4 s : 4,3° → 7,9° ; 2,8 s : −12,1° → −26,0°). Cause, contrat
 CodPlay (`packages/codplay/specs/move-v2-spec.md`, « Canaux imposés ») : pendant un segment de
 `move` capturé, le porteur interpole taille, rotation et échelle entre ses bornes ; une action
-`rotate` n'y prime que si elle démarre pendant le segment. Le `move` géométrique (D4, reporté avec
-l'intervention CodPlay) laisse ces canaux à l'état. Décision (utilisateur, 4 déc.) : terminer tout ce
-qui est possible côté Editor avant de repasser sur CodPlay ; l'écart reste jusqu'à D4.
+`rotate` n'y prime que si elle démarre pendant le segment. Résolu par D4 (5 déc.) : une courbe sans
+changement de placement est un tween `x` / `y` à `path`, qui laisse ces canaux à l'état.
 
 ## Étapes 3 et 4 (tours) — exécution (4 déc.)
 
@@ -157,9 +156,9 @@ Fait, suite verte (1041), typecheck et build propres :
   sur la tangente.
 - Safari : réglage des tours (un commit, état logique 269° à mi-segment), champ masqué sur la
   tangente, réunion par la timeline ; écritures annulées. Sur un segment à chemin, l'affichage ne
-  montre pas les tours : le `move` capturé interpole la matrice (même cause que l'étape 2, D4).
+  montre pas les tours : le `move` capturé interpole la matrice (même cause que l'étape 2) ; résolu par D4.
 
-Reste : la boucle (`loop`, `alternate`) attend la vérification CodPlay de son plan (garde de la
+Reste : la boucle (`loop`, `alternate`), dont la vérification CodPlay est faite (garde de la
 [boucle de tween](./2026-12-02-boucle-de-tween-plan.md)) ; revue manuelle, puis specs. KF de décoration
 promu, Safari (4 déc.) : il ne définit que la position, garde son opacité, coupe l'arc ; le cadre ne
 retient plus une rotation affichée qui diffère de la rotation logique (`frameGesturePatch` par type de
@@ -212,16 +211,17 @@ Reste :
   à 1,7 s, dans le segment 800 → 2500, passe de 39,4° à 49,6° ; la position est inchangée. Le SceneDoc
   de l'item est identique jusqu'à cet instant (état initial et action 800 → 2500 identiques) ; seules
   les actions des segments suivants diffèrent, sans interpolation de `rotate`. Origine non établie ;
-  à reproduire hors de l'Editor avant toute conclusion (intervention CodPlay reportée).
+  à reproduire hors de l'Editor avant toute conclusion. Même famille, cause établie le 5 déc. : le
+  décalage de raccord d'un item tangent se recalcule par morceau après une coupe
+  ([plan de l'item](./2026-12-02-item-un-seul-element-plan.md), D4).
   Puis revue manuelle, puis spec (`decor-style-interpolation-spec.md` cite
   encore `build-scene.ts` pour la boucle de décor, désormais dans `interpolation-actions.ts`).
-- Étape 2 : `define` arrive avec le découpage par propriété. Trois insertions d'un KF de pose
-  restent hors de `cut`, car elles n'écrivent que le touché, sans figer ni couper le chemin : dépôt en
-  zone sur une cible temporaire, commit de palette sur une cible temporaire, promotion d'un KF de
-  décoration par un dépôt en zone (`decor-editor-bridge.ts`). Elles passent par `cut` quand il
-  n'écrit plus que le touché ; sur un segment courbe, le chemin n'y est pas coupé aujourd'hui.
-- Le résultat typé (`ok` / `refused`) arrive avec le premier refus (étape 4) ; `cut` et `merge`
-  rendent aujourd'hui la scène.
+- Étape 2 : fait (5 déc.). Les insertions sans pose capturée passent par `insertKeyframe` (`cut` sans
+  position) : dépôt en zone sur une cible temporaire, commit du cadre en zone sur une cible
+  temporaire, promotion d'un KF de décoration par un dépôt en zone ou par un commit
+  (`keyframeInsertion`, `decor-editor-bridge.ts`). Sur un segment courbe, leur chemin n'est pas coupé
+  (aucune position capturée).
+- Résultat typé : fait (5 déc.) avec le refus de la boucle (`SegmentResult`).
 - M6b : fait (4 déc., voir la revue, tranche 4c).
 - Chaîne de décoration : une seule définition (`carriesDecoration`, `SegmentChain.decorations`),
   partagée par le Builder et la voie de décoration de la timeline (4 déc.).

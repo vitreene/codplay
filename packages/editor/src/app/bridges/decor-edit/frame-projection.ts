@@ -148,7 +148,12 @@ export function resolveGestureCandidate(input: Readonly<{
   const rawDisplayCandidate = applyFrameDelta(displayedBase, delta)
   const tangentRotation = tangentMotion && delta.kind === 'rotate'
   const editsAuthorSource = sourceRepresentation && !input.zoneOffsetGesture && !tangentMotion
-  const rotationDelta = normalizeAngleDegrees((rawDisplayCandidate.rotate ?? 0) - (displayedBase.rotate ?? 0))
+  // On the tangent the displayed angle is the heading plus the authored one: the gesture's whole
+  // step turns both, and the authored angle stays whole.
+  const rotationDelta = tangentRotation && delta.kind === 'rotate'
+    ? delta.dr
+    : normalizeAngleDegrees((rawDisplayCandidate.rotate ?? 0) - (displayedBase.rotate ?? 0))
+  const displayedRotate = tangentRotation ? (displayedBase.rotate ?? 0) + rotationDelta : rawDisplayCandidate.rotate ?? 0
   // A contained item is authored in its parent's coordinates: the gesture is applied there.
   const containedIn = input.zoneOffsetGesture || tangentMotion ? null : input.parent
   const authorFrame = containedIn !== null
@@ -181,10 +186,10 @@ export function resolveGestureCandidate(input: Readonly<{
   const displayFrame = tangentRotation
     ? rotateSelectionFrameAffine(
       displayedBase,
-      rawDisplayCandidate.rotate ?? 0,
+      displayedRotate,
       frameWithRotationAtPathAnchor(
         displayedBase,
-        rawDisplayCandidate.rotate ?? 0,
+        displayedRotate,
         motionPathAnchorForFrame(displayedBase),
       ),
     )

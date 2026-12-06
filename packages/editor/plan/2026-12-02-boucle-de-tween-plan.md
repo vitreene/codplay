@@ -21,8 +21,8 @@ répétition bornée seulement (L-4).
 
 - **L-1.** Les noms sont ceux d'ACE : `loop` (répétitions après la première) et `alternate`.
   `loopDelay` et `reversed` viendront plus tard. Aucune définition propre à Editor.
-- **L-2.** L'auteur règle un **nombre de passes** ; le cycle vaut la durée du segment ÷ passes.
-  Aucun KF ne bouge, aucun cycle n'est coupé.
+- **L-2.** L'auteur saisit un **nombre de répétitions** (`loop` d'ACE ; utilisateur, 5 déc.) ; le
+  cycle vaut la durée du segment ÷ (répétitions + 1). Aucun KF ne bouge, aucun cycle n'est coupé.
 - **L-3.** La boucle porte sur **des propriétés**, non sur le segment entier : transformations
   (`scale`, `rotate`…), couleurs, opacité. C'est une **valeur de décor**. Un item peut pulser (échelle
   bouclée) tout en suivant une trajectoire (position non bouclée) : chaque propriété d'une action
@@ -111,8 +111,29 @@ répétition bornée seulement (L-4).
 4. Entrée `turns` du registre (L-11) : champ, exclusion de la cascade, cible du tween de `rotate`
    (diff forcé), palette (un entier à côté de l'angle).
    Fait le 4 déc. (voir le [modèle de segments](./2026-12-02-modele-de-segments-plan.md), étapes 3 et
-   4) ; affichage sur un segment à chemin limité par le `move` capturé (D4). Les actions 1 à 3 et 5
-   attendent la vérification CodPlay de « Prérequis et gates ».
+   4) ; affichage sur un segment à chemin rétabli par D4 (tween à `path`). Vérification CodPlay de
+   « Prérequis et gates » faite (`style-loop-alternate.spec.ts`, sans défaut).
+
+## Exécution des actions 1 à 3 et 5 (5 déc.)
+
+Fait ; suite verte (1 053), typecheck, build.
+- **Modèle** : `Decor.loop` (`SegmentLoop`), lu sur le KF cible (`segmentLoop`, `loopKey` : `scale` pour
+  les deux axes), hors cascade (`resolveEffectiveKeyframePatch`, base d'une cible temporaire), hors
+  décoration (`carriesDecoration`). Persistance : JSON de décor opaque, sans migration.
+- **Registre** : entrée `loop` ; un KF qui définit une propriété bouclée dans son segment est refusé
+  (`propertyDefinedInsideLoop`). `SegmentOperations` rend un résultat typé (`ok` / `refused`) ; la
+  façade fait d'un refus un échec de commande, montré à l'auteur, sans changer document ni historique.
+- **Builder** : `applySegmentLoops` (durée par passe, `loop`, `alternate`) ; diagnostics
+  `EDITOR_V2_LOOP_NOT_REALIZED` (position, propriété non interpolée, passes non entières, aller-retour
+  sur un nombre pair) et `EDITOR_V2_LOOP_WITHOUT_SEGMENT`. Un seul calcul : `runningStyle` applique
+  les mêmes options (`loopTween`).
+- **Palette** : retirée (utilisateur, 5 déc.) ; l'interface de ce point est celle des
+  [animations préconçues](./2026-12-05-animations-preconcues-plan.md). `Decor.loop`, son Builder et
+  son registre sont gardés, sans interface, pour une version ultérieure.
+- **Démo Anime.js** (action 5, par l'API) : remplacée par l'animation `pulse` (plan des animations).
+- **Preuves** : `tests/segment-model/loop.spec.ts` (options, valeurs CodPlay au Seek et en Play,
+  diagnostics, refus, réunion).
+- **Reste** : revue manuelle, puis spec.
 5. Réécriture du pulse de la scène de démo Anime.js : échelle bouclée sur `offset.scale` avec une
    trajectoire dans la même action : validation d'usage.
 

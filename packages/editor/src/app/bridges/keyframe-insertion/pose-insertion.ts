@@ -1,10 +1,11 @@
 import type { CodPlaySnapshot } from 'codplay'
 import type { OffsetPatch } from '../../../decor-editor/types'
-import { frameWithRotationAtPathAnchor, motionPathPointAtProgress, normalizeAngleDegrees } from '../../../motion-editor/geometry'
-import { resolveInitialPathRotation } from '../../../motion-editor/item-rotation/item-rotation'
+import { normalizeAngleDegrees } from '../../../motion-editor/geometry'
 import type { EditorScene, Item } from '../../commands/types'
 import { frameToOffsetPatch, logicalFrameToPx, readLogicalFrame } from '../decor-edit/frame-projection'
 import { resolveMotionOverlaySegments, resolveWaypointSplit } from '../decor-edit/motion-projection'
+import { resolveCutTangentJoin } from '../../../builder-v2/item-rotation/tangent-reference'
+import { readLogicalNumber, snapshotItemStyle } from '../presentation-reading'
 import { itemPlacedByCapsule, resolveEffectivePosePatch, resolveMotionPath, resolveTemporaryOffset } from '../decor-edit/decor-patches'
 import { SegmentChain } from '../../../segment-model/segment-chain'
 import type { CutCapture } from '../../../segment-model/segment-values'
@@ -29,7 +30,7 @@ export function insertsPoseAt(scene: EditorScene, item: Item, timeMs: number): b
  * the item presents there and the cut of its path, the same capture as the Selection Frame's when
  * it creates a keyframe between two others. Null when the item has no pose to freeze there (outside
  * its poses, placed by its capsule) or the player presents nothing for it. The style is never
- * captured: it keeps cascading. A tangent item keeps its constant rotation offset.
+ * captured: it keeps cascading. A tangent item keeps the angle it presents: what remains of its join.
  */
 export function resolvePoseInsertion(input: PoseInsertionInput): CutCapture | null {
   const { scene, item, timeMs, snapshot, rootWidthPx } = input
@@ -49,9 +50,19 @@ export function resolvePoseInsertion(input: PoseInsertionInput): CutCapture | nu
     ...(tangent || presented.rotate === undefined ? {} : { rotate: normalizeAngleDegrees(presented.rotate) }),
     ...(tangent || presented.rotationOrigin === undefined ? {} : { rotationOrigin: presented.rotationOrigin }),
   }
-  if (resolveMotionPath(scene, item, around.target.id) === undefined) return { pose: offset }
+  // A tangent item keeps the angle it presents: the cut keeps what remains of the segment's join.
+  const presentedRotate = readLogicalNumber(snapshotItemStyle(snapshot, item.id).rotate)
+  const joinOf = (pose: OffsetPatch, pathBefore: string | undefined) => {
+    const translate = pose.translate
+    const tangentJoin = typeof translate?.x !== 'number' || typeof translate.y !== 'number'
+      ? undefined
+      : resolveCutTangentJoin(scene, item, around.source, { x: translate.x, y: translate.y }, pathBefore, presentedRotate)
+    return tangentJoin === undefined ? {} : { tangentJoin }
+  }
+  if (resolveMotionPath(scene, item, around.target.id) === undefined) return { pose: offset, ...joinOf(offset, undefined) }
 
-  // A curved trajectory is cut where the item is: the new keyframe takes the first arc, the next one keeps the second.
+  // A curved trajectory is cut where the item is: the new keyframe takes the first arc, the next one
+  // keeps the second. The path tween holds the item's position on the curve in the state.
   const segment = resolveMotionOverlaySegments(scene, item, null, rootWidthPx, null, timeMs, {
     authorTimeMs: timeMs,
     frameTarget: null,
@@ -62,17 +73,15 @@ export function resolvePoseInsertion(input: PoseInsertionInput): CutCapture | nu
     frameOwnsEndpoint: false,
     gestureActive: false,
   }).segments.find((candidate) => candidate.active === true)
-  const frame = readLogicalFrame(null, item.id, { offset })
-  if (frame === null || segment?.splitProgress === undefined) return { pose: offset }
-  // On a curved segment the snapshot's x and y are the straight interpolation: `move` owns the
-  // trajectory. The item is on the arc, at the progress of that time, and its frame is put there.
-  const onPath = motionPathPointAtProgress(segment.sourceGeometry.pathAnchor, segment.control, segment.targetGeometry.pathAnchor, segment.splitProgress)
-  const sized = logicalFrameToPx(tangent ? { ...frame, rotate: resolveInitialPathRotation(scene, item) } : frame, rootWidthPx)
-  const waypoint = frameWithRotationAtPathAnchor(sized, sized.rotate ?? 0, onPath)
+  const frame = readLogicalFrame(null, item.id, { offset: presented })
+  if (frame === null || segment === undefined) return { pose: offset, ...joinOf(offset, undefined) }
+  const waypoint = logicalFrameToPx(frame, rootWidthPx)
   const { targetDocumentFrame, path } = resolveWaypointSplit(segment, waypoint)
   const { rotate: _rotate, rotationOrigin: _rotationOrigin, ...withoutRotation } = frameToOffsetPatch(targetDocumentFrame, rootWidthPx)
+  const pose: OffsetPatch = { ...(tangent ? withoutRotation : frameToOffsetPatch(targetDocumentFrame, rootWidthPx)), scale }
   return {
-    pose: { ...(tangent ? withoutRotation : frameToOffsetPatch(targetDocumentFrame, rootWidthPx)), scale },
+    pose,
     ...(path === undefined ? {} : { path }),
+    ...joinOf(pose, path?.before),
   }
 }

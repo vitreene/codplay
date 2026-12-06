@@ -509,14 +509,13 @@ describe('V2 editor position seek integration', () => {
       const pauseIndex = commands.map((command) => command.type).lastIndexOf('pause')
       expect(pauseIndex).toBeGreaterThanOrEqual(0)
       expect(commands.slice(pauseIndex + 1)).toEqual([])
-      expect(coordination.presentation.get()?.timeMs).toBe(5_000)
       const terminalItemTransform = itemNode.style.transform
       expect(itemState()).not.toBe(lastLiveState)
       const selectionFrame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
       expect(selectionFrame.style.display).not.toBe('none')
-      const terminalPose = coordination.presentation.get()?.items.find(({ itemId }) => itemId === 'story-main:item')?.pose
-      expect(terminalPose).toBeDefined()
-      const terminalRotation = Math.atan2(terminalPose!.matrix.b, terminalPose!.matrix.a) * 180 / Math.PI
+      // The path tween writes the terminal oriented rotation in the state; nothing is presented.
+      expect(coordination.presentation.get()?.items.find(({ itemId }) => itemId === 'story-main:item')).toBeUndefined()
+      const terminalRotation = Number(coordination.snapshot.get()?.states.find((entry) => entry.target.persoId === 'item')?.state.style?.rotate)
       const itemMatrix = terminalItemTransform.match(/matrix\(([^)]+)\)/)?.[1]?.split(',').map(Number)
       const itemRotation = itemMatrix === undefined
         ? Number(terminalItemTransform.match(/rotate\(([-+\d.eE]+)deg\)/)?.[1] ?? 0)
@@ -544,7 +543,6 @@ describe('V2 editor position seek integration', () => {
       expect(coordination.transport.getProgress()?.timelineMs).toBe(0)
       const firstStopItemTransform = itemNode.style.transform
       const firstStopSelectionTransform = selectionFrame.style.transform
-      expect(coordination.presentation.get()?.timeMs).toBe(0)
 
       stopButton.click()
       await waitTurns(96)

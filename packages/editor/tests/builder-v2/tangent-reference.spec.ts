@@ -35,7 +35,7 @@ describe('Editor tangent capture reference', () => {
   let owner: CodPlay | undefined
   afterEach(() => { owner?.destroy(); document.body.replaceChildren() })
 
-  it('keeps the authored angle in the state and lets move carry the tangent, without any technical property', () => {
+  it('keeps the authored angle in the initial state and lets the path tween orient, without any technical property', () => {
     const scene = referenceScene()
     const before = structuredClone(scene)
     const result = buildSceneDocV2(scene, new Map(), { rootWidthPx: 800, pixelRatio: 1 })
@@ -44,10 +44,10 @@ describe('Editor tangent capture reference', () => {
     const item = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find(perso => perso.id === 'item')!
     expect(item.initial.style).toMatchObject({ rotate: 19 })
     expect(JSON.stringify(item)).not.toContain('--editor-item-motion')
-    expect(item.actions['item-kf-b']).toHaveProperty('move.transition.orientToPath', true)
-    expect(item.actions['item-kf-b']).toHaveProperty('move.transition.rotateOffset', { from: 19, to: 19 })
+    expect(item.actions['item-kf-b']).toHaveProperty('style.x.orientToPath', true)
+    expect(item.actions['item-kf-b']).toHaveProperty('style.x.rotateOffset', { from: 19, to: 19 })
     expect(item.actions['item-kf-c']).not.toHaveProperty('style.rotate')
-    expect(item.actions['item-kf-c']).toHaveProperty('move.transition.rotateOffset', { from: 109, to: 19 })
+    expect(item.actions['item-kf-c']).toHaveProperty('style.x.rotateOffset', { from: 109, to: 19 })
     // `b` does not define the scale: it runs from `a` to `c`, with the transition of `c` (800 ms after `a`).
     expect(item.actions['item-kf-c']).not.toHaveProperty('style.scaleX')
     expect(item.actions['item-kf-c-from-a']).toHaveProperty('style.scaleX', { from: 1.2, to: 2, duration: 800, ease: 'linear' })
@@ -58,7 +58,7 @@ describe('Editor tangent capture reference', () => {
     expect(JSON.stringify(manual)).not.toContain('--editor-item-motion')
   })
 
-  it('carries the incoming heading through a sharp authored corner with move offsets', async () => {
+  it('carries the incoming heading through a sharp authored corner with path tween offsets', async () => {
     owner = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS, pauseOnDocumentHidden: false })
     const scene = referenceScene()
     scene.decors.first!.offset = { translate: { x: 40, y: 20 }, width: 12, height: 8, rotate: 19 }
@@ -71,19 +71,19 @@ describe('Editor tangent capture reference', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     const item = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find(perso => perso.id === 'item')!
-    expect(item.actions['item-kf-b']).toHaveProperty('move.transition.path', 'M 0 0 L 1 0')
+    expect(item.actions['item-kf-b']).toHaveProperty('style.x.path', 'M 0 0 L 1 0')
     const incomingAngle = Math.atan2(48 - 20, 51 - 40) * 180 / Math.PI
     const outgoingAngle = Math.atan2(26.9 - 48, 29.5 - 51) * 180 / Math.PI
     const shortestCorrection = ((incomingAngle - outgoingAngle + 180) % 360 + 360) % 360 - 180
     expect(Math.abs(shortestCorrection)).toBeGreaterThan(150)
     expect(Math.abs(shortestCorrection)).toBeLessThan(180)
-    const joinMove = item.actions['item-kf-c'] as { move: { transition: { rotateOffset: { from: number; to: number } } } }
-    expect(joinMove.move.transition.rotateOffset.from).toBeCloseTo(19 + shortestCorrection, 8)
-    expect(joinMove.move.transition.rotateOffset.to).toBe(19)
+    const joinOffset = (item.actions['item-kf-c'] as { style: { x: { rotateOffset: { from: number; to: number } } } }).style.x.rotateOffset
+    expect(joinOffset.from).toBeCloseTo(19 + shortestCorrection, 8)
+    expect(joinOffset.to).toBe(19)
     const incomingAtJoin = ((incomingAngle + 19 + 180) % 360 + 360) % 360 - 180
-    const outgoingAtJoin = ((outgoingAngle + joinMove.move.transition.rotateOffset.from + 180) % 360 + 360) % 360 - 180
+    const outgoingAtJoin = ((outgoingAngle + joinOffset.from + 180) % 360 + 360) % 360 - 180
     expect(outgoingAtJoin).toBeCloseTo(incomingAtJoin, 8)
-    expect(item.actions['item-kf-c']).toHaveProperty('move.transition.path', 'M 0 0 L 1 0')
+    expect(item.actions['item-kf-c']).toHaveProperty('style.x.path', 'M 0 0 L 1 0')
     expect(scene).toEqual(authoredScene)
 
     const compiled = owner.build({ scene: result.sceneDoc })
@@ -96,31 +96,21 @@ describe('Editor tangent capture reference', () => {
     })
     document.body.append(root)
     const instance = owner.instances.create({ instanceId: 'tangent-corner-continuity', ...compiled, root })
-    const readFrame = () => instance.presentation.get()?.items.find(entry => entry.itemId === 'story-main:item')
+    const rotateOf = () => instance.snapshot.get()!.states.find(entry => entry.target.persoId === 'item')!.state.style!.rotate as number
+    const normalize = (angle: number) => ((angle + 180) % 360 + 360) % 360 - 180
+    // The oriented rotation, in the state, is continuous through the corner.
     await instance.telco.seek(799 + result.preRollMs)
-    const incoming = readFrame()
+    const incoming = rotateOf()
     await instance.telco.seek(800 + result.preRollMs)
-    const atJoin = readFrame()
-    expect(incoming).toMatchObject({
-      activeSegmentId: expect.stringContaining('item-kf-b'),
-      progress: expect.any(Number),
-    })
-    expect(incoming!.progress).toBeGreaterThan(0.99)
-    expect(atJoin).toMatchObject({
-      activeSegmentId: expect.stringContaining('item-kf-c'),
-      progress: 0,
-    })
-
-    await instance.telco.seek(1200 + result.preRollMs)
-    expect(readFrame()).toMatchObject({
-      activeSegmentId: expect.stringContaining('item-kf-c'),
-      progress: 0.5,
-    })
+    expect(normalize(rotateOf())).toBeCloseTo(normalize(incoming), 0)
+    expect(normalize(rotateOf())).toBeCloseTo(incomingAtJoin, 6)
+    // At the end of the segment the offset is back to the initial 19°.
     await instance.telco.seek(1600 + result.preRollMs)
-    expect(readFrame()).toMatchObject({ activeSegmentId: expect.any(String) })
+    expect(normalize(rotateOf())).toBeCloseTo(normalize(outgoingAngle + 19), 6)
+    expect(instance.presentation.get()?.items.find(entry => entry.itemId === 'story-main:item')).toBeUndefined()
   })
 
-  it('keeps the authored logical rotation in snapshots, KF captures and preview', async () => {
+  it('keeps the oriented rotation in the state, without technical property, and the preview out of it', async () => {
     owner = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS, pauseOnDocumentHidden: false })
     const result = buildSceneDocV2(referenceScene(), new Map(), { rootWidthPx: 800, pixelRatio: 1 })
     expect(result.ok).toBe(true)
@@ -137,7 +127,9 @@ describe('Editor tangent capture reference', () => {
     const snapshot = instance.snapshot.get()!
     const style = snapshot.states.find(entry => entry.target.persoId === 'item')!.state.style
     // The scale of `a` → `c` follows the transition of `c`: 800 ms after `a`, so it has ended at 1200 ms.
-    expect(style).toMatchObject({ rotate: 19, scaleX: 2, scaleY: 0.5 })
+    // Halfway through `b` → `c`, horizontal: heading 0° plus the offset running from 109° to 19°.
+    expect(style).toMatchObject({ scaleX: 2, scaleY: 0.5 })
+    expect(style!.rotate).toBeCloseTo(64, 6)
     expect(JSON.stringify(resolveTemporaryPatch(snapshot, 'item'))).not.toContain('--editor-item-motion')
     const node = root.querySelector('[data-item-id="story-main:item"]')!
     expect(node.getAttribute('style')).not.toContain('--editor-item-motion')
@@ -146,8 +138,8 @@ describe('Editor tangent capture reference', () => {
       state: { style: { rotate: 37 } } }])
     expect(preview?.ok).toBe(true)
     // `snapshot.get()` reads the base logical state: the active preview is never part of it.
-    expect(instance.snapshot.get()!.states.find(entry => entry.target.persoId === 'item')!.state.style).toMatchObject({ rotate: 19 })
+    expect(instance.snapshot.get()!.states.find(entry => entry.target.persoId === 'item')!.state.style!.rotate).toBeCloseTo(64, 6)
     instance.snapshot.clear()
-    expect(instance.snapshot.get()!.states.find(entry => entry.target.persoId === 'item')!.state.style).toMatchObject({ rotate: 19 })
+    expect(instance.snapshot.get()!.states.find(entry => entry.target.persoId === 'item')!.state.style!.rotate).toBeCloseTo(64, 6)
   })
 })

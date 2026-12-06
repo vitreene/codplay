@@ -1,7 +1,7 @@
 import { parseEase } from 'ace'
 import { TransitionTiming } from '@codplay/capsule-automation'
 import { resolveKeyframeChannel } from '../app/commands/types'
-import type { Decor, EditorScene, Item, Keyframe } from '../app/commands/types'
+import type { Decor, EditorScene, Item, Keyframe, SegmentLoop } from '../app/commands/types'
 import { DEFAULT_EASING } from '../sequence-editor/constants'
 import { STRAIGHT_MOTION_PATH } from '../motion-editor/item-rotation/item-rotation'
 import { normalizeAngleDegrees } from '../motion-editor/geometry'
@@ -152,12 +152,45 @@ export function definedPoseProperties(decor: Decor | undefined): ReadonlySet<str
 export function carriesDecoration(decor: Decor | undefined): boolean {
   if (decor === undefined) return false
   if (decor.style !== undefined && Object.keys(decor.style).length > 0) return true
-  return Object.keys(decor).some((property) => !['id', 'offset', 'path', 'style', 'orientToPath'].includes(property))
+  return Object.keys(decor).some((property) => !['id', 'offset', 'path', 'loop', 'animation', 'style', 'orientToPath'].includes(property))
 }
 
 /** Whole turns a keyframe adds to the rotation of the segment ending there (L-11); 0 without. */
 export function segmentTurns(scene: EditorScene, keyframe: Keyframe): number {
   return scene.decors[keyframe.decorId]?.offset?.turns ?? 0
+}
+
+/** Rotation offset a tangent item still carries at a keyframe beyond its initial angle; 0 without. */
+export function segmentTangentJoin(scene: EditorScene, keyframe: Keyframe): number {
+  return scene.decors[keyframe.decorId]?.offset?.tangentJoin ?? 0
+}
+
+/** The key a property's loop is stored under in `Decor.loop`: the scale axes share `scale`. */
+export function loopKey(property: string): string {
+  return property === 'scaleX' || property === 'scaleY' ? 'scale' : property
+}
+
+/**
+ * The repetition a keyframe carries for one property of the segment ending there (`Decor.loop`,
+ * `plan/2026-12-02-boucle-de-tween-plan.md`, L-6), if any; never cascaded.
+ */
+export function segmentLoop(scene: EditorScene, keyframe: Keyframe, property: string): SegmentLoop | undefined {
+  return scene.decors[keyframe.decorId]?.loop?.[loopKey(property)]
+}
+
+/** The tween options of a looped property; each pass lasts the segment's duration ÷ passes. */
+export type LoopTween = Readonly<{ duration: number; loop: number; alternate?: true }>
+
+/**
+ * The tween options of a loop over a segment of `durationMs`, or why it is not realized: the passes
+ * are a whole count, and back and forth needs an odd number of passes so that the target keyframe's
+ * value is the one shown at its time (L-7).
+ */
+export function loopTween(loop: SegmentLoop, durationMs: number): LoopTween | 'not-a-whole-count' | 'alternate-even-passes' {
+  if (!Number.isInteger(loop.loop) || loop.loop < 1) return 'not-a-whole-count'
+  const passes = loop.loop + 1
+  if (loop.alternate === true && passes % 2 === 0) return 'alternate-even-passes'
+  return { duration: durationMs / passes, loop: loop.loop, ...(loop.alternate === true ? { alternate: true as const } : {}) }
 }
 
 /** End of a rotation tween: the shortest arc to the target angle, plus the turns of the segment. */

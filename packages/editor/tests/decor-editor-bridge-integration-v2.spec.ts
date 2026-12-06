@@ -544,29 +544,21 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
 
       const perso = built.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((candidate) => candidate.id === 'item')!
       const moveAction = perso.actions['item-kf-last-kf'] as Record<string, unknown>
-      const move = moveAction.move as Record<string, unknown>
-      const moveTransition = move.transition as Record<string, unknown>
       const moveStyle = moveAction.style as Record<string, unknown>
       const borderAction = perso.actions['item-decor-kf-last-kf'] as Record<string, unknown>
       const borderStyle = borderAction.style as Record<string, unknown>
-      const pathMoveActions = Object.values(perso.actions).filter((value) => {
-        if (typeof value !== 'object' || value === null) return false
-        const actionMove = (value as Record<string, unknown>).move
-        if (typeof actionMove !== 'object' || actionMove === null) return false
-        const transition = (actionMove as Record<string, unknown>).transition
-        return typeof transition === 'object' && transition !== null
-          && (transition as Record<string, unknown>).path === 'M 0 0 A 0.7 0.7 0 0 1 1 0'
+      // The curve keeps its placement: an x/y tween along the path, in a single action, without move.
+      const pathActions = Object.values(perso.actions).filter((value) => {
+        const style = typeof value === 'object' && value !== null ? (value as Record<string, unknown>).style : undefined
+        return typeof style === 'object' && style !== null
+          && ((style as Record<string, Record<string, unknown> | undefined>).x?.path === 'M 0 0 A 0.7 0.7 0 0 1 1 0')
       })
 
-      expect(pathMoveActions).toHaveLength(1)
-      expect(moveTransition).toMatchObject({
-        duration: 5_000,
-        ease: 'linear',
-        path: 'M 0 0 A 0.7 0.7 0 0 1 1 0',
-        ...(orientToPath ? { orientToPath: true } : {}),
-      })
-      expect(moveStyle.x).toEqual({ from: 10, to: 50, duration: 5_000, ease: 'linear' })
-      expect(moveStyle.y).toEqual({ from: 10, to: 50, duration: 5_000, ease: 'linear' })
+      expect(pathActions).toHaveLength(1)
+      expect(moveAction).not.toHaveProperty('move')
+      const timing = { duration: 5_000, ease: 'linear', path: 'M 0 0 A 0.7 0.7 0 0 1 1 0' }
+      expect(moveStyle.x).toEqual({ from: 10, to: 50, ...timing, ...(orientToPath ? { orientToPath: true, rotateOffset: expect.any(Object) } : {}) })
+      expect(moveStyle.y).toEqual({ from: 10, to: 50, ...timing })
       expect(moveStyle).not.toHaveProperty('border-width')
       expect(borderStyle['border-width']).toEqual({
         from: '0.6cqw',
@@ -638,7 +630,8 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     const frame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
     const tip = sceneRoot.querySelector<HTMLElement>('[data-selection-frame-needle-tip]')!
     const native = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
-    expect(coordination.presentation.get()?.items.find(item => item.itemId === 'story-main:item')?.representation).toBe('source')
+    // After the curve, a path tween, nothing presents the item: its own node shows its state.
+    expect(coordination.presentation.get()?.items.find(item => item.itemId === 'story-main:item')).toBeUndefined()
 
     const snapshotPort = coordination.snapshot as unknown as {
       set: (patches: Parameters<typeof coordination.snapshot.set>[0]) => ReturnType<typeof coordination.snapshot.set>
@@ -924,28 +917,6 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     decorBridge = createDecorEditorBridge(decorPanel, actor, coordination, new EditorActionsFacade(actor))
     await waitTurns(24)
 
-    actor.send({ type: 'SEEK', timelineMs: 800 })
-    await waitTurns(24)
-    const presentation = coordination.presentation.get()!
-    const tangentAngle = 35 * Math.PI / 180
-    const presentedPose = {
-      origin: { x: 400, y: 300 },
-      matrix: {
-        a: Math.cos(tangentAngle),
-        b: Math.sin(tangentAngle),
-        c: -Math.sin(tangentAngle),
-        d: Math.cos(tangentAngle),
-      },
-      localWidth: 160,
-      localHeight: 120,
-    }
-    const presentationPort = coordination.presentation as unknown as {
-      get: () => EditorPlayerPresentationFrame | null
-    }
-    presentationPort.get = () => ({
-      ...presentation,
-      items: presentation.items.map((item) => ({ ...item, pose: presentedPose, representation: 'local' })),
-    })
     actor.send({ type: 'SELECT_ITEM', itemIds: ['item'], keyframeId: 'first-kf' })
     actor.send({ type: 'SEEK', timelineMs: 800 })
     await waitTurns(24)
@@ -960,9 +931,10 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
         ? Number.parseFloat(value.match(/rotate\(([-\d.]+)deg\)/)?.[1] ?? 'NaN')
         : Math.atan2(matrix[1]!, matrix[0]!) * 180 / Math.PI
     }
+    // The path tween writes the oriented rotation in the state: the frame shows it.
     const initialFrameAngle = angle(frame.style.transform)
-    const rootAngle = tangentAngle * 180 / Math.PI
-    expect(initialFrameAngle).toBeCloseTo(rootAngle, 1)
+    expect(initialFrameAngle).toBeCloseTo(baseStyle.rotate as number, 1)
+    expect(coordination.presentation.get()?.items.find((item) => item.itemId === 'story-main:item')).toBeUndefined()
 
     const snapshotPort = coordination.snapshot as unknown as {
       set: (patches: Parameters<typeof coordination.snapshot.set>[0]) => ReturnType<typeof coordination.snapshot.set>
@@ -973,8 +945,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
       snapshotPreviews.push(patches)
       return setSnapshot(patches)
     }
-    // The item is placed by `move` (`local`): the gesture neutralizes its reading and holds it still
-    // at its displayed pose (P1); its preview is then logical state only.
+    // Nothing presents the item (no `move`): no pose is held, its preview is logical state only.
     const gestures: Array<{ active: boolean; hold: unknown }> = []
     actor.on('authorGestureChanged', ({ active, hold }) => gestures.push({ active, hold }))
 
@@ -985,8 +956,7 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     expect(previewStyle).not.toHaveProperty('--editor-item-preview-transform')
     expect(previewStyle).not.toHaveProperty('--editor-item-motion-reference-angle')
     expect(previewStyle).not.toHaveProperty('--editor-item-motion-rotation-baseline')
-    expect(gestures.at(-1)).toMatchObject({ active: true, hold: { itemId: 'item' } })
-    expect((gestures.at(-1)!.hold as { offset: { rotate: number } }).offset.rotate).toBeCloseTo(initialFrameAngle, 1)
+    expect(gestures.at(-1)).toEqual({ active: true, hold: null })
     expect(angle(frame.style.transform)).toBeCloseTo(initialFrameAngle, 1)
 
     eastHandle.dispatchEvent(pointerEvent('pointercancel', 120, 100))
@@ -1270,10 +1240,10 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     const frame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
     const tip = sceneRoot.querySelector<HTMLElement>('[data-selection-frame-needle-tip]')!
     expect(tip.style.display).toBe('')
+    const shownBefore = readFrameRotation(frame)
     let previewAngle = Number.NaN
     rotateNeedle(frame, tip, 45, () => {
       previewAngle = readFrameRotation(frame)
-      expect(Number.isInteger(previewAngle)).toBe(true)
     })
     await waitTurns(24)
     const committedScene = actor.getSnapshot().context.scene!
@@ -1284,13 +1254,14 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     expect(committedScene.decors.last!.offset?.rotate).toBeUndefined()
     expect(committedScene.decors.last!.path).toBe(documentScene.decors.last!.path)
     expect(committedScene.decors[sourceKeyframe.decorId]?.offset?.rotate).toBe(45)
-    // jsdom has no captured layout dimensions: preview/commit visual continuity is an MCP gate.
-    expect(previewAngle).toBe(45)
+    // The frame shows the oriented rotation (tangent heading plus the authored offset); the preview
+    // turns it by the gesture's whole step, as the committed offset will: preview and commit agree.
+    expect(previewAngle).toBeCloseTo(shownBefore + 45, 6)
     const built = buildSceneDocV2(committedScene)
     expect(built.ok).toBe(true)
     if (!built.ok) return
     const perso = built.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((candidate) => candidate.id === 'item')!
-    expect(perso.actions['item-kf-last-kf']).toHaveProperty('move.transition.rotateOffset', {
+    expect(perso.actions['item-kf-last-kf']).toHaveProperty('style.x.rotateOffset', {
       from: committedScene.decors[sourceKeyframe.decorId]!.offset!.rotate,
       to: committedScene.decors[sourceKeyframe.decorId]!.offset!.rotate,
     })
@@ -2693,7 +2664,8 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     const frame = sceneRoot.querySelector<HTMLElement>('[data-selection-frame="v2"]')!
     const runtimeMotion = coordination.presentation.get()?.items.find((item) => item.itemId === 'story-main:item')
     const itemNode = sceneRoot.querySelector<HTMLElement>('[data-item-id="story-main:item"]')!
-    expect(runtimeMotion).toMatchObject({ progress: 1, representation: 'source' })
+    // The curve is a path tween: nothing presents the item, its own node shows its state.
+    expect(runtimeMotion).toBeUndefined()
     // The item stays at the last keyframe's pose: (60, 60) cqw in its logical state, turned by 90°.
     const lastPose = coordination.snapshot.get()?.states.find((entry) => entry.target.persoId === 'item')?.state.style as Record<string, unknown>
     expect(lastPose.x).toMatchObject({ kind: 'length', value: 60 })

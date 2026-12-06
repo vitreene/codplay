@@ -84,15 +84,15 @@ describe('Editor item presentation — one item, one element', () => {
     }
   })
 
-  it('declares the authored pivot on the root, during the move segment and at rest after it', async () => {
+  it('declares the authored pivot on the root, along the curve and at rest after it', async () => {
     const { built, instance, item } = mount(curvedItemScene())
     await instance.telco.seek(built.preRollMs + 1_500)
     expect(item().style.transformOrigin).toBe('0% 0%')
     expect(item().style.transform).toContain('rotate(30deg)')
 
+    // Along the curve the item is written from its own channels, around the same pivot.
     await instance.telco.seek(built.preRollMs + 500)
-    expect(instance.presentation.get()?.items.find((entry) => entry.itemId === `${EDITOR_V2_STORY_ID}:item`)?.activeSegmentId).toBeDefined()
-    expect(item().style.transform).toMatch(/^matrix\(/)
+    expect(item().style.transform).toContain('rotate(30deg)')
     expect(item().style.transformOrigin).toBe('0% 0%')
   })
 })

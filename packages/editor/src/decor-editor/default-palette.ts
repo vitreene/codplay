@@ -1,5 +1,6 @@
 import type { DecorPreset } from './types'
 import type { PaletteConfig } from './palette-panel'
+import { ITEM_ANIMATIONS, MAX_ANIMATION_REPETITIONS, NO_ANIMATION_LABEL } from '../app/config/item-animations'
 
 /**
  * Palette réelle de dedit — récupérée depuis `dedit-demo.ts` (démo isolée, supprimée après
@@ -89,16 +90,30 @@ export const DEFAULT_PALETTE: PaletteConfig = {
         { kind: 'action', action: 'remove-trajectory', label: 'Retirer la trajectoire', help: 'L’item ne se déplace plus : chaque position reprend celle du premier keyframe' },
       ],
     },
+    {
+      // The pre-designed animation the selected keyframe plays up to the next pose keyframe.
+      id: 'animation',
+      label: 'Animation',
+      icon: 'refresh',
+      fields: [{
+        kind: 'item-animation',
+        label: 'Animation',
+        help: 'Jouée depuis ce keyframe jusqu’au keyframe de pose suivant',
+        choices: Object.entries(ITEM_ANIMATIONS).map(([name, { label }]) => ({ name, label })),
+        none: NO_ANIMATION_LABEL,
+        maxRepetitions: MAX_ANIMATION_REPETITIONS,
+      }],
+    },
     { id: 'custom', label: 'CSS', icon: 'code', kind: 'custom-code' },
     { id: 'presets', label: 'Presets', icon: 'star', kind: 'preset-list' },
   ],
   panelsByItemType: {
-    bloc: ['shape', 'pose', 'presets', 'custom'],
-    text: ['shape', 'text', 'pose', 'presets', 'custom'],
-    image: ['shape', 'media', 'pose', 'presets', 'custom'],
-    media: ['shape', 'pose', 'presets', 'custom'],
-    video: ['shape', 'media', 'pose', 'presets', 'custom'],
-    capsule: ['shape', 'pose', 'presets', 'custom'],
+    bloc: ['shape', 'pose', 'animation', 'presets', 'custom'],
+    text: ['shape', 'text', 'pose', 'animation', 'presets', 'custom'],
+    image: ['shape', 'media', 'pose', 'animation', 'presets', 'custom'],
+    media: ['shape', 'pose', 'animation', 'presets', 'custom'],
+    video: ['shape', 'media', 'pose', 'animation', 'presets', 'custom'],
+    capsule: ['shape', 'pose', 'animation', 'presets', 'custom'],
   },
 }
 

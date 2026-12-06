@@ -17,6 +17,20 @@ export function selectionFrameLinearTransform(value: SelectionFrameValue): Selec
   return { a: cosine * scaleX, b: sine * scaleX, c: -sine * scaleY, d: cosine * scaleY }
 }
 
+/**
+ * Lengths of the frame's two scaled axes: the frame is drawn at its apparent size, the box times
+ * these, and never scaled itself, so its outline and controls keep their size. A collapsed axis
+ * counts as 1.
+ */
+export function selectionFrameApparentScales(value: SelectionFrameValue): Readonly<{ x: number; y: number }> {
+  const matrix = selectionFrameLinearTransform(value)
+  const length = (dx: number, dy: number) => {
+    const scale = Math.hypot(dx, dy)
+    return Number.isFinite(scale) && scale > 1e-8 ? scale : 1
+  }
+  return { x: length(matrix.a, matrix.b), y: length(matrix.c, matrix.d) }
+}
+
 /** Maps one local-box point through the frame's complete scene-local transform. */
 export function selectionFrameLocalToScene(
   value: SelectionFrameValue,

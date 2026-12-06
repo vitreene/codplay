@@ -1,7 +1,7 @@
 import type { Decor, EditorScene, Item, Keyframe } from '../app/commands/types'
 import { resolveKeyframeChannel } from '../app/commands/types'
 import { parseColor, prepareTween, resolveTween, type ColorValue, type InterpolationValue } from 'ace'
-import { definedPoseProperties, rotationTweenTarget, segmentTurns, SegmentChain, type PropertySegment } from '../segment-model/segment-chain'
+import { definedPoseProperties, loopTween, rotationTweenTarget, segmentLoop, segmentTurns, SegmentChain, type LoopTween, type PropertySegment } from '../segment-model/segment-chain'
 import type { StyleDefaultCapture } from './types'
 import { cssColorToCssOklch } from '../decor-editor/color-adapter'
 import { normalizeAngleDegrees } from '../motion-editor/geometry'
@@ -105,7 +105,7 @@ export function resolveDecorationRunningStyle(
   return runningStyle(segments, timeMs, (segment) => {
     const toStyle = resolveKeyframeDecorStyle(scene, item, segment.target)
     return [resolveStyleDefaultsForTarget(resolveKeyframeDecorStyle(scene, item, segment.source), toStyle, styleDefaults), toStyle]
-  })
+  }, () => 0, (segment, property) => realizedLoop(scene, segment, property))
 }
 
 /**
@@ -118,7 +118,15 @@ export function resolvePoseStyleAtTime(scene: EditorScene, item: Item, timeMs: n
   return runningStyle(segments, timeMs, (segment) => [
     resolveKeyframePoseStyle(scene, item, segment.source),
     resolveKeyframePoseStyle(scene, item, segment.target),
-  ], (segment) => item.rotationMode === 'tangent' ? 0 : segmentTurns(scene, segment.target))
+  ], (segment) => item.rotationMode === 'tangent' ? 0 : segmentTurns(scene, segment.target),
+  (segment, property) => property === 'x' || property === 'y' ? undefined : realizedLoop(scene, segment, property))
+}
+
+/** The loop the Builder realizes on a property's segment (`loopTween`), if any: the same tween options. */
+function realizedLoop(scene: EditorScene, segment: PropertySegment, property: string): LoopTween | undefined {
+  const loop = segmentLoop(scene, segment.target, property)
+  const options = loop === undefined ? undefined : loopTween(loop, segment.transition.durationMs)
+  return typeof options === 'object' ? options : undefined
 }
 
 /**
@@ -131,6 +139,7 @@ function runningStyle(
   timeMs: number,
   endpoints: (segment: PropertySegment) => readonly [Record<string, unknown>, Record<string, unknown>],
   turns: (segment: PropertySegment) => number = () => 0,
+  loops: (segment: PropertySegment, property: string) => LoopTween | undefined = () => undefined,
 ): Record<string, unknown> {
   return Object.fromEntries(segments
     .filter(({ source, target }) => source.timeMs < timeMs && timeMs < target.timeMs)
@@ -143,7 +152,7 @@ function runningStyle(
         const to = property === 'rotate' && typeof from === 'number' && typeof aligned === 'number'
           ? rotationTweenTarget(from, aligned, turns(segment))
           : aligned
-        const tween = prepareTween({ from: from as InterpolationValue, to: to as InterpolationValue, duration: durationMs, ease })
+        const tween = prepareTween({ from: from as InterpolationValue, to: to as InterpolationValue, duration: durationMs, ease, ...loops(segment, property) })
         return [[property, resolveTween(tween, timeMs - startAtMs)]]
       })
     }))
@@ -203,10 +212,14 @@ export function resolveKeyframeOffset(
   const folded = resolveDecorLayers(scene, item, keyframe, 'pose')
     .reduce<Decor['offset']>((offset, decor) => mergeOffsetData(offset, decor?.offset), undefined)
   if (folded === undefined) return undefined
-  // Turns belong to the segment ending at their keyframe: they never cascade (L-11).
-  const { turns: _cascaded, ...offset } = folded
-  const own = scene.decors[keyframe.decorId]?.offset?.turns
-  return own === undefined ? offset : { ...offset, turns: own }
+  // Turns and the tangent join belong to their keyframe's segments: they never cascade (L-11).
+  const { turns: _turns, tangentJoin: _tangentJoin, ...offset } = folded
+  const own = scene.decors[keyframe.decorId]?.offset
+  return {
+    ...offset,
+    ...(own?.turns === undefined ? {} : { turns: own.turns }),
+    ...(own?.tangentJoin === undefined ? {} : { tangentJoin: own.tangentJoin }),
+  }
 }
 
 /**

@@ -83,16 +83,17 @@ describe('segment timing shared by the Builder and the editing bridges', () => {
     expect(segmentProgress({ startAtMs: 500, durationMs: 0, ease: 'linear' }, 0)).toBe(1)
   })
 
-  it('compiles the path move with the same clock', () => {
+  it('compiles the path tween with the same clock', () => {
     const scene = segmentScene({ path: 'M 0 0 A 0.7 0.7 0 0 1 1 0', target: { transitionIn: SHORT_TRANSITION } })
     const result = buildSceneDocV2(scene)
     expect(result.ok).toBe(true)
     if (!result.ok) return
     const story = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!
     const perso = story.persos.find((candidate) => candidate.id === 'item')!
-    const action = perso.actions['item-kf-target-kf'] as { move: { transition: { duration: number; ease: string } } }
+    const action = perso.actions['item-kf-target-kf'] as { style: Record<'x' | 'y', { duration: number; ease: string }> }
     const timing = timingOf(scene)
     expect(story.eventimes).toContainEqual({ name: 'item-kf-target-kf', startAt: timing.startAtMs + result.preRollMs })
-    expect(action.move.transition).toMatchObject({ duration: timing.durationMs, ease: timing.ease })
+    expect(action.style.x).toMatchObject({ duration: timing.durationMs, ease: timing.ease })
+    expect(action.style.y).toMatchObject({ duration: timing.durationMs, ease: timing.ease })
   })
 })

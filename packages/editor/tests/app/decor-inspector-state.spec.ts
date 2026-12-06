@@ -86,12 +86,15 @@ describe('inspectorHeader', () => {
     expect(inspectorHeader(scene, selection())).toMatchObject({ title: 'Scène', subtitle: 'Inspector' })
   })
 
-  it('names one item by its type, and by its label', () => {
-    expect(inspectorHeader(scene, selection('zoned'))).toMatchObject({ title: 'Bloc', subtitle: 'bloc' })
+  it('names one item by its editable name: its label, or the one derived from its contents as placeholder', () => {
+    expect(inspectorHeader(scene, selection('zoned'))).toMatchObject({ title: 'bloc', rename: { itemId: 'zoned', label: '', placeholder: 'bloc' } })
+    expect(inspectorHeader(scene, selection('zoned'))).not.toHaveProperty('subtitle')
+    const named = { ...scene, items: scene.items.map((item) => item.id === 'zoned' ? { ...item, label: 'Carte' } : item) }
+    expect(inspectorHeader(named, selection('zoned'))).toMatchObject({ title: 'Carte', rename: { label: 'Carte', placeholder: 'Carte' } })
   })
 
   it('names a capsule by its children and its grid', () => {
-    expect(inspectorHeader(scene, selection('capsule'))).toMatchObject({ title: 'Capsule', subtitle: '0 élément · Grille 1 × 1' })
+    expect(inspectorHeader(scene, selection('capsule'))).toMatchObject({ rename: { itemId: 'capsule' }, subtitle: '0 élément · Grille 1 × 1' })
   })
 
   it('names several items by their count, and has nothing without a scene or for an unknown item', () => {

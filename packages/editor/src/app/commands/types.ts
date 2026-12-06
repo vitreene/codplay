@@ -155,6 +155,15 @@ export interface Content {
  * normalement (zone/placement automatique), jamais une position de grille — `position` reste
  * réservé à ce concept futur, pour ne pas les confondre une fois construit.
  */
+/**
+ * A pre-designed animation on a keyframe: its name in the catalogue (`app/config/item-animations.ts`),
+ * its repetitions, and the duration of one cycle, stretched over the interval when absent.
+ */
+export type KeyframeAnimation = Readonly<{ name: string; repetitions: number; cycleMs?: number }>
+
+/** The repetition of one property over its segment: `loop` passes after the first, back and forth or not. */
+export type SegmentLoop = Readonly<{ loop: number; alternate?: boolean }>
+
 export interface OffsetData {
   x?: number | null
   y?: number | null
@@ -168,6 +177,12 @@ export interface OffsetData {
    * local to that segment, never cascaded (`plan/2026-12-02-boucle-de-tween-plan.md`, L-11).
    */
   turns?: number
+  /**
+   * Tangent item only: the rotation offset, in degrees, the item still carries at this keyframe beyond
+   * its initial angle — what remained of a join when a cut split its segment. The segment ending here
+   * ends at it, the next one starts from it; local to this keyframe, never cascaded.
+   */
+  tangentJoin?: number
   scale?: { x: number; y: number }
   ratio?: number | null
   /** Rotation axis in local-box fractions; omitted means the box center. */
@@ -195,6 +210,17 @@ export interface Decor {
   custom?: string
   /** Optional CodPlay V2 SVG path for the incoming segment; absent means straight and never cascades. */
   path?: string
+  /**
+   * Repetition of the properties whose segment ends at this keyframe (`plan/2026-12-02-boucle-de-tween-plan.md`,
+   * L-6): by property (a style property, `rotate` or `scale`), the passes after the first and the
+   * back-and-forth. Local to those segments, never cascaded.
+   */
+  loop?: Record<string, SegmentLoop>
+  /**
+   * Pre-designed animation played from this keyframe to the next pose keyframe
+   * (`plan/2026-12-05-animations-preconcues-plan.md`); never cascaded.
+   */
+  animation?: KeyframeAnimation
   /**
    * Open extension surface for Decor capabilities that are specified later. The editor bridge
    * preserves these own properties structurally; a future builder tranche must define how each

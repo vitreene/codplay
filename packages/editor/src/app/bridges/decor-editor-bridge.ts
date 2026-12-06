@@ -5,6 +5,7 @@ import type { SelectionFrameDelta, SelectionFrameV2CreationResult, SelectionFram
 import { DecorEditorController } from '../../decor-editor/controller'
 import { mountDecorEditor } from '../../decor-editor/mount'
 import { DEFAULT_PALETTE, DEFAULT_PRESETS } from '../../decor-editor/default-palette'
+import { resolveCutTangentJoin } from '../../builder-v2/item-rotation/tangent-reference'
 import type { DecorEditorCatalogs } from '../../decor-editor/controller'
 import type { DecorEditorMountHandle } from '../../decor-editor/mount'
 import { mountCapsuleDefinitionEditor } from '../../capsule-editor/mount'
@@ -54,6 +55,7 @@ import {
   composeRenderedItem,
   itemFrameNode,
   presentedItemAt,
+  readLogicalNumber,
   readRotationOrigin,
   runtimeItemId,
   snapshotItemStyle,
@@ -86,6 +88,7 @@ import {
 } from './decor-edit/decor-patches'
 import { buildDecorCommands, keyframeCreationAt, materializeZoneFillStyle, patchToContentArgs } from './decor-edit/decor-commands'
 import type { CutCapture } from '../../segment-model/segment-values'
+import type { CuttingKeyframe } from '../../segment-model/segment-operations'
 import { patchToDecorArgs } from '../../decor-editor/patch-to-decor-args'
 import {
   capsulePlacesItem,
@@ -302,6 +305,19 @@ export function createDecorEditorBridge(
       keyframeId: created.keyframeId,
       commands: [created.command, { name: 'setDecor', args: { decorId: created.decorId, patch: decorArgs } }],
     }
+  }
+
+  /**
+   * Commands of a keyframe inserted into the pose chain by an edit that captures no pose (a placement
+   * drop, a palette commit): the cut (`SegmentOperations.cut`) defines only what the edit touched, and
+   * the segment values split around it; the content edit goes to the content.
+   */
+  function keyframeInsertion(scene: EditorScene, item: Item, target: Target, keyframe: CuttingKeyframe, edits: DecorPatch): Command[] {
+    const contentArgs = patchToContentArgs(edits, item.contentId === null ? undefined : scene.contents[item.contentId], target.itemType)
+    return [
+      { name: 'insertKeyframe', args: { itemId: item.id, keyframe, captured: { pose: {} }, edits } },
+      ...(contentArgs === null ? [] : [{ name: 'assignContent' as const, args: { itemId: item.id, content: contentArgs } }]),
+    ]
   }
 
   /** Commits a temporary Decor edit as one sparse keyframe, if it still has a target. */
@@ -861,9 +877,17 @@ export function createDecorEditorBridge(
       ? resolveTemporaryOffset(presentedSnapshotAt(lastKnownTimelineMs), item.id,
         resolveDocumentDecorBase(scene, sourceTarget, lastKnownTimelineMs)).offset?.scale
       : undefined
+    // A tangent item keeps the angle it presents: the cut keeps what remains of the segment's join.
+    const cutSource = insertsPose ? SegmentChain.positions(scene, item).around(lastKnownTimelineMs)?.source : undefined
+    const cutTranslate = targetOffset.translate
+    const tangentJoin = cutSource === undefined || typeof cutTranslate?.x !== 'number' || typeof cutTranslate.y !== 'number'
+      ? undefined
+      : resolveCutTangentJoin(scene, item, cutSource, { x: cutTranslate.x, y: cutTranslate.y }, path?.before,
+        readLogicalNumber(snapshotItemStyle(presentedSnapshotAt(lastKnownTimelineMs), item.id).rotate))
     const captured: CutCapture = {
       pose: { ...targetOffset, scale: authoredScale ?? { x: 1, y: 1 } },
       ...(path === undefined ? {} : { path }),
+      ...(tangentJoin === undefined ? {} : { tangentJoin }),
     }
     const gestureOffsetPatch = frameGesturePatch(sourceDocumentFrame, targetDocumentFrame, rootWidth, dropGesture?.kind)
     // What the gesture touched besides the position, which a cut takes on the path: measured before the
@@ -1086,11 +1110,11 @@ export function createDecorEditorBridge(
         cancelZoneMovePreview(sourceFrame, false)
         return false
       }
-      if (resolveKeyframeChannel(keyframe) === 'decor') {
-        commands.push({ name: 'setKeyframeChannel', args: { itemId: item.id, keyframeId: keyframe.id, channel: 'pose' } })
-      }
       targetTimeMs = keyframe.timeMs
-      commands.push(...buildDecorCommands(scene, target, patch))
+      // A decoration keyframe given a placement joins the pose chain: it cuts the segment it lies in.
+      commands.push(...(resolveKeyframeChannel(keyframe) === 'decor'
+        ? keyframeInsertion(scene, item, target, { kind: 'promoted', keyframeId: keyframe.id, forkDecorId: createId('decor') }, patch)
+        : buildDecorCommands(scene, target, patch)))
     } else if (target.isTemporary) {
       const insertionTimeMs = temporaryInsertionTimeMs(scene, item, target, lastKnownTimelineMs, { allowWithoutPoseChain: true })
       if (insertionTimeMs === null) {
@@ -1098,14 +1122,13 @@ export function createDecorEditorBridge(
         return false
       }
       targetTimeMs = insertionTimeMs
-      const created = keyframeCreationAt({ itemId: item.id, timeMs: targetTimeMs, channel: 'pose', bound: target.bound })
-      createdKeyframeId = created.keyframeId
-      commands.push(created.command)
-      commands.push(...buildDecorCommands(scene, {
-        ...target,
-        keyframeId: created.keyframeId,
-        writeDecorId: created.decorId,
-        isTemporary: false,
+      createdKeyframeId = createId('kf')
+      commands.push(...keyframeInsertion(scene, item, target, {
+        kind: 'new',
+        keyframeId: createdKeyframeId,
+        decorId: createId('decor'),
+        timeMs: targetTimeMs,
+        ...(target.bound === undefined ? {} : { bound: target.bound }),
       }, patch))
     } else {
       const firstPoseKeyframe = SegmentChain.poseKeyframes(item)[0]
@@ -1175,23 +1198,24 @@ export function createDecorEditorBridge(
     if (target.keyframeId !== null) {
       const keyframe = item.keyframes.find((candidate) => candidate.id === target.keyframeId)
       if (keyframe === undefined) return
-      if (resolveKeyframeChannel(keyframe) === 'decor') {
-        commands.push({ name: 'setKeyframeChannel', args: { itemId: item.id, keyframeId: keyframe.id, channel: 'pose' } })
-      }
-      commands.push(...buildDecorCommands(
-        scene,
-        target,
-        materializeZoneFillStyle(resolveDocumentDecorBase(scene, target, lastKnownTimelineMs), commitPatch),
-      ))
+      const keyframePatch = materializeZoneFillStyle(resolveDocumentDecorBase(scene, target, lastKnownTimelineMs), commitPatch)
+      // A decoration keyframe given a pose joins the pose chain: it cuts the segment it lies in.
+      commands.push(...(resolveKeyframeChannel(keyframe) === 'decor'
+        ? keyframeInsertion(scene, item, target, { kind: 'promoted', keyframeId: keyframe.id, forkDecorId: createId('decor') }, keyframePatch)
+        : buildDecorCommands(scene, target, keyframePatch)))
     } else if (target.isTemporary) {
       const insertionTimeMs = temporaryInsertionTimeMs(scene, item, target, lastKnownTimelineMs)
       if (insertionTimeMs === null) return
       targetTimeMs = insertionTimeMs
-      const decorPatch = patchToDecorArgs(commitPatch)
-      if (decorPatch === null) return
-      const created = keyframeCreationAt({ itemId: item.id, timeMs: targetTimeMs, channel: 'pose', bound: target.bound })
-      createdKeyframeId = created.keyframeId
-      commands = [created.command, { name: 'setDecor', args: { decorId: created.decorId, patch: decorPatch } }]
+      if (patchToDecorArgs(commitPatch) === null) return
+      createdKeyframeId = createId('kf')
+      commands = keyframeInsertion(scene, item, target, {
+        kind: 'new',
+        keyframeId: createdKeyframeId,
+        decorId: createId('decor'),
+        timeMs: targetTimeMs,
+        ...(target.bound === undefined ? {} : { bound: target.bound }),
+      }, commitPatch)
     } else {
       commands = buildDecorCommands(
         scene,
@@ -1822,11 +1846,16 @@ export function createDecorEditorBridge(
     const presentedFrame = authorFramePx === null
       ? null
       : presentedFrameForItem(target.itemId, authorFramePx.rotationOrigin)
+    // A tangent item shows the rotation its path tween writes in the state (heading plus the authored
+    // offset), around its own pivot; the document keeps the authored offset.
+    const orientedRotate = item.rotationMode === 'tangent'
+      ? readLogicalNumber(snapshotItemStyle(presentedSnapshotAt(lastKnownTimelineMs), target.itemId).rotate)
+      : undefined
     const nextDisplayFrame = authorFramePx === null
       ? null
       : commitCandidate()
         ?? presentedFrame
-        ?? authorFramePx
+        ?? (orientedRotate === undefined ? authorFramePx : { ...authorFramePx, rotate: orientedRotate })
     displayFramePx = nextDisplayFrame === null
       ? null
       : { ...nextDisplayFrame, rotate: normalizeAngleDegrees(nextDisplayFrame.rotate ?? 0) }

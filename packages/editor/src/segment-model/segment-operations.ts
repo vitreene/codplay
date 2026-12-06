@@ -23,6 +23,14 @@ export type SegmentMergeArgs = Readonly<{
   captured?: MergeCapture
 }>
 
+/**
+ * The result of a segment operation: the scene, or the refusal that leaves the document as it was
+ * (`defined-inside-loop`: the cutting keyframe defines a looped property inside its segment).
+ */
+export type SegmentResult =
+  | Readonly<{ ok: true; scene: EditorScene }>
+  | Readonly<{ ok: false; reason: 'defined-inside-loop'; property: string }>
+
 /** Arguments of the `insertKeyframe` command: one cut, one history state. */
 export type SegmentCutArgs = Readonly<{
   itemId: string
@@ -39,17 +47,20 @@ export type SegmentCutArgs = Readonly<{
  */
 export class SegmentOperations {
   /**
-   * A keyframe cuts the position segment it lies in: it defines the captured position, and the edits
-   * waiting there or made by the gesture; every other property keeps running through it. Each
-   * segment value splits between it and the other keyframes of its segment.
+   * A keyframe cuts the segments it lies in: it defines the captured position, when the caller captures
+   * one (a placement drop or a palette commit captures none), and the edits waiting there or made by
+   * the gesture; every other property keeps running through it. Each segment value splits between it
+   * and the other keyframes of its segment.
    */
-  static cut(scene: EditorScene, args: SegmentCutArgs): EditorScene {
+  static cut(scene: EditorScene, args: SegmentCutArgs): SegmentResult {
     const item = requireItem(scene, args.itemId)
     const { keyframe } = args
     const timeMs = keyframe.kind === 'new' ? keyframe.timeMs : item.keyframes.find(({ id }) => id === keyframe.keyframeId)!.timeMs
     const { translate } = args.captured.pose
     const defines = mergePatch(translate === undefined ? {} : { offset: { translate } }, args.edits ?? {})
     const cuts = SEGMENT_VALUES.map((entry) => entry.onCut({ scene, item, timeMs, captured: args.captured, defines }))
+    const refusedBy = cuts.find((cut) => cut.refusedBy !== undefined)?.refusedBy
+    if (refusedBy !== undefined) return { ok: false, reason: 'defined-inside-loop', property: refusedBy }
     const cuttingArgs = patchToDecorArgs(cuts.reduce((patch, cut) => withSegmentValues(patch, cut.cutting ?? {}), defines)) ?? {}
     const withKeyframe = keyframe.kind === 'new'
       ? setDecor(createNamedKeyframe(scene, {
@@ -64,7 +75,7 @@ export class SegmentOperations {
         setKeyframeChannel(scene, { itemId: args.itemId, keyframeId: keyframe.keyframeId, channel: 'pose' }),
         { itemId: args.itemId, keyframeId: keyframe.keyframeId, patch: cuttingArgs, forkDecorId: keyframe.forkDecorId },
       )
-    return writeSegmentValues(withKeyframe, args.itemId, `cut-${keyframe.keyframeId}`, cuts.flatMap((cut) => cut.writes ?? []))
+    return { ok: true, scene: writeSegmentValues(withKeyframe, args.itemId, `cut-${keyframe.keyframeId}`, cuts.flatMap((cut) => cut.writes ?? [])) }
   }
 
   /**
@@ -72,7 +83,7 @@ export class SegmentOperations {
    * merged segment what its `onMerge` decides, and the decor that only the removed keyframe used goes
    * with it.
    */
-  static merge(scene: EditorScene, args: SegmentMergeArgs): EditorScene {
+  static merge(scene: EditorScene, args: SegmentMergeArgs): SegmentResult {
     const item = requireItem(scene, args.itemId)
     const writes = SEGMENT_VALUES.flatMap((entry) => entry.onMerge({ scene, item, keyframeId: args.keyframeId, captured: args.captured ?? {} }))
     const removed = item.keyframes.find((keyframe) => keyframe.id === args.keyframeId)
@@ -86,7 +97,7 @@ export class SegmentOperations {
     const pruned = removed === undefined || referencedDecorIds(merged).has(removed.decorId)
       ? merged
       : { ...merged, decors: Object.fromEntries(Object.entries(merged.decors).filter(([id]) => id !== removed.decorId)) }
-    return writeSegmentValues(pruned, args.itemId, `merge-${args.keyframeId}`, writes)
+    return { ok: true, scene: writeSegmentValues(pruned, args.itemId, `merge-${args.keyframeId}`, writes) }
   }
 }
 

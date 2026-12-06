@@ -228,7 +228,9 @@ describe('editor V2 Decor property stress path', () => {
     })
     expect(destinationState.className).toContain('stress-target')
     expect(destinationState.className).not.toContain('stress-source')
-    expect(perso.actions['stress-item-kf-stress-target-kf']).toHaveProperty('move')
+    // The segment keeps its placement (root): its curve is an x/y tween along the path, not a move.
+    expect(perso.actions['stress-item-kf-stress-target-kf']).not.toHaveProperty('move')
+    expect(perso.actions['stress-item-kf-stress-target-kf']).toHaveProperty('style.x.path')
   })
 
   it('transporte les propriétés Decor connues et futures par structure au bridge', () => {

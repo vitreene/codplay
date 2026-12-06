@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { EditorScene, Item } from '../../src/app/commands/types'
 import { buildSceneDocV2, EDITOR_V2_STORY_ID } from '../../src/builder-v2'
 import { resolvePoseStyleAtTime } from '../../src/builder-v2/decor-resolution'
-import { SegmentOperations } from '../../src/segment-model/segment-operations'
+import { SegmentOperations, type SegmentResult } from '../../src/segment-model/segment-operations'
+
+/** The scene of a segment operation the test expects to succeed. */
+function sceneOf(result: SegmentResult) {
+  if (!result.ok) throw new Error(`refused: ${result.property}`)
+  return result.scene
+}
 
 /** One item turning from `from`° to `to`° over 0 → 1000 ms, linear, with `turns` on its target. */
 function turningScene(from: number, to: number, turns: number, rotationMode: Item['rotationMode'] = 'manual'): EditorScene {
@@ -55,12 +61,12 @@ describe('turns of a rotation segment (L-11)', () => {
   it('shares the turns between the two pieces of a cut, and a merge gives them back', () => {
     const scene = turningScene(0, 0, 1)
     // Halfway, the item has travelled 180°: the keyframe defines that angle.
-    const cut = SegmentOperations.cut(scene, {
+    const cut = sceneOf(SegmentOperations.cut(scene, {
       itemId: 'item',
       keyframe: { kind: 'new', keyframeId: 'm', decorId: 'middle', timeMs: 500 },
       captured: { pose: { translate: { x: 10, y: 10 } } },
       edits: { offset: { rotate: 180 } },
-    })
+    }))
     const [first, second] = [cut.decors.middle!.offset!, cut.decors[cut.items[0]!.keyframes.find(({ id }) => id === 'b')!.decorId]!.offset!]
     // Each piece travels 180°, through one turn added to its shortest arc of −180°.
     expect([first.rotate, first.turns, second.turns]).toEqual([180, 1, 1])
@@ -70,7 +76,7 @@ describe('turns of a rotation segment (L-11)', () => {
     expect(actions['item-kf-m']!.style!.rotate).toMatchObject({ from: 0, to: 180 })
     expect(actions['item-kf-b']!.style!.rotate).toMatchObject({ from: -180, to: 0 })
 
-    const merged = SegmentOperations.merge(cut, { itemId: 'item', keyframeId: 'm' })
+    const merged = sceneOf(SegmentOperations.merge(cut, { itemId: 'item', keyframeId: 'm' }))
     const target = merged.items[0]!.keyframes.find(({ id }) => id === 'b')!
     expect(merged.decors[target.decorId]!.offset!.turns).toBe(1)
   })

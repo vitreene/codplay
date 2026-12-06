@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createActor } from 'xstate'
 import { CodPlay, type CodPlayFrameScheduler } from 'codplay'
-import { buildSceneDocV2 } from '../../src/builder-v2'
+import { buildSceneDocV2, EDITOR_V2_STORY_ID } from '../../src/builder-v2'
 import { controllerMachine } from '../../src/app/controller/controller-machine'
 import { EditorCoordinationBridge } from '../../src/app/bridges/editor-coordination-bridge'
 import { createScenePlayerBridge } from '../../src/app/bridges/scene-player-bridge'
@@ -28,7 +28,11 @@ function temporaryEdit(coordination: EditorCoordinationBridge, itemId: string, t
 const MANUAL: CodPlayFrameScheduler = { request: () => 1, cancel: () => undefined }
 const ARC = 'M 0 0 A 0.5 0.5 0 0 1 1 0'
 
-/** One item moving, resizing, turning and scaling between two pose keyframes, 0 s and 5 s. */
+/**
+ * One item moving, resizing, turning and scaling between two pose keyframes, 0 s and 5 s. On a curve
+ * the box and its pivot keep their size and place in the box: CodPlay's path tween keeps the pivot on
+ * the path only then (compensation of a varying pivot offset: open CodPlay decision, 5 Dec.).
+ */
 function movingScene(options: { type?: Item['type']; path?: string; tangent?: boolean; colors?: boolean; pivots?: boolean } = {}): EditorScene {
   const item: Item = {
     id: 'mover', type: options.type ?? 'text', parentId: null, order: 'a', visible: true,
@@ -52,7 +56,13 @@ function movingScene(options: { type?: Item['type']; path?: string; tangent?: bo
       },
       last: {
         id: 'last',
-        offset: { translate: { x: 60, y: 30 }, width: 30, height: 18, ...(options.tangent ? {} : { rotate: 40 }), scale: { x: 1.5, y: 1.5 }, ...(options.pivots ? { rotationOrigin: { fx: 0.1, fy: 0.9 } } : {}) },
+        offset: {
+          translate: { x: 60, y: 30 },
+          ...(options.path === undefined ? { width: 30, height: 18 } : { width: 20, height: 12 }),
+          ...(options.tangent ? {} : { rotate: 40 }),
+          scale: { x: 1.5, y: 1.5 },
+          ...(options.pivots ? { rotationOrigin: { fx: 0.8, fy: 0.2 } } : {}),
+        },
         ...(options.path === undefined ? {} : { path: options.path }),
         ...(options.colors ? { style: { 'background-color': '#0000ff' } } : {}),
       },
@@ -87,7 +97,7 @@ const ROOT_WIDTH_PX = 800
 
 /**
  * Where the item is at `timeMs` on its trajectory, in scene pixels, by the model the overlay draws
- * and the Builder compiles. The player's logical x and y cannot tell on a curve: `move` owns it.
+ * and the Builder compiles: the point anchored on the path.
  */
 function trajectoryPointAt(scene: EditorScene, timeMs: number): number[] {
   const item = scene.items[0]!
@@ -108,6 +118,50 @@ function trajectoryPointAt(scene: EditorScene, timeMs: number): number[] {
   const progress = segmentProgress(around.clock, timeMs)
   const point = motionPathPointAtProgress(segment.sourceGeometry.pathAnchor, segment.control, segment.targetGeometry.pathAnchor, progress)
   return [point.x, point.y]
+}
+
+/**
+ * A tangent item turning a right angle at 2 s: (10, 10) → (50, 10) → (50, 40), linear, over 5 s;
+ * with `resize`, it grows on the last segment.
+ */
+function cornerScene(resize = false): EditorScene {
+  const scene = movingScene({ tangent: true })
+  scene.decors.middle = { id: 'middle', offset: { translate: { x: 50, y: 10 } } }
+  scene.decors.last = { id: 'last', offset: { translate: { x: 50, y: 40 }, ...(resize ? { width: 30, height: 18 } : {}) } }
+  scene.items[0]!.keyframes = [
+    { id: 'kf-first', timeMs: 0, decorId: 'first', channel: 'pose' },
+    { id: 'kf-middle', timeMs: 2000, decorId: 'middle', channel: 'pose', transitionIn: { kind: 'interpolated', durationMs: 2000, easing: 'linear' } },
+    { id: 'kf-last', timeMs: 5000, decorId: 'last', channel: 'pose', transitionIn: { kind: 'interpolated', durationMs: 3000, easing: 'linear' } },
+  ]
+  return scene
+}
+
+/** The rotation a scene presents at each author time, built as the scene bridge builds it. */
+async function rotationsOf(scene: EditorScene, times: number[]): Promise<number[]> {
+  const result = buildSceneDocV2(scene, new Map(), { rootWidthPx: ROOT_WIDTH_PX, pixelRatio: 1 })
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
+  const owner = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS, frameScheduler: MANUAL, pauseOnDocumentHidden: false })
+  const compiled = owner.build({ scene: result.sceneDoc })
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics))
+  const root = document.createElement('div')
+  document.body.append(root)
+  const instance = owner.instances.create({ instanceId: `${scene.id}-rotations`, ...compiled, root })
+  const rotations: number[] = []
+  for (const time of times) {
+    await instance.telco.seek(time + result.preRollMs)
+    rotations.push(readLogicalNumber(snapshotItemStyle(instance.snapshot.get(), 'mover').rotate) ?? Number.NaN)
+  }
+  owner.destroy()
+  root.remove()
+  return rotations
+}
+
+/** The rotation offsets the Builder writes for an item, by action. */
+function rotateOffsetsOf(scene: EditorScene) {
+  const result = buildSceneDocV2(scene, new Map(), { rootWidthPx: ROOT_WIDTH_PX, pixelRatio: 1 })
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
+  const actions = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((perso) => perso.id === 'mover')!.actions as Record<string, { style?: { x?: { rotateOffset?: unknown } } }>
+  return Object.fromEntries(Object.entries(actions).flatMap(([name, action]) => action.style?.x?.rotateOffset === undefined ? [] : [[name, action.style.x.rotateOffset]]))
 }
 
 describe('keyframe added on the timeline between two pose keyframes', () => {
@@ -263,9 +317,9 @@ describe('keyframe added on the timeline between two pose keyframes', () => {
 
   it.each([
     { path: ARC, pivots: false },
-    // An arc that is not a half circle, on an item whose pivot moves while it turns.
+    // An arc that is not a half circle, on an item that turns around an off-centre pivot.
     { path: 'M 0 0 A 0.8715 0.8715 0 0 1 1 0', pivots: true },
-  ])('gives the arc back when the keyframe is removed: a cut then a merge restores the curve ($path, moving pivot: $pivots)', async ({ path, pivots }) => {
+  ])('gives the arc back when the keyframe is removed: a cut then a merge restores the curve ($path, off-centre pivot: $pivots)', async ({ path, pivots }) => {
     const { loaded: before, after } = await addKeyframeOnTimeline(movingScene({ path, pivots }), 200)
     const created = createdKeyframe(after)!
     expect(after.decors['last']!.path).not.toBe(path)
@@ -281,6 +335,28 @@ describe('keyframe added on the timeline between two pose keyframes', () => {
     expect(merged.decors[target.decorId]!.path!.replace(/A [\d.]+ [\d.]+/, '')).toBe(before.decors['last']!.path!.replace(/A [\d.]+ [\d.]+/, ''))
     // The target kept its own transition through the cut, and keeps it through the merge.
     expect(target.transitionIn).toEqual(before.items[0]!.keyframes.find(({ id }) => id === 'kf-last')!.transitionIn)
+  })
+
+  it.each([false, true])('keeps the angle of a tangent item where it cuts a segment still turning out of a corner, and a merge gives the turn back (resized: %s)', async (resize) => {
+    const { loaded: before, after } = await addKeyframeOnTimeline(cornerScene(resize), 300)
+    const created = after.items[0]!.keyframes.find(({ id }) => !before.items[0]!.keyframes.some((kept) => kept.id === id))!
+    expect(created.timeMs).toBeGreaterThan(2000)
+    expect(created.timeMs).toBeLessThan(5000)
+    // The corner's join was turning the item from 0° (heading right) toward 90° (heading down).
+    const join = after.decors[created.decorId]!.offset!.tangentJoin!
+    expect(Math.abs(join)).toBeGreaterThan(1)
+    const at = created.timeMs
+    const [was] = await rotationsOf(before, [at])
+    const [justBefore, is, justAfter] = await rotationsOf(after, [at - 1, at, at + 1])
+    expect(is).toBeCloseTo(was!, 1)
+    expect(justBefore).toBeCloseTo(is!, 0)
+    expect(justAfter).toBeCloseTo(is!, 0)
+
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))
+    await turns()
+    const merged = actor.getSnapshot().context.scene!
+    expect(merged.items[0]!.keyframes.map(({ id }) => id)).not.toContain(created.id)
+    expect(rotateOffsetsOf(merged)).toEqual(rotateOffsetsOf(before))
   })
 
   it('is one Undo step, which gives back the scene as it was', async () => {
