@@ -859,18 +859,19 @@ export class LearningScenarioActions {
 const evaluationScoreFormatter = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 })
 const evaluationCountFormatter = new Intl.NumberFormat()
 
-/** Formats the completed result values as localized strings for inline scene tags. */
+/** Formats only defined result values for the inline scene tags. */
 function evaluationResultVariableValues(
   result: EvaluationResult,
   attempt: number,
 ): readonly (readonly [EvaluationResultVariable, string])[] {
-  return [
-    [EVALUATION_RESULT_VARIABLE.SCORE, result.score === null ? '' : evaluationScoreFormatter.format(result.score)],
+  const values: readonly (readonly [EvaluationResultVariable, string | null])[] = [
+    [EVALUATION_RESULT_VARIABLE.SCORE, result.score === null ? null : evaluationScoreFormatter.format(result.score)],
     [EVALUATION_RESULT_VARIABLE.CORRECT_COUNT, evaluationCountFormatter.format(result.correctCount)],
     [EVALUATION_RESULT_VARIABLE.QUESTION_COUNT, evaluationCountFormatter.format(result.questionCount)],
-    [EVALUATION_RESULT_VARIABLE.PASSED, result.passed === true ? 'Réussi' : 'Échoué'],
+    [EVALUATION_RESULT_VARIABLE.PASSED, result.passed === null ? null : result.passed ? 'Réussi' : 'Échoué'],
     [EVALUATION_RESULT_VARIABLE.ATTEMPT, evaluationCountFormatter.format(attempt)],
   ]
+  return values.flatMap(([variable, content]) => content === null ? [] : [[variable, content] as const])
 }
 
 export const learningScenarioActions = new LearningScenarioActions()

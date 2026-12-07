@@ -460,6 +460,20 @@ coupure/réconciliation réseau restent à valider. Les tests de
 leur Blob dans la cache locale, ainsi que l’état en attente après une erreur
 réseau puis la reprise sur l’événement `online`.
 
+**Décision à prendre — cycle de vie des données locales.** Git suit
+`.elce-data/elce.sqlite` et ignore `.elce-data/media/`. Le 3 décembre, la base
+de la branche `codplay` ne contenait pas « Histoire de l’amiante » alors que
+les fichiers partageaient le même répertoire. Au retour sur `elce`, les 13
+clés étaient présentes et les fichiers manquaient. Le nettoyage
+[`removeUnreferencedMediaFiles`](../src/core/server/media/media-file-storage.ts)
+classe les fichiers d’après les clés de la seule base ouverte.
+
+- Décider de la reprise des données existantes pour généraliser cette
+  protection à partir du [lancement local existant](../specs/project-api-spec.md#base-commune-aux-mods-learning-et-quiz-hunt).
+- Acceptation : alterner entre deux branches et relancer Elcé sur une copie de
+  données locale. Les projets et leurs médias doivent rester lisibles, et le
+  nettoyage doit encore traiter les suppressions réalisées dans Elcé.
+
 ### 5. Exclusivité entre fenêtres sur une machine — Fini le 7 octobre 2026
 
 Employer les mécanismes natifs du navigateur pour les fenêtres de même origine

@@ -601,3 +601,62 @@ qu’il soit repris, le refus de l’ancien droit après remplacement, et l’ab
 de régression du transfert de focus et de l’upload média. Après cette
 validation, mettre à jour les spécifications de session, d’accès et d’API avec
 le contrat appliqué.
+
+## Remplacer les interrogations périodiques de l’éditeur
+
+**Statut : tranche 1 implémentée, En cours de validation.** La tranche 2 reste
+`A relire` jusqu’à validation des règles de reprise du droit.
+
+**Objectif.** Un éditeur au repos reçoit les changements confirmés du serveur
+sans `GET /api/projects` toutes les deux secondes ni `GET /edit-access` toutes
+les trois secondes. Les lectures ponctuelles, écritures et renouvellements
+nécessaires gardent leurs routes actuelles.
+
+**Proposition.** Un flux SSE par session auteur et projet, partagé par Learning
+et Quiz Hunt dans le routeur projet. Le flux signale les révisions confirmées,
+la suppression et, dans la deuxième tranche, les changements de détenteur. Les
+événements ne contiennent ni document ni identifiant de droit. À l’ouverture et
+à la reconnexion, relire l’état courant après avoir établi l’abonnement, puis
+traiter les notifications reçues pendant cette lecture. Le serveur SQLite
+reste l’autorité du droit et de la révision. La preview conserve son circuit
+`postMessage` et sa politique d’accès réseau.
+
+| Ordre | Propriétaire | Action et résultat vérifiable |
+| --- | --- | --- |
+| 1. Révisions | `core/server/http/project-api-router.ts`, `core/server/projects/`, `core/projects/project-session-coordinator.ts` | Publier après confirmation SQLite d’une sauvegarde, d’un renommage ou d’une suppression. Sur révision plus récente, appeler la lecture existante du projet et installer la révision par `ExclusiveSyncSession` et XState. Regrouper les notifications pendant la lecture. Remplacer la lecture périodique du catalogue et conserver la reprise du droit dans son circuit actuel jusqu’à la tranche 2. |
+| 2. Droit | `core/server/projects/`, `core/sync/project-editor-lock.ts`, `core/projects/project-session-coordinator.ts` | Signaler une libération ou un remplacement confirmé. Réutiliser la vérification et les transitions de perte ou de reprise du droit. Remplacer le `GET /edit-access` périodique et la tentative d’acquisition au rythme de deux secondes. Conserver le renouvellement pendant un import ou une synchronisation selon le contrat validé. |
+| 3. Clôture | `editor-window-access-spec.md`, `project-api-spec.md`, `project-session-spec.md` | Consolider les contrats de chaque tranche après vérification. La fermeture, la navigation et le changement de mod libèrent l’abonnement du projet précédent. |
+
+**Décisions ouvertes pour la tranche 2.**
+
+- À l’expiration sans notification SQLite, proposer une seule tentative de
+  reprise à l’échéance indiquée par le serveur lorsque la fenêtre est visible
+  et focalisée. Un refus parce que le bail a été prolongé reporte la tentative
+  à la nouvelle échéance. Valider ce signal et son port dans l’API.
+- À la perte du flux, vérifier le droit par la route existante et appliquer ses
+  transitions normales de perte d’accès si le droit est refusé ou indisponible.
+  À la reconnexion, réconcilier aussi la révision. Valider ce comportement et
+  la cadence de renouvellement avec l’acceptation encore ouverte de la
+  correction du 3 novembre, car la spécification actuelle décrit un
+  renouvellement systématique et l’implémentation le réserve au travail en cours.
+
+**Acceptation.**
+
+- Tranche 1, reste à valider dans le navigateur : deux profils ou navigateurs
+  ouvrent le même projet. B reçoit les
+  sauvegardes et renommages confirmés de A en lecture seule. La suppression
+  réutilise le traitement du projet absent. Une lecture lente et une coupure
+  pendant deux sauvegardes rattrapent la dernière révision. Sur 30 secondes au
+  repos, zéro requête périodique de catalogue.
+- Tranche 1, suite Elcé : les échecs de référence touchent plusieurs circuits.
+  Qualifier les échecs supplémentaires apparus dans la comparaison avant de
+  clore la tranche. Le test SQLite ciblé des notifications passe.
+- Tranche 2 : transfert par focus après sauvegarde du document et des médias,
+  forçage, expiration et prolongation du bail, sélecteur de fichiers et reprise
+  après coupure. Un ancien droit est refusé en écriture. Une fenêtre visible
+  mais sans focus reste lectrice. Sur 30 secondes au repos, zéro
+  `GET /edit-access` périodique. Vérifier le `PUT` de renouvellement en activité.
+- Vérifier l’isolation entre mods, l’arrêt des notifications à la fermeture
+  ou au changement de projet et la preview existante. Couvrir les routes et
+  les transitions par des tests ciblés, puis exécuter typecheck, tests, build
+  et parcours navigateur réel depuis `packages/elce`.

@@ -55,6 +55,8 @@ export async function createElceHttpServer(options: ElceHttpServerOptions): Prom
     return {
       server,
       async close() {
+        learning.router.closeProjectEvents()
+        quizHunt.router.closeProjectEvents()
         if (server.listening) {
           await new Promise<void>((resolve, reject) => {
             server.close((error) => error === undefined ? resolve() : reject(error))

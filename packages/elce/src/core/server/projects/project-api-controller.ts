@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ProjectPersistence, ProjectSummary } from './project-persistence'
 import { lostProjectEditGrant, missingProjectEditGrant, projectEditGrantFrom } from './project-edit-grant'
+import { ProjectRevisionEvents } from './project-revision-events'
 
 const API_ERROR = {
   INVALID_REQUEST: 'invalid_request',
@@ -31,6 +32,7 @@ export type ReadIncomingProjectDocument<Document> = (value: unknown) => Incoming
 export class ProjectApiController<Document extends ProjectApiDocument> {
   private readonly persistence: ProjectPersistence<Document>
   private readonly readIncomingDocument: ReadIncomingProjectDocument<Document>
+  private readonly revisionEvents = new ProjectRevisionEvents()
 
   public constructor(
     persistence: ProjectPersistence<Document>,
@@ -116,6 +118,17 @@ export class ProjectApiController<Document extends ProjectApiDocument> {
     }
   }
 
+  /** Subscribes to changes of a project belonging to this mod. */
+  public async watchProject(projectId: string, signal: AbortSignal): Promise<Response> {
+    if (await this.persistence.findProject(projectId) === null) return apiError(API_ERROR.PROJECT_NOT_FOUND, 404)
+    return this.revisionEvents.subscribe(projectId, signal)
+  }
+
+  /** Disconnects project readers before the API stops. */
+  public closeProjectEvents(): void {
+    this.revisionEvents.close()
+  }
+
   /** Renames a project and returns the revision produced by persistence. */
   public async renameProject(request: Request, projectId: string): Promise<Response> {
     const grant = projectEditGrantFrom(request)
@@ -133,6 +146,7 @@ export class ProjectApiController<Document extends ProjectApiDocument> {
       case 'edit-access-lost':
         return lostProjectEditGrant()
       case 'updated':
+        this.revisionEvents.publish(projectId, result.project.revision)
         return projectResponse(result.project)
     }
   }
@@ -148,6 +162,7 @@ export class ProjectApiController<Document extends ProjectApiDocument> {
       case 'edit-access-lost':
         return lostProjectEditGrant()
       case 'deleted':
+        this.revisionEvents.publish(projectId, null)
         return new Response(null, { status: 204 })
     }
   }
@@ -184,6 +199,7 @@ export class ProjectApiController<Document extends ProjectApiDocument> {
       case 'revision-mismatch':
         return apiError(API_ERROR.REVISION_MISMATCH, 412)
       case 'saved':
+        this.revisionEvents.publish(projectId, result.project.revision)
         return projectResponse(result.project)
     }
   }

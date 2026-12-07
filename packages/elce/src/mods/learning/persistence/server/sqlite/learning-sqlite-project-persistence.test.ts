@@ -1093,6 +1093,48 @@ describe('SQLite project persistence through the Remix API', () => {
     expect(missing.status).toBe(404)
   })
 
+  it('streams committed project revisions and deletion through the project API', async () => {
+    database = await openProjectDatabase(':memory:')
+    const router = createLearningApiRouter(new LearningSqliteProjectPersistence(database))
+    const document = createDocumentWithId('project-revision-events')
+    const projectPath = `/api/projects/${document.id}`
+    await router.fetch(jsonRequest('POST', '/api/projects', document.toJSON()))
+    const grant = await reserve(router, document.id)
+    const url = `http://elce.test${projectPath}/events`
+    const response = await router.fetch(new Request(url))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toContain('text/event-stream')
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    try {
+      expect(decoder.decode((await reader.read()).value)).toBe(': connected\n\n')
+
+      const saved = await router.fetch(jsonRequest('PUT', `${projectPath}/document`, document.toJSON(), {
+        ...grant, 'If-Match': '"0"',
+      }))
+      expect(saved.headers.get('ETag')).toBe('"1"')
+      expect(decoder.decode((await reader.read()).value)).toBe('data: 1\n\n')
+
+      const stale = await router.fetch(jsonRequest('PUT', `${projectPath}/document`, document.toJSON(), {
+        ...grant, 'If-Match': '"0"',
+      }))
+      expect(stale.status).toBe(412)
+      const renamed = await router.fetch(jsonRequest('PATCH', projectPath, { name: 'Révision confirmée' }, grant))
+      expect(renamed.headers.get('ETag')).toBe('"2"')
+      expect(decoder.decode((await reader.read()).value)).toBe('data: 2\n\n')
+
+      const deleted = await router.fetch(new Request(`http://elce.test${projectPath}`, { method: 'DELETE', headers: grant }))
+      expect(deleted.status).toBe(204)
+      expect(decoder.decode((await reader.read()).value)).toBe('data: null\n\n')
+      expect((await router.fetch(new Request(url))).status).toBe(404)
+
+      router.closeProjectEvents()
+      expect((await reader.read()).done).toBe(true)
+    } finally {
+      await reader.cancel()
+    }
+  })
+
   it('keeps a project readable after closing and reopening the migrated SQLite file', async () => {
     temporaryDirectory = await mkdtemp(join(tmpdir(), 'elce-sqlite-'))
     const filename = join(temporaryDirectory, 'projects.sqlite')

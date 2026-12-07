@@ -24,7 +24,7 @@
   "scripts": {
     "dev:demos-v1": "npm run dev --workspace=packages/demos",
     "dev:editor": "npm run dev --workspace=packages/editor",
-    "dev:elce": "npm run dev --workspace=@codplay/elce",
+    "dev:elce": "if [ -z \"$ELCE_DATA_DIRECTORY\" ] && [ -f \"$HOME/Elce-donnees/elce.sqlite\" ] && [ -d \"$HOME/Elce-donnees/media\" ]; then export ELCE_DATA_DIRECTORY=\"$HOME/Elce-donnees\"; fi; exec npm run dev --workspace=@codplay/elce",
     "dev:elce:network": "npm run dev:network --workspace=@codplay/elce",
     "dev:demos": "npm run dev --workspace=@codplay/demos -- --open /",
     "demo:sighty": "npm run dev --workspace=@codplay/demos -- --open /sighty.html",

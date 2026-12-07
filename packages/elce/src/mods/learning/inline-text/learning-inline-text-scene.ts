@@ -80,7 +80,7 @@ export function createInlineTextSceneParts(
       id,
       type: 'tag',
       initial: { tag: 'span', content: '', move },
-      actions: { [segment.eventName]: { content: true } },
+      actions: { [segment.eventName]: null },
     } satisfies PersoDoc<string>]
     if (segment.kind === 'text') {
       return segment.html.length === 0 ? [] : [{

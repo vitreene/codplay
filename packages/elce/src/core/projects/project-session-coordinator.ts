@@ -15,7 +15,7 @@ import type { ProjectSessionDocumentServices } from './project-document-services
 
 const ACTIVE_PROJECT_SESSION_KEY = 'elce-active-project'
 const EDIT_PAGE_SESSION_KEY = 'elce-edit-page-id'
-const READER_REFRESH_MS = 2000
+const EDIT_ACCESS_RETRY_MS = 2000
 type SessionResult<TDocument> = ProjectSessionResult<TDocument, ElceProjectSummary>
 
 interface PreparedProject<TDocument> {
@@ -40,7 +40,8 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
   private lock: ProjectEditorLock | null = null
   private activeProjectId: string | null = null
   private exclusive: ExclusiveSyncSession<TDocument> | null = null
-  private readerTimer: ReturnType<typeof setInterval> | null = null
+  private accessRetryTimer: ReturnType<typeof setInterval> | null = null
+  private stopWatchingRevisions: (() => void) | null = null
   private readonly independentCopies = new Set<string>()
   private forceNextAcquire = false
 
@@ -112,7 +113,7 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
     const controller = this.requireController()
     let confirmedCache: ConfirmedValue<TDocument> | null = null
     let recoveredGrant = false
-    this.exclusive = new ExclusiveSyncSession<TDocument>({
+    const exclusive = new ExclusiveSyncSession<TDocument>({
       acquire: async () => {
         await this.identityReady
         if (this.independentCopies.has(projectId)) await this.createIndependentRemoteCopy(projectId)
@@ -128,10 +129,12 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
         return held
       },
       readConfirmed: async () => {
-        const summary = (await this.api.listProjects()).find((entry) => entry.id === projectId)
-        if (summary === undefined) throw new Error('Ce projet n’existe plus sur le serveur.')
-        if (confirmedCache?.revision === summary.revision) return confirmedCache
-        const remote = await this.api.readProject(projectId)
+        const remote = await this.api.readProject(projectId).catch((error: unknown) => {
+          if (error instanceof ElceProjectApiError && error.code === 'project_not_found') {
+            throw new Error('Ce projet n’existe plus sur le serveur.')
+          }
+          throw error
+        })
         confirmedCache = { value: remote.document, revision: remote.revision }
         return confirmedCache
       },
@@ -179,9 +182,12 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
         await retryPublish(() => this.sync!.waitUntilCurrentDocumentSynced(() => this.persistence!.flushLocalChanges()))
         await this.refreshLocalCopyAvailability(projectId)
       },
-      installConfirmed: async (confirmed) => this.installConfirmedProject(projectId, confirmed),
+      installConfirmed: async (confirmed) => {
+        if (this.exclusive === exclusive) await this.installConfirmedProject(projectId, confirmed)
+      },
       setEditable: (editable) => controller.send({ type: editable ? 'editor.access.activate' : 'editor.access.suspend' }),
     })
+    this.exclusive = exclusive
     this.lock = new ProjectEditorLock(projectId, {
       onAccessWaiting: () => controller.send({ type: 'editor.access.suspend' }),
       onAccessPriorityRequest: async () => {
@@ -253,18 +259,45 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
     if (this.independentCopies.has(projectId)) controller.send({ type: 'project.reader.ready' })
     if (typeof window !== 'undefined') window.addEventListener('focus', this.onReaderFocus)
     if (typeof window !== 'undefined') window.addEventListener('online', this.onCopyOnline)
-    this.readerTimer = setInterval(() => {
+    this.accessRetryTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       if (this.independentCopies.has(projectId)) return
       if (this.exclusive?.hasGrant()) return
-      void this.exclusive?.refreshReader().catch((error: unknown) => {
-        console.warn('La lecture du projet Elcé a échoué.', error)
-      })
       if (typeof document !== 'undefined' && document.hasFocus()) this.lock?.retry()
-    }, READER_REFRESH_MS)
-    if (!this.independentCopies.has(projectId)) void this.exclusive.refreshReader().catch((error: unknown) => {
-      console.warn('La première lecture du projet Elcé a échoué.', error)
-    })
+    }, EDIT_ACCESS_RETRY_MS)
+    if (this.independentCopies.has(projectId)) return
+
+    let active = true
+    let reading = false
+    let pendingRevision: number | null | undefined
+    /** Coalesces notifications that arrive during a confirmed document read. */
+    const readRevision = async (revision: number | null) => {
+      if (!active || exclusive.hasGrant()) return
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      pendingRevision = revision === null || pendingRevision === null
+        ? null : Math.max(pendingRevision ?? revision, revision)
+      if (reading) return
+      reading = true
+      while (active && !exclusive.hasGrant() && pendingRevision !== undefined) {
+        const requestedRevision = pendingRevision
+        pendingRevision = undefined
+        if (requestedRevision !== null && confirmedCache !== null && requestedRevision <= confirmedCache.revision) continue
+        await exclusive.refreshReader().catch((error: unknown) => {
+          if (active) console.warn('La lecture du projet Elcé a échoué.', error)
+        })
+      }
+      reading = false
+    }
+    /** Reconciles changes received while the page was hidden. */
+    const onVisibilityChange = () => { void readRevision(null) }
+    const close = this.api.watchProjectRevisions(projectId, (revision) => { void readRevision(revision) })
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilityChange)
+    this.stopWatchingRevisions = () => {
+      active = false
+      close?.()
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+    if (close === null) void readRevision(null)
   }
 
   /** Loads a newer confirmed server revision after this editor regains focus. */
@@ -656,10 +689,12 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
     })
   }
 
-  /** Stops the reader poll when its project closes or the coordinator is disposed. */
+  /** Stops the reader subscription and retries when its project closes. */
   private stopReaderRefresh(): void {
-    if (this.readerTimer !== null) clearInterval(this.readerTimer)
-    this.readerTimer = null
+    if (this.accessRetryTimer !== null) clearInterval(this.accessRetryTimer)
+    this.accessRetryTimer = null
+    this.stopWatchingRevisions?.()
+    this.stopWatchingRevisions = null
     if (typeof window !== 'undefined') window.removeEventListener('focus', this.onReaderFocus)
     if (typeof window !== 'undefined') window.removeEventListener('online', this.onCopyOnline)
   }

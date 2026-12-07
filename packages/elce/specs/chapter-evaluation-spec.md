@@ -85,9 +85,11 @@ Les messages des deux branches acceptent les variables `score`,
 `correctCount`, `questionCount`, `passed` et `attempt`. Le panneau Variables ne
 les propose que lorsque le message Résultat est ciblé. Le score est un
 pourcentage localisé à une décimale au plus, les nombres suivent la locale,
-`passed` s’affiche « Réussi » ou « Échoué ». Sighty envoie les valeurs de la
-tentative terminée aux atomes inline de la carte montée ; les valeurs restent
-hors du document auteur.
+`passed` s’affiche « Réussi » ou « Échoué ». Sighty envoie uniquement les
+valeurs définies de la tentative terminée aux atomes inline de la carte
+montée. Une valeur absente ne produit aucun événement et son emplacement
+reste vide. Zéro et un résultat d’échec sont des valeurs définies. Les
+valeurs restent hors du document auteur.
 Le contrat portable des tentatives, de la reprise après échec et de la relecture
 après succès est décrit dans la
 [spécification de la machine d’Évaluation](evaluation-machine-spec.md). Les
