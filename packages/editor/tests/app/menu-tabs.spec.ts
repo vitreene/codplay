@@ -49,11 +49,12 @@ describe('tabs of the editor menu', () => {
     view.root.flush()
   }
 
-  it('separates the scenes, the creation and the media bin, and opens on the scenes', () => {
+  it('separates the stories, the scenes, the creation and the media bin, and opens on the stories', () => {
     const view = mountMenu()
-    expect(tabs(view).map((tab) => [tab.textContent, tab.getAttribute('aria-selected')])).toEqual([['Scène', 'true'], ['Créer', 'false'], ['Chutier', 'false']])
-    expect(visiblePanels(view)).toEqual(['editor-menu-panel-scene'])
+    expect(tabs(view).map((tab) => [tab.textContent, tab.getAttribute('aria-selected')])).toEqual([['Scène', 'true'], ['Scènes', 'false'], ['Créer', 'false'], ['Chutier', 'false']])
+    expect(visiblePanels(view)).toEqual(['editor-menu-panel-stories'])
     const inside = (panel: string, selector: string) => view.container.querySelector(`#editor-menu-panel-${panel} ${selector}`) !== null
+    expect(inside('stories', '#editor-story-list')).toBe(true)
     expect(inside('scene', '#editor-scene-list')).toBe(true)
     expect(inside('scene', '#editor-create-scene')).toBe(true)
     expect(inside('create', '#editor-create-block')).toBe(true)
@@ -68,7 +69,7 @@ describe('tabs of the editor menu', () => {
     const view = mountMenu()
     choose(view, 'create')
     expect(visiblePanels(view)).toEqual(['editor-menu-panel-create'])
-    expect(tabs(view).map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false'])
+    expect(tabs(view).map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true', 'false'])
     choose(view, 'bin')
     expect(visiblePanels(view)).toEqual(['editor-menu-panel-bin'])
   })
@@ -82,10 +83,10 @@ describe('tabs of the editor menu', () => {
     expect(view.container.querySelector('#editor-media-bin')).toBe(bin)
   })
 
-  it('offers the three creations as tiles, a picto over a label', () => {
+  it('offers the four creations as tiles, a picto over a label', () => {
     const view = mountMenu()
     const tiles = [...view.container.querySelectorAll<HTMLButtonElement>('#editor-item-actions .ui-tile')]
-    expect(tiles.map((tile) => tile.querySelector('.ui-tile__label')?.textContent)).toEqual(['Bloc', 'Texte', 'Capsule'])
+    expect(tiles.map((tile) => tile.querySelector('.ui-tile__label')?.textContent)).toEqual(['Bloc', 'Texte', 'Capsule', 'Story'])
     expect(tiles.every((tile) => tile.querySelector('.ui-tile__icon svg') !== null)).toBe(true)
   })
 })

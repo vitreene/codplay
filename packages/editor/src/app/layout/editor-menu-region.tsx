@@ -10,6 +10,8 @@ import type { MediaCatalogue } from '../media/media-catalogue'
 import { Tile, TabStrip } from '../../ui/bricks'
 import { iconSvg } from '../../ui/icons'
 import { creationMenuState, filterScenes, sceneMenuState } from './menu-state'
+import { StoryTabPanel } from './story-tab/story-tab-panel'
+import { STORY_BLOCK_GEOMETRY } from '../../story-model/constants'
 
 type EditorMenuRegionProps = Readonly<{
   controller: Actor<typeof controllerMachine>
@@ -28,7 +30,7 @@ const defaultItemGeometry = {
   height: 18,
 }
 
-/** Renders the left menu: the scene list, the creation of elements, and the media bin. */
+/** Renders the left menu: the stories, the scene list, the creation of elements, and the media bin. */
 export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
   const { controller, actions, persistence, media, getAuthorTimeMs } = handle.props
   let tab: MenuTabId = MENU_TABS[0].id
@@ -75,8 +77,13 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
       revealCurrentScene()
     })
 
-    const createItem = (type: 'bloc' | 'text'): void => {
+    const createItem = (type: 'bloc' | 'text' | 'story'): void => {
       if (scene === null || creation.placementMode === null || !creation.canCreate) return
+      // A story block is born over the whole scene, like an item of its own: the author reduces or moves it.
+      if (type === 'story') {
+        actions.createItem({ type, geometry: STORY_BLOCK_GEOMETRY, introTimeMs: getAuthorTimeMs() })
+        return
+      }
       if (type === 'bloc') {
         actions.beginItemCreation('bloc', creation.placementMode)
         return
@@ -106,6 +113,8 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
           void handle.update()
         }}
       />
+
+      <StoryTabPanel controller={controller} actions={actions} hidden={tab !== 'stories'} />
 
       <div id="editor-menu-panel-scene" className="editor-menu-panel editor-menu-panel--list" role="tabpanel" aria-labelledby="editor-menu-tab-scene" hidden={tab !== 'scene'}>
         <button
@@ -161,6 +170,8 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
               disabled={!creation.canCreateText} onPress={() => createItem('text')} />
             <Tile id="editor-create-capsule" label="Capsule" icon="capsule" title={creation.createDisabledReason ?? 'Tracer une capsule'}
               disabled={!creation.canCreate} onPress={createCapsule} />
+            <Tile id="editor-create-story" label="Story" icon="story" title={creation.createDisabledReason ?? 'Créer un bloc story'}
+              disabled={!creation.canCreate || snapshot.context.scene?.stories === undefined} onPress={() => createItem('story')} />
           </div>
         </section>
       </div>

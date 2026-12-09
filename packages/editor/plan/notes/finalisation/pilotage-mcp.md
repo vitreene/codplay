@@ -8,6 +8,9 @@ Elcé et ses scènes Editor.
 | Construction d'un projet Elcé | Créer l'organisation du projet, ses chapitres et ses pages, mettre les ressources à disposition et rattacher les scènes Editor aux pages prévues. |
 | Construction d'une scène Editor | Créer la scène, son layout, ses stories et ses items, affecter les ressources, puis régler les placements, les liaisons et la temporalité selon les capacités disponibles. |
 
+Le premier skill à écrire est celui de la construction d'une scène Editor : la démo Anime.js, créée par
+l'API Editor, en fournit la pratique (formes d'items, de décors et de contenus, règles de la base locale).
+
 Les skills décrivent les opérations à utiliser, leur ordre et les
 vérifications à faire. Les outils MCP rendent ces opérations appelables
 et passent par les circuits de création et d'édition des applications.

@@ -46,7 +46,7 @@ export type Transition =
  * (story-média, lottie, rive…) s'ajoutent ici à la disponibilité de leur composant Codplay —
  * jamais fusionnés sous un `media` générique (le modèle du document).
  */
-export type ItemType = 'bloc' | 'text' | 'image' | 'media' | 'video' | 'capsule'
+export type ItemType = 'bloc' | 'text' | 'image' | 'media' | 'video' | 'capsule' | 'story'
 
 /** Root placement scheme represented by the implicit capsule's grid dimensions. */
 export type RootPlacementMode = 'transform' | 'fine-grid'
@@ -109,6 +109,33 @@ export interface Item {
   rotationMode?: 'manual' | 'tangent'
   keyframes: Keyframe[]
   capsule?: CapsuleDef
+  /** First-level items only (`parentId === null`): the story that owns them. Deeper items follow their ancestor. */
+  storyId?: string
+  /** Present exactly when `type === 'story'`: the container of a nested story. */
+  storyBlock?: StoryBlockDef
+}
+
+/** A story of the scene, which exists apart from the blocks that contain it. `scene-layout` is implicit. */
+export interface StoryDef {
+  id: string
+  label: string
+  /** Placement and distribution settings of the story's root (the layout's are `EditorScene.rootCapsule`). */
+  rootCapsule?: CapsuleDef
+  /**
+   * What a length in cqw means inside the story. `scene` (default): the scene's width, whatever the frame its block
+   * gives it (a slide of a presentation). `frame`: the width of that frame, a sizing context of its own (an asset).
+   * `temp`: the names are provisional.
+   */
+  sizing?: StorySizing
+}
+
+/** How a story sizes its content: by the scene (`scene`) or by the frame of its block (`frame`). */
+export type StorySizing = 'scene' | 'frame'
+
+/** The container of a nested story: always as large as its block, it passes it its visibility bounds. */
+export interface StoryBlockDef {
+  /** The attached story, or null while the block holds none. */
+  storyId: string | null
 }
 
 // ─── Content ────────────────────────────────────────────────────────────────
@@ -208,6 +235,13 @@ export interface Decor {
    * propriétés de style au build (`build-scene.ts::resolveCustomAsStyle`), bien plus simple
    * (une chaîne à parser, pas plusieurs champs à convertir) mais de même nature. */
   custom?: string
+  /**
+   * Story block only. Where its story lies in the frame the decor gives it: the offset, in cqw, of the center of the
+   * story canvas from the center of the frame (absent: centered). Moving the frame carries the story; resizing it
+   * leaves the story where it is, so the frame crops (`story-model/story-frame.ts`). It is part of the decor, which the
+   * document stores whole.
+   */
+  contentOffset?: Readonly<{ x: number; y: number }>
   /** Optional CodPlay V2 SVG path for the incoming segment; absent means straight and never cascades. */
   path?: string
   /**
@@ -249,6 +283,8 @@ export interface Zone {
   id: string
   /** Parent capsule item id; null means the scene's implicit root capsule. */
   capsuleId: string | null
+  /** Root zones only (`capsuleId === null`): the story whose root they belong to. */
+  storyId?: string
   name: string
   surfaces: Record<Orientation, ZoneRect>
   container?: ZoneContainer
@@ -300,5 +336,10 @@ export interface EditorScene {
   rootDecorId?: string
   /** Settings for the implicit root capsule; absent in older authored documents. */
   rootCapsule?: CapsuleDef
+  /**
+   * The content stories, by id (`scene-layout` is implicit). `temp`: absent in a scene of the model
+   * before stories; required once the Builder compiles story blocks (`story-model/story-validation.ts`).
+   */
+  stories?: Record<string, StoryDef>
   masterItemId?: string
 }

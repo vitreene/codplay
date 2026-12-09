@@ -15,8 +15,8 @@ export function patchToDecorArgs(patch: DecorPatch): Partial<Omit<Decor, 'id'>> 
   if (wrote('path')) { args.path = patch.path; touched = true }
   if (wrote('zoneId')) { args.zoneId = patch.zoneId; touched = true }
   if (wrote('cell')) { args.cell = patch.cell; touched = true }
-  // `mediaFit` belongs to the content (`patchToContentArgs`), never to a decor.
-  const knownProperties = new Set(['style', 'classes', 'offset', 'custom', 'path', 'orientToPath', 'zoneId', 'cell', 'mediaFit'])
+  // `text`, `textAutoSize` and `mediaFit` belong to the content (`patchToContentArgs`), never to a decor.
+  const knownProperties = new Set(['style', 'classes', 'offset', 'custom', 'path', 'orientToPath', 'zoneId', 'cell', 'text', 'textAutoSize', 'mediaFit'])
   const argsRecord = args as Record<string, unknown>
   for (const [property, value] of Object.entries(patch)) {
     if (knownProperties.has(property)) continue

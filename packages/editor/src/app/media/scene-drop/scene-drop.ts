@@ -7,6 +7,7 @@ import type { MediaCatalogue } from '../media-catalogue'
 import { MEDIA_DRAG_TYPE } from '../media-config'
 import type { StoredMedia } from '../media-types'
 import { mediaDropPlacement } from './drop-placement'
+import { editedSceneOf } from '../../controller/edited-scene'
 
 /** Class of the scene frame while it accepts the media being dragged over it. */
 export const SCENE_MEDIA_DROP_CLASS = 'editor-scene--media-drop'
@@ -62,17 +63,18 @@ export function createSceneDrop({ host, controller, actions, catalogue, getAutho
 
   /** Finds or imports the dropped media, then creates its item. */
   async function placeDropped(transfer: DataTransfer, point: { x: number; y: number }, sceneHeightCqw: number): Promise<void> {
-    const sceneId = controller.getSnapshot().context.scene!.id
+    const sceneId = editedSceneOf(controller.getSnapshot().context)!.id
     const media = await droppedMedia(transfer, sceneId)
     if (media === undefined || media.kind === 'audio') return
     // The import takes time: the author may have started playing or changed scene meanwhile.
     const { context } = controller.getSnapshot()
-    if (creationDisabledReason(controller.getSnapshot()) !== null || context.scene?.id !== sceneId) return
+    const scene = editedSceneOf(context)
+    if (creationDisabledReason(controller.getSnapshot()) !== null || scene?.id !== sceneId) return
     actions.createItem({
       type: media.kind,
       media,
       introTimeMs: getAuthorTimeMs(),
-      ...mediaDropPlacement({ scene: context.scene, selectedItemIds: context.selection.itemIds, media, point, sceneHeightCqw }),
+      ...mediaDropPlacement({ scene, selectedItemIds: context.selection.itemIds, media, point, sceneHeightCqw }),
     })
   }
 

@@ -56,6 +56,8 @@ export type ScenePlayerEvent =
   | { type: 'PLAY_WITHDRAWN' }
   /** Natural playback moved the author time. */
   | { type: 'TIME_RECONCILED'; timelineMs: number }
+  /** The edited story changed: the author time counts from another zero, without a new instance. */
+  | { type: 'TIME_BASE_CHANGED' }
   /** Internal: a staged instance replaces the published one. */
   | { type: 'PUBLISH'; staged: StagedScene }
   /** An editing gesture neutralizes the reading of one item: a variant holds it still (P1). */
@@ -86,6 +88,8 @@ export const scenePlayerMachine = setup({
     restoreStyleSheet: (_, _params: { published: PublishedScene | null }) => undefined,
     /** Tells the controller that the requested time is presented. */
     notifySeekApplied: () => undefined,
+    /** Binds the published instance to the player facade again, with the time base of the edited story. */
+    rebindTimeBase: (_, _params: { published: PublishedScene | null }) => undefined,
   },
   guards: {
     /** The controller is in `playing.running`. */
@@ -160,6 +164,7 @@ export const scenePlayerMachine = setup({
     ],
     SEEK: { actions: assign({ authorTimeMs: ({ event }) => event.timelineMs }) },
     TIME_RECONCILED: { actions: assign({ authorTimeMs: ({ event }) => event.timelineMs }) },
+    TIME_BASE_CHANGED: { actions: { type: 'rebindTimeBase', params: ({ context }) => ({ published: context.published }) } },
     PLAY_WITHDRAWN: { actions: assign({ playQueued: false }) },
     PLAY_REQUESTED: [
       // Nothing to play without a document.

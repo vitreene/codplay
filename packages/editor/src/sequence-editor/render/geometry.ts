@@ -16,10 +16,21 @@ export function renderMarginPx(layoutProfile: LayoutProfile): number {
   return Math.max(layoutProfile.keyframeHandleSizePx / 2, 6)
 }
 
+/**
+ * Position of a time in the scrolling content: absolute, from time zero. The content scrolls by
+ * `viewport.startMs × pixelsPerMs`, so the viewport start must not be subtracted again here; the
+ * ruler, which does not scroll, subtracts it itself (`timeToViewportPixel`).
+ */
 export function timeToPixel(timeMs: number, viewport: MachineViewport, layoutProfile: LayoutProfile): number {
-  return (timeMs - viewport.startMs) * viewport.pixelsPerMs + renderMarginPx(layoutProfile)
+  return timeMs * viewport.pixelsPerMs + renderMarginPx(layoutProfile)
 }
 
+/** Inverse of `timeToPixel`: the pixel is measured in the scrolling content, scroll included. */
 export function pixelToTime(px: number, viewport: MachineViewport, layoutProfile: LayoutProfile): number {
-  return viewport.startMs + (px - renderMarginPx(layoutProfile)) / viewport.pixelsPerMs
+  return (px - renderMarginPx(layoutProfile)) / viewport.pixelsPerMs
+}
+
+/** Position of a time on the visible width, for what does not scroll with the content (the ruler). */
+export function timeToViewportPixel(timeMs: number, viewport: MachineViewport, layoutProfile: LayoutProfile): number {
+  return timeToPixel(timeMs - viewport.startMs, viewport, layoutProfile)
 }

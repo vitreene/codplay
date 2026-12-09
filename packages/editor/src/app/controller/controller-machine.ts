@@ -11,12 +11,17 @@
  */
 
 import { syncLinkedBoundTimes } from '../../scene-bounds/scene-bounds'
+import { defaultEditedStoryId, editedScene, hasStory, mergeEditedScene } from '../../story-model/edited-story'
+import { isDocumentCommand } from '../../story-model/story-commands'
+import { validateStories } from '../../story-model/story-validation'
+import { keepStoriesInResizedFrames } from '../../story-model/story-frame'
 import { assign, emit, enqueueActions, fromPromise, raise, setup } from 'xstate'
 import { CommandError, runCommand, transaction } from '../commands/facade'
 import { EMPTY_SELECTION } from './types'
+import { editedSceneOf } from './edited-scene'
 import { editsItems } from './authoring-mode'
 import type { EditorScene } from '../commands/types'
-import type { CommandFailure, ControllerContext, ControllerEmitted, ControllerEvent, EditPanel, SceneSwitch, Selection } from './types'
+import type { Command, CommandFailure, ControllerContext, ControllerEmitted, ControllerEvent, EditPanel, SceneSwitch, Selection } from './types'
 
 /**
  * Runs one document mutation at the controller boundary. A refused command becomes the failure
@@ -33,6 +38,55 @@ function attemptMutation(mutate: () => EditorScene): Readonly<{ scene: EditorSce
         : { commandName: 'inconnue', message: error instanceof Error ? error.message : String(error) },
     }
   }
+}
+
+/**
+ * Applies one document mutation to the story the author edits: the mutation reads and writes the view of
+ * that story, a document with a single root, and its result is folded back into the whole document.
+ * A document without stories is mutated whole.
+ */
+function mutateEditedStory(scene: EditorScene, storyId: string | null, mutate: (edited: EditorScene) => EditorScene): EditorScene {
+  const edited = editedScene(scene, storyId)
+  const result = mutate(edited)
+  if (edited === scene) return result
+  if (storyId === null) return result
+  // A story stays where it is when its frame is resized: its offset takes up what the center of the frame loses.
+  return keepStoriesInResizedFrames(scene, mergeEditedScene(scene, storyId, edited, result))
+}
+
+/**
+ * The ids the author may select: with stories, only the items of the edited story (the others are
+ * edited in their own story); without, every id, as the selection is UI state that needs no document.
+ */
+function editableItemIds(context: ControllerContext, itemIds: readonly string[]): string[] {
+  const edited = context.editedStoryId === null ? null : editedSceneOf(context)
+  if (edited === null) return [...itemIds]
+  const editable = new Set(edited.items.map((item) => item.id))
+  return itemIds.filter((id) => editable.has(id))
+}
+
+/**
+ * The story a command works on: the edited one, or none (the whole document) for a command that acts on the
+ * list of stories.
+ */
+function storyOfCommands(context: ControllerContext, commands: readonly Command[]): string | null {
+  return commands.every((command) => isDocumentCommand(command.name)) ? null : context.editedStoryId
+}
+
+/**
+ * Refuses a result that breaks a rule of stories, as the author sees a command refused. A command runs on the
+ * view of one story, which cannot see the others: only the whole document tells that a story is missing, that a
+ * block holds the layout, or that a story would hold itself.
+ */
+function withStoryRules(scene: EditorScene, commandName: string): EditorScene {
+  const issue = validateStories(scene)[0]
+  if (issue !== undefined) throw new CommandError(commandName, new Error(issue))
+  return scene
+}
+
+/** The edited story to keep after a document change: the same while it exists, else the default one. */
+function keptEditedStoryId(scene: EditorScene, current: string | null): string | null {
+  return current !== null && scene.stories !== undefined && hasStory(scene, current) ? current : defaultEditedStoryId(scene)
 }
 
 /** Maximum author-time distance for deriving a keyframe selection at a phase boundary. */
@@ -88,7 +142,8 @@ export const controllerMachine = setup({
       selection: ({ context, event }) => {
         if (context.authoringMode === 'zone') return context.selection
         if (event.type !== 'SELECT_ITEM') return EMPTY_SELECTION
-        return { itemIds: event.itemIds, keyframeId: event.keyframeId }
+        const itemIds = editableItemIds(context, event.itemIds)
+        return { itemIds, keyframeId: itemIds.length === event.itemIds.length ? event.keyframeId : undefined }
       },
       // A new selection starts on repositioning: Décalage is chosen again for each item.
       editGesture: ({ context, event }) => event.type !== 'SELECT_ITEM'
@@ -118,6 +173,15 @@ export const controllerMachine = setup({
         if (event.type !== 'SELECT_ZONE' || event.zoneId === null) return null
         return context.scene?.zones[event.zoneId] === undefined ? null : event.zoneId
       },
+    }),
+
+    /** Edits another story: the selection of the previous one does not carry over. Unknown stories are ignored. */
+    setEditedStory: assign({
+      editedStoryId: ({ context, event }) => event.type === 'EDITED_STORY_SET' && context.scene !== null && hasStory(context.scene, event.storyId)
+        ? event.storyId
+        : context.editedStoryId,
+      selection: ({ context, event }) => event.type === 'EDITED_STORY_SET' && event.storyId !== context.editedStoryId ? EMPTY_SELECTION : context.selection,
+      selectedZoneId: () => null,
     }),
 
     /** Changes the active selection target without mutating the document. */
@@ -183,7 +247,7 @@ export const controllerMachine = setup({
     runCommand: enqueueActions(({ context, event, enqueue }) => {
       if (event.type !== 'RUN_COMMAND' || !context.scene) return
       const beforeScene = context.scene
-      const result = attemptMutation(() => runCommand(beforeScene, event.command))
+      const result = attemptMutation(() => withStoryRules(mutateEditedStory(beforeScene, storyOfCommands(context, [event.command]), (edited) => runCommand(edited, event.command)), event.command.name))
       if ('failure' in result) {
         enqueue.raise({ type: 'COMMAND_FAILED', failure: result.failure })
         return
@@ -208,7 +272,7 @@ export const controllerMachine = setup({
     runTransaction: enqueueActions(({ context, event, enqueue }) => {
       if (event.type !== 'RUN_TRANSACTION' || !context.scene) return
       const beforeScene = context.scene
-      const result = attemptMutation(() => transaction(beforeScene, event.commands))
+      const result = attemptMutation(() => withStoryRules(mutateEditedStory(beforeScene, storyOfCommands(context, event.commands), (edited) => transaction(edited, event.commands)), 'transaction'))
       if ('failure' in result) {
         enqueue.raise({ type: 'COMMAND_FAILED', failure: result.failure })
         return
@@ -241,12 +305,16 @@ export const controllerMachine = setup({
       selectedZoneId: () => null,
       editGesture: ({ context }) => context.authoringMode === 'block' ? 'zone' : null,
       currentSceneId: ({ event }) => (event.type === 'SCENE_LOADED' ? event.scene.id : null),
+      editedStoryId: ({ context, event }) => event.type !== 'SCENE_LOADED'
+        ? null
+        : keptEditedStoryId(event.scene, event.scene.id === context.currentSceneId ? context.editedStoryId : null),
       documents: ({ context, event }) => event.type === 'SCENE_LOADED'
         ? { ...context.documents, [event.scene.id]: { id: event.scene.id, title: event.scene.meta.title } }
         : context.documents,
     }),
     restoreDocument: assign({
       scene: ({ event }) => (event.type === 'RESTORE_DOCUMENT' ? event.scene : null),
+      editedStoryId: ({ context, event }) => event.type === 'RESTORE_DOCUMENT' ? keptEditedStoryId(event.scene, context.editedStoryId) : null,
       selection: ({ event }) => (event.type === 'RESTORE_DOCUMENT' ? event.selection : EMPTY_SELECTION),
       selectedZoneId: ({ context, event }) => event.type === 'RESTORE_DOCUMENT'
         && context.selectedZoneId !== null
@@ -303,6 +371,8 @@ export const controllerMachine = setup({
       hold: event.type === 'AUTHOR_GESTURE_START' ? event.hold : null,
     })),
     emitAuthorGestureInactive: emit(() => ({ type: 'authorGestureChanged' as const, active: false, hold: null })),
+    /** Announces the document that a pending edit would write, for the player to present. */
+    emitSceneSimulated: emit(({ event }) => ({ type: 'sceneSimulated' as const, scene: (event as Extract<ControllerEvent, { type: 'SCENE_SIMULATED' }>).scene })),
     keepSceneSwitch: assign({
       sceneSwitch: ({ context, event }) => event.type === 'SCENE_SWITCH_REQUEST' ? event.sceneSwitch : context.sceneSwitch,
     }),
@@ -315,6 +385,7 @@ export const controllerMachine = setup({
     documents: {},
     currentSceneId: null,
     scene: null,
+    editedStoryId: null,
 
     selection: EMPTY_SELECTION,
     selectedZoneId: null,
@@ -338,6 +409,8 @@ export const controllerMachine = setup({
      */
     SELECT_ITEM: { actions: ['selectItem', 'emitSceneCommitted'] },
     SELECT_ZONE: { actions: 'selectZone' },
+    EDITED_STORY_SET: { actions: ['setEditedStory', 'emitSceneCommitted'] },
+    SCENE_SIMULATED: { actions: 'emitSceneSimulated' },
     SET_AUTHORING_MODE: { actions: 'setAuthoringMode' },
     SET_HIDE_ZONES_IN_BLOCK_MODE: { actions: 'setHideZonesInBlockMode' },
     CLEAR_SELECTION: { actions: ['clearSelection', 'emitSceneCommitted'] },

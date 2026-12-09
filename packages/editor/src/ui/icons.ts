@@ -41,6 +41,7 @@ const ICONS: Record<string, string> = {
   trash: '<path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
   play: '<path d="M7 4.5v15l13-7.5z"/>',
   capsule: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+  story: '<path d="M3 5h18v14H3zM8 9h8v6H8z"/>',
 }
 
 export type IconName = keyof typeof ICONS

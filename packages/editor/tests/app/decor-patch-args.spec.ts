@@ -19,4 +19,10 @@ describe('decor fields written by an edit', () => {
     const args = patchToDecorArgs({ style: { color: 'red' } })
     expect(Object.hasOwn(args!, 'offset')).toBe(false)
   })
+
+  it('never writes the content of an item into a decor: the text and its size belong to the content', () => {
+    expect(patchToDecorArgs({ text: 'Bonjour' })).toBeNull()
+    expect(patchToDecorArgs({ textAutoSize: { mode: 'fit' } as never })).toBeNull()
+    expect(patchToDecorArgs({ text: 'Bonjour', style: { color: 'red' } })).toEqual({ style: { color: 'red' } })
+  })
 })

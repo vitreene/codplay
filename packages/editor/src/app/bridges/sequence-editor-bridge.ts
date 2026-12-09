@@ -16,6 +16,7 @@ import { createId } from '../commands/ids'
 import type { EditorCoordinationBridge, EditorDecorPreviewCandidate } from './editor-coordination-bridge'
 import { isSameAuthorTime } from '../config/author-time'
 import type { EditorActionsFacade } from '../facades/editor-actions-facade'
+import { editedSceneOf } from '../controller/edited-scene'
 
 /**
  * Pont `sequenceEditor` — `specs/editor-v2-integration-spec.md`. Module de câblage
@@ -29,7 +30,7 @@ export function createSequenceEditorBridge(
   coordination: EditorCoordinationBridge,
   actions: EditorActionsFacade,
 ): BridgeHandle {
-  const controller = new SequenceEditorController(machine.getSnapshot().context.scene ?? undefined)
+  const controller = new SequenceEditorController(editedSceneOf(machine.getSnapshot().context) ?? undefined)
   coordination.attachSequenceEditor(controller)
   const handle = mountSequenceEditor(container, controller, {
     transport: coordination.transport,
@@ -44,7 +45,7 @@ export function createSequenceEditorBridge(
     persisted: boolean
   }
 
-  let lastCommittedScene = machine.getSnapshot().context.scene
+  let lastCommittedScene = editedSceneOf(machine.getSnapshot().context)
   const session = coordination.editSession
 
   /** True when the player reports a ready logical frame at the author's insertion time. */
@@ -102,7 +103,7 @@ export function createSequenceEditorBridge(
   function enrichIfKeyframeDeletion(command: Command): Command {
     if (command.name !== 'deleteKeyframe') return command
     const host = coordination.getSceneHost()
-    const { scene } = machine.getSnapshot().context
+    const scene = editedSceneOf(machine.getSnapshot().context)
     const item = scene?.items.find((candidate) => candidate.id === command.args.itemId)
     // The root frame is the one element whose box may be measured directly.
     const rootWidthPx = host?.getBoundingClientRect().width ?? 0
@@ -115,7 +116,7 @@ export function createSequenceEditorBridge(
   function enrichIfCapsuleExit(command: Command): Command {
     if (command.name !== 'attachItem' || command.args.parentId !== null) return command
     const host = coordination.getSceneHost()
-    const { scene } = machine.getSnapshot().context
+    const scene = editedSceneOf(machine.getSnapshot().context)
     const item = scene?.items.find((candidate) => candidate.id === command.args.itemId)
     if (host === null || !scene || !item) return command
     const freePoses = captureFreePoses(host, scene, item)
@@ -153,7 +154,7 @@ export function createSequenceEditorBridge(
   function enrichIfKeyframeCreation(command: Command, captures: KeyframeCapture[]): Command[] {
     if (command.name !== 'createNamedKeyframe') return [command]
     const { itemId, timeMs, keyframeId } = command.args
-    const { scene } = machine.getSnapshot().context
+    const scene = editedSceneOf(machine.getSnapshot().context)
     const item = scene?.items.find((i) => i.id === itemId)
     if (!scene || !item) return [command]
     // Between two of its poses an item keeps where it is: the keyframe freezes that pose (a block included).
@@ -200,7 +201,7 @@ export function createSequenceEditorBridge(
   /** Identifies keyframe insertions carrying a sparse user candidate that needs the target time. */
   function keyframeNeedsPresentedSnapshot(command: Command): command is Extract<Command, { name: 'createNamedKeyframe' }> {
     if (command.name !== 'createNamedKeyframe') return false
-    const { scene } = machine.getSnapshot().context
+    const scene = editedSceneOf(machine.getSnapshot().context)
     const item = scene?.items.find((candidate) => candidate.id === command.args.itemId)
     if (item === undefined) return false
     // The pose to freeze is the one presented at the keyframe's time: wait for the seek.
@@ -231,14 +232,19 @@ export function createSequenceEditorBridge(
     else actions.endAuthorGesture()
   })
   const unsubscribeHistoryBoundary = machine.on('historyBoundary', () => discardPendingSnapshotCaptures())
-  const unsubscribeCommitted = machine.on('sceneCommitted', ({ scene, selection }) => {
+  // The timeline shows the story the author edits: a document with a single root, never the whole document.
+  const unsubscribeCommitted = machine.on('sceneCommitted', ({ selection }) => {
+    const scene = editedSceneOf(machine.getSnapshot().context)
+    if (scene === null) return
     if (scene !== lastCommittedScene) {
       lastCommittedScene = scene
       discardPendingSnapshotCaptures()
     }
     controller.syncFromCenter(scene, { itemIds: selection.itemIds, keyframeId: selection.keyframeId })
   })
-  const unsubscribeLoaded = machine.on('sceneLoaded', ({ scene }) => {
+  const unsubscribeLoaded = machine.on('sceneLoaded', () => {
+    const scene = editedSceneOf(machine.getSnapshot().context)
+    if (scene === null) return
     lastCommittedScene = scene
     discardPendingSnapshotCaptures()
     controller.deserialize(scene)

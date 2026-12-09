@@ -488,6 +488,48 @@ body,
   opacity: 0.65;
 }
 
+/* Les stories : la liste prend sa hauteur, chaque ligne porte son lien Dupliquer. */
+.editor-scene-list.editor-story-list {
+  flex: 0 1 auto;
+}
+
+.editor-story-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.editor-story-row .editor-scene-option {
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-story-row__note {
+  margin-inline-start: 0.5rem;
+  color: var(--app-text-muted);
+  font-weight: 400;
+}
+
+.editor-story-row__link {
+  padding: 0.25rem;
+  background: transparent;
+  border: 0;
+  color: var(--app-text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.75rem;
+}
+
+.editor-story-row__link:hover:not(:disabled) {
+  color: var(--app-text);
+  text-decoration: underline;
+}
+
+.editor-story-row__link:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
 .editor-menu-actions > button {
   display: grid;
   place-items: center;

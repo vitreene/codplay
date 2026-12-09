@@ -5,7 +5,7 @@ export type ClassNameValue = string | { add?: string; remove?: string }
 
 // ─── Item ───────────────────────────────────────────────────────────────────
 
-export type ItemType = 'bloc' | 'text' | 'image' | 'media' | 'video' | 'capsule'
+export type ItemType = 'bloc' | 'text' | 'image' | 'media' | 'video' | 'capsule' | 'story'
 
 // ─── Flex anchor (position d'appui — résolu par l'outil attache-flex) ──────
 

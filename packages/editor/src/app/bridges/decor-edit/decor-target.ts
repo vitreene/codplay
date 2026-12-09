@@ -7,7 +7,7 @@ import { SegmentChain } from '../../../segment-model/segment-chain'
 
 /** Target of a Decor edit: the selected item, its keyframe alignment and the decor it writes. */
 
-export type ItemVisualType = 'bloc' | 'text' | 'image' | 'media' | 'video' | 'capsule'
+export type ItemVisualType = 'bloc' | 'text' | 'image' | 'media' | 'video' | 'capsule' | 'story'
 
 /**
  * `keyframeId: null` + `isTemporary: false` = décor initial de l'item (`initialDecorId`), comme

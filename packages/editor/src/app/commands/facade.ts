@@ -12,6 +12,7 @@ import { setItemRotationMode } from './item-rotation/item-rotation-commands'
 import { setItemLabel } from './item-label'
 import { setItemDecor } from './item-decor/item-decor-commands'
 import * as rootPlacement from './root-placement-commands'
+import * as stories from '../../story-model/story-commands'
 import * as sequenceEditor from '../../sequence-editor/commands'
 import { SegmentOperations, type SegmentResult } from '../../segment-model/segment-operations'
 import type { Command } from '../controller/types'
@@ -101,6 +102,14 @@ function executeCommand(scene: EditorScene, command: Command): { scene: EditorSc
       return { scene: base.setCapsuleDef(scene, command.args) }
     case 'deleteItem':
       return { scene: base.deleteItem(scene, command.args) }
+    case 'createStory':
+      return { scene: stories.createStory(scene, command.args) }
+    case 'attachStory':
+      return { scene: stories.attachStory(scene, command.args) }
+    case 'detachStory':
+      return { scene: stories.detachStory(scene, command.args) }
+    case 'duplicateStory':
+      return { scene: stories.duplicateStory(scene, command.args) }
     // ── Commandes locales au sequence-editor (`sequence-editor/commands.ts`) — même voie
     // d'écriture, deuxième bibliothèque de fonctions pures (contrat d’intégration V2) ──────────────
     case 'createNamedKeyframe':

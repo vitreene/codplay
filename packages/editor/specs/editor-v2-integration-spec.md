@@ -366,6 +366,30 @@ capsule imbriquée sans KF, les enfants de la racine et l'ordre inversé.
   rebuild n'a lieu que si une scène différente a effectivement été commitée.
   À la sortie, dedit se resynchronise et reprend sa preview sans rebuild.
 
+## Plage de lecture
+
+La plage de lecture est un état local de la timeline (`playRange`, avec le choix de boucle) : elle
+n'entre ni dans le document, ni dans l'historique.
+
+- **Définition.** Maj+glisser sur la règle trace la plage. Dans la barre de lecture, à droite de Stop,
+  un lot d'icônes sépare par un filet du transport : début `[` et fin `]` posent la borne à la tête
+  (toujours visibles ; une borne du mauvais côté de l'autre crée une plage neuve à partir de la tête,
+  jusqu'au bord de la scène ou depuis zéro), puis, avec une plage, boucle, cadrage et effacement. Les
+  deux bords de la plage se déplacent sur la règle sans croiser l'autre ni sortir de la scène.
+- **Lecture.** Tant qu'une plage est active, Play part de son début, ou de la tête si l'auteur l'a
+  placée avant ; la lecture se met en pause à la fin de la plage (la fin de la scène sans plage) et
+  `clampPauseTimeline` ramène la tête sur cette borne ; Stop ramène la tête au début de la plage.
+- **Boucle.** À la fin d'une plage en boucle, `EditorCoordinationBridge.restartPlaybackAt` fait
+  `seek` puis `play` par la façade player, sans événement de contrôleur : l'état central reste
+  `playing`, aucun transfert de lecture n'a lieu.
+
+## Géométrie de la timeline
+
+Le conteneur des lignes défile de `viewport.startMs × pixelsPerMs`. Les positions y sont donc
+absolues (`timeToPixel`, `pixelToTime` : `t × pixelsPerMs` plus la marge) et toute mesure de pointeur
+y inclut le défilement. Seule la règle, qui ne défile pas, retire `viewport.startMs`
+(`timeToViewportPixel`).
+
 ## Autorité temporelle
 
 - En mode édition, `sequence-editor.playheadMs` est la référence. Un seek suit
@@ -379,6 +403,12 @@ capsule imbriquée sans KF, les enfants de la racine et l'ordre inversé.
 
 ## Preuves
 
+- [`sequence-editor/play-range.spec.ts`](../tests/sequence-editor/play-range.spec.ts) vérifie Play,
+  Stop et la fin de plage, les icônes du lot, la boucle, le déplacement des bords et les gestes d'une
+  timeline cadrée sur la plage ; [`sequence-editor/geometry.spec.ts`](../tests/sequence-editor/geometry.spec.ts)
+  la cohérence de la règle et du contenu quand `startMs > 0`. Dans
+  [`scene-player-bridge-v2.spec.ts`](../tests/scene-player-bridge-v2.spec.ts), la vraie timeline, le vrai
+  player et le vrai contrôleur couvrent l'arrêt sur la fin de plage et la boucle.
 - [`builder-v2/build-scene.spec.ts`](../tests/builder-v2/build-scene.spec.ts)
   couvre la projection Editor vers `SceneDoc` V2, l'exclusion d'un item masqué,
   l'exclusion du sous-arbre d'une capsule masquée et la compilation du résultat

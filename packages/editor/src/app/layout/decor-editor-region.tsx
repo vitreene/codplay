@@ -8,6 +8,7 @@ import type { MediaCatalogue } from '../media/media-catalogue'
 import { AuthoringTools } from './decor-inspector/authoring-tools'
 import { RootSettings } from './decor-inspector/root-settings'
 import { InspectorHeader } from './decor-inspector/inspector-header'
+import { editedSceneOf } from '../controller/edited-scene'
 import {
   authoringToolsState,
   defaultInspectorPanel,
@@ -36,7 +37,7 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
   const { controller, coordination, actions, media } = handle.props
   let bridge: DecorEditorBridgeHandle | null = null
   const initial = controller.getSnapshot().context
-  let panelTarget = scenePanelTarget(initial.scene, initial.selection)
+  let panelTarget = scenePanelTarget(editedSceneOf(initial), initial.selection)
   let panel: InspectorPanel = defaultInspectorPanel(panelTarget)
 
   /** Panel actually shown: the palette whenever the selection has no scene panel. */
@@ -51,7 +52,9 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
 
   /** Opens the default panel of a new scene-panel target; keeps the author's choice otherwise. */
   const followPanelTarget = (): void => {
-    const { scene, selection } = controller.getSnapshot().context
+    const current = controller.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     const target = scenePanelTarget(scene, selection)
     if (target === panelTarget) {
       void handle.update()
@@ -88,13 +91,14 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
   return () => {
     const snapshot = controller.getSnapshot()
     const { context } = snapshot
+    const scene = editedSceneOf(context)
     const locked = snapshot.matches('playing') || snapshot.matches('creating')
     const shown = shownPanel()
     const rootSelected = panelTarget === 'root'
     return <div id={handle.id} className="app-region-content app-region-content--decor-editor">
       <div id="editor-decor-tabs-host" className="editor-decor-tabs">
         <AuthoringTools state={authoringToolsState(context, locked, coordination.getAuthorTimeMs())} actions={actions} />
-        <InspectorHeader header={inspectorHeader(context.scene, context.selection)} actions={actions} />
+        <InspectorHeader header={inspectorHeader(scene, context.selection)} actions={actions} />
         <div id="editor-decor-tabs" className="editor-inspector-switch" hidden={panelTarget === null || rootSelected}>
           <div className="ui-choice" role="tablist" aria-label="Panneau">
             <button
@@ -120,8 +124,8 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
           <div id={DECOR_PALETTE_HOST_ID} data-rmx-preserve-dom />
         </div>
         <div id="editor-capsule-content" hidden={shown !== 'capsule'}>
-          {rootSelected && context.scene !== null && <RootSettings
-            state={rootSettingsState(context.scene, context.zonesVisible, locked)}
+          {rootSelected && scene !== null && <RootSettings
+            state={rootSettingsState(scene, context.zonesVisible, locked)}
             actions={actions}
           />}
           <div id="editor-capsule-definition-content" hidden={rootSelected || panelTarget === null}>

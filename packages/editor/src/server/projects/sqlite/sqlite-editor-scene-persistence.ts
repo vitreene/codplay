@@ -11,6 +11,7 @@ import type {
   Zone,
 } from '../../../app/commands/types'
 import { assertJsonCompatible, stringifyJson } from '../../../app/persistence/json-serialization'
+import { validateStories } from '../../../story-model/story-validation'
 import { nullableText, numberValue, queryRows, stringValue, type SceneDatabase, type SqlRow } from './sqlite-rows'
 import type {
   DeleteEditorSceneResult,
@@ -113,7 +114,7 @@ export class SqliteEditorScenePersistence {
           UPDATE editor_scenes SET
             title = ?, duration_ms = ?, duration_source = ?, time_unit = ?, capsule_order = ?,
             scene_state_json = ?, hooks_json = ?, root_capsule_json = ?, root_decor_id = ?,
-            master_item_id = ?, marker_tracks_json = ?, revision = ?, updated_at = ?
+            master_item_id = ?, marker_tracks_json = ?, stories_json = ?, revision = ?, updated_at = ?
           WHERE scene_id = ? AND revision = ?
           RETURNING scene_id
         `, [
@@ -128,6 +129,7 @@ export class SqliteEditorScenePersistence {
           scene.rootDecorId ?? null,
           scene.masterItemId ?? null,
           stringifyJson(scene.markerTracks),
+          optionalJson(scene.stories),
           revision,
           now,
           scene.id,
@@ -150,8 +152,8 @@ async function insertSceneHeader(database: SceneDatabase, scene: EditorScene, re
     INSERT INTO editor_scenes (
       scene_id, title, duration_ms, duration_source, time_unit, capsule_order,
       scene_state_json, hooks_json, root_capsule_json, root_decor_id,
-      master_item_id, marker_tracks_json, revision, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      master_item_id, marker_tracks_json, stories_json, revision, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     scene.id,
     scene.meta.title,
@@ -165,6 +167,7 @@ async function insertSceneHeader(database: SceneDatabase, scene: EditorScene, re
     scene.rootDecorId ?? null,
     scene.masterItemId ?? null,
     stringifyJson(scene.markerTracks),
+    optionalJson(scene.stories),
     revision,
     now,
     now,
@@ -201,6 +204,8 @@ async function insertSceneRows(database: SceneDatabase, scene: EditorScene): Pro
 
 /** Validates document-level references that SQL cannot check inside an opaque decor JSON value. */
 function assertSceneRelations(scene: EditorScene): void {
+  const storyIssue = validateStories(scene)[0]
+  if (storyIssue !== undefined) throw new Error(storyIssue)
   const zones = scene.zones
   const decorOwners = new Map<string, Array<string | null>>()
   for (const [contentId, content] of Object.entries(scene.contents)) {
@@ -281,9 +286,14 @@ async function insertDecor(database: SceneDatabase, sceneId: string, decor: Deco
 /** Inserts one item identity while keeping its hierarchy in capsule_items. */
 async function insertItem(database: SceneDatabase, sceneId: string, sceneOrdinal: number, item: Item): Promise<void> {
   await queryRows(database, `
-    INSERT INTO items (scene_id, item_id, scene_ordinal, item_type, label, visible, content_id, initial_decor_id, rotation_mode)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `, [sceneId, item.id, sceneOrdinal, item.type, item.label ?? null, item.visible ? 1 : 0, item.contentId, item.initialDecorId, item.rotationMode ?? null])
+    INSERT INTO items (
+      scene_id, item_id, scene_ordinal, item_type, label, visible, content_id, initial_decor_id, rotation_mode,
+      attached_story_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `, [
+    sceneId, item.id, sceneOrdinal, item.type, item.label ?? null, item.visible ? 1 : 0, item.contentId,
+    item.initialDecorId, item.rotationMode ?? null, item.storyBlock?.storyId ?? null,
+  ])
 }
 
 /** Stores one capsule's static authoring settings separately from its child relations. */
@@ -305,12 +315,12 @@ async function insertCapsule(database: SceneDatabase, sceneId: string, itemId: s
   ])
 }
 
-/** Stores parent capsule and author order; null parent denotes the implicit root. */
+/** Stores parent capsule, author order and, for a first-level item, its story; null parent denotes a story root. */
 async function insertCapsuleMembership(database: SceneDatabase, sceneId: string, item: Item): Promise<void> {
   await queryRows(database, `
-    INSERT INTO capsule_items (scene_id, item_id, parent_capsule_id, order_key)
-    VALUES (?, ?, ?, ?)
-  `, [sceneId, item.id, item.parentId, item.order])
+    INSERT INTO capsule_items (scene_id, item_id, parent_capsule_id, order_key, story_id)
+    VALUES (?, ?, ?, ?, ?)
+  `, [sceneId, item.id, item.parentId, item.order, item.storyId ?? null])
 }
 
 /** Stores one timeline keyframe and its references to opaque decor values. */
@@ -347,13 +357,14 @@ async function insertZone(database: SceneDatabase, sceneId: string, zone: Zone):
   const { landscape, portrait } = zone.surfaces
   await queryRows(database, `
     INSERT INTO zones (
-      scene_id, capsule_id, zone_id, name,
+      scene_id, capsule_id, story_id, zone_id, name,
       landscape_row, landscape_col, landscape_row_span, landscape_col_span,
       portrait_row, portrait_col, portrait_row_span, portrait_col_span, container_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     sceneId,
     zone.capsuleId,
+    zone.storyId ?? null,
     zone.id,
     zone.name,
     landscape.row,
@@ -407,9 +418,11 @@ async function readScene(database: SceneDatabase, sceneId: string): Promise<Stor
     const capsule = capsules.get(itemId)
     const label = nullableText(row, 'label')
     const rotationMode = nullableText(row, 'rotation_mode') as Item['rotationMode'] | null
+    const storyId = nullableText(membership, 'story_id')
+    const type = stringValue(row, 'item_type') as Item['type']
     return {
       id: itemId,
-      type: stringValue(row, 'item_type') as Item['type'],
+      type,
       ...(label === null ? {} : { label }),
       ...(rotationMode === null ? {} : { rotationMode }),
       parentId: nullableText(membership, 'parent_capsule_id'),
@@ -419,6 +432,8 @@ async function readScene(database: SceneDatabase, sceneId: string): Promise<Stor
       initialDecorId: stringValue(row, 'initial_decor_id'),
       keyframes: keyframesByItem.get(itemId) ?? [],
       ...(capsule === undefined ? {} : { capsule }),
+      ...(storyId === null ? {} : { storyId }),
+      ...(type === 'story' ? { storyBlock: { storyId: nullableText(row, 'attached_story_id') } } : {}),
     } satisfies Item
   })
   const zones = Object.fromEntries(zoneRows.map((row) => {
@@ -442,6 +457,7 @@ async function readScene(database: SceneDatabase, sceneId: string): Promise<Stor
     zones,
     markerTracks: parseJsonColumn<EditorScene['markerTracks']>(header, 'marker_tracks_json'),
     ...optionalJsonProperty(header, 'root_capsule_json', 'rootCapsule'),
+    ...optionalJsonProperty(header, 'stories_json', 'stories'),
     ...(nullableText(header, 'root_decor_id') === null ? {} : { rootDecorId: nullableText(header, 'root_decor_id')! }),
     ...(nullableText(header, 'master_item_id') === null ? {} : { masterItemId: nullableText(header, 'master_item_id')! }),
   }
@@ -499,6 +515,7 @@ function zoneFromRow(row: SqlRow): Zone {
   return {
     id: stringValue(row, 'zone_id'),
     capsuleId: nullableText(row, 'capsule_id'),
+    ...(nullableText(row, 'story_id') === null ? {} : { storyId: nullableText(row, 'story_id')! }),
     name: stringValue(row, 'name'),
     surfaces: {
       landscape: {

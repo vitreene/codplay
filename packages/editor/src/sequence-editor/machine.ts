@@ -27,7 +27,7 @@ import { createId } from '../app/commands/ids'
  * de deuxième écrivain à distinguer).
  *
  * Champs restés locaux (jamais synchronisés, jamais émis) : `viewport`, `playheadMs`,
- * `playRange`, `followPlayhead`, `interaction`, `layoutProfile`, `displayConfig`, `viewMode` —
+ * `playRange`, `loopPlayRange`, `followPlayhead`, `interaction`, `layoutProfile`, `displayConfig`, `viewMode` —
  * l'éphémère des gestes, qui n'a jamais été le problème. `isPlaying` a existé ici (drapeau local
  * piloté par une simulation de lecture propre à ce module) puis a été retiré
  * Le statut de lecture réel vit dans le port de coordination, jamais dupliqué ici — `playheadMs` reste la progression auteur ;
@@ -84,6 +84,8 @@ export interface MachineContext {
   /** Distinguishes author seeks from one silent playback handoff. */
   playheadOrigin: 'author' | 'reconciled'
   playRange: PlayRange | null
+  /** True: the playback restarts at the range start instead of pausing at its end. Local, never persisted. */
+  loopPlayRange: boolean
   followPlayhead: boolean
   /** trackId/keyframeId : projection en lecture seule (idem `scene`). markerId : possédé localement. */
   selection: MachineSelection
@@ -146,6 +148,7 @@ export type SequenceEditorEvent =
   | { type: 'VIEWPORT.ZOOM'; factor: number; focusMs: number }
   | { type: 'PLAYRANGE.SET'; inMs: number; outMs: number }
   | { type: 'PLAYRANGE.CLEAR' }
+  | { type: 'PLAYRANGE.LOOP_TOGGLE' }
   | { type: 'FOLLOW.TOGGLE' }
   | { type: 'VIEWPORT.RESIZE'; widthPx: number; heightPx: number }
   | { type: 'VIEWPORT.SET_MODE'; mode: 'full-sequence' | 'text-priority' }
@@ -294,6 +297,9 @@ export const sequenceEditorMachine = setup({
     'PLAYRANGE.CLEAR': {
       actions: assign(() => ({ playRange: null as PlayRange | null })),
     },
+    'PLAYRANGE.LOOP_TOGGLE': {
+      actions: assign(({ context }) => ({ loopPlayRange: !context.loopPlayRange })),
+    },
     'FOLLOW.TOGGLE': {
       actions: assign(({ context }) => ({ followPlayhead: !context.followPlayhead })),
     },
@@ -360,6 +366,7 @@ export const sequenceEditorMachine = setup({
       playheadMs: 0,
       playheadOrigin: 'author',
       playRange: null,
+      loopPlayRange: false,
       followPlayhead: false,
       selection: { trackId: null, keyframeId: null, markerId: null },
       interaction: null,

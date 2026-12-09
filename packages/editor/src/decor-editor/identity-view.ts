@@ -9,6 +9,7 @@ export const ITEM_TYPE_PRESENTATION: Readonly<Record<ItemType, Readonly<{ icon: 
   media: { icon: 'image' },
   video: { icon: 'video' },
   capsule: { icon: 'capsule' },
+  story: { icon: 'block' },
 }
 
 /** A time in seconds with the decimal comma and two decimals: `4,70 s`. */

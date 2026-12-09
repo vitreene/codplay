@@ -100,6 +100,7 @@
 .seq-ruler__range { fill: rgba(251,191,36,0.18); pointer-events: none; }
 .seq-ruler__range-in  { stroke: #fbbf24; stroke-width: 2; pointer-events: none; }
 .seq-ruler__range-out { stroke: #fbbf24; stroke-width: 2; pointer-events: none; }
+.seq-ruler__range-grip { stroke: transparent; stroke-width: 10; pointer-events: stroke; cursor: ew-resize; }
 
 /* ── Labels column ──────────────────────────────────────────────────────── */
 .seq-labels {
@@ -336,6 +337,16 @@
   user-select: none;
   -webkit-user-select: none; /* sans ça, cliquer sur le glyphe d'un bouton (▶/■/≫) peut déclencher une micro-sélection qui absorbe le clic sur Safari */
   -webkit-touch-callout: none;
+}
+
+/* The play range icons form one batch, set apart from the transport (Play, Stop) by a gap and a rule. */
+.seq-toolbar__group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 12px;
+  padding-left: 16px;
+  border-left: 1px solid var(--seq-border);
 }
 
 .seq-toolbar__label {
