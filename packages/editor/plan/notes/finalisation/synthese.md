@@ -1,0 +1,43 @@
+# Finalisation d'Editor
+
+Editor doit permettre de composer et de relier plusieurs stories dans une
+scène en s'appuyant sur les capacités existantes de CodPlay. Les étapes
+ci-dessous proposent un ordre de travail. Les décisions et l'acceptation
+du module de graphe restent suivies dans son [plan](../../2026-12-07-editor-rete-poc-plan.md).
+
+## Ordre proposé
+
+| Étape | Résultat visé |
+|---|---|
+| 1. [Stories et placement](./scenes-multi-story.md) | Décrire la story de layout, l'appartenance des items et le root désigné. Définir les opérations de façade pour regrouper les items existants et ajouter une story fille. |
+| 2. [Graphe Rete/Remix](./graphe-rete-remix.md) et [liaisons événementielles](./liaisons-evenementielles.md) | Isoler le module partagé et le relier à de vraies stories. Ouvrir la story sélectionnée et établir une première liaison temporelle, par exemple depuis un marqueur. |
+| 3. [Audio de scène](./audio-de-scene.md), [préparation des voix](./preparation-voix.md) et [vidéo master](./video-master.md) | Raccorder les voix aux pistes audio et exposer leurs cues. Cadrer la vidéo narrative dans le layout, les incrustations dans les stories filles et les [sous-titres](./sous-titres.md) issus de la transcription. |
+| 4. [Variantes par langue](./localisation-contenus.md) et [calages manuels](./recalage-reperes-voix.md) | Faire varier le contenu et l'enregistrement selon la langue. Conserver un lien stable pour chaque repère et enregistrer son calage par variante. |
+| 5. [Échanges de textes](./echange-textes.md) | Importer des textes à placer et faire un aller-retour de traduction dans un tableau Word ou Excel. L'interface et la CLI utilisent les mêmes références et règles de réimport. |
+| 6. [Pont Elcé–Editor](./integration-elce-editor.md) | Intégrer Editor comme application satellite pilotée par Elcé au niveau du projet. Mettre les ressources et les textes à disposition et [empaqueter les scènes](./paquet-scene-editor.md) avec leurs raccords au projet. |
+| 7. [Préconstruction depuis un scénario](./preconstruction-projet-scenario.md) | Dans le projet commun, étudier comment préparer la structure Elcé, les scènes Editor et leurs références aux ressources à partir d'un document de scénario. |
+| 8. [Pilotage de la construction par MCP](./pilotage-mcp.md) | Préparer les deux skills sur les opérations stabilisées d'Elcé et d'Editor, puis exercer un parcours de construction commun via le pont. |
+
+## Extensions qui peuvent avancer en parallèle
+
+- Les [interactions](./interactions.md) suivent la définition des liaisons
+  temporelles. Le premier cas à étudier est le clic sur un bouton qui
+  déclenche une story.
+- Les [connecteurs dynamiques](./connecteurs-dynamiques.md) peuvent être
+  étudiés à partir du graphe. Le rapprochement avec le glisser-déposer
+  CodPlay reste un sujet distinct.
+- L'[intégration de composants et scènes tiers](./composants-tiers.md)
+  concerne Elcé et Editor. Le jeu Rive demande notamment de définir les
+  commandes, la remontée du résultat et le cycle de vie.
+- Définir les informations à fournir pour qu'Elcé puisse intégrer et
+  piloter une scène créée hors application, puis appliquer le même
+  principe aux stories paramétrables dans Editor.
+  [Scènes et stories réutilisables](./scenes-et-stories-reutilisables.md).
+- Le [pilotage des avatars](./pilotage-avatar.md) vient après l'audio de
+  scène. Le module partagé ajoute des pistes de visèmes et d'expressions
+  pour les avatars Rive ou Three.js. La capture de mouvements synchronisés
+  avec la voix en est une extension, à partir du suivi de tête déjà présent
+  dans le parcours Avatar d'Elcé.
+- Le [recalage assisté par SimAlign](./recalage-reperes-voix.md#simalign-pour-proposer-les-calages-entre-langues)
+  se greffe sur les calages manuels par variante et sur des mots déjà
+  horodatés. Il peut être étudié en parallèle des échanges de textes.

@@ -78,6 +78,90 @@ scène est compilé comme occurrence relative commune à ses stories ; la borne
 L'[exemple des composants](../../demos/src/v2/demos/components/components-scene.ts)
 montre les deux niveaux de déclaration.
 
+## Stories et parenté visuelle
+
+Les stories sont des groupes plats de `PersoDoc` dans la scène. Une story ne
+crée pas à elle seule un conteneur visuel et `StoryDoc` ne désigne pas un perso
+racine. Si une story a un point d'entrée visuel unique, celui-ci est une
+convention auteur portée par une `PersoDoc` ; le schéma de story ne l'impose pas.
+La parenté visuelle se construit avec les placements `move` de chaque perso,
+y compris lorsqu'une story est présentée dans une autre partie de la scène. La
+portée d'événements reste attachée à la story déclarante ; elle ne détermine pas
+la parenté visuelle.
+
+Un `layout` peut exposer des outlets par `data-part`. Un perso d'une autre story
+peut viser cet identifiant avec `move.target` ; le perso devient alors enfant du
+layout propriétaire de la part. Une story qui doit former un sous-arbre peut
+donc placer son propre perso `layout` directement dans l'outlet hôte, puis
+placer ses autres persos dans les parts de ce layout. Ce perso est une
+déclaration ordinaire de la story, sans enveloppe créée pour la story. Les
+identifiants de cibles de placement sont résolus dans la scène entière ; ils
+ne portent pas implicitement de préfixe de story. Les règles de placement sont
+détaillées dans la [spécification de `move`](./move-v2-spec.md), celles des
+parts dans la [spécification de `layout`](./layout-component-spec.md).
+
+```ts
+const scene: SceneDoc = {
+  id: 'screen',
+  stories: {
+    host: {
+      id: 'host',
+      persos: [{
+        id: 'stage',
+        type: 'layout',
+        initial: {
+          move: '@root',
+          markup: `
+            <main id="stage">
+              <section id="stage-content" data-part="content"></section>
+            </main>
+          `,
+        },
+        actions: {},
+      }],
+    },
+    page: {
+      id: 'page',
+      persos: [{
+        id: 'page-root',
+        type: 'layout',
+        initial: {
+          move: { target: 'content' },
+          markup: `
+            <article id="page">
+              <div id="page-heading" data-part="page-heading"></div>
+            </article>
+          `,
+        },
+        actions: {},
+      }, {
+        id: 'page-title',
+        type: 'tag',
+        initial: { tag: 'h1', content: 'Bonjour', move: { target: 'page-heading' } },
+        actions: {},
+      }],
+    },
+  },
+}
+```
+
+Ici, `stage` est monté à la racine de scène, `page-root` est directement
+monté dans son outlet et `page-title` dans l'outlet de `page-root`. `page-root`
+est le point d'entrée visuel de la story `page` par convention de placement ;
+la story elle-même ne génère ni racine ni conteneur. L'activation et
+l'isolation d'une story ne montent, ne démontent ni ne masquent son contenu ;
+voir la [spécification d'isolation](./story-isolation-spec.md).
+
+Les démos `position` et `events` utilisent ce montage : leur story `main`
+expose le stage, et les stories de vue placent chacune leur layout dans un
+outlet de ce stage. Le test d'intégration
+[`position-demo.spec.ts`](../tests/facade/position-demo.spec.ts) construit
+l'instance CodPlay et vérifie la présentation de ces stories dans le DOM. Les
+assemblages sont visibles dans [`position/main.ts`](../../demos/src/v2/demos/position/main.ts),
+[`position/story-one.ts`](../../demos/src/v2/demos/position/story-one.ts),
+[`events/main.ts`](../../demos/src/v2/demos/events/main.ts) et
+[`events/frame-story.ts`](../../demos/src/v2/demos/events/frame-story.ts).
+
 Les types core enregistrés sont `tag`, `text`, `img`, `input`, `layout`,
 `list`, `media`, `polygon`, `slot` et `scroll-container`. Une capacité optionnelle peut enregistrer
 son propre type par la façade avant le premier build. Les profils de

@@ -26,7 +26,14 @@ découverte des actions, d’activation et de defaults sont séparées dans le
 La fermeture des médias et CSS de l’export est décrite par la
 [spécification du paquet](../specs/scene-package-export-v1-spec.md).
 
-### Manifeste `rootNodeIds` et montage page-level
+### Manifeste `rootNodeIds` et montage direct à `@root`
+
+Le montage d'un perso de story dans une part nommée appartenant à une autre
+story suit le placement `move` ordinaire et est décrit dans la
+[spécification auteur de scène](../specs/scene-authoring-spec.md#stories-et-parenté-visuelle).
+Le travail restant ci-dessous porte uniquement sur les persos qui visent
+directement `@root` et leur montage page-level ; il ne remet pas en question
+les placements inter-story vers des parts.
 
 L'implémentation actuelle dérive des candidats de racine depuis les placements
 `@root` de `initial` et des actions, puis le runner crée des cibles de racine

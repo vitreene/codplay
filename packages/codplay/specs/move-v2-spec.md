@@ -44,6 +44,13 @@ de placement résolue par le registre runtime.
 ## Placement et présentation
 
 - `target` choisit la destination structurelle.
+- Un `target` nommé est résolu dans le registre commun à la scène : il peut
+  désigner un perso ou une part de markup déclarée par un perso d'une autre
+  story. Quand le propriétaire de la cible appartient à une autre story, le
+  graphe de placement relie quand même les deux persos ; chacun conserve sa
+  propre identité de story pour les événements et les actions. La story ne
+  crée pas de conteneur visuel implicite. Voir
+  [Stories et parenté visuelle](./scene-authoring-spec.md#stories-et-parenté-visuelle).
 - `mode` choisit la position dans l’ordre de la cible ; il ne sélectionne pas
   le mode de présentation.
 - `reorder` est transmis comme métadonnée de placement pour la politique
@@ -127,6 +134,9 @@ s'appliquent au porteur ; segment terminé, la géométrie finale est dans l'ét
   une donnée de présentation.
 - Les cibles racine et détachée sont résolues par le même circuit de placement
   que les autres destinations.
+- Une destination nommée peut être publiée depuis une autre story ; le
+  solveur utilise l'identité du propriétaire de cible pour construire la
+  parenté visuelle inter-story.
 - Un `reparent` explicite est transmis au schedule ; les changements de parent
   sont représentés dans le graphe motion par une présentation `reparent`.
 - Les options `resize` validées par le compilateur sont transportées au schedule.
@@ -144,6 +154,9 @@ s'appliquent au porteur ; segment terminé, la géométrie finale est dans l'ét
   [`move-path-compiler.ts`](../src/scene/compiled/move-path-compiler.ts).
 - Résolution de placement :
   [`move-policy.ts`](../src/runtime/move/move-policy.ts).
+- Registre des cibles et graphe de parenté :
+  [`mount-targets.ts`](../src/runtime/player/pipeline/mount-targets.ts) et
+  [`solve.ts`](../src/runtime/player/pipeline/solve.ts).
 - Schedule et présentation :
   [`motion-schedule.ts`](../src/runtime/motion/motion-schedule.ts) et
   [`graph-builder.ts`](../src/runtime/motion/motion-graph/graph-builder.ts).
