@@ -14,6 +14,7 @@ import { EditorMenuRegion } from './editor-menu-region'
 import { SequenceEditorRegion } from './sequence-editor-region'
 import { ScenePlayerRegion } from './scene-player-region'
 import { DecorEditorRegion } from './decor-editor-region'
+import { editedSceneOf } from '../controller/edited-scene'
 
 type AppLayoutProps = Readonly<{
   controller: Actor<typeof controllerMachine>
@@ -218,7 +219,7 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
         actions={actions}
         persistence={persistence}
         media={media}
-        scene={snapshot.context.scene}
+        scene={editedSceneOf(snapshot.context)}
         getAuthorTimeMs={() => coordination.getAuthorTimeMs()}
       />
     </section>

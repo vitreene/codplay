@@ -122,6 +122,10 @@ import {
 } from './decor-edit/motion-projection'
 import { applyFrameDelta, zoneOffsetGesturePatch } from './decor-edit/frame-delta'
 import { SegmentChain } from '../../segment-model/segment-chain'
+import { editedSceneOf } from '../controller/edited-scene'
+import { LAYOUT_STORY_ID } from '../../story-model/constants'
+import { previewedCanvasFit } from '../../story-model/story-frame'
+import { canvasTransform, storyCanvasId } from '../../builder-v2/story-blocks'
 
 /**
  * Pont `decorEditor` — `specs/editor-v2-integration-spec.md`. `defaults`/`chain`
@@ -299,11 +303,16 @@ export function createDecorEditorBridge(
     if (state === undefined || state.modifications.size === 0) return null
     const patch = modificationsToDecorPatch(state.modifications)
     const decorArgs = patchToDecorArgs(patch)
-    if (decorArgs === null) return null
+    // The content (text, size of the text) is not animated: it goes to the content, and makes no keyframe.
+    const contentArgs = patchToContentArgs(patch, item.contentId === null ? undefined : scene.contents[item.contentId], item.type)
+    if (decorArgs === null && contentArgs === null) return null
     const created = keyframeCreationAt({ itemId, timeMs, channel: 'decor', bound })
     return {
       keyframeId: created.keyframeId,
-      commands: [created.command, { name: 'setDecor', args: { decorId: created.decorId, patch: decorArgs } }],
+      commands: [
+        ...(decorArgs === null ? [] : [created.command, { name: 'setDecor' as const, args: { decorId: created.decorId, patch: decorArgs } }]),
+        ...(contentArgs === null ? [] : [{ name: 'assignContent' as const, args: { itemId, content: contentArgs } }]),
+      ],
     }
   }
 
@@ -322,7 +331,7 @@ export function createDecorEditorBridge(
 
   /** Commits a temporary Decor edit as one sparse keyframe, if it still has a target. */
   function commitTemporaryDecor(pending: PendingTemporaryEdit, state: DecorEditState | undefined): void {
-    const scene = machine.getSnapshot().context.scene
+    const scene = editedSceneOf(machine.getSnapshot().context)
     if (scene === null) return
     const transaction = buildTemporaryDecorCommit(scene, pending.itemId, pending.timeMs, state)
     if (transaction === null) return
@@ -412,7 +421,9 @@ export function createDecorEditorBridge(
 
   /** Returns the selected explicit capsule definition for its existing editor panel. */
   function selectedCapsuleDefinition(): CapsuleEditorSelection | null {
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     if (scene === null || selection.itemIds.length !== 1) return null
     const item = scene.items.find((candidate) => candidate.id === selection.itemIds[0])
     if (item?.type !== 'capsule' || item.capsule === undefined) return null
@@ -470,8 +481,17 @@ export function createDecorEditorBridge(
   function runtimeEntry(itemId: string): CodPlayPresentationItem | undefined {
     const published = coordination.presentation.get()?.items.find((entry) => entry.itemId === runtimeItemId(itemId))
     if (published !== undefined) return published
-    const nested = machine.getSnapshot().context.scene?.items.some((item) => item.id === itemId && item.parentId !== null)
-    return nested === true && sceneHost !== null ? composeRenderedItem(sceneHost, itemId) ?? undefined : undefined
+    return isNestedItem(itemId) && sceneHost !== null ? composeRenderedItem(sceneHost, itemId) ?? undefined : undefined
+  }
+
+  /**
+   * True for an item that its parent places: one in a capsule, or one of a story that sits in the canvas of its block,
+   * whose frame the author may have moved. The first-level items of the layout are in scene coordinates.
+   */
+  function isNestedItem(itemId: string): boolean {
+    const context = machine.getSnapshot().context
+    const inContentStory = context.editedStoryId !== null && context.editedStoryId !== LAYOUT_STORY_ID
+    return inContentStory || editedSceneOf(context)?.items.some((item) => item.id === itemId && item.parentId !== null) === true
   }
 
   /** Runtime entry of one item, only when the player shows the current author time. */
@@ -546,9 +566,7 @@ export function createDecorEditorBridge(
 
   /** Transform of the parent of a contained item; null at the scene root, in scene coordinates. */
   function parentTransform(itemId: string): ParentTransform | null {
-    const contained = machine.getSnapshot().context.scene?.items
-      .some((item) => item.id === itemId && item.parentId !== null)
-    return contained === true && sceneHost !== null ? captureParentTransform(sceneHost, itemId) : null
+    return isNestedItem(itemId) && sceneHost !== null ? captureParentTransform(sceneHost, itemId) : null
   }
 
   /** True when a gesture edits the authored geometry: a contained item, or one in its own node. */
@@ -573,7 +591,7 @@ export function createDecorEditorBridge(
   /** Rebuilds the active motion projection from the committed document and selected keyframe. */
   function activateCommittedMotion(item: Item, selectedKeyframeId: string, rootWidthPx: number): MotionOverlaySegment | null {
     const projectedSegments = resolveMotionOverlaySegments(
-      machine.getSnapshot().context.scene!,
+      editedSceneOf(machine.getSnapshot().context)!,
       item,
       selectedKeyframeId,
       rootWidthPx,
@@ -584,7 +602,7 @@ export function createDecorEditorBridge(
     const activeSegment = projectedSegments.segments.find((candidate) => candidate.active === true) ?? null
     activeMotion = activeSegment === null
       ? null
-      : activeMotionFromSegment(machine.getSnapshot().context.scene!, item, activeSegment)
+      : activeMotionFromSegment(editedSceneOf(machine.getSnapshot().context)!, item, activeSegment)
     return activeSegment
   }
 
@@ -635,11 +653,50 @@ export function createDecorEditorBridge(
       sceneRootWidthPx(),
       frameTarget?.itemId === itemId ? frameTarget : null,
     )
-    return Object.keys(style).length === 0 ? null : [{
-      target: { storyId: EDITOR_V2_STORY_ID, persoId: itemId },
-      timeMs: progress.playerTimeMs,
-      state: { style },
+    if (Object.keys(style).length === 0) return null
+    return [
+      { target: { storyId: EDITOR_V2_STORY_ID, persoId: itemId }, timeMs: progress.playerTimeMs, state: { style } },
+      ...storyCanvasPatches(itemId, patch, progress.playerTimeMs),
+    ]
+  }
+
+  /**
+   * While the frame of a story block is edited at its initial decor, the story is shown where the commit will leave
+   * it: the canvas takes the offset that keeps it in place when the frame is resized, instead of sliding with the
+   * center of the frame until the document is rebuilt.
+   */
+  function storyCanvasPatches(itemId: string, patch: DecorPatch, timeMs: number): CodPlaySnapshotPatch[] {
+    const document = machine.getSnapshot().context.scene
+    const block = document?.items.find((item) => item.id === itemId)
+    const target = frameTarget?.itemId === itemId ? frameTarget : null
+    if (document === null || block === undefined || patch.offset === undefined || target === null || !editsInitialDecor(block, target)) return []
+    const fit = previewedCanvasFit(document, itemId, patch.offset)
+    return fit === null ? [] : [{
+      target: { storyId: EDITOR_V2_STORY_ID, persoId: storyCanvasId(itemId) },
+      timeMs,
+      state: { style: { transform: canvasTransform(fit) } },
     }]
+  }
+
+  /** True when the edit of this target lands on the initial decor of the block: the one that holds the frame of its story. */
+  function editsInitialDecor(block: Item, target: Target): boolean {
+    if (target.isTemporary) return false
+    const keyframe = target.keyframeId === null ? undefined : block.keyframes.find((candidate) => candidate.id === target.keyframeId)
+    return keyframe === undefined || keyframe.decorId === block.initialDecorId
+  }
+
+  /**
+   * A text typed in the palette is presented before it is written, like a style: the snapshot carries styles only, so
+   * the player presents the document that the commit will write (`SCENE_SIMULATED`), which the commit, or the abandon
+   * of the edit, replaces by the real one.
+   */
+  function simulateText(itemId: string, patch: DecorPatch): void {
+    if (patch.text === undefined) return
+    const document = machine.getSnapshot().context.scene
+    const contentId = document?.items.find((candidate) => candidate.id === itemId)?.contentId
+    const content = contentId === null || contentId === undefined ? undefined : document?.contents[contentId]
+    if (document === null || document === undefined || content === undefined) return
+    machine.send({ type: 'SCENE_SIMULATED', scene: { ...document, contents: { ...document.contents, [content.id]: { ...content, text: patch.text } } } })
   }
 
   /** Presents a patch through snapshot and optionally records its temporary candidate. */
@@ -649,6 +706,7 @@ export function createDecorEditorBridge(
     recordCandidate = false,
     previewFrame?: SelectionFrameValue | null,
   ): boolean {
+    simulateText(itemId, patch)
     // Snapshot V2 currently carries the live style channel. A temporary edit may nevertheless
     // touch content, classes, custom data, zoneId or a future decor module: its registry entry
     // keeps the complete candidate, so creation of a KF can capture those properties as well.
@@ -662,7 +720,9 @@ export function createDecorEditorBridge(
 
   /** Allows one tangent orientation setting at the first pose time; manual poses remain editable. */
   function canRotateSelection(): boolean {
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     const item = scene?.items.find((candidate) => candidate.id === selection.itemIds[0])
     if (item?.rotationMode !== 'tangent') return true
     const first = SegmentChain.poseKeyframes(item)[0]
@@ -712,7 +772,7 @@ export function createDecorEditorBridge(
     const base = gesture()?.basePx ?? displayFramePx
     const rootWidth = sceneRootWidthPx()
     if (target === null || base === null || rootWidth === null) return null
-    const scene = context.scene
+    const scene = editedSceneOf(context)
     const item = scene?.items.find((candidate) => candidate.id === target.itemId)
     const zoneOffsetGesture = editsItems(context.authoringMode)
       && context.editGesture === 'offset'
@@ -791,7 +851,7 @@ export function createDecorEditorBridge(
   function commitMotionPath(change: { control: { x: number; y: number }; path?: string }): void {
     const motion = activeMotion
     if (motion === null) return
-    const { scene } = machine.getSnapshot().context
+    const scene = editedSceneOf(machine.getSnapshot().context)
     if (scene === null) return
     const commands = buildMotionPathCommands(scene, motion.itemId, motion.targetKeyframeId, change.path)
     if (commands.length === 0) return
@@ -802,7 +862,9 @@ export function createDecorEditorBridge(
 
   /** Changes the orientation policy for the entire selected item in one document transaction. */
   function commitMotionPathOrientation(orientToPath: boolean): void {
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     const target = scene === null ? null : resolveTarget(scene, selection, lastKnownTimelineMs)
     if (target === null) return
     actions.setItemRotationMode({ itemId: target.itemId, mode: orientToPath ? 'tangent' : 'manual' })
@@ -813,12 +875,13 @@ export function createDecorEditorBridge(
   /** Commits one pose gesture to the real KF at the playhead, or creates one between real KFs. */
   function commitMotionDrop(drop: { sourceFrame: SelectionFrameValue; targetFrame: SelectionFrameValue }): MotionOverlaySegment | null {
     const beforeFlush = machine.getSnapshot().context
-    const gestureTarget = beforeFlush.scene === null
+    const flushScene = editedSceneOf(beforeFlush)
+    const gestureTarget = flushScene === null
       ? null
-      : resolveTarget(beforeFlush.scene, beforeFlush.selection, lastKnownTimelineMs)
-    const gestureUsesTangent = beforeFlush.scene !== null
+      : resolveTarget(flushScene, beforeFlush.selection, lastKnownTimelineMs)
+    const gestureUsesTangent = flushScene !== null
       && gestureTarget !== null
-      && targetUsesTangent(beforeFlush.scene, gestureTarget, gestureContext())
+      && targetUsesTangent(flushScene, gestureTarget, gestureContext())
     const dropGesture = gesture()
     const gestureUsesAuthorSource = dropGesture !== null
       && gestureTarget !== null
@@ -826,8 +889,8 @@ export function createDecorEditorBridge(
       && editsAuthoredGeometry(gestureTarget.itemId)
     const convertDisplayedFrames = gestureUsesTangent
     const gestureAuthorRotate = dropGesture?.baseAuthorRotate
-      ?? (beforeFlush.scene !== null && gestureTarget !== null && convertDisplayedFrames
-        ? authoredRotationAtGestureStart(beforeFlush.scene, gestureTarget, drop.sourceFrame, gestureContext())
+      ?? (flushScene !== null && gestureTarget !== null && convertDisplayedFrames
+        ? authoredRotationAtGestureStart(flushScene, gestureTarget, drop.sourceFrame, gestureContext())
         : authorFramePx?.rotate ?? drop.sourceFrame.rotate ?? 0)
     const sourceDocumentFrame = convertDisplayedFrames
       ? dropGesture?.kind === 'rotate' && dropGesture.baseAuthorFrame !== null
@@ -846,7 +909,9 @@ export function createDecorEditorBridge(
     const currentTemporaryEdit = temporaryEditPendingAt(frameTarget?.itemId)
     if (currentTemporaryEdit) session.send({ type: 'TEMPORARY_DISCARDED' })
     flushNow()
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     if (scene === null || selection.itemIds.length !== 1) return null
     const sourceTarget = resolveTarget(scene, selection, lastKnownTimelineMs)
     if (sourceTarget === null) return null
@@ -932,7 +997,7 @@ export function createDecorEditorBridge(
       clearDecorEditState(sourceTarget.itemId, lastKnownTimelineMs)
       retainSnapshotPreviewUntilPresentation()
       actions.commitDecorEdit(commands)
-      const committedScene = machine.getSnapshot().context.scene
+      const committedScene = editedSceneOf(machine.getSnapshot().context)
       const committedItem = committedScene?.items.find((candidate) => candidate.id === item.id)
       if (committedScene === null || committedScene === undefined || committedItem === undefined) return null
       // The initial state has no segment of its own: the overlay is simply reprojected.
@@ -972,7 +1037,7 @@ export function createDecorEditorBridge(
     clearDecorEditState(sourceTarget.itemId, lastKnownTimelineMs)
     retainSnapshotPreviewUntilPresentation()
     actions.commitDecorEdit(commands)
-    const committedScene = machine.getSnapshot().context.scene
+    const committedScene = editedSceneOf(machine.getSnapshot().context)
     const committedItem = committedScene?.items.find((candidate) => candidate.id === item.id)
     if (committedScene === null || committedScene === undefined || committedItem === undefined) return null
     const activeSegment = activateCommittedMotion(committedItem, targetKeyframeId, rootWidth)
@@ -988,11 +1053,12 @@ export function createDecorEditorBridge(
    */
   function placementAtFrameCenter(frame: SelectionFrameValue): DropPlacement | null {
     const context = machine.getSnapshot().context
+    const scene = editedSceneOf(context)
     const host = sceneHost
-    if (context.scene === null || host === null || !zones.isMounted()) return null
-    const target = resolveTarget(context.scene, context.selection, lastKnownTimelineMs)
-    const item = context.scene.items.find((candidate) => candidate.id === target?.itemId)
-    if (item === undefined || !hasZoneSurface(context.scene, item.parentId)) return null
+    if (scene === null || host === null || !zones.isMounted()) return null
+    const target = resolveTarget(scene, context.selection, lastKnownTimelineMs)
+    const item = scene.items.find((candidate) => candidate.id === target?.itemId)
+    if (item === undefined || !hasZoneSurface(scene, item.parentId)) return null
     const width = host.clientWidth
     const height = host.clientHeight
     const bounds = host.getBoundingClientRect()
@@ -1001,12 +1067,12 @@ export function createDecorEditorBridge(
     const clientX = bounds.left + center.x * bounds.width / width
     const clientY = bounds.top + center.y * bounds.height / height
     const sameCapsuleIds = zones.zoneIdsAtPoint(clientX, clientY)
-      .filter((zoneId) => context.scene!.zones[zoneId]?.capsuleId === item.parentId)
+      .filter((zoneId) => scene.zones[zoneId]?.capsuleId === item.parentId)
     if (context.selectedZoneId !== null && sameCapsuleIds.includes(context.selectedZoneId)) {
       return { kind: 'zone', zoneId: context.selectedZoneId }
     }
     if (sameCapsuleIds.length === 1) return { kind: 'zone', zoneId: sameCapsuleIds[0]! }
-    if (sameCapsuleIds.length > 1 || !capsulePlacesItem(context.scene, item)) return null
+    if (sameCapsuleIds.length > 1 || !capsulePlacesItem(scene, item)) return null
     const cell = zones.cellAtPoint(clientX, clientY)
     return cell === null ? null : { kind: 'cell', row: cell.row, col: cell.col }
   }
@@ -1046,7 +1112,7 @@ export function createDecorEditorBridge(
    */
   function commitPlacementAssignment(placement: DropPlacement, sourceFrame: SelectionFrameValue): boolean {
     const before = machine.getSnapshot().context
-    const beforeScene = before.scene
+    const beforeScene = editedSceneOf(before)
     const beforeTarget = beforeScene === null ? null : resolveTarget(beforeScene, before.selection, lastKnownTimelineMs)
     const beforeItem = beforeScene?.items.find((candidate) => candidate.id === beforeTarget?.itemId)
     if (beforeScene === null || beforeTarget === null || beforeItem === undefined
@@ -1080,7 +1146,9 @@ export function createDecorEditorBridge(
     if (currentTemporaryEdit) session.send({ type: 'TEMPORARY_DISCARDED' })
     flushNow()
 
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     if (scene === null) {
       cancelZoneMovePreview(sourceFrame, false)
       return false
@@ -1163,14 +1231,15 @@ export function createDecorEditorBridge(
   /** Commits the sparse transform produced by the optional zone-offset Selection Frame. */
   function commitZoneOffsetGesture(): void {
     const before = machine.getSnapshot().context
-    if (before.scene === null) return
-    const beforeTarget = resolveTarget(before.scene, before.selection, lastKnownTimelineMs)
+    const beforeScene = editedSceneOf(before)
+    if (beforeScene === null) return
+    const beforeTarget = resolveTarget(beforeScene, before.selection, lastKnownTimelineMs)
     if (beforeTarget === null) return
     const editKey = editRegistryKey(beforeTarget.itemId, lastKnownTimelineMs)
     const currentState = editRegistry().get(editKey)
     const gestureBaseState = gesture()?.baseDecorState ?? null
     const basePatch = gestureBaseState === null
-      ? currentState?.base ?? resolveDecorEditBase(before.scene, beforeTarget, lastKnownTimelineMs)
+      ? currentState?.base ?? resolveDecorEditBase(beforeScene, beforeTarget, lastKnownTimelineMs)
       : applyDecorModifications(gestureBaseState.base, gestureBaseState.modifications)
     const currentPatch = currentState === undefined
       ? basePatch
@@ -1183,7 +1252,9 @@ export function createDecorEditorBridge(
     if (previousTemporaryEdit) session.send({ type: 'TEMPORARY_DISCARDED' })
     flushNow()
 
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     if (scene === null) return
     const target = resolveTarget(scene, selection, lastKnownTimelineMs)
     if (target === null) return
@@ -1260,7 +1331,9 @@ export function createDecorEditorBridge(
     setCommitCandidate(targetFrame)
     try {
       if (sourceFrame !== null) {
-        const { scene, selection } = machine.getSnapshot().context
+        const current = machine.getSnapshot().context
+        const scene = editedSceneOf(current)
+        const { selection } = current
         const item = scene?.items.find((candidate) => candidate.id === selection.itemIds[0])
         const context = machine.getSnapshot().context
         const selectedZoneItem = scene !== null
@@ -1311,7 +1384,9 @@ export function createDecorEditorBridge(
   /** Synchronizes the artefact layer with the current CS selection without entering the document. */
   function syncMotionOverlay(): void {
     if (motionOverlay === null) return
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     const target = scene === null ? null : resolveTarget(scene, selection, lastKnownTimelineMs)
     if (target === null || displayFramePx === null) {
       publishMotionGeometrySnapshot(null, [], [], false)
@@ -1389,7 +1464,9 @@ export function createDecorEditorBridge(
     resizeFrameRequest = null
     resizeProjectionQueued = false
     const rootWidth = sceneRootWidthPx()
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     if (rootWidth === null || scene === null || selectionFrame === null) return
 
     // A pending CS/palette phase is not in the document yet. Keep its logical candidate, but
@@ -1437,7 +1514,7 @@ export function createDecorEditorBridge(
 
   /** Selects one real keyframe and routes its author time through the sequence-editor owner. */
   function activateMotionKeyframe(itemId: string, keyframeId: string, role?: MotionOverlayRole): void {
-    const { scene } = machine.getSnapshot().context
+    const scene = editedSceneOf(machine.getSnapshot().context)
     const item = scene?.items.find((candidate) => candidate.id === itemId)
     const keyframe = item?.keyframes.find((candidate) => candidate.id === keyframeId)
     if (item === undefined || keyframe === undefined) return
@@ -1452,11 +1529,12 @@ export function createDecorEditorBridge(
   /** Shows only the control surface owned by the current Block tool and selected placement. */
   function syncControlSurfaces(frame: SelectionFrameValue | null): void {
     const context = machine.getSnapshot().context
-    const target = context.scene === null ? null : resolveTarget(context.scene, context.selection, lastKnownTimelineMs)
-    const item = context.scene?.items.find((candidate) => candidate.id === target?.itemId)
-    const usesZonePlacement = context.scene !== null
+    const scene = editedSceneOf(context)
+    const target = scene === null ? null : resolveTarget(scene, context.selection, lastKnownTimelineMs)
+    const item = scene?.items.find((candidate) => candidate.id === target?.itemId)
+    const usesZonePlacement = scene !== null
       && item !== undefined
-      && itemPlacedByCapsule(context.scene, item, lastKnownTimelineMs, target?.keyframeId)
+      && itemPlacedByCapsule(scene, item, lastKnownTimelineMs, target?.keyframeId)
     // The item's tools follow its capsule's definition, whatever the mode: an item its capsule
     // places gets the repositioning control, and the free frame only for Décalage.
     const selectionFrameActive = activeCreationMode() === null
@@ -1474,7 +1552,7 @@ export function createDecorEditorBridge(
       && context.editGesture !== 'offset'
       && activeCreationMode() === null
       && !playbackActive()
-      && context.scene !== null
+      && scene !== null
       && item !== undefined
       && usesZonePlacement
       && !context.imageFraming
@@ -1493,7 +1571,9 @@ export function createDecorEditorBridge(
    */
   const framingDrag: FramingDrag = createFramingDrag({
     read: () => {
-      const { scene, selection } = machine.getSnapshot().context
+      const current = machine.getSnapshot().context
+      const scene = editedSceneOf(current)
+      const { selection } = current
       const target = scene === null ? null : resolveTarget(scene, selection, lastKnownTimelineMs)
       const item = scene?.items.find((candidate) => candidate.id === target?.itemId)
       const frame = displayFramePx ?? motionGeometry.get().selection?.geometry.frame ?? null
@@ -1565,7 +1645,7 @@ export function createDecorEditorBridge(
     // move-only control at the same layer.
     selectionFrame.element.style.zIndex = OVERLAY_LAYERS.selectionFrame
     selectionFrame.element.style.pointerEvents = 'auto'
-    const currentScene = machine.getSnapshot().context.scene
+    const currentScene = editedSceneOf(machine.getSnapshot().context)
     const currentSelection = machine.getSnapshot().context.selection
     zones.mount(host)
     let toolState = machine.getSnapshot().context
@@ -1588,7 +1668,8 @@ export function createDecorEditorBridge(
       syncToolState()
       if (authoringModeChanged) {
         const context = machine.getSnapshot().context
-        if (context.scene !== null) zones.sync(context.scene, context.selection)
+        const scene = editedSceneOf(context)
+        if (scene !== null) zones.sync(scene, context.selection)
         zones.syncSelection()
       }
     })
@@ -1602,7 +1683,9 @@ export function createDecorEditorBridge(
         activateMotionKeyframe(motion.itemId, keyframeId, role)
       },
       onActivateKeyframe: (keyframeId) => {
-        const { scene, selection } = machine.getSnapshot().context
+        const current = machine.getSnapshot().context
+        const scene = editedSceneOf(current)
+        const { selection } = current
         const itemId = activeMotion?.itemId ?? selection.itemIds[0]
         const item = scene && itemId
           ? scene.items.find((candidate) => candidate.id === itemId)
@@ -1614,7 +1697,9 @@ export function createDecorEditorBridge(
         activateMotionKeyframe(item.id, keyframe.id)
       },
       onActivateInitial: () => {
-        const { scene, selection } = machine.getSnapshot().context
+        const current = machine.getSnapshot().context
+        const scene = editedSceneOf(current)
+        const { selection } = current
         const itemId = selection.itemIds[0]
         const item = scene && itemId ? scene.items.find((candidate) => candidate.id === itemId) : undefined
         const firstKeyframe = item === undefined ? undefined : SegmentChain.poseKeyframes(item)[0]
@@ -1890,7 +1975,9 @@ export function createDecorEditorBridge(
   }
 
   const unsubscribeDecorChange = controller.onDecorChange((entries) => {
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     if (!scene) return
     const target = resolveTarget(scene, selection, lastKnownTimelineMs)
     if (!target) return
@@ -1971,13 +2058,17 @@ export function createDecorEditorBridge(
 
   // The pose tab asks to stop the item moving: the document writes it, by the facade, in one Undo step.
   const unsubscribeRemoveTrajectoryRequest = controller.onRemoveTrajectoryRequest(() => {
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     const itemId = scene === null ? undefined : resolveTarget(scene, selection, lastKnownTimelineMs)?.itemId
     if (itemId !== undefined) actions.removeTrajectory(itemId)
   })
 
   const unsubscribeZonePlacementRequest = controller.onZonePlacementRequest((useZone) => {
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     const target = scene === null ? null : resolveTarget(scene, selection, lastKnownTimelineMs)
     const item = scene?.items.find((candidate) => candidate.id === target?.itemId)
     if (scene === null || target === null || item === undefined) return
@@ -2075,7 +2166,9 @@ export function createDecorEditorBridge(
     if (previewActive()) {
       clearSnapshotPreview()
     }
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     if (scene) syncSelection(scene, selection)
   })
   /**
@@ -2101,7 +2194,9 @@ export function createDecorEditorBridge(
       // The contribution belonged to the old instance, which the rebuild has now discarded.
       clearSnapshotPreview(false)
     }
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     if (scene) syncSelection(scene, selection)
   })
   // Frontière d'édition « lancement de lecture » : flush immédiat AVANT `telco.play()` (`PLAY_REQUEST`, `types.ts`) —
@@ -2132,7 +2227,9 @@ export function createDecorEditorBridge(
       return
     }
     ensureMounted()
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     if (scene) syncSelection(scene, selection)
     mountHandle?.setPreviewSuspended(false)
     const authoringMode = machine.getSnapshot().context.authoringMode
@@ -2141,7 +2238,9 @@ export function createDecorEditorBridge(
   })
   const unsubscribePlaybackReconciled = coordination.onPlaybackReconciled((timelineMs) => {
     lastKnownTimelineMs = timelineMs
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     if (scene) syncSelection(scene, selection)
   })
 
@@ -2151,7 +2250,9 @@ export function createDecorEditorBridge(
     syncControlSurfaces(motionGeometry.get().selection?.geometry.frame ?? null)
     motionOverlay?.setSuspended(playbackActive() || mode !== null || machine.getSnapshot().context.authoringMode === 'zone')
     if (mode === null) {
-      const { scene, selection } = machine.getSnapshot().context
+      const current = machine.getSnapshot().context
+      const scene = editedSceneOf(current)
+      const { selection } = current
       if (scene) syncSelection(scene, selection)
     }
   })
@@ -2162,14 +2263,17 @@ export function createDecorEditorBridge(
       return
     }
     mountSelectionFrame(host)
-    const { scene, selection } = machine.getSnapshot().context
+    const current = machine.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     if (scene) syncSelection(scene, selection)
   })
 
   ensureMounted()
   const initial = machine.getSnapshot().context
-  if (initial.scene) syncSelection(initial.scene, initial.selection)
-  lastObservedScene = initial.scene
+  const initialScene = editedSceneOf(initial)
+  if (initialScene) syncSelection(initialScene, initial.selection)
+  lastObservedScene = initialScene
   lastSelectionKey = selectionKey(initial.selection)
 
   return {

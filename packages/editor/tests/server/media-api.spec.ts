@@ -134,7 +134,11 @@ describe('media import and serving', () => {
       await legacy.exec(rawSql(`
         INSERT INTO media_resources (media_id, name, mime_type, size_bytes, content_sha256, storage_key, created_at)
         VALUES ('media-old', 'old.png', 'image/png', 10, 'abc', 'media-old.png', '2026-10-28T00:00:00.000Z')`))
-      await new SqliteEditorScenePersistence(legacy).saveScene(sceneFixture('scene-old'), null)
+      // The old document is written by raw SQL: the current writer targets the current schema.
+      await legacy.exec(rawSql(`
+        INSERT INTO editor_scenes (scene_id, title, duration_ms, duration_source, time_unit, capsule_order, root_decor_id, marker_tracks_json, revision, created_at, updated_at)
+        VALUES ('scene-old', 'scene-old', 2000, 'arbitrary', 'ms', 'forward', 'root', '{}', 0, '2026-10-28T00:00:00.000Z', '2026-10-28T00:00:00.000Z')`))
+      await legacy.exec(rawSql(`INSERT INTO decors (scene_id, decor_id, decor_json) VALUES ('scene-old', 'root', '{"id":"root"}')`))
       await legacy.exec(rawSql(`
         INSERT INTO contents (scene_id, content_id, content_type, source, media_id)
         VALUES ('scene-old', 'picture', 'image', 'blob:x', 'media-old')`))

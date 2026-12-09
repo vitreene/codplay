@@ -3,7 +3,7 @@ import './sequence-editor.css'
 import type { MachineContext, VirtualKeyframe } from './machine'
 import type { SequenceEditorController } from './controller'
 import { formatTimeMs } from './constants'
-import { createTimeRuler, renderTimeRuler } from './render/time-ruler'
+import { createTimeRuler, renderTimeRuler, RANGE_EDGE_ATTRIBUTE } from './render/time-ruler'
 import { createTrackLabelList, renderTrackLabelList } from './render/track-label-list'
 import { createTrackRowArea, renderTrackRows } from './render/track-row'
 import { createPlayheadOverlay, renderPlayhead } from './render/playhead-line'
@@ -59,6 +59,8 @@ export interface SequenceEditorTransport {
   pause: () => void
   rewind: () => void
   seek: (timelineMs: number) => void
+  /** Seeks a playing scene and plays on from there, without ending the author's Play (range loop). */
+  restartAt: (timelineMs: number) => Promise<void>
   setRate: (rate: number) => void
   onChange: (listener: (state: SequenceEditorTransportState) => void) => () => void
   onProgress: (listener: (progress: SequenceEditorTransportProgress) => void) => () => void
@@ -118,6 +120,7 @@ export function mountSequenceEditor(
   let transportState = transport?.getState() ?? null
   let playbackProgress = transport?.getProgress() ?? null
   let lastPlayheadMs: number | null = null
+  let loopRestarting = false
   let unsubscribeTransportChange: (() => void) | null = null
   let unsubscribeTransportProgress: (() => void) | null = null
 
@@ -137,6 +140,22 @@ export function mountSequenceEditor(
   btnStop.classList.add('seq-toolbar__btn')
   setButtonGlyph(btnStop, '■')
   btnStop.title = 'Stop'
+
+  const btnRangeIn = document.createElement('button')
+  btnRangeIn.classList.add('seq-toolbar__btn')
+  setButtonGlyph(btnRangeIn, '[')
+  btnRangeIn.title = 'Poser le début de la plage à la tête de lecture'
+
+  const btnRangeOut = document.createElement('button')
+  btnRangeOut.classList.add('seq-toolbar__btn')
+  setButtonGlyph(btnRangeOut, ']')
+  btnRangeOut.title = 'Poser la fin de la plage à la tête de lecture'
+
+  const btnLoop = document.createElement('button')
+  btnLoop.classList.add('seq-toolbar__btn')
+  setButtonGlyph(btnLoop, '↻')
+  btnLoop.title = 'Lire la plage en boucle'
+  btnLoop.style.display = 'none'
 
   const timeDisplay = document.createElement('span')
   timeDisplay.classList.add('seq-toolbar__time')
@@ -181,7 +200,12 @@ export function mountSequenceEditor(
   btnClearRange.title = 'Effacer le clip'
   btnClearRange.style.display = 'none'
 
-  toolbar.append(btnPlay, btnStop, timeDisplay, zoomWrap, unitLabel, unitBtn, followLabel, btnFollow, btnZoomRange, btnClearRange)
+  // Everything about the play range stays together, right after Stop.
+  const rangeGroup = document.createElement('div')
+  rangeGroup.classList.add('seq-toolbar__group')
+  rangeGroup.append(btnRangeIn, btnRangeOut, btnLoop, btnZoomRange, btnClearRange)
+
+  toolbar.append(btnPlay, btnStop, rangeGroup, timeDisplay, zoomWrap, unitLabel, unitBtn, followLabel, btnFollow)
 
   const editor = document.createElement('div')
   editor.classList.add('seq-editor')
@@ -251,11 +275,15 @@ export function mountSequenceEditor(
     dragOverlay.addEventListener('pointerup', onUp)
   }
 
+  /** A pointer x in the scrolling content (scroll included), the frame `ctrl.pixelToMs` expects. */
+  function timelineContentPx(clientX: number): number {
+    return clientX - timeline.getBoundingClientRect().left + timeline.scrollLeft
+  }
+
   // ── Clip draw (drag on capsule row, threshold-gated) ─────────────────────────
 
   function startClipDrag(trackId: string, e: PointerEvent): void {
     if (ctrl.getSnapshot().value !== 'idle') return
-    const rect = timeline.getBoundingClientRect()
     const startClientX = e.clientX
 
     function onMoveWindow(ev: PointerEvent): void {
@@ -265,8 +293,8 @@ export function mountSequenceEditor(
       dragOverlay.classList.add('active')
       dragOverlay.addEventListener('pointermove', onMoveOverlay)
       dragOverlay.addEventListener('pointerup', onUpOverlay)
-      ctrl.clipStartDraw(trackId, ctrl.pixelToMs(startClientX - rect.left))
-      ctrl.clipDrawMove(ctrl.pixelToMs(ev.clientX - rect.left))
+      ctrl.clipStartDraw(trackId, ctrl.pixelToMs(timelineContentPx(startClientX)))
+      ctrl.clipDrawMove(ctrl.pixelToMs(timelineContentPx(ev.clientX)))
     }
 
     function onUpWindow(): void {
@@ -275,7 +303,7 @@ export function mountSequenceEditor(
     }
 
     function onMoveOverlay(ev: PointerEvent): void {
-      ctrl.clipDrawMove(ctrl.pixelToMs(ev.clientX - rect.left))
+      ctrl.clipDrawMove(ctrl.pixelToMs(timelineContentPx(ev.clientX)))
     }
 
     function onUpOverlay(): void {
@@ -313,8 +341,7 @@ export function mountSequenceEditor(
     if (!e.altKey) return
     const rowEl = (e.target as HTMLElement).closest('[data-track-id]') as HTMLElement | null
     if (rowEl?.dataset.kind !== 'capsule') return
-    const rect = timeline.getBoundingClientRect()
-    ctrl.clipPlace(rowEl.dataset.trackId!, ctrl.pixelToMs(e.clientX - rect.left))
+    ctrl.clipPlace(rowEl.dataset.trackId!, ctrl.pixelToMs(timelineContentPx(e.clientX)))
   }
   timeline.addEventListener('dblclick', onTimelineDblClick)
 
@@ -336,7 +363,7 @@ export function mountSequenceEditor(
   function startKeyframeDrag(trackId: string, kfId: string, e: PointerEvent): void {
     ctrl.dragStartKeyframe(trackId, kfId)
     runPointerSession(dragOverlay, e.pointerId, {
-      onMove: (ev) => ctrl.dragMove(ctrl.pixelToMs(ev.clientX - timeline.getBoundingClientRect().left)),
+      onMove: (ev) => ctrl.dragMove(ctrl.pixelToMs(timelineContentPx(ev.clientX))),
       onEnd: (apply) => (apply ? ctrl.dragEnd() : ctrl.dragCancel()),
     })
   }
@@ -359,7 +386,6 @@ export function mountSequenceEditor(
     cancelVirtualKeyframeDrag?.()
     const pointerId = e.pointerId
     const startClientX = e.clientX
-    const rect = timeline.getBoundingClientRect()
     let moved = false
 
     function cleanup(): void {
@@ -389,7 +415,7 @@ export function mountSequenceEditor(
         })
         return
       }
-      const requestedTimeMs = ctrl.pixelToMs(ev.clientX - rect.left)
+      const requestedTimeMs = ctrl.pixelToMs(timelineContentPx(ev.clientX))
       materializeVirtualKeyframe(vkf, requestedTimeMs)
     }
 
@@ -424,8 +450,7 @@ export function mountSequenceEditor(
     ctrl.selectMarker(markerId)
 
     function onMove(ev: PointerEvent): void {
-      const rect = timeline.getBoundingClientRect()
-      const rawMs = ctrl.pixelToMs(ev.clientX - rect.left)
+      const rawMs = ctrl.pixelToMs(timelineContentPx(ev.clientX))
       const snapped = ctrl.snapToGrid(rawMs)
       ctrl.moveMarker(markerId, Math.max(0, snapped))
     }
@@ -446,6 +471,36 @@ export function mountSequenceEditor(
   // intuitive comme seul point d'accroche). Les éléments plus spécifiques (poignée de kf, drapeau
   // de marqueur, …) appellent déjà `stopPropagation()` sur leur propre pointerdown — ce geste
   // générique ne les court-circuite donc jamais, il ne réagit que sur l'espace resté libre. ──────
+
+  /**
+   * Drags one edge of the play range. Window listeners carry the gesture: the ruler is rebuilt at each
+   * range change, so the pressed element does not survive the first move.
+   */
+  function startRangeEdgeDrag(e: PointerEvent, edge: 'in' | 'out'): void {
+    const pointerId = e.pointerId
+    const move = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return
+      const rect = rulerWrapper.getBoundingClientRect()
+      ctrl.movePlayRangeEdge(edge, ctrl.pixelToMs(ev.clientX - rect.left + timeline.scrollLeft))
+    }
+    const end = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+  }
+
+  /** A press on a range edge starts its drag and never reaches the playhead scrub below it. */
+  ruler.addEventListener('pointerdown', (e) => {
+    const edge = (e.target as Element).closest(`[${RANGE_EDGE_ATTRIBUTE}]`)?.getAttribute(RANGE_EDGE_ATTRIBUTE)
+    if (e.button !== 0 || (edge !== 'in' && edge !== 'out')) return
+    e.stopPropagation()
+    startRangeEdgeDrag(e, edge)
+  })
 
   function startPlayheadScrub(e: PointerEvent): void {
     if (e.button !== 0) return
@@ -507,37 +562,44 @@ export function mountSequenceEditor(
 
   // ── Controls ──────────────────────────────────────────────────────────────────
 
+  /**
+   * Plays from the active play range: from its start, or from the playhead when the author placed
+   * it before the range. Without a range, plays from the playhead as before.
+   */
   function onPlayClick(): void {
     if (!transport) return
     if (transport.getState()?.status === 'playing') {
       transport.pause()
       return
     }
+    const range = ctrl.getPlayRange()
+    if (range !== null && ctrl.getPlayheadMs() >= range.inMs) ctrl.seek(range.inMs)
     transport.play()
   }
   btnPlay.addEventListener('click', onPlayClick)
 
-  /** Resets the author playhead and presents frame zero only when the player is not already there. */
+  /** Resets the author playhead to the play range start (zero without range) and presents that frame. */
   function onStopClick(): void {
     // Set the author playhead first so the local head and time display reset immediately. Normally
     // render() relays this changed value as a seek. If it was already 0, the render diff suppresses
     // that relay even though the player may still present a later frame; Stop must seek 0 anyway.
     // Once the player is idle at author time 0, another Stop is a no-op: a duplicate same-time
     // seek can restore the source's raw CSS pose over a path-resolved frame and desynchronize item/CS.
+    const stopMs = ctrl.getPlayRange()?.inMs ?? 0
     const lastRelayedPlayheadMs = lastPlayheadMs
     const transportState = transport?.getState() ?? null
     const transportProgress = transport?.getProgress() ?? null
-    const alreadyStoppedAtInitialFrame = lastPlayheadMs === 0
+    const alreadyStoppedAtInitialFrame = lastPlayheadMs === stopMs
       && transportState !== null
       && transportState.status !== 'playing'
       && transportProgress !== null
-      && isSameAuthorTime(transportProgress.timelineMs, 0)
-    ctrl.seek(0)
+      && isSameAuthorTime(transportProgress.timelineMs, stopMs)
+    ctrl.seek(stopMs)
     if (lastPlayheadMs === lastRelayedPlayheadMs && !alreadyStoppedAtInitialFrame) {
-      lastPlayheadMs = 0
-      options.onPlayheadChange?.(0)
+      lastPlayheadMs = stopMs
+      options.onPlayheadChange?.(stopMs)
     }
-    options.onPlayheadRelease?.(0)
+    options.onPlayheadRelease?.(stopMs)
   }
   btnStop.addEventListener('click', onStopClick)
 
@@ -560,6 +622,21 @@ export function mountSequenceEditor(
     ctrl.clearPlayRange()
   }
   btnClearRange.addEventListener('click', onClearRangeClick)
+
+  function onRangeInClick(): void {
+    ctrl.markPlayRangeIn()
+  }
+  btnRangeIn.addEventListener('click', onRangeInClick)
+
+  function onRangeOutClick(): void {
+    ctrl.markPlayRangeOut()
+  }
+  btnRangeOut.addEventListener('click', onRangeOutClick)
+
+  function onLoopClick(): void {
+    ctrl.toggleLoopPlayRange()
+  }
+  btnLoop.addEventListener('click', onLoopClick)
 
   function onUnitClick(): void {
     const next = ctrl.getSnapshot().context.displayConfig.timeUnit === 's' ? 'ms' : 's'
@@ -594,6 +671,8 @@ export function mountSequenceEditor(
     timeDisplay.textContent = formatTimeMs(displayedTimeMs, ctx.displayConfig.timeUnit)
     btnFollow.classList.toggle('seq-toolbar__btn--active', ctx.followPlayhead)
     const hasRange = ctx.playRange !== null
+    btnLoop.style.display = hasRange ? '' : 'none'
+    btnLoop.classList.toggle('seq-toolbar__btn--active', ctx.loopPlayRange)
     btnZoomRange.style.display = hasRange ? '' : 'none'
     btnClearRange.style.display = hasRange ? '' : 'none'
 
@@ -790,8 +869,18 @@ export function mountSequenceEditor(
     unsubscribeTransportProgress = transport.onProgress((progress) => {
       playbackProgress = progress
       const ctx = ctrl.getSnapshot().context
-      if (transportState?.status === 'playing' && progress.timelineMs >= ctx.scene.meta.durationMs) {
-        transport.pause()
+      // Playback ends with the active play range, or with the scene without one. A looped range
+      // restarts at its start instead; further progress notifications wait for that restart.
+      const endMs = ctx.playRange?.outMs ?? ctx.scene.meta.durationMs
+      if (transportState?.status === 'playing' && progress.timelineMs >= endMs) {
+        if (ctx.playRange !== null && ctx.loopPlayRange) {
+          if (!loopRestarting) {
+            loopRestarting = true
+            void transport.restartAt(ctx.playRange.inMs).finally(() => { loopRestarting = false })
+          }
+        } else {
+          transport.pause()
+        }
       }
       render(ctrl.getSnapshot())
     })

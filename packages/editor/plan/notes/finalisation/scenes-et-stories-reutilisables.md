@@ -43,6 +43,13 @@ produit à la scène. Les entrées et sorties éventuellement publiées
 permettraient de relier la story au graphe. Le mode de distribution des
 factories reste à définir.
 
+## Story paramétrée et catalogue
+
+Idée retenue, traitée plus tard (point entier, hors du premier état) : une story peut être employée en instances qui
+portent des valeurs de paramètres (la couleur ou la forme d'un emoji qui rebondit), et un catalogue propose les
+stories disponibles. Le chronomètre en est l'exemple : durée, apparence, son de l'alarme. Les valeurs d'une instance
+sont portées par son bloc, jamais par la story.
+
 ## Exemples illustratifs
 
 - Un jeu comme Space Bubbles illustre une scène créée hors des deux

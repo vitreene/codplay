@@ -14,7 +14,7 @@ import { SegmentChain } from '../segment-model/segment-chain'
 import { resolveInitialPlacementTarget, resolveMoveTarget, resolveTransitionActions } from './capsule-resolution'
 
 /** Names the private frame class that maps sibling order to rendered stack order. */
-function stackClassName(stackOrder: number): string {
+export function stackClassName(stackOrder: number): string {
   return `editor-stack-${stackOrder}`
 }
 
@@ -40,10 +40,10 @@ export function buildRootPerso(scene: EditorScene, generatedClassName: string): 
 }
 
 type MediaBroadcast = Readonly<{ type: 'START' | 'STOP' }>
-type ItemActions = Record<string, { style?: Record<string, unknown>; className?: ClassNameAction; move?: Move; broadcast?: MediaBroadcast; composition?: 'add' }>
+export type ItemActions = Record<string, { style?: Record<string, unknown>; className?: ClassNameAction; move?: Move; broadcast?: MediaBroadcast; composition?: 'add' }>
 
 /** State every item shares, whatever its type: placement, identity, classes and style. */
-type ItemInitial = Readonly<{
+export type ItemInitial = Readonly<{
   move: Move
   attr: Record<string, string>
   className: string

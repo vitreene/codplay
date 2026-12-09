@@ -5,6 +5,7 @@ import { createEditorSceneApiRouter } from '../../../src/server/projects/editor-
 import { openEditorDatabase } from '../../../src/server/projects/sqlite/editor-database'
 import { SqliteEditorScenePersistence } from '../../../src/server/projects/sqlite/sqlite-editor-scene-persistence'
 import type { SqliteDatabase } from 'remix/data-table/sqlite'
+import { storyScene } from '../../story-model/story-scene-fixture'
 
 describe('SQLite EditorScene persistence', () => {
   let database: SqliteDatabase | undefined
@@ -66,6 +67,60 @@ describe('SQLite EditorScene persistence', () => {
       ],
       activeSceneId: 'scene-author-complete',
     })
+  })
+
+  it('round-trips the stories, the ownership of first-level items, the attached stories and the root zones', async () => {
+    database = await openEditorDatabase(':memory:')
+    const persistence = new SqliteEditorScenePersistence(database)
+    const scene: EditorScene = {
+      ...storyScene(),
+      zones: {
+        z: {
+          id: 'z', capsuleId: null, storyId: 'story-1', name: 'z-01',
+          surfaces: { landscape: { row: 1, col: 1, rowSpan: 2, colSpan: 2 }, portrait: { row: 1, col: 1, rowSpan: 2, colSpan: 2 } },
+        },
+      },
+    }
+
+    expect(await persistence.saveScene(scene, null)).toEqual({ kind: 'saved', revision: 0 })
+    expect((await persistence.findScene(scene.id))!.scene).toEqual(scene)
+
+    // A story still being attached to nothing, and no story at all, both come back as they were.
+    const unattached: EditorScene = { ...scene, items: scene.items.map((candidate) => (candidate.id === 'block-1' ? { ...candidate, storyBlock: { storyId: null } } : candidate)) }
+    expect(await persistence.saveScene(unattached, 0)).toEqual({ kind: 'saved', revision: 1 })
+    expect((await persistence.findScene(scene.id))!.scene).toEqual(unattached)
+    const { stories: _stories, ...before } = scene
+    const legacy: EditorScene = { ...before, id: 'legacy', items: [], zones: {} }
+    expect(await persistence.saveScene(legacy, null)).toEqual({ kind: 'saved', revision: 0 })
+    expect((await persistence.findScene('legacy'))!.scene).toEqual(legacy)
+  })
+
+  it('keeps the sizing of a story and the offset that its frame gives it, which a reload must not lose', async () => {
+    database = await openEditorDatabase(':memory:')
+    const persistence = new SqliteEditorScenePersistence(database)
+    const base = storyScene()
+    const scene: EditorScene = {
+      ...base,
+      stories: { ...base.stories!, 'story-2': { ...base.stories!['story-2']!, sizing: 'frame' } },
+      decors: { ...base.decors, decor: { id: 'decor', offset: { translate: { x: 0, y: 40 }, width: 100, height: 16.5 }, contentOffset: { x: 0, y: -19.75 } } },
+    }
+
+    expect(await persistence.saveScene(scene, null)).toEqual({ kind: 'saved', revision: 0 })
+    const opened = (await persistence.findScene(scene.id))!.scene
+    expect(opened.decors.decor!.contentOffset).toEqual({ x: 0, y: -19.75 })
+    expect(opened.stories!['story-2']!.sizing).toBe('frame')
+    expect(opened).toEqual(scene)
+  })
+
+  it('refuses to save a document that breaks a story rule, and keeps the saved one', async () => {
+    database = await openEditorDatabase(':memory:')
+    const persistence = new SqliteEditorScenePersistence(database)
+    const scene = storyScene()
+    await persistence.saveScene(scene, null)
+
+    const orphan: EditorScene = { ...scene, items: scene.items.map((candidate) => (candidate.id === 'text-1' ? { ...candidate, storyId: 'nowhere' } : candidate)) }
+    await expect(persistence.saveScene(orphan, 0)).rejects.toThrow('n\'appartient à aucune story existante')
+    expect((await persistence.findScene(scene.id))).toEqual({ scene, revision: 0 })
   })
 })
 

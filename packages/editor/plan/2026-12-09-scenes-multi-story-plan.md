@@ -53,6 +53,11 @@ Le graphe de stories reste suivi par le [plan Rete](./2026-12-07-editor-rete-poc
   parente n'emploie une story fille qu'après avoir ajouté un conteneur.
 - **Graphe unique** pour la scène : il attache et détache les stories filles aux
   conteneurs. Une story détachée reste dans la scène, non montée.
+- **Navigation (utilisateur, 9 déc.)** : un onglet « Scène » du menu gauche, distinct de l'onglet « Scènes »
+  actuel (qui doit rejoindre Fichier), liste les stories de la scène et permet d'en créer, d'en dupliquer, etc. :
+  c'est l'accès direct, complémentaire de la vue graphe. Ouvrir une story (changer la story éditée) et rattacher le temps de la story
+  à celui du player (départ de la story ajouté au pré-roll, refait au changement de story) relèvent de ce
+  parcours, pas d'un contrôle improvisé dans la timeline.
 - **Instances** : une story attachée à plusieurs conteneurs a une seule édition ;
   le Builder en émet une instance cachée par conteneur (état propre, identifiants
   distincts, temps ancré sur l'intro de chaque conteneur). Le graphe offre aussi
@@ -110,39 +115,69 @@ final par `clampPauseTimeline` (fin de scène). Aucun code hors de la timeline n
 3. Fin de plage : l'abonnement de progression existant du bridge (`player.onProgress`) envoie
    `TELCO_PAUSE_REQUEST` quand `timelineMs ≥ outMs` ; `clampPauseTimeline` borne à `outMs` quand
    une plage est active, à la durée de scène sinon. Sans plage : comportement actuel.
+4. Barre de lecture, à droite de Stop : icônes « début » et « fin » de plage (posent la borne à
+   la tête ; visibles à l'arrêt, seulement si la borne serait acceptée) et icône de boucle
+   (toggle, visible avec une plage) ; à la fin de la plage, la façade fait seek puis play à
+   `inMs` sans quitter `playing`. Les extrémités de la plage sont déplaçables sur la règle.
+   L'`infobar` reste une ligne d'information : aucun contrôle de plage n'y est ajouté. La plage
+   se trace aussi par Maj+glisser sur la règle.
 Acceptation : test sur la vraie façade player et le contrôleur (départ à `inMs`, départ avant la
 plage, arrêt et tête posée à `outMs`, Stop à `inMs`, sans plage = scène entière, Seek pendant
 la lecture sort de `playing`) ; Safari : tracer une plage, Play, arrêt en fin de plage.
 
 ### Action 2 — Modèle multi-story
 
-Fichiers : `app/commands/types.ts`, `app/scenes/editor-scene.ts`, persistance
-`server/projects/sqlite/` (+ migration), validation de chargement/sauvegarde.
-1. Types : `ItemType` reçoit `'story'` (bloc story). `EditorScene.stories: Record<string, StoryDef>`
-   avec `StoryDef { id, label, rootCapsule? }` : le réglage de placement de la racine (mode libre
-   ou grille fine, `CapsuleDef`) est propre à chaque story et remplace `EditorScene.rootCapsule` ;
-   les lecteurs actuels (`rootPlacementModeForScene`, Builder, création de bloc, pont Décor)
-   lisent celui de la story éditée ; identifiant réservé `scene-layout` pour la story de layout.
-   `Item.storyId?: string` sur les items de premier niveau (`parentId === null`) ; obligatoire pour
-   eux, absent ailleurs (l'appartenance des descendants se déduit de l'arbre). Bloc story :
-   `Item.storyBlock?: { storyId: string | null }` (story attachée ou aucune), présent ssi
-   `type === 'story'`, comme `Item.capsule`.
-2. Zones de racine (`Zone.capsuleId === null`) : elles appartiennent désormais à la racine d'une
-   story ; ajouter `Zone.storyId` pour ces zones.
-3. Invariants validés au chargement et à la sauvegarde : premier niveau de `scene-layout` = blocs
-   story, plus la vidéo master et les items sous-titres (exceptions) ; un bloc story référence une
-   story existante ou `null` ; une story n'est pas attachée à un bloc de sa propre descendance
-   (pas de cycle) ; `scene-layout` n'est attachée à aucun bloc.
-4. `createEmptyEditorScene` crée `scene-layout`, la story « Story 1 » et son bloc story au premier
-   niveau de `scene-layout` : surface pleine de la racine, intro à 0, outro à la durée de scène ;
-   Story 1 sélectionnée pour l'édition.
-5. SQLite : migration additive (table `stories` : id, scène, libellé, ordre ; table `story_blocks` :
-   item, story attachée nullable ; colonnes `items.story_id` et `zones.story_id` nullables).
-   Round-trip complet dans `sqlite-editor-scene-persistence.spec.ts`.
-6. Scènes de test : adapter toutes les scènes de la base locale et les fixtures du dépôt par l'API
-   Editor (jamais `.editor-data`) : leurs items de premier niveau passent dans Story 1. Aucun code
-   de compatibilité.
-Acceptation : tests de types/validation, round-trip SQLite, création d'une scène neuve.
+Fichiers : `app/commands/types.ts`, `story-model/`, persistance `server/projects/sqlite/` (+ migration).
+
+**Fait** (tests : `tests/story-model/`, `tests/app/persistence/`) :
+- Types : `ItemType` reçoit `'story'` ; `EditorScene.stories?: Record<string, StoryDef>` (`temp` :
+  optionnel jusqu'à l'action 4, qui le rend obligatoire) ; `Item.storyId` (premier niveau seulement) ;
+  `Item.storyBlock?: { storyId: string | null }` (présent ssi `type === 'story'`) ; `Zone.storyId`
+  (zones de racine). `scene-layout` est implicite (`story-model/constants.ts`), jamais dans `stories`.
+- `story-model/story-validation.ts` : `validateStories` (appartenance, racine du layout limitée aux
+  blocs story et à la vidéo master, forme des blocs, pas de cycle d'attache, zones de racine) et
+  `storyOfItem`, appelés par `assertSceneRelations` au chargement et à la sauvegarde.
+- SQLite, migration `20261209090000_add_stories` : `editor_scenes.stories_json`,
+  `capsule_items.story_id` (l'appartenance fait partie de la place d'un item de premier niveau ; l'unicité
+  des clés d'ordre de premier niveau devient propre à chaque story), `items.attached_story_id`,
+  `zones.story_id`. Le serveur de dev charge son code au démarrage : la migration s'applique à son
+  prochain démarrage.
+- Palette, en-tête et cible Décor : le bloc story est un item ordinaire (mêmes panneaux qu'un bloc).
+
+**Reste, avec le Builder (action 4)**, car sans lui une scène neuve ne se compile pas :
+- `StoryDef.rootCapsule` remplace `EditorScene.rootCapsule` ; lecteurs : `rootPlacementModeForScene`,
+  Builder, création de bloc, pont Décor (19 sites) ;
+- `createEmptyEditorScene` crée Story 1 et son bloc story (surface de la racine, intro à 0, outro à la
+  durée de la scène) ; `stories` devient obligatoire ;
+- adaptation des scènes de la base locale et des fixtures par l'API Editor (jamais `.editor-data`) :
+  leurs items de premier niveau passent dans Story 1, sans code de compatibilité ;
+- `childrenOf(items, null)` mélange aujourd'hui les premiers niveaux de toutes les stories : le rendre
+  propre à une story (timeline, Builder, ordre des items) ; `decor-editor/types.ts` redéclare `ItemType`.
+
+**Ordre d'exécution décidé** : 2, 4, 3, 5 (la façade ne se vérifie qu'avec un Builder qui compile).
+
+### Édition à travers la vue (fait ; recouvre une partie des actions 3 et 5)
+
+`story-model/edited-story.ts` : `editedScene` (la vue de la story éditée, une par document et story),
+`mergeEditedScene` (ce que la commande a fait à la story rejoint le document : premiers niveaux et zones de
+racine créés donnés à la story, `storyId` retiré d'un item qui entre dans une capsule, réglages de racine de la
+story, décors et contenus encore utilisés ailleurs conservés, durée de scène préservée), `defaultEditedStoryId`.
+Contrôleur central : `editedStoryId` (première story de contenu par défaut, `null` sans stories), événement
+`EDITED_STORY_SET` (sélection vidée, annoncé comme un commit), `RUN_COMMAND` et `RUN_TRANSACTION` s'appliquent à
+la vue puis se refondent (un commit, un Undo), sélection limitée aux items de la story éditée. La timeline, le
+pont Décor, la sélection, la façade de création, le menu et le panneau lisent `editedSceneOf(context)` ; le
+player, l'historique et la persistance lisent le document entier.
+Preuves : `tests/story-model/edited-story*.spec.ts`, `tests/controller/edited-story.spec.ts` (commandes réelles
+sur une vue, vraie timeline et vraie façade).
+Onglet « Scène » (fait, validé Safari sur la démo) : `app/layout/story-tab/` — liste (layout, stories, « non utilisée »),
+ouvrir, créer, dupliquer ; tuile « Story » de l'onglet « Créer » (désactivée sans `stories`) ; verrou pendant Play, tracé et
+changement de scène. Rattacher/détacher les stories aux blocs reste au graphe (un select dans l'onglet a été écarté : incompréhensible).
+`creationDisabledReason` lit la story éditée.
+Preuve : `tests/app/story-tab.spec.ts`, `tests/app/menu-tabs.spec.ts`, `tests/guards/story-block-class.spec.ts` (le CSS de
+l'interface ne cible pas la classe du bloc story de la scène : elle décalait tous les items de la story).
+**Reste de l'action 5** : vue graphe, réglage atténué/masqué du voile de contexte, ligne de contexte, centrage de la timeline sur la fenêtre du bloc.
+Boîte du bloc (fait, validé Safari) : le bloc est un item ordinaire, il a la géométrie de son décor (`STORY_BLOCK_GEOMETRY` à la création : toute la surface, que l'auteur réduit ou déplace) et le Builder ne la force plus ; sans géométrie, la classe lui donne toute la place de son parent. Son cadre de sélection est celui de tout item. Non vérifié : un bloc dans une racine en grille fine.
+Sélection au pointeur (fait, validé Safari) : un clic simple ne prend jamais un bloc story (sa boîte couvre toute la scène et masquerait le contenu) ; l'Alt-clic parcourt en cycle les items empilés sous le pointeur, blocs compris (Alt+Maj dans l'autre sens), y compris depuis le corps du cadre de sélection. Preuve : `tests/story-model/scene-selection-stories.spec.ts`.
 
 ### Action 3 — Opérations de façade
 
@@ -168,21 +203,29 @@ SQLite, sélection cloisonnée.
 
 ### Action 4 — Builder
 
-Fichiers : `builder-v2/build-scene.ts`, `item-persos.ts`, `types.ts`, `scene-bounds/scene-bounds.ts`.
-1. Résolution des bornes par story : la racine de chaque story a pour fenêtre `[0, durée du bloc]`
-   (Story 1 : la scène) ; `scene-layout` garde `[0, max(durée, dernier KF)]`.
-2. Bloc story : perso `list` plein cadre de son conteneur, sans grille ni distribution ; ses KFs
-   (intro, outro, décors) sont compilés comme ceux d'un item ordinaire, dans la story parente.
-3. Une seule story de contenu : une seule `StoryDoc` (chemin actuel `story-main`), temps de
-   scène. Dès deux stories : une `StoryDoc` par instance de story attachée. Instance : id
-   `${storyId}@${blockId}`, persos `${blockId}__${itemId}` ; ses persos de premier niveau ciblent
-   le perso du bloc par `move` ; ses eventimes forment un arbre dont le nœud racine est à l'intro
-   du bloc (`+ preRollMs`) et les enfants en temps local. Story détachée : non émise.
-4. Correspondance perso → item : la pose publiée et le hit-test portent l'id d'instance ; le pont
-   ramène à l'id d'item et ne retient que l'instance du bloc ouvert.
-Acceptation : instance CodPlay réelle ; Play/Seek ; déplacer l'intro du bloc ne change pas les
-temps locaux ; deux blocs attachés à la même story jouent chacun leur instance ; story détachée
-absente ; régression de la scène à une story (tests Builder existants inchangés).
+**Principe retenu** : la **vue d'une story** (`story-model/story-view.ts`, `storyView`) est un document à
+racine unique (premier niveau, zones de racine, `rootCapsule` et durée de la story). Tous les circuits écrits
+pour une racine (bornes, Builder, timeline, commandes) la lisent tels quels : aucun n'apprend les stories.
+Le Builder compose les vues ; une scène sans `stories` suit le chemin d'avant, inchangé.
+
+**Fait** (`tests/story-model/`, `tests/scene-bounds/story-bounds.spec.ts`, `tests/builder-v2/stories.spec.ts`) :
+- `StoryDef.rootCapsule` (la racine du layout reste `EditorScene.rootCapsule`).
+- Bornes par story (`resolveStoryResolutions`) : le layout d'abord, puis la story de chaque bloc ; l'intro du
+  bloc est le zéro de la story, sa longueur sa durée ; l'union des résolutions sert à tous les lecteurs.
+- Builder : un niveau par story tenue par un bloc ; le bloc est un perso `list` aux dimensions de sa place
+  (`story-blocks.ts`, géométrie du décor ignorée) qui porte la classe de grille de la racine de sa story ; les
+  items de premier niveau de la story s'y placent ; leurs instants sont décalés du temps de scène de l'intro du
+  bloc (`leadMs` de `resolveCapsule`, pré-roll commun) ; bloc masqué ou story détachée : rien n'est émis.
+- Validation : `EDITOR_V2_STORY_INVALID`, type `story` admis, pas de contenu sur un bloc.
+- Preuve en vraie instance CodPlay : bloc affiché de 2 à 4 s, items de la story de 2,5 à 3,5 s.
+
+**Reste** :
+- Une `StoryDoc` par story (aujourd'hui tout est dans `story-main`) et les instances d'une story tenue par
+  plusieurs blocs (aujourd'hui : avertissement `EDITOR_V2_STORY_INSTANCE_UNSUPPORTED`, une seule instance).
+- Les lecteurs de `rootCapsule` hors Builder (mode de placement, création de bloc, pont Décor) lisent la racine
+  de la story éditée ; `childrenOf(items, null)` dans les commandes, la timeline et l'ordre des items.
+- Scène neuve avec Story 1 et son bloc ; `stories` obligatoire ; adaptation des scènes de la base locale et des
+  fixtures par l'API Editor ; correspondance perso → item pour les instances.
 
 ### Action 5 — Vue d'édition d'une story fille
 
@@ -192,16 +235,73 @@ absente ; régression de la scène à une story (tests Builder existants inchang
    master du parent) ; bornes du bloc éditables (commandes existantes de KF sur le bloc) ; vue
    centrée sur la fenêtre du bloc avec une marge (constante de config) ; pose la plage de
    l'action 1 sur cette fenêtre.
-3. Scène : le contexte parent atténué par une div masquante de l'hôte Editor (hors scène
-   compilée), non éditable, masquable : atténué ou opaque. C'est un réglage d'affichage d'édition, de
-   même nature que l'affichage du CS ou des zones (« Afficher les zones ») : même
-   emplacement, même circuit, hors document et hors historique.
-   Les persos d'un parent transformé forment des contextes d'empilement : la story éditée ne
-   peut pas passer au-dessus d'une div intercalée. La div couvre donc toute la scène, avec une
-   découpe à la pose du bloc ouvert (composée par `captureHtmlPose`, mise à jour après seek,
-   rebuild et resize).
+3. Scène : le contexte parent couvert d'une surface semi-opaque, non éditable. Un perso de l'éditeur, comme les
+   cibles de placement : le Builder place un voile (`editor-story-veil`) devant chaque bloc story, dans le même
+   parent, au même rang d'empilement et juste avant lui (donc sous lui, au-dessus de ce qui est dessous), sans
+   `attr` ni action ni pointeur. Le voile est frère du bloc, pas son enfant : il ne suit pas le fondu d'entrée du
+   bloc, le contexte reste couvert pendant la transition. L'hôte de la scène porte la classe de la story éditée
+   (`editor-edit-<story>`) ; la feuille de style de scène, bornée à l'hôte (`:scope`), donne sa surface (couleur
+   calculée, `CONTEXT_VEIL_BACKGROUND`) aux voiles des blocs qui mènent à cette story (`:has`). Aucune
+   reconstruction au changement de story. Fait : `story-blocks.ts`, `scene-player-bridge.ts`.
+   Reste : réglage d'affichage « atténué / masqué » (même emplacement que « Afficher les zones », hors document et
+   hors historique).
 Acceptation : Safari — ouvrir une story fille, voir le contexte atténué, le masquer, éditer un
 item, déplacer une borne du bloc, Play limité aux bornes, retour au parent.
+
+### Action 6 — Cadre-conteneur du bloc story (décidé 9 déc., en cours : étape 1 faite)
+
+Décisions (utilisateur) : à la création au clic, le conteneur est un cadre 16/9 (la scène), modifiable. Le cadre est
+un nouveau contexte de dimensionnement : la story est à l'échelle de sa largeur. La story s'y
+loge à la meilleure place sans déformation ; un paramètre d'échelle et de position règle l'ajustement ; l'accès au
+cadre depuis la story donne le crop et la position relative à l'emprise (réutilise `image-framing`).
+
+Deux rôles légitimes d'une story, construits et joués à l'identique, de finalité distincte (exemple de l'utilisateur,
+9 déc.) :
+- la diapo : la scène est une présentation, les stories en sont les étapes ; la cohérence d'échelle avec la scène est
+  recherchée → mode `scène` : la story reste à l'échelle de la scène, la taille du cadre est ignorée (cas de la démo) ;
+- l'asset : une story qui a sa propre identité (un emoji qui rebondit), placée à plusieurs endroits, de tailles, de
+  durées et de trajets différents → mode `cadre` : le cadre est un contexte de dimensionnement, la story s'y ajuste.
+Les noms `scène` et `cadre` sont provisoires (« cadre » ne satisfait pas) ; ils valent mieux que « instanciée ». Le mode est une
+propriété de la story (il dit ce qu'un cqw y signifie) : la notion est celle d'un statut qui permet à la story de
+changer de contexte de dimensionnement (l'utilisateur la nomme provisoirement « instanciable » : terme à trouver).
+Il ne dépend pas de l'instanciation. Plusieurs instances paramétrées et le catalogue sont un point entier, traité plus
+tard : [note](./notes/finalisation/scenes-et-stories-reutilisables.md).
+
+Naissance du mode `cadre` (retenu 9 déc.) : une décision a posteriori, jamais un tracé préalable. Toute story naît en
+mode `scène` (le bloc se crée au clic, cadre 16/9 plein écran, comme aujourd'hui). L'auteur la rend ensuite autonome
+(terme provisoire) : une seule opération, un seul Undo, qui passe la story en mode `cadre` et pose le cadre du bloc sur
+l'emprise de son contenu (« Ajuster à l'emprise »), sans que rien ne bouge à l'écran (acceptation).
+
+Ancrage du contenu (retenu 9 déc., fait, validé Safari) : le canevas de la story est ancré au centre du cadre
+(`left: 50%; top: 50%`), décalé par `Decor.contentOffset` du décor du bloc (défaut 0 : centré ; le document stocke le décor en entier, aucune migration). Déplacer le cadre déplace donc son
+contenu, interpolé comme le cadre ; redimensionner le cadre ne déplace pas le contenu : le cadre coupe. Règle du document
+(`keepStoriesInResizedFrames`, appliquée à la fusion d'une commande sur la story éditée) : quand la taille du décor initial
+du bloc change, le décalage reprend ce que le centre du cadre a perdu. Pendant le geste, le pont Décor présente le canevas
+où le commit le laissera (`previewedCanvasFit`, même règle), sans quoi le contenu glisse jusqu'à la reconstruction. Les items
+de premier niveau d'une story de contenu sont composés par leur parent (`isNestedItem`) : le CS reste juste.
+Limites : la compensation ne vaut que pour le décor initial (une édition à un autre keyframe du cadre ne déplace pas le
+décalage) ; le décalage n'est pas animé.
+
+Forme retenue, mode `cadre` : dans les deux modes, le bloc est le cadre (sa géométrie, il coupe son débordement) et
+porte un canevas de la taille de la scène (100 × 56,25 cqw) qui porte la racine de la story ; en mode `cadre`, le canevas mis à l'échelle et centré dans le cadre
+(« contain », sans déformation) par `scale` et `translate` calculés au build depuis la boîte du cadre. Un container CSS
+ne convient pas : CodPlay convertit les longueurs de pose (x, y, largeur, hauteur) en px sur la seule largeur de la
+racine de l'instance (`resolveRootNumericLengthScale`), un container imbriqué n'y change rien ; seule une
+transformation met ces longueurs à l'échelle, sans toucher au cœur. Réglage de l'auteur : échelle k, décalage dx, dy
+(défaut 1, 0, 0) en plus de l'ajustement. « Ajuster à l'emprise » (emprise = union des boîtes des items à toutes leurs
+poses) calcule k, dx, dy en un seul Undo. Étape 1 faite (Builder, `story-blocks.ts`, `story-model/story-frame.ts` ;
+`StoryDef.sizing` ; ajustement calculé sur la boîte initiale du cadre) ; Safari : bande à l'échelle 0,5 dans un cadre
+de 50 cqw.
+
+Impact : le pont Décor garde la largeur de la scène pour base d'unité (la base d'unité par container est abandonnée).
+Un item de premier niveau d'une story de contenu a le canevas pour parent : le CS compose sa pose comme celle d'un
+parent de capsule (`captureParentTransform`) — fait.
+
+Ordre : 1. Builder (cadre + canevas, `story-blocks.ts`) — fait ; 2. parent du pont Décor (`decor-editor-bridge.ts`) — fait ; 3. paramètres k, dx, dy dans le
+décor du bloc ; 4. opération « rendre autonome » (mode + « Ajuster à l'emprise ») ; 5. cadrage à la souris (`image-framing`). Acceptation par étape : test
+du Builder (DOM réel) ; CS d'un item de la story juste avec un cadre déplacé, réduit, de ratio ≠ 16/9 ; Safari.
+Réglage de l'auteur : `Decor.contentOffset` (retenu : le décor, animable plus tard par keyframe ; `storyBlock` abandonné, ses champs sont normalisés en colonnes et le décalage y était perdu à l'enregistrement). À trancher : mode par défaut (proposé : `scène`) ; en mode `scène`, le contenu suit-il le coin du cadre ou reste-t-il en coordonnées de scène ;
+comportement hors canevas (coupé). Édition d'une story `cadre` : sur son propre canevas qui remplit le stage, sans contexte (proposé).
 
 ## Invariants
 

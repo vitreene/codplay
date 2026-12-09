@@ -102,7 +102,8 @@ export function assignType(scene: EditorScene, args: { itemId: string; type: Ite
   if (item.type !== 'bloc') {
     throw new Error(`assignType: item '${args.itemId}' is already type '${item.type}' — type change is only allowed from 'bloc'`)
   }
-  const withType = updateItem(scene, args.itemId, (i) => ({ ...i, type: args.type }))
+  // A story block is born empty: it holds no story yet.
+  const withType = updateItem(scene, args.itemId, (i) => ({ ...i, type: args.type, ...(args.type === 'story' ? { storyBlock: { storyId: null } } : {}) }))
   const preset = DEFAULT_DECOR_PRESET[args.type]
   if (!preset) return withType
 

@@ -49,6 +49,12 @@ export interface ControllerContext {
   documents: Record<string, EditorSceneMeta>
   currentSceneId: string | null
   scene: EditorScene | null
+  /**
+   * The story the author edits (`scene-layout` for the layout), null for a document without stories,
+   * edited whole. Every editing circuit reads the view of this story (`edited-scene.ts`); the player,
+   * the history and the persistence read the whole document. UI state, never persisted.
+   */
+  editedStoryId: string | null
 
   selection: Selection
   /** Selected zone id for the active zone-editing surface; UI state only, never persisted. */
@@ -105,6 +111,10 @@ export type Command =
   | { name: 'placeChildrenAutomatically'; args: { itemId: string } }
   | { name: 'setCapsuleDef'; args: { itemId: string; patch: Partial<CapsuleDef> } }
   | { name: 'deleteItem'; args: { itemId: string } }
+  | { name: 'createStory'; args: { storyId: string; label: string } }
+  | { name: 'attachStory'; args: { blockId: string; storyId: string } }
+  | { name: 'detachStory'; args: { blockId: string } }
+  | { name: 'duplicateStory'; args: { storyId: string; newStoryId: string; label: string } }
   | SequenceEditorCommand
 
 // ─── Événements ─────────────────────────────────────────────────────────────
@@ -123,6 +133,8 @@ export type ControllerEvent =
   | { type: 'SET_IMAGE_FRAMING'; active: boolean }
   | { type: 'OPEN_PANEL'; panel: EditPanel }
   | { type: 'CLOSE_PANEL'; panel: EditPanel }
+  /** Changes the edited story; the selection of the previous one is cleared. */
+  | { type: 'EDITED_STORY_SET'; storyId: string }
   | { type: 'LOAD_SCENE'; sceneId: string }
   | { type: 'SCENE_LOADED'; scene: EditorScene }
   /** Restores a history endpoint through the document owner's existing commit path. */
@@ -195,6 +207,12 @@ export type ControllerEvent =
   | { type: 'AUTHOR_GESTURE_START'; hold: ItemHold | null }
   /** The editing gesture is over (released, cancelled or abandoned). */
   | { type: 'AUTHOR_GESTURE_END' }
+  /**
+   * The pending edit of the author, written into a copy of the document: the player presents it before the write, as
+   * the snapshot presents a style (which cannot carry a content). The document and the history do not change; the
+   * commit or the abandon of the edit presents the real one again.
+   */
+  | { type: 'SCENE_SIMULATED'; scene: EditorScene }
 
 // ─── Événements émis — les ponts utilisent machine.on aux frontières utiles, pas subscribe sur chaque snapshot. ───
 
@@ -229,4 +247,6 @@ export type ControllerEmitted =
    * time: the player bridge neutralizes its reading (it shows it still, at that pose) while active.
    */
   | { type: 'authorGestureChanged'; active: boolean; hold: ItemHold | null }
+  /** A document that the author's pending edit would write, to present before the write (a text typed in the palette). */
+  | { type: 'sceneSimulated'; scene: EditorScene }
   | { type: 'creationModeChanged'; mode: { itemType: ItemType; placementMode: RootPlacementMode } | null }

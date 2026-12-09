@@ -15,6 +15,7 @@ import { resolveKeyframeChannel } from './types'
 import type { Command } from '../app/controller/types'
 import { timeToPixel, pixelToTime } from './render/geometry'
 import { createId } from '../app/commands/ids'
+import { MIN_PLAY_RANGE_MS } from './constants'
 
 // ─── Public snapshot type ────────────────────────────────────────────────────
 
@@ -211,12 +212,48 @@ export class SequenceEditorController {
       inMs: Math.max(0, Math.min(inMs, outMs)),
       outMs: Math.min(outMs, this.getScene().meta.durationMs),
     }
-    if (clamped.outMs - clamped.inMs < 100) return  // ignore ranges under 100ms
+    if (clamped.outMs - clamped.inMs < MIN_PLAY_RANGE_MS) return
     this.send({ type: 'PLAYRANGE.SET', inMs: clamped.inMs, outMs: clamped.outMs })
   }
 
   clearPlayRange(): void {
     this.send({ type: 'PLAYRANGE.CLEAR' })
+  }
+
+  /**
+   * Sets the range start at the playhead. The end stays when it lies after the playhead; otherwise
+   * (no range, or a playhead past the end) the range runs to the scene end.
+   */
+  markPlayRangeIn(): void {
+    const headMs = this.getPlayheadMs()
+    const outMs = this.getPlayRange()?.outMs
+    this.setPlayRange(headMs, outMs !== undefined && outMs > headMs ? outMs : this.getScene().meta.durationMs)
+  }
+
+  /**
+   * Sets the range end at the playhead. The start stays when it lies before the playhead; otherwise
+   * (no range, or a playhead before the start) the range starts at zero.
+   */
+  markPlayRangeOut(): void {
+    const headMs = this.getPlayheadMs()
+    const inMs = this.getPlayRange()?.inMs
+    this.setPlayRange(inMs !== undefined && inMs < headMs ? inMs : 0, headMs)
+  }
+
+  /** Drags one range edge to a time, keeping at least the shortest range between the two edges. */
+  movePlayRangeEdge(edge: 'in' | 'out', timeMs: number): void {
+    const range = this.getPlayRange()
+    if (range === null) return
+    if (edge === 'in') this.setPlayRange(Math.min(timeMs, range.outMs - MIN_PLAY_RANGE_MS), range.outMs)
+    else this.setPlayRange(range.inMs, Math.max(timeMs, range.inMs + MIN_PLAY_RANGE_MS))
+  }
+
+  toggleLoopPlayRange(): void {
+    this.send({ type: 'PLAYRANGE.LOOP_TOGGLE' })
+  }
+
+  isLoopingPlayRange(): boolean {
+    return this.actor.getSnapshot().context.loopPlayRange
   }
 
   getPlayRange(): PlayRange | null {

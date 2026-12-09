@@ -4,6 +4,8 @@ import { resolveKeyframeChannel } from '../app/commands/types'
 import type { CapsuleDef, EditorScene, Item, Keyframe, Transition } from '../app/commands/types'
 import { isSameAuthorTime } from '../app/config/author-time'
 import { timingCapsuleType } from '../capsule-editor/capsule-kinds'
+import { LAYOUT_STORY_ID } from '../story-model/constants'
+import { storyBlocksOf, storyView } from '../story-model/story-view'
 
 /** Root capsule kind when the scene does not author one: a full-surface card. */
 export const ROOT_CAPSULE_DEFAULT_KIND = 'card'
@@ -45,8 +47,61 @@ export function inheritedBoundAt(scene: EditorScene, itemId: string, timeMs: num
   return undefined
 }
 
+/**
+ * One story of a document with stories, resolved alone: its view, its bounds, the block that holds
+ * it (the first one, when several do) and the scene time of its zero (its block's intro).
+ */
+export type StoryResolution = Readonly<{
+  storyId: string
+  view: EditorScene
+  bounds: CapsuleBoundsOutput
+  blockId: string | null
+  parentStoryId: string | null
+  startMs: number
+}>
+
+/**
+ * Resolves every story of the document, the layout first, then the story of each block from the
+ * bounds of the block (its intro is the zero of the story, its outro the end). A story no block
+ * holds is resolved over the scene duration, so that it can still be edited.
+ */
+export function resolveStoryResolutions(scene: EditorScene): StoryResolution[] {
+  const resolutions: StoryResolution[] = []
+  const resolved = new Set<string>()
+  const visit = (storyId: string, durationMs: number, blockId: string | null, parentStoryId: string | null, startMs: number): void => {
+    resolved.add(storyId)
+    const view = storyView(scene, storyId, durationMs)
+    const bounds = resolveSceneBounds(view)
+    resolutions.push({ storyId, view, bounds, blockId, parentStoryId, startMs })
+    for (const { block, storyId: attached } of storyBlocksOf(view.items)) {
+      if (attached === null || resolved.has(attached)) continue
+      const node = bounds.nodes.get(block.id)
+      const introMs = node?.intro.timeMs ?? 0
+      visit(attached, Math.max(0, (node?.outro.timeMs ?? durationMs) - introMs), block.id, storyId, startMs + introMs)
+    }
+  }
+  visit(LAYOUT_STORY_ID, scene.meta.durationMs, null, null, 0)
+  for (const storyId of Object.keys(scene.stories ?? {})) {
+    if (!resolved.has(storyId)) visit(storyId, scene.meta.durationMs, null, null, 0)
+  }
+  return resolutions
+}
+
+/** A document with stories resolves each story on its own, and reads the union (item ids are unique). */
+function resolveStoryBounds(scene: EditorScene): CapsuleBoundsOutput {
+  const outputs = resolveStoryResolutions(scene).map((resolution) => resolution.bounds)
+  return {
+    preRollMs: Math.max(...outputs.map((output) => output.preRollMs)),
+    root: outputs[0]?.root,
+    nodes: new Map(outputs.flatMap((output) => [...output.nodes])),
+    capsules: new Map(outputs.flatMap((output) => [...output.capsules])),
+    diagnostics: outputs.flatMap((output) => output.diagnostics),
+  }
+}
+
 /** Maps the scene to Capsule Automation inputs and resolves them. */
 function resolveBounds(scene: EditorScene): CapsuleBoundsOutput {
+  if (scene.stories !== undefined) return resolveStoryBounds(scene)
   const root = scene.rootCapsule
   return CapsuleBounds.resolve({
     durationMs: scene.meta.durationMs,

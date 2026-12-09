@@ -14,6 +14,7 @@ import type { AuthoringMode, Command } from '../controller/types'
 import type { ItemHold } from '../../builder-v2/types'
 import type { EditorScenePersistence } from '../persistence/editor-scene-persistence'
 import { SegmentChain } from '../../segment-model/segment-chain'
+import { editedSceneOf } from '../controller/edited-scene'
 
 /** Arguments of one named document command. */
 type CommandArgs<Name extends Command['name']> = Extract<Command, { name: Name }>['args']
@@ -21,9 +22,10 @@ type CommandArgs<Name extends Command['name']> = Extract<Command, { name: Name }
 /** Placeholder content of a newly created text item. */
 const DEFAULT_TEXT_CONTENT = 'Nouveau texte'
 
-/** What a new item is made of: a block, a text, or an image or a video that shows an imported media. */
+/** What a new item is made of: a block, a story block, a text, or an image or a video that shows an imported media. */
 type NewItemKind =
   | Readonly<{ type: 'bloc' }>
+  | Readonly<{ type: 'story' }>
   | Readonly<{ type: 'text' }>
   | Readonly<{ type: 'image' | 'video'; media: Pick<StoredMedia, 'id' | 'url'> }>
 
@@ -70,6 +72,37 @@ export class EditorActionsFacade {
     this.switchScene(persistence, () => persistence.deleteScene(sceneId))
   }
 
+  /** Creates an empty story, held by no block, and returns its id. */
+  createStory(label: string): string {
+    const storyId = createId('story')
+    this.runCommand({ name: 'createStory', args: { storyId, label } })
+    return storyId
+  }
+
+  /** Copies a story into a new distinct one, named after it, and returns the id of the copy. */
+  duplicateStory(storyId: string): string | null {
+    const source = this.controller.getSnapshot().context.scene?.stories?.[storyId]
+    if (source === undefined) return null
+    const newStoryId = createId('story')
+    this.runCommand({ name: 'duplicateStory', args: { storyId, newStoryId, label: `${source.label} (copie)` } })
+    return newStoryId
+  }
+
+  /** Makes a story block of the edited story hold a story. */
+  attachStory(blockId: string, storyId: string): void {
+    this.runCommand({ name: 'attachStory', args: { blockId, storyId } })
+  }
+
+  /** Empties a story block of the edited story; the story stays in the document. */
+  detachStory(blockId: string): void {
+    this.runCommand({ name: 'detachStory', args: { blockId } })
+  }
+
+  /** Edits another story: the editing circuits read it from now on. */
+  setEditedStory(storyId: string): void {
+    this.controller.send({ type: 'EDITED_STORY_SET', storyId })
+  }
+
   /** Sends one typed document command through the central facade. */
   runCommand(command: Command): void {
     this.controller.send({ type: 'RUN_COMMAND', command })
@@ -86,7 +119,7 @@ export class EditorActionsFacade {
    */
   commitItemCreation(itemId: string, commands: Command[]): void {
     this.runTransaction([...commands, ...this.creationPlaceCommands(itemId)])
-    if (!this.controller.getSnapshot().context.scene?.items.some((item) => item.id === itemId)) {
+    if (!editedSceneOf(this.controller.getSnapshot().context)?.items.some((item) => item.id === itemId)) {
       this.cancelCreation()
       return
     }
@@ -116,7 +149,9 @@ export class EditorActionsFacade {
         name: 'createItem',
         args: { itemId, geometry: args.geometry, introTimeMs: args.introTimeMs, ...(zoneId === undefined ? {} : { zoneId }) },
       },
-      ...(args.type === 'bloc' ? [] : [
+      // A story block is born empty: its type is all it takes, it has no content.
+      ...(args.type === 'story' ? [{ name: 'assignType' as const, args: { itemId, type: 'story' as const } }] : []),
+      ...(args.type === 'bloc' || args.type === 'story' ? [] : [
         { name: 'assignType' as const, args: { itemId, type: args.type } },
         {
           name: 'assignContent' as const,
@@ -134,7 +169,9 @@ export class EditorActionsFacade {
 
   /** Moves the item being created to its place, like a drop: last, once it has its own decor. */
   private creationPlaceCommands(itemId: string): Command[] {
-    const { scene, selection } = this.controller.getSnapshot().context
+    const current = this.controller.getSnapshot().context
+    const scene = editedSceneOf(current)
+    const { selection } = current
     const place = scene === null ? null : creationPlace(scene, selection.itemIds)
     return place === null ? [] : [{ name: 'attachItem', args: { itemId, ...place } }]
   }
@@ -200,7 +237,7 @@ export class EditorActionsFacade {
 
   /** Stops an item moving: its later positions take the first one and its curves go, as one Undo step. */
   removeTrajectory(itemId: string): void {
-    const scene = this.controller.getSnapshot().context.scene
+    const scene = editedSceneOf(this.controller.getSnapshot().context)
     if (scene === null) return
     const commands = removeTrajectoryCommands(scene, itemId)
     if (commands.length > 0) this.runTransaction(commands)
@@ -227,7 +264,7 @@ export class EditorActionsFacade {
    * item without that keyframe is left as it is.
    */
   setItemTransition(itemId: string, role: 'intro' | 'outro', name: ChoosableTransitionKey | null): void {
-    const item = this.controller.getSnapshot().context.scene?.items.find((candidate) => candidate.id === itemId)
+    const item = editedSceneOf(this.controller.getSnapshot().context)?.items.find((candidate) => candidate.id === itemId)
     const keyframe = item === undefined ? undefined : boundKeyframesOf(item)[role]
     if (keyframe === undefined) return
     const transition = name === null ? null : { kind: 'named' as const, name, durationMs: itemTransitionDurationMs(name) }
@@ -243,7 +280,7 @@ export class EditorActionsFacade {
    * segment is left as it is.
    */
   setSegmentEasing(itemId: string, keyframeId: string, easing: Easing): void {
-    const item = this.controller.getSnapshot().context.scene?.items.find((candidate) => candidate.id === itemId)
+    const item = editedSceneOf(this.controller.getSnapshot().context)?.items.find((candidate) => candidate.id === itemId)
     const poses = item === undefined ? [] : SegmentChain.poseKeyframes(item)
     const index = poses.findIndex((keyframe) => keyframe.id === keyframeId)
     const target = poses[index]
