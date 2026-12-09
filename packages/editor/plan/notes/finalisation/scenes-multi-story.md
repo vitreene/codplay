@@ -43,9 +43,7 @@ racine. Le regroupement se ferait dans la projection vers `SceneDoc`.
 
 Le cas simple à valider est une scène avec une seule story de contenu calée
 sur le temps de scène, dont le layout et le contenu ne dépendent pas de
-portées événementielles distinctes. Si Story 1 a besoin d'un déclenchement
-ou d'un reset indépendant du layout, la compilation séparée reste possible
-dès ce stade. L'ajout d'une deuxième story de contenu produit des stories
+portées événementielles distinctes. L'ajout d'une deuxième story de contenu produit des stories
 distinctes. La règle et le maintien du placement, du temps et du routage
 restent à valider sur le chemin de lecture Editor.
 

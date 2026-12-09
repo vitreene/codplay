@@ -48,11 +48,8 @@ page autonome et ses stories restent fictives ; il ne lit ni ne modifie
 - Préciser le calage d'une entrée de story depuis le graphe avec la timeline
   de scène visible : cue du master, marqueur auteur ou instant saisi.
   Définir la relation entre ce calage et les KFs d'intro et d'outro.
-- Préciser l'initialisation du layout et de la première story de contenu
-  par la façade, ainsi que les règles de placement et de transfert d'items
-  pour « Ajouter une story ». La création avec transfert doit définir son
-  unité de commit et d'Undo. Valider les conditions dans lesquelles le
-  Builder peut émettre une seule `StoryDoc` pour une scène simple.
+- Modèle multi-story, création et transfert d'items, compilation : suivis
+  par le [plan multi-story](./2026-12-09-scenes-multi-story-plan.md).
 - Cadrer dans Editor la persistance des pistes et de leurs plages, des effets
   de volume et des références aux événements d'activation et de désactivation.
   Définir comment leurs repères sont exposés pendant l'édition d'une story

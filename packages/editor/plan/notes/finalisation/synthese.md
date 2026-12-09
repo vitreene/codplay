@@ -9,7 +9,7 @@ du module de graphe restent suivies dans son [plan](../../2026-12-07-editor-rete
 
 | Étape | Résultat visé |
 |---|---|
-| 1. [Stories et placement](./scenes-multi-story.md) | Décrire la story de layout, l'appartenance des items et le root désigné. Définir les opérations de façade pour regrouper les items existants et ajouter une story fille. |
+| 1. [Stories et placement](./scenes-multi-story.md) ([plan](../../2026-12-09-scenes-multi-story-plan.md)) | Décrire la story de layout, l'appartenance des items et le root désigné. Définir les opérations de façade pour regrouper les items existants et ajouter une story fille. |
 | 2. [Graphe Rete/Remix](./graphe-rete-remix.md) et [liaisons événementielles](./liaisons-evenementielles.md) | Isoler le module partagé et le relier à de vraies stories. Ouvrir la story sélectionnée et établir une première liaison temporelle, par exemple depuis un marqueur. |
 | 3. [Audio de scène](./audio-de-scene.md), [préparation des voix](./preparation-voix.md) et [vidéo master](./video-master.md) | Raccorder les voix aux pistes audio et exposer leurs cues. Cadrer la vidéo narrative dans le layout, les incrustations dans les stories filles et les [sous-titres](./sous-titres.md) issus de la transcription. |
 | 4. [Variantes par langue](./localisation-contenus.md) et [calages manuels](./recalage-reperes-voix.md) | Faire varier le contenu et l'enregistrement selon la langue. Conserver un lien stable pour chaque repère et enregistrer son calage par variante. |
@@ -19,6 +19,15 @@ du module de graphe restent suivies dans son [plan](../../2026-12-07-editor-rete
 | 8. [Pilotage de la construction par MCP](./pilotage-mcp.md) | Préparer les deux skills sur les opérations stabilisées d'Elcé et d'Editor, puis exercer un parcours de construction commun via le pont. |
 
 ## Extensions qui peuvent avancer en parallèle
+
+- **Définitions d'actions — à reprendre.** Des animations rattachées à une
+  action et non à la timeline générale, pour qu'une story réagisse à un
+  événement extérieur (ex. feu rouge : « passe au rouge » émis par le master,
+  reçu par chaque instance). Enrichissement majeur d'Editor ; préalable aux
+  [interactions](./interactions.md). Voir le
+  [plan multi-story](../../2026-12-09-scenes-multi-story-plan.md#reporté).
+- **Copier-coller une story d'un document à l'autre.** Le master qu'elle
+  exploite est porté par `scene-layout` : la copie doit l'emporter avec elle.
 
 - Les [interactions](./interactions.md) suivent la définition des liaisons
   temporelles. Le premier cas à étudier est le clic sur un bouton qui

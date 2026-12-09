@@ -1,5 +1,32 @@
 # Sous-titres de scène
 
+Décisions (utilisateur, 9 déc.) : les sous-titres sont portés par un item qui se
+place automatiquement : porté par `scene-layout` à la racine, un par master,
+au-dessus des stories. Editor en contrôle le placement et l'aspect, pas la
+visibilité à la diffusion : l'affichage est délégué à l'utilisateur final. Dans
+Elcé, un réglage utilisateur envoie un événement qui active ou désactive la
+fonction.
+
+Découpage : le module de prétraitement de la voix regroupe les mots horodatés en
+segments, quel que soit le fournisseur, en portant l'algorithme `regroup` de
+[stable-ts](https://github.com/jianfch/stable-ts) (MIT) : chaîne réglable de
+coupes et fusions — ponctuation, silence, longueur, durée ; défaut
+`isp_cm_sp=.* /。/?/？_sg=.5_sp=,* /，++++50_sl=70_cm`. L'auteur corrige les
+segments (couper, fusionner, modifier) dans le panneau du master ; chaque segment
+référence les mots qu'il couvre : une correction sans changement de mots les
+garde, un réalignement les recalcule sauf ceux modifiés à la main.
+
+Surlignage du mot prononcé : tout est préparé en amont. Pour chaque mot, la
+chaîne entière du segment avec l'enrichissement sur ce mot ; l'item sous-titres
+reçoit une action par changement de mot avec cette chaîne. Aucun découpage au
+rendu. Par défaut, un simple remplacement de `content`, sans `replace` ; un
+effet animé éventuel passerait par `replace`.
+
+Langue sans voix : les segments traduits (une ligne par segment dans le tableau
+Word) reprennent les intervalles des segments source, sans surlignage par mot.
+Une voix enregistrée ensuite dans cette langue produit ses propres segments, qui
+les remplacent.
+
 L'affichage des sous-titres fait partie du chantier média. Une piste
 associée à la vidéo est la piste envisagée pour faciliter cet affichage.
 Dans CodPlay, le composant média utilise déjà une balise `<video>` pour

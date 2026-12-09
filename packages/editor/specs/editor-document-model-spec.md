@@ -197,7 +197,7 @@ EditorScene {
   rootCapsule?: CapsuleDef             // réglages de la capsule racine implicite, notamment sa grille
                                        // de placement ; absent dans les anciens documents tant que
                                        // l'auteur n'a pas choisi un mode de placement racine.
-  masterItemId?: string               // PROVISOIRE — → l'item média « master » (piste dédiée),
+  masterItemId?: string               // ÉBAUCHE non vérifiée — voir § Son,
                                        //   facultatif. Ne survivra PAS au multipiste (voir note).
 }
 
@@ -369,7 +369,7 @@ Cue {                                 // repère temporel PONCTUEL, aimanté
   préfixées, les intervalles épuisés et le rebalancement d'une fratrie de
   100 items.
 - **`Decor.style` reste une carte ouverte** de valeurs CSS finales ; le modèle ne type **pas** les propriétés CSS une par une (dedit décide des props gérées vs `custom`). Stockage BDD = opaque ; runtime = `Record` structuré ; le Builder convertit.
-- **`Content.cues` vs `EditorScene`** : les cues vivent dans le **content** du média (c'est la transcription de *cette* source) — il n'y a **pas** de table cues séparée dans `EditorScene`. Le `masterItemId` désigne quel item média porte le rythme ; ses cues sont dans son content.
+- **`Content.cues` vs `EditorScene`** : les cues vivent dans le **content** du média (c'est la transcription de *cette* source) — il n'y a **pas** de table cues séparée dans `EditorScene`.
 - **Ce que Decor NE contient PAS (nettoyé, 2026-07-12)** : ni `text`, ni `capsule`. Decor est l'**aspect variable** d'un item (par keyframe) — style/classes/position/zone et, en V2, le `path` segment-local ; le path ne devient pas une propriété de capsule ou de visibilité.
   - **`text` → Content** : le contenu textuel relève de `Content`, pas du décor (c'est *ce qui est montré*, pas *comment*). Retiré de Decor (n'y était que par héritage de `DecorPatch`).
   - **`capsule` → `Item.capsule`** : les réglages d'une capsule sont **statiques** (définis une fois, jamais keyframés) et **uniques à l'item** — leur place est sur l'item (`CapsuleDef`), pas dans la table `decors` faite pour l'aspect variable. L'ancien `CapsulePatch` est **fusionné** dans `CapsuleDef` (plus de dualité def/patch). `capsule` n'a pas vocation à bouger dans le temps → hors décor.
@@ -420,51 +420,6 @@ Marque **d'où** la scène tient sa durée :
 
 ---
 
-## Le son / média dans une scène — un item, plus un rôle
+## Son
 
-**Un son est un item, comme tout média — mais son type reste spécifique côté ed2.** Deux niveaux à ne pas confondre :
-- **Côté Codplay (runtime)** : le type `media` est **unifié** — un tag `<video>` lit aussi le son, donc un seul composant média suffit pour audio et vidéo.
-- **Côté ed2 (auteur)** : on **garde une spécificité par type de média** (`image`, `video`, `media`/son… — `ItemType`), car chacun a des **propriétés dédiées** à l'édition (un son n'a pas d'image à cadrer, une vidéo si, etc.). C'est déjà la règle d'`ItemType` (modèle de document décrit ci-dessus) : types distincts côté auteur, jamais fusionnés sous un `media` générique.
-- **Le Builder fait la traduction** : le type spécifique ed2 → le perso média unifié Codplay. Même frontière que partout (vocabulaire auteur riche → vocabulaire runtime résolu).
-
-Donc un son est un **item** (de son type média propre), dans `items[]`, avec sa source (content), ses keyframes, son décor — **pas** une entité séparée. Ne pas sortir le son du modèle des items : ce serait une asymétrie injustifiée. Mais ne pas non plus l'aplatir en `media` générique côté ed2 : son type porte ses propriétés d'édition propres.
-
-Ce qui est **spécifique** n'est pas le son, mais un **rôle** et des **données annexes** qui s'attachent à un item média quand il le porte :
-
-**Le rôle « master ».** Un item média placé **sur la piste dédiée** joue le rôle **master** : il **porte le rythme** — il peut caler la durée de la scène (`durationSource: 'audio-primary'`) et sa voix est exploitée en **cues**. La scène garde une **référence** vers cet item (`masterItemId`), facultative (une scène peut n'avoir aucun master). « Master » est un rôle attribué à un item, pas une autre nature d'objet.
-
-> **`masterItemId` est PROVISOIRE — il ne survivra pas au multipiste.** Une **référence unique** suppose *un seul* son master. Le mini-éditeur audio multipiste (plusieurs sons composant la bande maîtresse, en série/parallèle) invalidera ça : « master » deviendra une propriété de **piste**, pas un item unique désigné. La forme définitive (piste maîtresse portant N sons, l'un d'eux fournissant les cues/le rythme) se posera avec le chantier multipiste. D'ici là, `masterItemId` reste une commodité mono-son, à remplacer — ne pas la traiter comme stable.
-
-**La piste de cues.** Attachée à l'item master (`cues[itemId]`) : la voix extraite (whisper) → cues ponctuels aimantés. Un média d'**accompagnement** (musique, vidéo qui ne pilote pas le temps) est **le même type d'item**, simplement sans le rôle master ni cues — il joue, c'est tout.
-
-La différence n'est donc ni le format ni la nature (tout est item média) mais le **rôle** : désigné master (sur la piste dédiée) → rythme + cues ; sinon → média ordinaire, muet de cues.
-
-**Questions de représentation dans le sequence-editor — isolées dans un document propre.** Comment ces sons/vidéos s'**affichent** dans la timeline (accompagnement rejoignant les autres sons au multipiste, placement de la vidéo master et ses deux pistes solidaires) relève du sequence-editor, pas du modèle → `2026-07-11-sequence-editor-representation.md`. Le modèle ne fixe que les **natures** (master / accompagnement), pas leur rendu.
-
-### Le son master — un item média + un rôle + une piste de cues
-
-Le son est un **item** de son **type média propre** (côté ed2 ; unifié en perso média au build). Rien de spécial dans son modèle d'item : source (content), keyframes, décor. Ce qui s'y **ajoute** quand il est master :
-
-```
-// dans EditorScene :
-masterItemId?: id              // → l'item média « master » (piste dédiée). Facultatif. PROVISOIRE (multipiste).
-
-// les cues NE sont PAS dans EditorScene : ce sont une donnée du Content du média (Content.cues),
-// car c'est la transcription de CETTE source. Le master les porte via son contentId.
-
-Cue {                          // un repère temporel ponctuel, aimanté (défini une fois, cf. bloc de types)
-  id; timeMs; text
-}
-
-// la waveform du média (affichage timeline) vit elle aussi dans son Content, pas dans un objet à part.
-```
-
-- **L'item master porte sa piste de cues via son Content** (`contents[masterItem.contentId].cues`) : à son chargement, la transcription produit un cue **ponctuel aimanté** par borne de mot (start et end → deux cues), en synchrone (mécanique whisper : discussion). **Pas de table `cues` dans `EditorScene`** — cohérent avec « les cues sont une donnée de la source » (Content).
-- **La waveform** (affichage timeline) est aussi une donnée du **Content** du média — pré-calculée à l'import.
-- Le master peut **caler la durée de la scène** (`durationSource: 'audio-primary'`).
-- **Volume / clip son** : à venir avec le chantier mini-éditeur audio (ci-dessous), portés au niveau de l'item média ou de sa piste — pas encore dans le modèle.
-- **Écarts avec l'existant (migration)** : aujourd'hui le sequence-editor a une liste `cues` **globale** et un `AudioTrack` **séparé et unique** ; le modèle cible fait du son un **item media** ordinaire, ses cues **dans son Content**, avec `masterItemId` (rôle) pour désigner celui qui porte le rythme.
-
-**Chantier « mini-éditeur audio » (multi-sons, volume, clip son) — sequence-editor, non fait.** Détail isolé dans `2026-07-11-sequence-editor-representation.md`. Ce dont le **modèle** dépend : `durationSource: 'audio-primary'` (durée du master) et le multi-sons attendent ce chantier ; d'ici là, un item master + sa piste de cues.
-
-Les grains associés (mot conservé, phrase et phonème à venir — sous-titres, avatar) sont décrits dans la discussion ; le modèle du son n'en porte que le grain-mot (les cues), les autres grains s'ajouteront à leurs chantiers.
+Le son n'est pas encore réalisé dans Editor : aucune interface ni aucun parcours vérifié. Sa conception est suivie dans la [note audio de scène](../plan/notes/finalisation/audio-de-scene.md) ; `masterItemId` et les champs audio ci-dessus sont une ébauche, pas un contrat.

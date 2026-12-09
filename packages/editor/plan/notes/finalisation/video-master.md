@@ -1,5 +1,8 @@
 # Vidéo illustrative et vidéo master
 
+Une vidéo est un item visible dont le son lui reste lié : ce son ne se
+monte pas comme un son de scène libre (élagage, plages, pistes).
+
 Une vidéo illustrative est un item dans la story où elle est placée.
 Sa lecture suit la présence de l'item, avec un démarrage à l'intro et
 un arrêt à l'outro dans le circuit Editor existant.

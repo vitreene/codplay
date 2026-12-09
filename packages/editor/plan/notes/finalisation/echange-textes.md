@@ -3,8 +3,10 @@
 Le fichier transmis pour traduction est un tableau éditable. Un tableau
 Word `.docx` et un classeur Excel `.xlsx` sont les deux formats envisagés.
 XLIFF 2.1 sert de référence documentaire pour les unités de traduction et
-les notes de contexte. Le choix du format de fichier reste ouvert entre
-Word et Excel.
+les notes de contexte. Décision (utilisateur, 9 déc.) : Word `.docx` pour
+l'import et l'export dans un premier temps, car il conserve le texte enrichi.
+Markdown (un fichier par langue, une section par contenu) et XLIFF 2.1 (outils
+de traduction) sont des options ultérieures sur la même opération.
 
 Le tableau contient une ligne par contenu de référence, avec sa référence
 stable, son contexte, son texte source et une colonne par langue cible.
@@ -18,8 +20,8 @@ temps relatif disponible.
 
 Un import de lot rend les entrées disponibles dans une bibliothèque de textes.
 L'auteur choisit ensuite de créer un item ou d'affecter un texte à un item
-existant. Le périmètre de cette bibliothèque, scène ou projet, reste à
-définir. JSON reste un format possible pour les lots produits par un script
+existant. Le périmètre de cette bibliothèque, scène ou projet, relève du
+[pont Elcé–Editor](./integration-elce-editor.md) (étape 6). JSON reste un format possible pour les lots produits par un script
 ou pour des métadonnées conservées par Editor.
 
 Au réimport, Editor retrouve le contenu par la référence de sa ligne et
