@@ -1,7 +1,8 @@
 # Exploration — DnD unifié, graphe de positions et composants d'interaction
 
-Référence de l’analyse : branche `elce`, commit `38bff92f`.
-Les constats décrivent cet état du code.
+La cartographie initiale du graphe de positions se rapporte à l'état de la
+branche `elce`, commit `38bff92f`. Les contrats V2 et plans actifs référencés
+ci-dessous font autorité pour cadrer les évolutions.
 
 > Statut : exploration préparatoire. Aucune API, migration ou évolution du core
 > n'est décidée. Le périmètre envisagé doit être cadré dans un plan accepté
@@ -20,13 +21,16 @@ les interactions à partir de ce circuit, avec une seule architecture de DnD
 pour les opérations existantes et futures. Il ne s'agit pas d'ajouter un moteur
 en concurrence avec le DnD de liste.
 
-Dragology sert de référence pour les comportements déclaratifs et composables :
-choix de cibles, contraintes, suivi continu, interpolation entre états possibles
-et enchaînement de comportements. Les exemples cités sont illustratifs, pas une
-liste exhaustive. Les contrôles UI simples ne sont pas le centre de l'exploration.
-La bibliothèque source est React/SVG ; CodPlay conserverait son modèle
-HTML/SVG et s'inspirerait des principes pertinents plutôt que de présumer une
-intégration directe.
+Dragology sert de référence pour une interaction décrite par ses états futurs
+accessibles et par des comportements composables. Son moteur rend ces états
+candidats, extrait la position de l'élément déplacé, puis construit une
+interaction continue à partir de ces résultats. Cette méthode éclaire les
+candidats, la sélection géométrique et la preview ; elle ne fournit pas un
+modèle d'épingles nommées, de chaîne cinématique ou de solveur IK. Le papier
+signale aussi le coût de construction de l'espace des états candidats et se
+concentre sur les gestes de repositionnement. La bibliothèque source cible
+React/SVG ; CodPlay conserverait son modèle HTML/SVG et s'inspirerait des
+principes pertinents plutôt que de présumer une intégration directe.
 
 Références : [Dragology](https://github.com/declarative-dragging/dragology),
 [Declarative Dragging](https://declarative-dragging.github.io/),
@@ -34,20 +38,19 @@ Références : [Dragology](https://github.com/declarative-dragging/dragology),
 
 ## Précédent CodPlay : le graphe de positions
 
-La démo `flip-stress` fournit un précédent utile : le scénario déclare des
-transferts imbriqués et temporisés par `move`; entre les frames, CodPlay calcule
-les positions futures demandées par ces occurrences, les compose avec les
-parents et les fournit au composant concerné. Un resize invalide les poses
-capturées ; elles sont recapturées paresseusement lorsqu'elles sont requises.
-Le même graphe participe à Play et Seek.
+La démo `flip-stress` sert de scénario haut pour le `move` HTML attendu en
+V2.5. Elle combine douze échanges de contenu qui se chevauchent, des parents
+en transfert, des conteneurs animés et des cibles qui apparaissent pendant la
+scène. Ce scénario fixe une référence de complexité fonctionnelle. Les scènes
+plus denses qui disposent de leur propre géométrie peuvent être étudiées avec
+un rendu Canvas ou WebGPU.
 
-Ce précédent réduit le problème : l'exploration ne part pas de zéro pour
-projeter des positions HTML/SVG, gérer leur composition ou leur invalidation.
-La question restante est comment représenter et interroger, pendant une
-interaction, un ensemble de mouvements candidats dépendant du pointeur. Le
-graphe existant traite des occurrences `move` résolues dans un scénario ; il
-reste à établir comment il peut porter les états hypothétiques et leurs
-dispositions, notamment quand plusieurs enfants reflowent.
+Ce précédent fournit une base temporelle utile : évaluer des poses affines à un
+temps absolu, les composer avec les parents et invalider les captures quand le
+layout change. Il ne résout pas la projection de candidats DnD. Le graphe reçoit
+des occurrences `move` déjà résolues dans un scénario ; il ne transforme pas le
+pointeur en état candidat, ne compare pas plusieurs futurs et ne calcule pas
+leur interpolation spatiale.
 
 - [Démo `flip-stress`](../../packages/demos/src/v2/demos/flip-stress/main.ts)
 - [Spécification motion](../../packages/codplay/specs/motion-frame-v2-spec.md)
@@ -82,22 +85,181 @@ seul un parseur de `move` :
   responsabilité de présentation HTML : capture d'ancres HTML, poses affines,
   snapshots FIRST/LAST, invalidation et commit par le host HTML.
 
-Conclusion provisoire : **le moteur mathématique du graphe est déjà séparé du
-champ auteur `move`, tandis que son alimentation, ses règles de reflow et son
-cycle de capture restent fortement orientés par `move` et le placement HTML**.
-Une extraction d'une classe métier indépendante paraît donc envisageable au
-niveau des intentions, snapshots, trajectoires et résolution de poses ; elle
-ne demanderait pas d'abandonner l'adaptateur `move`. Il reste à définir le
-contrat de données minimal de cette classe et à vérifier si une interaction
-peut lui fournir plusieurs dispositions candidates sans simuler une occurrence
-temporelle déjà journalisée.
+Conclusion provisoire : **les calculs affines et l'interpolation sont
+réutilisables comme algorithmes ; le `MotionGraph` complet n'est pas un graphe
+générique de futurs candidats**. Ses tracks, frontières, reflow et retarget
+ont la sémantique d'une trajectoire temporelle issue du placement `move`. Le
+code `motion-pose.ts` offre des opérations de composition et d'interpolation
+plus isolées, mais leurs types restent `HtmlPose`. Il faut donc décider quelle
+partie géométrique mérite une frontière neutre, sans transporter avec elle les
+notions de placement, d'événement ou de capture HTML.
 
 Références de code pour cette lecture :
 [`motion-graph/graph-builder.ts`](../../packages/codplay/src/runtime/motion/motion-graph/graph-builder.ts),
 [`motion-schedule.ts`](../../packages/codplay/src/runtime/motion/motion-schedule.ts),
 [`motion-controller.ts`](../../packages/codplay/src/runtime/runner-html/player-runner/motion-controller.ts),
 [`capture-intents.ts`](../../packages/codplay/src/runtime/runner-html/motion-capture/capture-intents.ts),
+[`graph-pose.ts`](../../packages/codplay/src/runtime/motion/motion-graph/graph-pose.ts),
+[`motion-layout.ts`](../../packages/codplay/src/runtime/motion/motion-layout.ts),
+[`graph-finalizer.ts`](../../packages/codplay/src/runtime/motion/motion-graph/graph-finalizer.ts),
+[`motion-pose.ts`](../../packages/codplay/src/runtime/motion/motion-pose.ts)
 et [`motion/types.ts`](../../packages/codplay/src/runtime/motion/types.ts).
+
+## Trois graphes, trois problèmes de projection
+
+Le terme « graphe » masque ici trois modèles distincts. Leur comparaison aide
+à décider quoi réutiliser sans fusionner des sémantiques différentes.
+
+| Système | Structure et calcul | Apport à la refonte | Limite pour une réutilisation directe |
+| --- | --- | --- | --- |
+| Dragology | Un ensemble d'états métier candidats est rendu par une vue fonctionnelle. Les positions visuelles de l'élément déplacé servent aux comportements : `closest` choisit la cible la plus proche ; `between` triangule les positions avec Delaunay et interpole les vues selon les coordonnées barycentriques ; `vary` minimise l'écart pointeur-cible sur des paramètres continus avec COBYLA. | Le rendu du candidat devient la source de vérité géométrique : les conséquences sur les autres nœuds et leurs liens apparaissent dans la preview. Les opérateurs composent choix discret, glissement continu, flottement et snapping. | Ce n'est pas un graphe d'animation ni de bones. Il faut construire les états atteignables ; le coût croît avec leur nombre et `vary` relance des projections à chaque frame. L'interpolation est visuelle : un aperçu entre états valides ne définit pas automatiquement un état métier valide au dépôt. |
+| Rigby2D | Une hiérarchie d'os ordonnée parent-avant-enfant calcule les transforms monde. Après la pose animée, une liste de contraintes les applique selon un ordre explicite et recalcule les branches affectées. L'IK à un ou deux os est résolue analytiquement ; pour deux os, la géométrie utilise la loi des cosinus, le sens de pli, un adoucissement près de la portée maximale et des options de compression/étirement. | Modèle utile pour les poses locales/mondes, les épingles comme articulations, les degrés de liberté et un solveur déterministe de chaîne courte. L'ordre et le mélange rendent les interactions entre contraintes visibles à l'auteur. | La hiérarchie et la liste ordonnée de contraintes ne forment pas un graphe général d'états futurs. Les contraintes successives peuvent dépendre de l'ordre ; le modèle est celui d'un rig, pas celui d'une scène de persos CodPlay ni d'une politique DnD. |
+| CodPlay `MotionGraph` | Des frontières chronologiques créent des segments de trajectoire par item. Les attachments portent cible et ordre de placement ; un index relie les cibles aux segments actifs à retargeter. À temps absolu, le graphe résout retargets et keyframes puis compose récursivement avec les parents structurels. | Bonne base pour Play/Seek, la continuité temporelle, les poses imbriquées et les trajectoires `move`. Son index de dépendances et son invalidation ciblée sont des motifs utiles à comparer pour les abonnements d'épingles. | Il ne calcule ni états futurs accessibles, ni choix pointeur→état, ni contraintes arbitraires entre épingles. L'index de cibles sert au retarget de segments actifs lors d'un changement de cible structurelle ; la composition suit `parentItemId`. Les attachments et segments gardent les sémantiques de placement et de présentation HTML. |
+
+Dragology et Rigby ne mettent donc pas en œuvre le même « graphe » : le premier
+projette des futurs de modèle pour guider un geste ; le second projette une pose
+de rig par hiérarchie et passes de contraintes. CodPlay projette une trajectoire
+déjà inscrite dans le temps. Les rapprocher sous une seule structure de graphe
+masquerait le sens des nœuds, des liens et de l'évaluation.
+
+### Coût de construction et de lecture
+
+Une comparaison de performance absolue serait trompeuse : les trois systèmes
+ne font pas le même travail. On peut en revanche comparer leurs coûts par
+opération et identifier les points à mesurer. Pour CodPlay, `B` désigne le
+nombre de frontières, `N` le nombre d'items par snapshot, `S` les segments,
+`A` les références conservées dans l'index de cibles, et `P` les items présentés.
+Pour une track donnée, `Tᵢ`, `Rᵢ`, `Kᵢ` et `Zᵢ` désignent ses segments,
+retargets, keyframes et barrières de reset.
+
+| Système | Travail dominant | Échelle déductible ou publiée | Lecture |
+| --- | --- | --- | --- |
+| CodPlay `move` — préparation | Trie les frontières, construit une timeline de layouts naturels, calcule la portée de chaque frontière, puis résout les poses. La timeline copie sa carte d'items pour chaque état retenu. | Le tri coûte jusqu'à `O(B log B)`. Les parcours complets et copies de cartes contribuent chacun jusqu'à `O(B·N)`. Le nettoyage de l'index entier par ajout de segment peut coûter `O(S·A)`. Ces termes décrivent des opérations du code. D'autres phases, dont les parcours d'ancêtres et la capture du layout, ont leur propre coût. | À chaque frontière, une carte peut être copiée même si seuls quelques items changent. |
+| CodPlay `move` — frame et Seek | Présente les items motion, résout récursivement leurs parents avec cache de poses pour la frame, puis cherche segments, endpoints, retargets et keyframes dans les tracks. Le graphe est réutilisé entre les frames et reconstruit quand ses frontières ou barrières de reset changent. | Le cache évite de recomposer plusieurs fois un parent dans une frame. Les recherches temporelles restent linéaires dans l'historique d'un track ; les recherches d'endpoint parcourent aussi le track et le filtrent lorsqu'un reset l'exige. Le coût dominant varie avec `P + Σ(Tᵢ + Rᵢ + Kᵢ + Zᵢ)` pour les items résolus et leurs ancêtres nécessaires. | Le Play courant peut trouver rapidement le segment récent ; un Seek vers un temps ancien situé avant beaucoup de segments postérieurs peut parcourir une grande partie de l'historique. Le graphe n'est pas recalculé à chaque frame, avantage important pour l'animation continue. |
+| Dragology | Initialise un comportement en projetant les états candidats ; pendant le geste, exécute ce comportement et, pour `vary`, réévalue des rendus de paramètres. `between` construit une triangulation de Delaunay pour interpoler les vues candidates. | Le papier rapporte, pour son exemple de listes, 512 états : moins de 15 ms par frame avec un coût par frame linéaire, mais plus de 1 500 ms pour initialiser le geste, avec un coût quadratique. Il signale aussi plusieurs appels au renderer par frame pour `vary` et avertit que le layout HTML continu peut être prohibitif. | Excellent expressif pour la preview dérivée d'états futurs ; le prix est déplacé vers leur énumération et leur projection. Le benchmark publié concerne leur démonstrateur SVG et n'est pas comparable directement à un graphe CodPlay. |
+| Rigby2D | Recalcule la pose des os parent-avant-enfant, puis applique la liste préordonnée des contraintes. L'IK une/deux articulations fait un calcul analytique court ; le solver met ensuite à jour les transforms descendants concernés. | La passe monde est linéaire en nombre d'os. L'ordre des contraintes est trié et gardé en cache ; chaque contrainte peut déclencher un parcours de branche dont l'implémentation inspecte le suffixe du tableau des os. Le coût d'une frame dépend donc des os, contraintes et branches recalculées, jusqu'à `O(C·N)` dans un cas défavorable. Le projet annonce séparément 200 personnages NILA en 5 ms/frame sur un ordinateur portable à quatre cœurs. | Le coût est prévisible pour un nombre borné de rigs et de contraintes, sans énumération de futurs de scène. Le chiffre de release est une mesure publiée par le projet, pas une comparaison contrôlée avec CodPlay ou Dragology. |
+
+Le [plan d'optimisation du rendu](../../packages/codplay/plan/move-drift-correction-plan.md)
+documente déjà des compteurs de lectures et d'écritures DOM pour `flip-stress`
+(nommé `flip-list` dans les relevés) et `flip-nested`. Ces relevés donnent un
+point de départ pour le rendu. Le temps et la mémoire propres à la construction
+du graphe restent à isoler.
+
+### Modèles qui réduisent le travail
+
+| Cas | Modèle à comparer | Travail économisé et limite |
+| --- | --- | --- |
+| `move` avec reflow HTML, jusqu'à `flip-stress` | Garder les segments temporels. Comparer les cartes complètes à une timeline de changements par item avec des états complets espacés pour le Seek. Délimiter les groupes à mesurer seulement quand leurs dépendances de layout sont connues. | Sur une frontière locale, stocker les poses et relations qui changent au lieu de recopier la carte. Cela économise de la mémoire dans la timeline. Le coût de mesure et de comparaison des snapshots reste entier tant que le producteur fournit des cartes complètes. Un état complet espacé borne le nombre de changements à relire au Seek. Les effets de layout peuvent traverser plusieurs conteneurs. |
+| Déplacement avec géométrie déjà connue | Piloter la pose ou la cible directement pendant la capture du pointeur. Le `move` géométrique est une sortie possible pour rejouer une trace réduite compatible. | Évite les mesures de layout pour les objets dont la scène fournit la géométrie. |
+| Réordonnancement dans une liste de géométrie connue | Déduire le slot à partir du pointeur et des bornes ordonnées des items, puis calculer la preview de cet ordre. Une liste unidimensionnelle à pas fixe permet un calcul direct. Des bornes variables et monotones permettent une recherche dichotomique après préparation. | Évite de projeter l'ensemble de la liste pour chacun des ordres candidats. La mise à jour des items qui changent de slot peut encore toucher une plage de la liste. Une disposition qui varie avec chaque candidat demande une projection plus riche. Le rendu spéculatif de Dragology reste une référence pour ce cas. |
+| Liens et attaches | Calculer les épingles depuis les matrices de présentation. Utiliser un index des liens par nœud si les mises à jour sont locales. Pour les attaches en chaîne, propager les changements dans l'ordre des dépendances de pose. | Le déplacement d'un nœud portant trois liens directs demande de recalculer la géométrie de ces trois liens. Un parcours simple de tous les liens peut suffire si leur nombre est faible ou si presque tous bougent. |
+| Bras articulé court | Appliquer une contrainte locale à partir d'une cible et de deux longueurs, puis propager les poses obtenues. | Le calcul analytique pour une ou deux articulations a une taille fixe. Le travail de propagation dépend des descendants. `vary` est une référence pour une relation pointeur–état qui demanderait une recherche générale. |
+
+Pour le `move` HTML, le premier gain à vérifier est la suppression des copies
+du layout naturel quand les changements sont locaux. Si les recherches dans
+l'historique dominent le Seek, comparer un index des intervalles de présentation
+à la recherche actuelle. Un tri des débuts de segments seul ne suffit pas
+pour distinguer les chevauchements et les fins de segments. Les deux pistes se
+jugent sur les mêmes poses aux mêmes instants, avec et sans historique de
+lecture, y compris au reparentage, à l'apparition de la cible, au retarget et
+au resize.
+
+Un rendu Canvas 2D ou WebGPU peut exploiter des poses calculées dans un repère
+commun pour les diagrammes denses. Avec une géométrie fournie par la scène, le
+calcul s'affranchit des mesures de layout HTML pour cette surface. WebGPU peut
+en plus grouper le dessin de primitives nombreuses. La sélection des cibles et
+la propagation des poses ont leur propre coût. Passer au GPU se juge sur le
+coût du dessin et des transferts de données de cette surface.
+[Spécification WebGPU](https://www.w3.org/TR/webgpu/).
+
+### Ce qui paraît réutilisable
+
+La composition affine et la projection de points locaux sont les primitives
+communes, déjà disponibles dans ACE. L'interpolation d'une trajectoire à une
+progression donnée peut servir à la présentation d'une transition. Le choix
+d'un état à partir du pointeur reste une opération du DnD.
+
+La projection DnD devrait demander au modèle de produire les poses dérivées
+d'un candidat — épingles, liens, attaches et contraintes inclus — puis fournir
+les repères pertinents au comportement qui choisit ou interpole le preview.
+Après le dépôt, le fait canonique permet de recalculer la même scène au Seek ;
+le graphe temporel existant reste alors le présentateur des transitions qui
+ont une durée. Le solveur de bones se place dans le calcul de pose, pas dans la
+composition des comportements DnD.
+
+La faiblesse du modèle actuel au regard de ces nouveaux cas est l'absence d'une
+frontière entre état candidat, projection géométrique et évaluation temporelle,
+ainsi que d'un graphe d'abonnements à des repères locaux. Ce n'est pas une
+lacune du contrat initial de `move` : celui-ci sait suivre des parents
+structurels et retargeter des trajectoires quand leur cible de placement
+change. Un candidat Dragology peut changer plusieurs propriétés ou la structure
+d'une scène ; un solveur Rigby modifie plusieurs transforms dans une pose ; un
+segment `move` interpole l'état de présentation d'un item. Les convertir tous
+en `MotionBoundary` fictives confondrait candidat, contrainte et temps, et
+ferait exécuter les règles de reflow HTML sur des futurs qui ne sont pas encore
+validés.
+
+Pour les épingles, le besoin additionnel dépend du sens des relations. Un lien
+qui lit deux épingles peut être évalué après ses items propriétaires, dans un
+ordre topologique ; le cycle de dépendances structurelles doit alors être
+détecté. Une contrainte qui écrit une pose peut rendre les dépendances
+cycliques : une résolution récursive simple ne suffit plus. Il faudrait fixer
+un ordre de passes, une règle d'itération/convergence ou limiter le modèle à des
+chaînes dirigées. L'ordre explicite de Rigby constitue un précédent pour
+l'auteur, pas une preuve que ses contraintes convergent dans un graphe
+quelconque.
+
+### Graphe possible pour épingles et poses
+
+Les épingles et poses n'ont pas besoin d'utiliser le graphe `move` comme
+structure. Leur calcul a une autre forme : prendre les poses de base des items
+à l'instant courant, transformer leurs repères locaux en coordonnées monde,
+puis recalculer les sorties qui en dépendent. Pour le graphe d'items évoqué,
+cela donne un graphe dirigé épingles→liens/attaches. Une modification d'un nœud
+marque ses dépendants comme sales ; seules les sorties atteignables depuis ce
+nœud sont recalculées. Pour une dépendance sans rétroaction, l'évaluation
+topologique coûte `O(V + E)` au premier calcul et `O(Vₐ + Eₐ)` après un
+changement local, où `Vₐ` et `Eₐ` sont la fermeture affectée.
+
+Ce graphe de poses consommerait la pose de base fournie par le temps, une
+animation ou la preview DnD ; il ne remplacerait pas ces sources. `move` pourrait
+continuer à donner la trajectoire d'un item et le graphe d'épingles ferait suivre
+ses liens. Pendant un glissement continu, la preview mettrait à jour la pose du
+nœud manipulé puis la fermeture dépendante, sans rendre toutes les scènes
+candidates. Si le comportement DnD doit aussi choisir entre des cibles ou états
+discrets, il peut utiliser séparément une sélection de candidats de type
+`closest` ; il n'a pas à réévaluer tout le graphe de pose pour chaque futur si
+une projection locale suffit.
+
+Un bone ou une contrainte qui écrit une pose est une autre opération du
+résolveur. Une hiérarchie de bones reste un DAG ; l'IK courte de Rigby fournit
+un solveur spécialisé. Des contraintes croisées peuvent former des cycles : le
+résolveur devra alors choisir entre les interdire, imposer des passes ordonnées
+comme Rigby, ou définir une méthode itérative et un critère d'arrêt. Le coût
+incrémental du graphe simple ne vaut pas pour ces solveurs tant que cette
+sémantique n'est pas fixée.
+
+Cette piste réutilise éventuellement les primitives affines de
+`motion-pose.ts` et le principe d'indexation par identités. Elle ne réutilise
+pas le stockage en tracks, les frontières temporelles, le retarget de cible ou
+les règles de capture HTML de `MotionGraph`. Il s'agit d'une frontière de calcul
+à étudier, pas d'une API décidée.
+
+### Conséquence pour l'évolution du modèle
+
+Pour la V2.5, la piste prioritaire est de garder les trajectoires de `move` et
+d'utiliser une géométrie directe pour le geste et ses dépendants chaque fois
+que la scène la fournit. Le premier cas à comparer est un nœud déplacé par le
+pointeur, puis le même geste rejoué depuis sa trace persistée, éventuellement
+réduite à un `move`. Les extrémités suivent la pose effectivement présentée
+dans un repère commun, couches de transformation comprises. En direct, en
+Play et au Seek, les liens sont recalculés à partir des poses du moment.
+
+Une évolution interne de `move` se justifie si `flip-stress` révèle un coût
+significatif attribuable à la capture, au stockage, ou à la lecture
+temporelle. Chaque cause appelle une modification différente. Les variantes
+de calcul direct se jugent sur la latence du geste, le nombre de poses
+recalculées et la justesse des attaches.
 
 ## Architecture candidate à étudier
 
@@ -119,11 +281,10 @@ deviendraient un comportement du système commun. FLIP resterait le présentateu
 du changement structurel validé ; la propriété de la preview pendant le geste
 et sa coordination avec FLIP doivent être décidées explicitement.
 
-Le précédent de `flip-stress` invite à étudier une extension du graphe de
-positions pour les candidats d'interaction, plutôt qu'un deuxième graphe de
-présentation ou une compilation/lecture complète de chaque scène candidate.
-Cette réutilisation reste une hypothèse jusqu'à ce que l'on vérifie la
-représentation des candidats, leur résolution géométrique et leur invalidation.
+Le comportement DnD peut choisir un slot connu pour une liste ou fournir une
+pose de contrôle pour un diagramme. Les interactions dont la géométrie dépend
+d'un état candidat entier gardent la piste du rendu spéculatif. Le résultat
+validé peut ensuite déclencher une transition temporelle.
 
 ### Si le circuit DnD actuel est refait
 
@@ -307,12 +468,246 @@ cibles, pas un portage revendiqué d'une fonctionnalité certifiée de Dragology
 
 Avant de retenir cet exemple, préciser : le modèle cinématique, les degrés de
 liberté, les limites articulaires, la gestion des cibles inatteignables, la
-reproductibilité du solveur, et ce qui est persisté au dépôt (cible, pose finale
-ou trajectoire). Les samples de capture ne sont pas journalisés par défaut ; un
-replay de la pose finale et un replay du chemin complet sont deux besoins
-distincts.
+reproductibilité du solveur et les contrôles à conserver au dépôt, par exemple
+la trajectoire de la cible et le sens du pli. Le replay peut alors redonner au
+solveur ces contrôles au temps demandé.
 
 Référence CodPlay : [spécification capture](../../packages/codplay/specs/capture-v2-spec.md).
+
+## Pertinence des épingles et poses pour la refonte DnD
+
+Oui, ce sujet mérite d'entrer dans `advanced-dnd` comme cas de comparaison
+pour la refonte, pas comme définition du DnD lui-même. Il devient pertinent
+lorsqu'un geste déplace un item ou une cible et que la preview doit montrer
+les liens, attaches ou segments contraints qui en dépendent. Le simple suivi
+d'un lien pendant une animation, sans interaction, relève du calcul des poses ;
+il sert ici à préciser ce que le nouveau DnD doit pouvoir présenter.
+
+L'étude peut donc tester deux questions liées : le DnD sait-il exprimer le
+geste, ses états candidats et son résultat persistant ; un calcul de pose sait-il
+représenter ces candidats et recalculer les éléments dépendants ? Le contrat
+commun éventuel se situe à leur frontière. Il ne faut pas présumer que pins,
+bones et règles DnD forment un même module.
+
+Les contrats V2 consultés ne fournissent pas encore un point géométrique local
+réutilisable par plusieurs items. Dans `layout`, `anchor` désigne un commentaire
+du markup servant de point d'insertion structurel, sans boîte DOM ;
+`move.target` désigne une destination de placement ; `rel.target` désigne une
+capacité publiée par une intégration. Une épingle de pose aurait son propre
+rôle : un repère local transformé par la pose de son perso.
+
+Il est utile de distinguer trois relations, qui pourraient être éprouvées
+ensemble sans les ramener d'emblée à une abstraction unique :
+
+| Relation | Fonction | Exemple CodPlay |
+| --- | --- | --- |
+| Épingle | Point, ou éventuellement repère local orienté, publié par un item. | Un nœud expose son centre et deux points de connexion. |
+| Lien | Géométrie dérivée de deux épingles ; ses extrémités suivent les poses de leurs propriétaires. | Une arête SVG relie deux nœuds déplacés. |
+| Segment articulé / bone | Transformations autorisées et contraintes entre articulations ; un solveur calcule la pose à partir d'une cible. | Un bras composé de persos ou d'éléments SVG ordinaires atteint une cible. |
+
+Le lien simple recalcule sa géométrie depuis les poses affines résolues de ses
+deux extrémités. Une attache rigide applique un décalage local, éventuellement
+orienté, à un item suiveur. Un bone ajoute des degrés de liberté et des
+contraintes que le solveur doit résoudre. Ces relations géométriques restent
+distinctes de la parenté structurelle que `move` modifie. Un lien qui lit des
+poses sans les modifier peut former des cycles visuels sans rétroaction ; des
+contraintes qui écrivent des poses soulèvent en revanche des questions d'ordre
+de résolution ou d'itération. L'ordre et le mélange des contraintes Rigby
+fournissent des exemples à comparer pour ce second cas.
+
+Rigby2D sert ici uniquement de référence de vocabulaire et d'algorithmes. Sa
+documentation décrit des bones hiérarchiques, des bones de longueur nulle
+utilisés comme pivots, puis des contraintes IK, transform, path, physics et
+slider évaluées après les transforms animés. Elle expose aussi des choix
+concrets pour l'IK : chaîne d'un ou deux bones, direction de pli, douceur près
+de l'extension maximale, compression, étirement et mélange avec la pose animée.
+Ces exemples aident à cadrer les questions du solveur CodPlay. CodPlay garderait
+ses propres données de scène, son cycle de vie et sa persistance ; Rigby reste
+une source de référence algorithmique. Le premier cas du graphe n'a besoin que
+de repères et de géométrie de lien. Les contraintes physiques, slots, meshes
+pondérés, skins et données d'animation demanderaient des cas d'usage distincts.
+
+### Forme auteur à examiner dans `SceneDoc`
+
+> Proposition à relire. Aucune forme auteur n'est arrêtée.
+
+Le perso propriétaire déclare chaque épingle dans `initial.pins`, avec
+un nom explicite. Pour tracer un lien, l'auteur recopie ces noms dans
+`fromPin` et `toPin`. Cette forme reprend la convention de `move.target`
+et de `rel.target` pour les références auteur par chaîne. L'étude devra
+fixer la portée dans laquelle les noms d'épingles sont uniques.
+
+Les coordonnées sont locales à la boîte avant transformation. Dans cet
+exemple, `100%` sur l'axe X désigne son bord droit et `50%` sur Y sa
+mi-hauteur. Les offsets fixes peuvent être exprimés en `cqw`.
+
+```ts
+// Extrait de stories.main.persos. Forme proposée.
+[
+  {
+    id: 'node-a', type: 'tag',
+    initial: { tag: 'div', pins: { 'node-a-out': { x: '100%', y: '50%' } } },
+  },
+  {
+    id: 'node-b', type: 'tag',
+    initial: { tag: 'div', pins: { 'node-b-in': { x: '0%', y: '50%' } } },
+  },
+  {
+    id: 'edge-a-b', type: 'pin-link',
+    initial: {
+      fromPin: 'node-a-out',
+      toPin: 'node-b-in',
+    },
+  },
+]
+```
+
+Un groupe articulé peut déclarer ses bones dans un perso optionnel.
+Placer `forearm` dans les `children` de `upper-arm` situe le coude à
+l'extrémité du bras. Dans cet exemple, il y a un perso visuel par bone.
+Chaque clé de `bones` ou de `children` reprend directement l'identifiant
+du perso à orienter. La chaîne IK reprend les mêmes noms dans l'ordre des
+articulations. `rootPin` indique où commence le bras et `targetPin`
+indique le point que la main cherche à atteindre.
+
+```ts
+// Autre entrée de stories.main.persos. Forme proposée.
+{
+  id: 'arm',
+  type: 'pose-rig',
+  initial: {
+    rootPin: 'stand-shoulder',
+    bones: {
+      'upper-arm': {
+        length: '12cqw',
+        children: {
+          forearm: { length: '9cqw' },
+        },
+      },
+    },
+    ik: {
+      chain: ['upper-arm', 'forearm'],
+      targetPin: 'hand-target-center',
+      bend: 'positive',
+    },
+  },
+}
+```
+
+`stand` déclare `stand-shoulder` dans ses `pins`. La poignée
+`hand-target` déclare `hand-target-center` et reçoit le geste via le
+circuit Capture. `upper-arm` et `forearm` sont déclarés dans `persos`
+avec leurs visuels. La correspondance directe est une hypothèse pour ce
+premier cas où chaque bone pilote un seul visuel. Un besoin de bone sans
+visuel ou de visuels multiples demanderait d'examiner cette correspondance.
+La fermeture persiste les valeurs de contrôle utiles au replay et peut
+les réduire à un `move` de la poignée. À chaque frame, le solveur déduit
+les poses de l'avant-bras et du bras à partir de la cible. Une épingle
+publiée sur le bras suit la pose résolue.
+
+`pins` serait une donnée commune aux persos si plusieurs types en ont
+besoin. `pin-link` et `pose-rig` sont des types candidats. Pour la première
+tranche, les références et la topologie peuvent rester stables pendant la
+lecture. Le plan devra préciser la portée des références entre stories,
+le comportement d'une épingle indisponible et la composition des poses
+résolues avec les transformations de chaque perso.
+
+### Raccord possible avec le DnD
+
+La capture du pointeur pilote l'épingle, la pose ou la cible manipulée.
+Pendant la capture et pendant son replay, le calcul de pose met à jour les
+liens, les attaches et les éléments contraints.
+
+```text
+capture → valeurs de contrôle → poses et liens → aperçu
+fin de capture → trace persistée, éventuellement réduite
+Play / Seek → valeurs de contrôle au temps demandé → poses et liens
+```
+
+Le réordonnancement reste un cas distinct : il choisit un candidat structurel
+et valide un `move` avec l'ordre de collection. Le déplacement d'un nœud de
+graphe change plutôt une pose, puis les liens sont recalculés. Le déplacement
+d'une cible IK change un but géométrique, puis un solver produit les poses des
+segments. Ces comportements pourraient partager capture, composition du geste,
+preview et sortie au dépôt sans partager leur règle de résultat.
+
+La capture V2 fournit les samples et l'état éphémère de session. `trackCommand`
+peut demander des actions live déjà déclarées, mais ne reçoit ni temps ni nœud
+de présentation. Un calcul de poses épinglées ou contraintes doit donc avoir
+une frontière runtime explicitement cadrée au-delà de ce callback. À la
+fermeture, `endCapture` peut produire un événement persistant ; les samples
+individuels ne sont pas rejoués au Seek. La frontière entre capture,
+comportement d'interaction, solveur et rendu reste à définir dans le cadrage
+V2.5.
+
+### Réduire une capture pour la rejouer
+
+La trace persistée peut porter les valeurs qui ont effectivement piloté le
+geste, par exemple la position du nœud ou celle de la cible IK dans le repère
+de scène. Cette trace tient dans la donnée d'un événement de fin. Les liens
+et les poses dérivées sont recalculés à la lecture. Le contrat V2 donne la
+durée globale de capture, et les enregistrements du pointeur HTML contiennent
+quatre coordonnées ou deltas, sans horodatage individuel. Un replay fidèle
+au rythme du geste demanderait donc de relever des temps relatifs à la source
+ou lors du suivi. Le repère et le temps font partie de la trace à cadrer.
+
+Pour réduire la trace, on peut remplacer une portion par une interpolation
+entre deux points conservés si chaque valeur originale de cette portion
+reste dans la tolérance à son instant. Les extrémités et les changements discrets que le
+geste doit rejouer, par exemple un accrochage ou un changement de cible, sont
+des points à conserver. Une pause ou un retour sur ses pas doit rester visible
+si le rythme fait partie du résultat attendu. Le démonstrateur
+[`stroke-path`](../../packages/demos/src/v2/demos/stroke-path/main.ts)
+montre déjà une réduction de points au dépôt pour un tracé statique. Le
+critère de fidélité à chaque instant relève de cette étude.
+
+Un glissement rectiligne à vitesse compatible avec la transition peut se
+résumer à un seul `move` géométrique. Un chemin avec virages peut aussi entrer
+dans un `move` si la forme et le rythme sont représentables par son chemin
+et sa progression. Le contrat vérifié parcourt le chemin selon sa longueur
+cumulée et l'easing du segment. Si un nœud marque une pause au milieu du
+trajet, deux extrémités et une durée globale perdent cette pause. Il faut
+garder les valeurs datées correspondantes ou étudier une suite de
+transitions. La conversion se décide en comparant la pose et les épingles
+rejouées à celles du geste aux mêmes instants.
+
+Le mot « but » couvre ici trois rôles distincts : l'état futur accessible par
+le geste, la cible géométrique que le solveur doit atteindre, et la condition
+métier qui détermine si l'objectif de récit ou de jeu est satisfait. Une future
+logique de buts pourrait lire le résultat canonique du geste et qualifier les
+états candidats ; ses règles ne seraient pas portées par les épingles ni par le
+solveur. La [note Quest](../quest/2026-10-15-quest-mod-note.md) décrit le
+troisième rôle à l'état exploratoire. Le moment où cette logique filtrerait les
+candidats, validerait le dépôt ou réagirait au fait enregistré reste à décider.
+
+### Direction d'exploration
+
+Un ordre de validation raisonnable serait : (1) déplacer deux items et vérifier
+qu'un lien suit leurs épingles en présentation et au Seek ; (2) attacher un
+élément avec un décalage local et préciser quels axes il hérite ; (3) ajouter
+une cible manipulable et une chaîne articulée courte, avec ses cas de limites.
+Cela teste d'abord la dépendance de pose sans introduire l'IK dans chaque
+interaction. Il restera à décider si ces données appartiennent aux composants,
+à une capacité de pose partagée ou à un hôte spécialisé, selon le nombre de cas
+qui les réutilisent et les materializers visés.
+
+Pour `advanced-dnd`, le scénario le plus informatif est de déplacer un nœud
+interactif et d'observer en preview puis au replay les arêtes et attaches qui
+suivent ses épingles ; un cas IK peut ensuite éprouver la manipulation d'une
+cible et la résolution de contraintes. Le graphe simple n'exige pas de
+document de personnage ni de format d'animation spécialisé. La propriété du
+calcul de poses reste une décision distincte à instruire si ces cas le
+justifient.
+
+Références : [bones et pivots Rigby2D](https://rigby2d.com/docs/bones-and-slots.html),
+[contraintes Rigby2D](https://rigby2d.com/docs/constraints.html),
+[format et calcul d'un runtime Rigby2D](https://rigby2d.com/docs/runtime-spec.html),
+[solveur de pose Rigby2D](https://github.com/jaisurya-dev-art/rigby2d/blob/main/src/core/pose.js),
+[performances publiées par Rigby2D](https://github.com/jaisurya-dev-art/rigby2d/releases),
+[frontières CodPlay de `move`](../../packages/codplay/specs/move-v2-spec.md),
+[poses motion](../../packages/codplay/specs/motion-frame-v2-spec.md),
+[parts de layout](../../packages/codplay/specs/layout-component-spec.md),
+[`rel`](../../packages/codplay/specs/third-party-rel-spec.md).
 
 La liste des travaux préparatoires est conservée dans le
 [plan V2.5](../../packages/codplay/plan/evolutions/v2.5-plan.md#cadrage-du-dnd-unifié).
