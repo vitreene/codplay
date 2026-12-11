@@ -34,6 +34,7 @@ import { offsetValuesPxToPatch, pxToCqw, } from '../../decor-editor/units'
 import { clearOffsetPlacementGeometry, hasExplicitPlacementGeometry, missingZoneFillStyle } from '../commands/offset-placement'
 // Read the stable identifier without importing the builder barrel, which loads the whole compiler.
 import { EDITOR_V2_STORY_ID, type ItemHold } from '../../builder-v2/types'
+import { storyDocIdOfItem } from '../../builder-v2/story-docs'
 import { createMotionOverlay } from '../../motion-editor/overlay'
 import { resolveTransitionControlsState } from '../../motion-editor/item-transitions/transition-controls-state'
 import type { MotionOverlayGhost, MotionOverlayHandle, MotionOverlayRole, MotionOverlaySegment } from '../../motion-editor/overlay'
@@ -647,6 +648,8 @@ export function createDecorEditorBridge(
   ): CodPlaySnapshotPatch[] | null {
     const progress = coordination.transport.getProgress()
     if (progress === null) return null
+    const document = machine.getSnapshot().context.scene
+    const storyId = document === null ? EDITOR_V2_STORY_ID : storyDocIdOfItem(document, itemId)
     const style = previewStyle(
       patch,
       previewFrame === undefined ? displayFramePx : previewFrame,
@@ -655,8 +658,8 @@ export function createDecorEditorBridge(
     )
     if (Object.keys(style).length === 0) return null
     return [
-      { target: { storyId: EDITOR_V2_STORY_ID, persoId: itemId }, timeMs: progress.playerTimeMs, state: { style } },
-      ...storyCanvasPatches(itemId, patch, progress.playerTimeMs),
+      { target: { storyId, persoId: itemId }, timeMs: progress.playerTimeMs, state: { style } },
+      ...storyCanvasPatches(itemId, patch, progress.playerTimeMs, storyId),
     ]
   }
 
@@ -665,14 +668,14 @@ export function createDecorEditorBridge(
    * it: the canvas takes the offset that keeps it in place when the frame is resized, instead of sliding with the
    * center of the frame until the document is rebuilt.
    */
-  function storyCanvasPatches(itemId: string, patch: DecorPatch, timeMs: number): CodPlaySnapshotPatch[] {
+  function storyCanvasPatches(itemId: string, patch: DecorPatch, timeMs: number, storyId: string): CodPlaySnapshotPatch[] {
     const document = machine.getSnapshot().context.scene
     const block = document?.items.find((item) => item.id === itemId)
     const target = frameTarget?.itemId === itemId ? frameTarget : null
     if (document === null || block === undefined || patch.offset === undefined || target === null || !editsInitialDecor(block, target)) return []
     const fit = previewedCanvasFit(document, itemId, patch.offset)
     return fit === null ? [] : [{
-      target: { storyId: EDITOR_V2_STORY_ID, persoId: storyCanvasId(itemId) },
+      target: { storyId, persoId: storyCanvasId(itemId) },
       timeMs,
       state: { style: { transform: canvasTransform(fit) } },
     }]

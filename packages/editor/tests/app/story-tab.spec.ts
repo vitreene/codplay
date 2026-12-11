@@ -11,9 +11,9 @@ import { EditorMenuRegion } from '../../src/app/layout/editor-menu-region'
 import { storyTabState } from '../../src/app/layout/story-tab/story-tab-state'
 import { MediaCatalogue } from '../../src/app/media/media-catalogue'
 import { EditorScenePersistence } from '../../src/app/persistence/editor-scene-persistence'
-import { createEmptyEditorScene } from '../../src/app/scenes/editor-scene'
 import { ROOT_PLACEMENT_GRID } from '../../src/app/commands/root-placement-commands'
 import { STORY_BLOCK_GEOMETRY } from '../../src/story-model/constants'
+import { emptyRootScene } from '../story-model/new-scene-fixture'
 import { storyScene } from '../story-model/story-scene-fixture'
 
 /** The root of a story where items are created: the fine grid, like the root of a new story. */
@@ -96,6 +96,23 @@ describe('« Scène » tab — the stories of the scene', () => {
     expect(menu.view.container.querySelector('#editor-story-duplicate-scene-layout')).toBeNull()
   })
 
+  it('opens the graph of the stories from its button, which says what it does', () => {
+    actions.loadScene(storyScene())
+    const menu = mountMenu()
+    const button = () => menu.view.container.querySelector<HTMLButtonElement>('#editor-story-graph-open')!
+    expect(button().textContent?.trim()).toBe('Graphe des stories')
+    expect(button().title).toContain('graphe des stories')
+    expect(button().disabled).toBe(false)
+    menu.press('#editor-story-graph-open')
+    expect(controller.getSnapshot().matches('graph')).toBe(true)
+  })
+
+  it('has no graph to open for a scene without stories', () => {
+    actions.loadScene(emptyRootScene('Sans stories'))
+    const menu = mountMenu()
+    expect(menu.view.container.querySelector<HTMLButtonElement>('#editor-story-graph-open')!.disabled).toBe(true)
+  })
+
   it('locks the switching and the creation while the player runs or an item is being traced', () => {
     expect(storyTabState(storyScene(), 'story-1', true).locked).toBe(true)
     actions.loadScene(storyScene())
@@ -104,7 +121,7 @@ describe('« Scène » tab — the stories of the scene', () => {
   })
 
   it('only says so for a scene without stories, and creates no story block there', () => {
-    actions.loadScene(createEmptyEditorScene('Sans stories'))
+    actions.loadScene(emptyRootScene('Sans stories'))
     const menu = mountMenu()
     expect(menu.view.container.querySelector('#editor-story-empty')).not.toBeNull()
     expect(menu.view.container.querySelector<HTMLButtonElement>('#editor-new-story')!.disabled).toBe(true)

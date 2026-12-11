@@ -100,7 +100,7 @@ export function createSceneSelectionHandler(
       || target.closest('#editor-scene-region') === null) return
     const snapshot = controller.getSnapshot()
     const context = snapshot.context
-    if (context.authoringMode === 'zone' || snapshot.value === 'creating') return
+    if (context.authoringMode === 'zone' || snapshot.value === 'creating' || snapshot.value === 'graph') return
     const inFrame = target.closest('[data-selection-frame], [data-selection-frame-creation]') !== null
     const itemTarget = target.closest('[data-item-id]')
     const onOverlay = itemTarget === null && target.closest('[data-editor-overlay]') !== null

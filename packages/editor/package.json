@@ -12,6 +12,7 @@
     "@codplay/capsule-automation": "*",
     "@codplay/scene-factory": "*",
     "@codplay/selection-frame": "*",
+    "@codplay/story-graph": "*",
     "@codplay/text-auto-size": "*",
     "codplay": "*",
     "color": "^5.0.3",

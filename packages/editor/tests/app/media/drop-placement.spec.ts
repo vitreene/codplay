@@ -4,7 +4,7 @@ import type { EditorScene } from '../../../src/app/commands/types'
 import { controllerMachine } from '../../../src/app/controller/controller-machine'
 import { EditorActionsFacade } from '../../../src/app/facades/editor-actions-facade'
 import { mediaDropPlacement } from '../../../src/app/media/scene-drop/drop-placement'
-import { createEmptyEditorScene } from '../../../src/app/scenes/editor-scene'
+import { emptyRootScene } from '../../story-model/new-scene-fixture'
 
 /** A 16:9 scene, 100 cqw wide and 56.25 cqw high. */
 const SCENE_HEIGHT_CQW = 56.25
@@ -15,7 +15,7 @@ const PORTRAIT = { width: 900, height: 1600 }
 function sceneWithCapsules(mode: 'transform' | 'fine-grid'): EditorScene {
   const controller = createActor(controllerMachine).start()
   const actions = new EditorActionsFacade(controller)
-  actions.loadScene(createEmptyEditorScene('Drop'))
+  actions.loadScene(emptyRootScene('Drop'))
   actions.setRootPlacementMode(mode)
   const geometry = { translate: { x: 5, y: 5 }, width: 20, height: 20 }
   actions.runTransaction([

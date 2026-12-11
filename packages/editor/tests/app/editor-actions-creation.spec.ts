@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createActor } from 'xstate'
 import { controllerMachine } from '../../src/app/controller/controller-machine'
 import { EditorActionsFacade } from '../../src/app/facades/editor-actions-facade'
-import { createEmptyEditorScene } from '../../src/app/scenes/editor-scene'
+import { emptyRootScene } from '../story-model/new-scene-fixture'
 import { automaticCell } from '../../src/capsule-editor/capsule-placement'
 import { childrenOf } from '../../src/scene-bounds/scene-bounds'
 
@@ -11,7 +11,7 @@ function startEditor() {
   const controller = createActor(controllerMachine)
   controller.start()
   const actions = new EditorActionsFacade(controller)
-  const scene = createEmptyEditorScene('Creation')
+  const scene = emptyRootScene('Creation')
   actions.loadScene({ ...scene, rootCapsule: { ...scene.rootCapsule!, grid: { rows: 1, cols: 1 } } })
   return { controller, actions }
 }
@@ -60,7 +60,7 @@ describe('EditorActionsFacade — item creation', () => {
   it('traces the root zone of a media with the item, in the same Undo step', () => {
     const controller = createActor(controllerMachine).start()
     const actions = new EditorActionsFacade(controller)
-    actions.loadScene(createEmptyEditorScene('Fine grid'))
+    actions.loadScene(emptyRootScene('Fine grid'))
     const area = { row: 10, col: 20, rowSpan: 30, colSpan: 40 }
     actions.createItem({ type: 'image', media: { id: 'm', url: '/api/media/m.png' }, geometry: {}, area, introTimeMs: 0 })
 

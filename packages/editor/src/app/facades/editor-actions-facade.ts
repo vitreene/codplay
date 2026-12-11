@@ -2,7 +2,9 @@ import type { Actor } from 'xstate'
 import { DocumentHistory, type DocumentHistoryState } from '../history/document-history'
 import { applyDefaultTextFontSize, applyDefaultZonePlacementStyle } from '../commands/default-decor-presets'
 import { itemTransitionDurationMs, type ChoosableTransitionKey } from '../config/item-transitions'
-import { boundKeyframesOf } from '../../scene-bounds/scene-bounds'
+import { boundKeyframesOf, childrenOf } from '../../scene-bounds/scene-bounds'
+import { STORY_BLOCK_GEOMETRY } from '../../story-model/constants'
+import { itemsWindow } from '../../story-model/items-window'
 import type { Easing, EditorScene, OffsetData, RootPlacementMode, ZoneRect } from '../commands/types'
 import type { StoredMedia } from '../media/media-types'
 import { createId } from '../commands/ids'
@@ -88,6 +90,35 @@ export class EditorActionsFacade {
     return newStoryId
   }
 
+  /**
+   * Moves first-level items of the edited story into a new story, held by a new block of the edited story that lasts as
+   * long as they do: each item stays where it is in the scene. One transaction, one step of history. Returns the id of
+   * the new story, or null when the items cannot move.
+   */
+  createStoryFromItems(itemIds: readonly string[], label: string): string | null {
+    const context = this.controller.getSnapshot().context
+    const edited = editedSceneOf(context)
+    const items = edited === null ? [] : itemIds.map((itemId) => edited.items.find((item) => item.id === itemId))
+    if (edited === null || context.scene?.stories === undefined || items.length === 0 || items.some((item) => item === undefined || item.parentId !== null)) return null
+    const { startMs, endMs } = itemsWindow(edited, itemIds)
+    const storyId = createId('story')
+    const blockId = createId('item')
+    const top = childrenOf(edited.items, null).filter((item) => itemIds.includes(item.id)).at(-1)!
+    this.runTransaction([
+      { name: 'createStory', args: { storyId, label, ...(edited.rootCapsule === undefined ? {} : { rootCapsule: edited.rootCapsule }) } },
+      // The block lasts as long as the items; when they last to the end of the story, its outro stays linked to it.
+      { name: 'createItem', args: { itemId: blockId, geometry: STORY_BLOCK_GEOMETRY, introTimeMs: startMs, ...(endMs >= edited.meta.durationMs ? {} : { outroTimeMs: endMs }) } },
+      { name: 'assignType', args: { itemId: blockId, type: 'story' } },
+      { name: 'attachStory', args: { blockId, storyId } },
+      // The block takes the place of the highest of the items in the stack, so that what lay above them stays above.
+      { name: 'attachItem', args: { itemId: blockId, parentId: null, afterItemId: top.id } },
+      { name: 'moveItemsToStory', args: { itemIds: [...itemIds], storyId, deltaMs: startMs } },
+    ])
+    if (this.controller.getSnapshot().context.scene?.stories?.[storyId] === undefined) return null
+    this.selectItem([blockId])
+    return storyId
+  }
+
   /** Makes a story block of the edited story hold a story. */
   attachStory(blockId: string, storyId: string): void {
     this.runCommand({ name: 'attachStory', args: { blockId, storyId } })
@@ -96,6 +127,11 @@ export class EditorActionsFacade {
   /** Empties a story block of the edited story; the story stays in the document. */
   detachStory(blockId: string): void {
     this.runCommand({ name: 'detachStory', args: { blockId } })
+  }
+
+  /** Replaces the scene by the graph of the stories in the central region, or gives the scene back. */
+  showStoryGraph(open: boolean): void {
+    this.controller.send({ type: 'STORY_GRAPH_SET', open })
   }
 
   /** Edits another story: the editing circuits read it from now on. */

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { transaction, runCommand } from '../../src/app/commands/facade'
-import { createEmptyEditorScene } from '../../src/app/scenes/editor-scene'
+import { emptyRootScene } from '../story-model/new-scene-fixture'
 import { canSetRootPlacementMode, rootPlacementModeForScene } from '../../src/app/commands/root-placement-commands'
 
 describe('root placement commands', () => {
   it('creates a root block and its spanning zone in one document transaction', () => {
-    const scene = createEmptyEditorScene()
+    const scene = emptyRootScene()
     const updated = transaction(scene, [
       { name: 'setRootPlacementMode', args: { mode: 'fine-grid' } },
       { name: 'createRootZone', args: { zoneId: 'zone-a', area: { row: 12, col: 21, rowSpan: 8, colSpan: 14 } } },
@@ -31,7 +31,7 @@ describe('root placement commands', () => {
   })
 
   it('keeps the root zone parent constraint when creating an item', () => {
-    const scene = createEmptyEditorScene()
+    const scene = emptyRootScene()
     const fineGridScene = runCommand(scene, { name: 'setRootPlacementMode', args: { mode: 'fine-grid' } })
     const zonedScene = runCommand(fineGridScene, {
       name: 'createRootZone',
@@ -45,7 +45,7 @@ describe('root placement commands', () => {
   })
 
   it('does not reinterpret root zone spans as a one-cell layout', () => {
-    const scene = createEmptyEditorScene()
+    const scene = emptyRootScene()
     const fineGridScene = runCommand(scene, { name: 'setRootPlacementMode', args: { mode: 'fine-grid' } })
     const zonedScene = runCommand(fineGridScene, {
       name: 'createRootZone',
@@ -61,7 +61,7 @@ describe('root placement commands', () => {
   })
 
   it('rejects a root zone area outside the 90 × 160 grid', () => {
-    const scene = createEmptyEditorScene()
+    const scene = emptyRootScene()
     const fineGridScene = runCommand(scene, { name: 'setRootPlacementMode', args: { mode: 'fine-grid' } })
 
     expect(() => runCommand(fineGridScene, {

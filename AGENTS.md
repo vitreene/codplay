@@ -67,10 +67,16 @@
   to focus the browser or make an application visible. Identify the browser
   from the browser MCP actually connected in this session (configuration and
   exposed tools); never assume a particular browser, since other machines test
-  other browsers. Activate its application with the operating system's own
-  means (using the required execution permission when sandboxed); if it stays
-  in the background, try another system means before concluding (on macOS,
-  `open -a "<application>"` after a failed AppleScript `activate`). Select the
+  other browsers. Bring forward the browser instance the MCP controls, with the
+  operating system's own means (using the required execution permission when
+  sandboxed), addressed to that instance's process, never to the application's
+  name: activating by name (`activate`, `open -a`) launches a second,
+  uncontrolled instance when the controlled one is not the application's
+  only process. Activate only once that instance exists, in a step of its own,
+  never alongside an MCP call that may start it; check with the process list
+  that exactly one instance runs before and after. If it stays in the
+  background, try another means addressed to the same process before
+  concluding (on macOS, System Events `set frontmost` on its unix id). Select the
   tab through that MCP and verify `document.visibilityState` and
   `document.hasFocus()` before editing. Never report the screen as locked or
   the browser as unavailable without having checked it. Preserve the

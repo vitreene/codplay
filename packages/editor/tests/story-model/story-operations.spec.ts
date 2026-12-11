@@ -182,11 +182,10 @@ describe('story operations, through the real controller and actions facade', () 
       facade.attachStory(block.id, copyId)
       const result = buildSceneDocV2(scene())
       if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
-      const ids = result.sceneDoc.stories['story-main']!.persos.map((perso) => perso.id)
+      const ids = Object.values(result.sceneDoc.stories).flatMap((story) => story.persos.map((perso) => perso.id))
       expect(new Set(ids).size).toBe(ids.length)
-      // The copy keeps the block that holds story 2: story 2 is now held twice, which the Builder reports.
-      const instances = result.diagnostics.filter((diagnostic) => diagnostic.code === 'EDITOR_V2_STORY_INSTANCE_UNSUPPORTED')
-      expect(instances.map((diagnostic) => diagnostic.context?.storyId)).toEqual(['story-2'])
+      // The copy keeps the block that holds story 2: story 2 is now held twice, and shown once by each block.
+      expect(Object.keys(result.sceneDoc.stories)).toEqual(expect.arrayContaining(['story-main', 'story-1', 'story-2', copyId, `story-2--1`]))
     })
 
     it('refuses a story that does not exist, and returns no id for it', () => {

@@ -13,6 +13,9 @@ import { buildAnimationActions } from './animation-actions'
 import { SegmentChain } from '../segment-model/segment-chain'
 import { resolveInitialPlacementTarget, resolveMoveTarget, resolveTransitionActions } from './capsule-resolution'
 
+/** Attribute that names the item a perso shows: the key the editing bridges read it by. */
+export const ITEM_ATTRIBUTE = 'data-item-id'
+
 /** Names the private frame class that maps sibling order to rendered stack order. */
 export function stackClassName(stackOrder: number): string {
   return `editor-stack-${stackOrder}`
@@ -123,7 +126,7 @@ export function buildItemState(
   return {
     initial: {
       move: { target: resolveMoveTarget(parentPersoId, initialTargetId) },
-      attr: { 'data-item-id': `${EDITOR_V2_STORY_ID}:${item.id}` },
+      attr: { [ITEM_ATTRIBUTE]: `${EDITOR_V2_STORY_ID}:${item.id}` },
       // One element per item: placement classes (shared item class, grid, stacking order) and the
       // authored classes live on the same root. Class actions add and remove tokens, so they keep it.
       className: [EDITOR_ITEM_CLASS, childArtifact.className, stackClassName(stackOrder), initialClassName].filter(Boolean).join(' '),

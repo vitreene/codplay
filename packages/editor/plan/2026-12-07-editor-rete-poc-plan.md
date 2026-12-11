@@ -15,7 +15,7 @@ page autonome et ses stories restent fictives ; il ne lit ni ne modifie
 - L'interface du POC est retenue comme principe d'édition des liens entre
   stories ; le POC Rete/Remix est la base de travail.
 - Le module sera indépendant du projet qui l'intègre.
-- Le module sera placé sous `packages/authoring/`.
+- Le module sera placé sous `packages/authoring/`, dans le package `story-graph` (`@codplay/story-graph`).
 - Après l'extraction et l'intégration, aucun code ni dépendance propre au POC
   ne restera dans `packages/editor/` ; le pont Editor sera l'intégration
   produit, distincte du prototype.
@@ -25,6 +25,11 @@ page autonome et ses stories restent fictives ; il ne lit ni ne modifie
 - Réutiliser le geste de timeline des KFs d'item pour tracer les KFs d'intro
   et d'outro des stories. Le Builder doit synchroniser les événements de la
   scène avec les temps relatifs à l'instant zéro de chaque story.
+- **Vue graphe dans Editor** (utilisateur, 11 déc.) : elle remplace la scène au centre tant qu'elle est
+  ouverte. Une commande « Graphe » en haut de l'onglet « Scène » l'ouvre ; la vue porte un bouton
+  « Retour à la scène ». Premier état, en lecture seule : les stories de la scène en nœuds (le layout compris),
+  un lien de chaque bloc vers la story qu'il montre ; cliquer une story l'ouvre dans la scène. Second état :
+  tirer un lien d'un bloc vers une story l'attache, supprimer le lien la détache.
 - Le son de scène est représenté par une liste de pistes. Pour cette version,
   la validation fixe le maximum à deux pistes. Ce maximum pourra évoluer sans
   changer la structure de la liste.
@@ -33,10 +38,21 @@ page autonome et ses stories restent fictives ; il ne lit ni ne modifie
   conserve le fichier source et les sons peuvent se chevaucher visuellement
   dans la timeline.
 
+## État
+
+- Premier état (lecture seule) réalisé et validé dans Safari Technology Preview sur la démo multi-story : bouton
+  « Graphe des stories » en haut de l'onglet « Scène », vue qui remplace la scène, « Retour à la scène », clic sur une
+  story pour l'ouvrir. Code : package `packages/authoring/story-graph` (données, disposition, vue Rete/Remix) et
+  `src/app/story-graph/` côté Editor (document → graphe, région). Le graphe est un état de la machine du contrôleur
+  (`graph`, frère d'`idle`, `creating` et `playing`) : la scène n'est ni visible ni atteignable, la création, les
+  gestes d'édition et la palette n'ont pas de transition ni d'effet dans cet état. Revue manuelle de l'utilisateur en
+  attente.
+- Second état (tirer un lien d'un bloc vers une story pour l'attacher, le supprimer pour la détacher) : à faire après
+  la revue du premier. Le POC (`rete-poc.html`) reste jusqu'à l'intégration complète (action 8).
+
 ## Décisions ouvertes
 
-- Quel package précis sous `packages/authoring/` portera le module et quelles
-  dépendances constitueront son API publique.
+- Quelles dépendances constitueront l'API publique du package `story-graph`.
 - Quel contrat expose la classe métier pour les ports, types d'éléments et
   capacités ; le POC ne tranche pas leur sémantique.
 - Comment le module reçoit les straps fournis par l'application et sérialise
@@ -66,7 +82,7 @@ page autonome et ses stories restent fictives ; il ne lit ni ne modifie
 1. [x] Construire et exercer le POC Rete/Remix isolé, avec stories fictives,
    ports, liens fléchés, déplacement et suppression.
 2. [x] Fixer l'emplacement général sous `packages/authoring/`.
-3. Choisir le package précis et fixer ses dépendances publiques.
+3. [x] Package retenu : `packages/authoring/story-graph`.
 4. Définir les contrats de la classe métier et les capacités des types
    d'éléments, sans les déduire du seul rendu du POC, en tenant compte de
    l'ajout ultérieur des interactions au traitement des événements.
