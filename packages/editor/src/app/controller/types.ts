@@ -95,7 +95,7 @@ export type CommandFailure = Readonly<{ commandName: string; message: string }>
  * module sequence-editor plutôt que d'engorger ce vocabulaire central déjà documenté comme fermé.
  */
 export type Command =
-  | { name: 'createItem'; args: { geometry: OffsetData; parentId?: string | null; zoneId?: string; itemId?: string; introTimeMs?: number } }
+  | { name: 'createItem'; args: { geometry: OffsetData; parentId?: string | null; zoneId?: string; itemId?: string; introTimeMs?: number; outroTimeMs?: number } }
   | { name: 'setRootPlacementMode'; args: { mode: RootPlacementMode } }
   | { name: 'createRootZone'; args: { zoneId: string; area: ZoneRect } }
   | { name: 'setZonesSurface'; args: { capsuleId: string | null; orientation: Orientation; zones: readonly { id: string; name: string; area: ZoneRect }[] } }
@@ -107,14 +107,15 @@ export type Command =
   | { name: 'setDecor'; args: { decorId: string; patch: Partial<Omit<Decor, 'id'>> } }
   | { name: 'setItemDecor'; args: { itemId: string; keyframeId: string | null; patch: Partial<Omit<Decor, 'id'>>; forkDecorId: string } }
   | { name: 'registerDecor'; args: { decorId: string } }
-  | { name: 'createCapsule'; args: { geometry: OffsetData; capsuleDef: CapsuleDef; parentId?: string | null; zoneId?: string; itemId?: string; introTimeMs?: number } }
+  | { name: 'createCapsule'; args: { geometry: OffsetData; capsuleDef: CapsuleDef; parentId?: string | null; zoneId?: string; itemId?: string; introTimeMs?: number; outroTimeMs?: number } }
   | { name: 'placeChildrenAutomatically'; args: { itemId: string } }
   | { name: 'setCapsuleDef'; args: { itemId: string; patch: Partial<CapsuleDef> } }
   | { name: 'deleteItem'; args: { itemId: string } }
-  | { name: 'createStory'; args: { storyId: string; label: string } }
+  | { name: 'createStory'; args: { storyId: string; label: string; rootCapsule?: CapsuleDef } }
   | { name: 'attachStory'; args: { blockId: string; storyId: string } }
   | { name: 'detachStory'; args: { blockId: string } }
   | { name: 'duplicateStory'; args: { storyId: string; newStoryId: string; label: string } }
+  | { name: 'moveItemsToStory'; args: { itemIds: string[]; storyId: string; deltaMs: number } }
   | SequenceEditorCommand
 
 // ─── Événements ─────────────────────────────────────────────────────────────
@@ -129,6 +130,8 @@ export type ControllerEvent =
   | { type: 'SET_HIDE_ZONES_IN_BLOCK_MODE'; hidden: boolean }
   | { type: 'CLEAR_SELECTION' }
   | { type: 'TOGGLE_ZONES_VISIBLE' }
+  /** Opens the graph of the stories in place of the scene (from `idle`), or goes back to the scene (from `graph`). */
+  | { type: 'STORY_GRAPH_SET'; open: boolean }
   | { type: 'SET_EDIT_GESTURE'; gesture: 'zone' | 'offset' | null }
   | { type: 'SET_IMAGE_FRAMING'; active: boolean }
   | { type: 'OPEN_PANEL'; panel: EditPanel }

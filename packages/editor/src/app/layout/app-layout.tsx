@@ -15,6 +15,7 @@ import { SequenceEditorRegion } from './sequence-editor-region'
 import { ScenePlayerRegion } from './scene-player-region'
 import { DecorEditorRegion } from './decor-editor-region'
 import { editedSceneOf } from '../controller/edited-scene'
+import { StoryGraphRegion } from '../story-graph/story-graph-region'
 
 type AppLayoutProps = Readonly<{
   controller: Actor<typeof controllerMachine>
@@ -63,7 +64,12 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
     const sceneRatio = Number.isFinite(aspectWidth) && Number.isFinite(aspectHeight) && aspectHeight !== 0
       ? aspectWidth / aspectHeight
       : 16 / 9
-    const sceneHeightAtAvailableWidth = (scene.clientWidth - 2) / sceneRatio
+    // The scene keeps a margin inside its region: it takes the width that margin leaves, and the region adds the margin
+    // and its own border back to its height.
+    const region = getComputedStyle(scene)
+    const marginX = Number.parseFloat(region.paddingLeft) + Number.parseFloat(region.paddingRight)
+    const marginY = Number.parseFloat(region.paddingTop) + Number.parseFloat(region.paddingBottom)
+    const sceneHeightAtAvailableWidth = (scene.clientWidth - marginX) / sceneRatio + marginY + (scene.offsetHeight - scene.clientHeight)
     const automaticHeight = availableHeight - sceneHeightAtAvailableWidth
     return { maximum, automaticHeight }
   }
@@ -225,9 +231,10 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
     </section>
     <section
       id="editor-scene-region"
-      className="app-region app-region--scene"
+      className={snapshot.matches('graph') ? 'app-region app-region--scene app-region--graph' : 'app-region app-region--scene'}
     >
       <ScenePlayerRegion controller={controller} coordination={coordination} actions={actions} media={media} />
+      <StoryGraphRegion controller={controller} actions={actions} scene={snapshot.context.scene} open={snapshot.matches('graph')} />
     </section>
     <section id="editor-decor-region" className="app-region app-region--panel">
       <DecorEditorRegion controller={controller} coordination={coordination} actions={actions} media={media} />

@@ -41,8 +41,9 @@ function build(scene: EditorScene) {
   return result
 }
 
+/** The persos of every StoryDoc of the build, the main one first. */
 function persosOf(scene: EditorScene) {
-  return build(scene).sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos
+  return Object.values(build(scene).sceneDoc.stories).flatMap((story) => story.persos)
 }
 
 describe('Builder — scenes with stories', () => {
@@ -76,9 +77,9 @@ describe('Builder — scenes with stories', () => {
   it('shifts the times of a story by the scene time of the intro of its block', () => {
     const startAt = (scene: EditorScene) => {
       const result = build(scene)
-      const text = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((perso) => perso.id === 'text-1')!
-      const names = Object.keys(text.actions)
-      const times = (result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.eventimes ?? []) as Array<{ name: string; startAt: number }>
+      const story = Object.values(result.sceneDoc.stories).find((candidate) => candidate.persos.some((perso) => perso.id === 'text-1'))!
+      const names = Object.keys(story.persos.find((perso) => perso.id === 'text-1')!.actions)
+      const times = (story.eventimes ?? []) as Array<{ name: string; startAt: number }>
       return times.filter((event) => names.includes(event.name)).map((event) => event.startAt - result.preRollMs).sort((a, b) => a - b)
     }
     const flat = startAt(flatScene())
@@ -134,7 +135,7 @@ describe('Builder — scenes with stories', () => {
 
   it('tells the block that holds a story, and covers with the veil only the blocks that lead to the edited one', () => {
     const result = build(sceneWithStories())
-    const classOf = (id: string) => (result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.find((perso) => perso.id === id)!.initial as { className: string }).className
+    const classOf = (id: string) => (persosOf(sceneWithStories()).find((perso) => perso.id === id)!.initial as { className: string }).className
     expect(classOf('block-1')).toContain('editor-holds-story-1')
     expect(classOf('block-2')).toContain('editor-holds-story-2')
     expect(classOf('empty-block')).not.toContain('editor-holds-')
@@ -203,12 +204,61 @@ describe('Builder — scenes with stories', () => {
     expect(ids).not.toContain('text-1')
   })
 
-  it('warns when a second block holds the same story, and builds that story once', () => {
-    const scene = sceneWithStories()
-    const twice: EditorScene = { ...scene, items: [...scene.items, item({ id: 'block-again', type: 'story', storyId: 'scene-layout', order: 'b', storyBlock: { storyId: 'story-1' } })] }
-    const result = build(twice)
-    expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toContain('EDITOR_V2_STORY_INSTANCE_UNSUPPORTED')
-    expect(result.sceneDoc.stories[EDITOR_V2_STORY_ID]!.persos.filter((perso) => perso.id === 'text-1')).toHaveLength(1)
+  describe('a story held by two blocks', () => {
+    /** Story 1 is shown by `block-1` (2 s to 4 s) and by `block-again` (6 s to 8 s) of a longer scene. */
+    function heldTwice(): EditorScene {
+      const scene = sceneWithStories()
+      return {
+        ...scene,
+        meta: { ...scene.meta, durationMs: 10000 },
+        items: [...scene.items, item({ id: 'block-again', type: 'story', storyId: 'scene-layout', order: 'b', storyBlock: { storyId: 'story-1' }, keyframes: bounds('block-again', 6000, 8000) })],
+      }
+    }
+
+    it('builds the story for each block: the first keeps the ids of its items, the copy gets ids of its own', () => {
+      const result = build(heldTwice())
+      expect(result.diagnostics.filter((diagnostic) => diagnostic.level === 'error')).toEqual([])
+      const docs = result.sceneDoc.stories
+      const idsOf = (docId: string) => docs[docId]!.persos.map((perso) => perso.id)
+      expect(idsOf('story-1')).toEqual(expect.arrayContaining(['text-1', 'block-2', 'block-2-canvas']))
+      expect(idsOf('story-1--1')).toEqual(expect.arrayContaining(['text-1--1', 'block-2--1', 'block-2-canvas--1']))
+      expect(idsOf('story-main')).toEqual(expect.arrayContaining(['block-1', 'block-1-canvas', 'block-again', 'block-again-canvas']))
+      const all = Object.values(docs).flatMap((story) => story.persos.map((perso) => perso.id))
+      expect(new Set(all).size).toBe(all.length)
+      // Story 2 is held by the block of each instance of story 1: it has an instance for each.
+      expect(idsOf('story-2--1')).toEqual(expect.arrayContaining(['text-2--1']))
+    })
+
+    it('places the copy on the canvas of its block, and lets the author edit the first instance only', () => {
+      const persos = Object.fromEntries(Object.values(build(heldTwice()).sceneDoc.stories).flatMap((story) => story.persos.map((perso) => [perso.id, perso.initial as { move: { target: string }; attr?: Record<string, string> }])))
+      expect(persos['text-1']!.move.target).toBe('block-1-canvas')
+      expect(persos['text-1--1']!.move.target).toBe('block-again-canvas')
+      // The second story of the copy sits on the canvas of the block of the copy of story 1.
+      expect(persos['text-2--1']!.move.target).toBe('block-2-canvas--1')
+      expect(persos['block-2-canvas--1']!.move.target).toBe('block-2--1')
+      expect(persos['text-1']!.attr).toEqual({ 'data-item-id': 'story-main:text-1' })
+      expect(persos['text-1--1']!.attr).toEqual({})
+    })
+
+    it('shows the copy while its own block is shown, from its own intro, in the real runtime', async () => {
+      const scene = heldTwice()
+      const result = build(scene)
+      owner = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS })
+      const compiled = owner.build({ scene: result.sceneDoc })
+      if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics))
+      const root = document.createElement('div')
+      document.body.append(root)
+      const instance = owner.instances.create({ instanceId: scene.id, ...compiled, root })
+      const opacity = (node: Element | null | undefined) => node === null || node === undefined ? null : Number(getComputedStyle(node as HTMLElement).opacity || 1)
+      const firstText = () => root.querySelector(`[data-item-id="${EDITOR_V2_STORY_ID}:text-1"]`)
+      const copyText = () => root.querySelector(`[data-item-id="${EDITOR_V2_STORY_ID}:block-again"] .editor-story-canvas > *`)
+      const at = async (sceneMs: number) => { await instance.telco.seek(sceneMs + result.preRollMs) }
+
+      await at(3000)   // the text of the first instance shows (2.5 s to 3.5 s); the copy has not begun
+      expect([opacity(firstText()), opacity(copyText())]).toEqual([1, 0])
+      await at(7000)   // the copy shows (6.5 s to 7.5 s); the first instance is over
+      expect([opacity(firstText()), opacity(copyText())]).toEqual([0, 1])
+    })
   })
 
   it('refuses a document that breaks a story rule', () => {

@@ -8,7 +8,7 @@ import { MediaCatalogue } from '../../../src/app/media/media-catalogue'
 import { MEDIA_DRAG_TYPE } from '../../../src/app/media/media-config'
 import type { StoredMedia } from '../../../src/app/media/media-types'
 import { createSceneDrop, SCENE_MEDIA_DROP_CLASS } from '../../../src/app/media/scene-drop/scene-drop'
-import { createEmptyEditorScene } from '../../../src/app/scenes/editor-scene'
+import { emptyRootScene } from '../../story-model/new-scene-fixture'
 import type { BridgeHandle } from '../../../src/app/bridges/types'
 
 /** A catalogue entry of 1600 × 900 pixels, owned by the scene. */
@@ -45,7 +45,7 @@ describe('media dropped on the scene', () => {
     posted = []
     controller = createActor(controllerMachine).start()
     actions = new EditorActionsFacade(controller)
-    const scene = createEmptyEditorScene('Drop')
+    const scene = emptyRootScene('Drop')
     actions.loadScene({ ...scene, id: 'drop-scene', rootCapsule: { ...scene.rootCapsule!, grid: { rows: 1, cols: 1 } } })
     catalogue = new MediaCatalogue({
       fetch: async (input, init) => {

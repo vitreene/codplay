@@ -65,12 +65,25 @@ function editableItemIds(context: ControllerContext, itemIds: readonly string[])
   return itemIds.filter((id) => editable.has(id))
 }
 
+/** The story a command works on: the edited one, or none (the whole document) for a command that acts on the list of stories. */
+function storyOfCommand(context: ControllerContext, command: Command): string | null {
+  return isDocumentCommand(command.name) ? null : context.editedStoryId
+}
+
 /**
- * The story a command works on: the edited one, or none (the whole document) for a command that acts on the
- * list of stories.
+ * Applies a transaction one run of commands after the other: the commands that act on the whole document in a run of
+ * their own, the others on the view of the edited story. A sequence such as « create a story, a block that holds it,
+ * move items into it » is thus one commit, one step of history.
  */
-function storyOfCommands(context: ControllerContext, commands: readonly Command[]): string | null {
-  return commands.every((command) => isDocumentCommand(command.name)) ? null : context.editedStoryId
+function mutateTransaction(scene: EditorScene, editedStoryId: string | null, commands: readonly Command[]): EditorScene {
+  const runs = commands.reduce<Array<{ document: boolean; commands: Command[] }>>((found, command) => {
+    const document = isDocumentCommand(command.name)
+    const last = found.at(-1)
+    if (last?.document === document) last.commands.push(command)
+    else found.push({ document, commands: [command] })
+    return found
+  }, [])
+  return runs.reduce((current, run) => mutateEditedStory(current, run.document ? null : editedStoryId, (edited) => transaction(edited, run.commands)), scene)
 }
 
 /**
@@ -247,7 +260,7 @@ export const controllerMachine = setup({
     runCommand: enqueueActions(({ context, event, enqueue }) => {
       if (event.type !== 'RUN_COMMAND' || !context.scene) return
       const beforeScene = context.scene
-      const result = attemptMutation(() => withStoryRules(mutateEditedStory(beforeScene, storyOfCommands(context, [event.command]), (edited) => runCommand(edited, event.command)), event.command.name))
+      const result = attemptMutation(() => withStoryRules(mutateEditedStory(beforeScene, storyOfCommand(context, event.command), (edited) => runCommand(edited, event.command)), event.command.name))
       if ('failure' in result) {
         enqueue.raise({ type: 'COMMAND_FAILED', failure: result.failure })
         return
@@ -272,7 +285,7 @@ export const controllerMachine = setup({
     runTransaction: enqueueActions(({ context, event, enqueue }) => {
       if (event.type !== 'RUN_TRANSACTION' || !context.scene) return
       const beforeScene = context.scene
-      const result = attemptMutation(() => withStoryRules(mutateEditedStory(beforeScene, storyOfCommands(context, event.commands), (edited) => transaction(edited, event.commands)), 'transaction'))
+      const result = attemptMutation(() => withStoryRules(mutateTransaction(beforeScene, context.editedStoryId, event.commands), 'transaction'))
       if ('failure' in result) {
         enqueue.raise({ type: 'COMMAND_FAILED', failure: result.failure })
         return
@@ -455,6 +468,18 @@ export const controllerMachine = setup({
       on: {
         CREATE_MODE_ENTER: { target: 'creating', actions: ['enterCreateMode', 'emitCreationModeChanged'] },
         AUTHOR_GESTURE_START: { target: 'editing' },
+        STORY_GRAPH_SET: { guard: ({ event }) => event.open, target: 'graph' },
+      },
+    },
+    /**
+     * The graph of the stories replaces the scene in the central region: the scene is neither shown nor reachable. A
+     * sibling of `idle`, `creating` and `playing`, never nested. Only `idle` opens it; creation and editing gestures
+     * have no transition here, so nothing writes to a scene that is not shown; playing, a change of scene and the
+     * loading of a scene leave it by their own root transitions.
+     */
+    graph: {
+      on: {
+        STORY_GRAPH_SET: { guard: ({ event }) => !event.open, target: 'idle' },
       },
     },
     /**

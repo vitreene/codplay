@@ -6,6 +6,8 @@
   --app-text: var(--editor-neutral-50);
   --app-text-muted: var(--editor-neutral-400);
   --app-scene-outline: var(--editor-neutral-500);
+  /* Margin kept around the scene in its region: the limits of the scene stay readable when its content fills it. */
+  --app-scene-margin: 1rem;
   --app-min-scene-height: 200px;
   --app-min-timeline-height: 160px;
   --app-timeline-resizer-height: 8px;
@@ -17,6 +19,7 @@
   --app-failure-border: var(--editor-red-400);
   --app-layer-failure: 10000;
   --app-layer-menu: 1000;
+  --app-layer-graph: 900;
 
   --app-font: ui-sans-serif, system-ui, sans-serif;
   --app-font-size: 0.8125rem;
@@ -70,8 +73,10 @@ body,
 
 .app-region--scene {
   grid-area: scene;
+  position: relative;
   align-items: center;
   justify-content: center;
+  padding: var(--app-scene-margin);
   /* Projected paths and ghosts may extend past the aspect-ratio player. Keep that overflow from
      creating a scrollbar that changes the player box when authoring overlays are restored. */
   overflow: clip;
@@ -374,6 +379,29 @@ body,
   cursor: pointer;
   font: inherit;
   font-weight: 600;
+}
+
+/* Une commande secondaire du menu : un bouton cerné, pour qu'on ne la prenne pas pour une ligne de liste. */
+.editor-menu-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.4rem 1rem;
+  background: transparent;
+  border: 1px solid var(--app-border);
+  border-radius: 7px;
+  color: var(--app-text);
+  cursor: pointer;
+  font: inherit;
+}
+
+.editor-menu-secondary:hover:not(:disabled) {
+  border-color: var(--app-text-muted);
+}
+
+.editor-menu-secondary:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
 }
 
 .editor-menu-primary:disabled {
@@ -737,4 +765,64 @@ body,
 /* `display: flex` above would otherwise win over the `hidden` attribute. */
 .editor-menu-panel[hidden] {
   display: none;
+}
+
+/* ── Graphe des stories : il remplace la scène dans sa région tant qu'il est ouvert ── */
+/* Le graphe et la scène ne cohabitent pas : sous le graphe, la scène (ses items, son cadre de sélection, ses zones)
+   n'est ni visible ni atteignable, mais garde sa place, donc ses mesures. */
+.app-region--graph > :not(.editor-story-graph) {
+  visibility: hidden;
+}
+
+.editor-story-graph {
+  --story-graph-bg: var(--editor-neutral-900);
+  --story-graph-dot: var(--editor-neutral-700);
+  --story-graph-node-bg: var(--editor-neutral-800);
+  --story-graph-node-border: var(--editor-neutral-500);
+  --story-graph-text: var(--editor-neutral-50);
+  --story-graph-text-muted: var(--editor-neutral-400);
+  --story-graph-accent: var(--editor-accent-500);
+  --story-graph-link: var(--editor-neutral-400);
+
+  position: absolute;
+  inset: 0;
+  z-index: var(--app-layer-graph);
+  display: flex;
+  flex-direction: column;
+  background: var(--app-bg);
+}
+
+.editor-story-graph__bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.editor-story-graph__back {
+  flex: none;
+  padding: 0.3rem 0.7rem;
+  white-space: nowrap;
+  border: 1px solid var(--app-border);
+  border-radius: 0.4rem;
+  color: var(--app-text);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.editor-story-graph__back:hover {
+  border-color: var(--app-text-muted);
+}
+
+.editor-story-graph__hint {
+  margin: 0;
+  color: var(--app-text-muted);
+}
+
+.editor-story-graph__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
 }

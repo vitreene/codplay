@@ -110,6 +110,8 @@ function executeCommand(scene: EditorScene, command: Command): { scene: EditorSc
       return { scene: stories.detachStory(scene, command.args) }
     case 'duplicateStory':
       return { scene: stories.duplicateStory(scene, command.args) }
+    case 'moveItemsToStory':
+      return { scene: stories.moveItemsToStory(scene, command.args) }
     // ── Commandes locales au sequence-editor (`sequence-editor/commands.ts`) — même voie
     // d'écriture, deuxième bibliothèque de fonctions pures (contrat d’intégration V2) ──────────────
     case 'createNamedKeyframe':

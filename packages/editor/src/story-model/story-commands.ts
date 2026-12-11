@@ -1,11 +1,17 @@
-import type { Content, Decor, EditorScene, Item, Keyframe, StoryDef, Zone } from '../app/commands/types'
+import type { CapsuleDef, Content, Decor, EditorScene, Item, Keyframe, StoryDef, Zone } from '../app/commands/types'
+import { collectDescendantIds } from '../app/commands/base-commands'
 import { createId } from '../app/commands/ids'
 import { ROOT_PLACEMENT_GRID } from '../app/commands/root-placement-commands'
+import { resolveSceneBounds } from '../scene-bounds/scene-bounds'
 import { LAYOUT_STORY_ID } from './constants'
+import { editedScene } from './edited-story'
 import { itemStoryIds } from './story-view'
 
-/** Names of the commands that act on the whole document: the others act on the edited story (its view). */
-const DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(['createStory', 'duplicateStory'])
+/**
+ * Names of the commands that act on the whole document: the others act on the edited story (its view). The markers
+ * are the scene's, and the keyframes of the layout that hang on them are in no story the author may be editing.
+ */
+const DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(['createStory', 'duplicateStory', 'moveItemsToStory', 'moveMarker', 'removeMarker', 'removeMarkerTrack'])
 
 /** True for a command that reads and writes the whole document, because it works on the list of stories. */
 export function isDocumentCommand(name: string): boolean {
@@ -34,11 +40,11 @@ function assertFreeStoryId(stories: Readonly<Record<string, StoryDef>>, storyId:
   }
 }
 
-/** Creates an empty story, held by no block: it exists apart from its containers. */
-export function createStory(scene: EditorScene, args: { storyId: string; label: string }): EditorScene {
+/** Creates an empty story, held by no block: it exists apart from its containers. Its root is the one given, else the fine grid. */
+export function createStory(scene: EditorScene, args: { storyId: string; label: string; rootCapsule?: CapsuleDef }): EditorScene {
   const stories = storiesOf(scene, 'createStory')
   assertFreeStoryId(stories, args.storyId, 'createStory')
-  return { ...scene, stories: { ...stories, [args.storyId]: { id: args.storyId, label: args.label, rootCapsule: newStoryRootCapsule() } } }
+  return { ...scene, stories: { ...stories, [args.storyId]: { id: args.storyId, label: args.label, rootCapsule: args.rootCapsule ?? newStoryRootCapsule() } } }
 }
 
 /** The story block that a command names, from the view of the story that holds it. */
@@ -129,4 +135,57 @@ export function duplicateStory(scene: EditorScene, args: { storyId: string; newS
     contents: { ...scene.contents, ...Object.fromEntries(copiedContents) },
     zones: { ...scene.zones, ...Object.fromEntries(copiedZones) },
   }
+}
+
+/**
+ * Moves first-level items, with their subtrees, from their story into another one, keeping each of them where it is in
+ * the scene: `deltaMs` is the time of the zero of the destination in the source story, and every keyframe loses it. The
+ * bounds the parent distributed (linked) are locked first, at the instants the source resolved for them, because the
+ * destination would distribute them again. The root zones the items are placed by follow them. A keyframe cannot hang
+ * on a marker of the scene in a content story: the marker is detached, the instant kept.
+ */
+export function moveItemsToStory(scene: EditorScene, args: { itemIds: string[]; storyId: string; deltaMs: number }): EditorScene {
+  const stories = storiesOf(scene, 'moveItemsToStory')
+  if (stories[args.storyId] === undefined) throw new Error(`moveItemsToStory: no story '${args.storyId}'`)
+  const roots = args.itemIds.map((itemId) => {
+    const item = scene.items.find((candidate) => candidate.id === itemId)
+    if (item === undefined) throw new Error(`moveItemsToStory: no item '${itemId}'`)
+    if (item.parentId !== null) throw new Error(`moveItemsToStory: item '${itemId}' is inside a capsule; only first-level items change story`)
+    if (item.id === scene.masterItemId) throw new Error(`moveItemsToStory: the master '${itemId}' stays with the layout`)
+    return item
+  })
+  const sources = new Set(roots.map((item) => item.storyId))
+  const [sourceId] = sources
+  if (roots.length === 0 || sources.size !== 1 || sourceId === undefined) throw new Error('moveItemsToStory: the items must come from a single story')
+  if (sourceId === args.storyId) throw new Error(`moveItemsToStory: the items already belong to story '${args.storyId}'`)
+
+  const movedIds = new Set(roots.flatMap((item) => [...collectDescendantIds(scene, item.id)]))
+  const resolved = resolveSceneBounds(editedScene(scene, sourceId)).nodes
+  const rootIds = new Set(roots.map((item) => item.id))
+
+  const items = scene.items.map((item): Item => {
+    if (!movedIds.has(item.id)) return item
+    const node = resolved.get(item.id)
+    const keyframes = item.keyframes.map((keyframe): Keyframe => {
+      // A bound the parent placed is frozen at its resolved instant, whatever it is placed by in the destination.
+      const { autoBound, markerId: _markerId, ...own } = keyframe
+      const timeMs = (autoBound !== undefined && rootIds.has(item.id) && node !== undefined ? node[autoBound].timeMs : keyframe.timeMs) - args.deltaMs
+      if (timeMs < 0) throw new Error(`moveItemsToStory: a keyframe of '${item.id}' would come before the zero of the story`)
+      return { ...own, ...(autoBound !== undefined && !rootIds.has(item.id) ? { autoBound } : {}), timeMs }
+    })
+    return { ...item, keyframes, ...(rootIds.has(item.id) ? { storyId: args.storyId } : {}) }
+  })
+
+  // The root zones that place a moved item follow it, unless an item that stays is placed by them as well.
+  const decorZones = (itemList: readonly Item[]) => new Set(itemList.flatMap((item) => [item.initialDecorId, ...item.keyframes.map((keyframe) => keyframe.decorId)])
+    .flatMap((decorId) => scene.decors[decorId]?.zoneId ?? []))
+  const movedZones = decorZones(scene.items.filter((item) => movedIds.has(item.id)))
+  const keptZones = decorZones(scene.items.filter((item) => !movedIds.has(item.id)))
+  const zones = Object.fromEntries(Object.entries(scene.zones).map(([zoneId, zone]): [string, Zone] => {
+    if (zone.capsuleId !== null || !movedZones.has(zoneId)) return [zoneId, zone]
+    if (keptZones.has(zoneId)) throw new Error(`moveItemsToStory: the zone '${zoneId}' places an item that stays as well as one that moves`)
+    return [zoneId, { ...zone, storyId: args.storyId }]
+  }))
+
+  return { ...scene, items, zones }
 }

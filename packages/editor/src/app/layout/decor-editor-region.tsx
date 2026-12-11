@@ -92,7 +92,7 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
     const snapshot = controller.getSnapshot()
     const { context } = snapshot
     const scene = editedSceneOf(context)
-    const locked = snapshot.matches('playing') || snapshot.matches('creating')
+    const locked = snapshot.matches('playing') || snapshot.matches('creating') || snapshot.matches('graph')
     const shown = shownPanel()
     const rootSelected = panelTarget === 'root'
     return <div id={handle.id} className="app-region-content app-region-content--decor-editor">

@@ -61,13 +61,14 @@ describe('top bar', () => {
 
   it('enables undo after an edit, undoes it, then enables redo', () => {
     expect([button('editor-undo').disabled, button('editor-redo').disabled]).toEqual([true, true])
+    const itemsBefore = controller.getSnapshot().context.scene?.items
     actions.runCommand({ name: 'createItem', args: { itemId: 'born', geometry: {}, introTimeMs: 0 } })
     rerender()
     expect(button('editor-undo').disabled).toBe(false)
     button('editor-undo').click()
     rerender()
     expect([button('editor-undo').disabled, button('editor-redo').disabled]).toEqual([true, false])
-    expect(controller.getSnapshot().context.scene?.items).toEqual([])
+    expect(controller.getSnapshot().context.scene?.items).toEqual(itemsBefore)
   })
 
   it('lists the menus File and Edit, closed at first', () => {

@@ -3,7 +3,7 @@ import { createActor } from 'xstate'
 import { creationDisabledReason } from '../../src/app/commands/item-creation/creation-availability'
 import { controllerMachine } from '../../src/app/controller/controller-machine'
 import { EditorActionsFacade } from '../../src/app/facades/editor-actions-facade'
-import { createEmptyEditorScene } from '../../src/app/scenes/editor-scene'
+import { emptyRootScene } from '../story-model/new-scene-fixture'
 
 describe('availability of item creation', () => {
   it('allows creating on a loaded scene, and says why it is not otherwise', () => {
@@ -11,7 +11,7 @@ describe('availability of item creation', () => {
     const actions = new EditorActionsFacade(controller)
     expect(creationDisabledReason(controller.getSnapshot())).toBe('Charger une scène pour créer')
 
-    actions.loadScene(createEmptyEditorScene('Availability'))
+    actions.loadScene(emptyRootScene('Availability'))
     expect(creationDisabledReason(controller.getSnapshot())).toBeNull()
 
     actions.beginItemCreation('bloc', 'fine-grid')
@@ -19,7 +19,7 @@ describe('availability of item creation', () => {
     actions.cancelCreation()
     expect(creationDisabledReason(controller.getSnapshot())).toBeNull()
 
-    actions.loadScene({ ...createEmptyEditorScene('Unknown grid'), rootCapsule: { kind: 'card', distribution: { mode: 'sequential' }, grid: { rows: 3, cols: 5 } } })
+    actions.loadScene({ ...emptyRootScene('Unknown grid'), rootCapsule: { kind: 'card', distribution: { mode: 'sequential' }, grid: { rows: 3, cols: 5 } } })
     expect(creationDisabledReason(controller.getSnapshot())).toBe('Définir la grille racine pour créer')
     actions.destroy()
     controller.stop()

@@ -35,6 +35,16 @@ export function StoryTabPanel(handle: Handle<StoryTabPanelProps>) {
         <span className="editor-menu-primary__icon" aria-hidden="true" innerHTML={unsafeHTML(iconSvg('plus'))} />
         Nouvelle story
       </button>
+      <button
+        id="editor-story-graph-open"
+        type="button"
+        className="editor-menu-secondary"
+        title="Afficher le graphe des stories à la place de la scène : les blocs et les stories qu’ils montrent"
+        disabled={!state.available || state.locked}
+        mix={on('click', () => actions.showStoryGraph(true))}
+      >
+        Graphe des stories
+      </button>
       {!state.available && <p id="editor-story-empty" className="editor-menu-hint">Cette scène n’a pas de stories.</p>}
       <ul id="editor-story-list" className="editor-scene-list editor-story-list" aria-label="Stories">
         {state.rows.map((row) => <li key={row.id} className="editor-story-row">

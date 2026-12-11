@@ -16,5 +16,6 @@ export function creationDisabledReason(snapshot: SnapshotFrom<typeof controllerM
   if (sceneSwitch !== null) return 'Changement de scène en cours'
   if (snapshot.matches('playing')) return 'Arrêter la lecture pour créer'
   if (snapshot.matches('creating')) return 'Terminer ou annuler la création en cours'
+  if (snapshot.matches('graph')) return 'Fermer le graphe pour créer'
   return null
 }

@@ -1,5 +1,6 @@
 import type { EditorScene, Item } from '../app/commands/types'
 import { LAYOUT_STORY_ID } from './constants'
+import { itemStoryIds } from './story-view'
 
 /**
  * Checks the story invariants of a document and returns every violation, in a stable order.
@@ -22,6 +23,7 @@ export function validateStories(scene: EditorScene): string[] {
   const itemsById = new Map(scene.items.map((item) => [item.id, item]))
   for (const item of scene.items) issues.push(...validateItem(scene, item, storyIds))
   issues.push(...validateAttachments(scene, itemsById))
+  issues.push(...validateMarkerLinks(scene))
 
   for (const zone of Object.values(scene.zones)) {
     if (zone.capsuleId === null && (zone.storyId === undefined || !storyIds.has(zone.storyId))) {
@@ -32,6 +34,19 @@ export function validateStories(scene: EditorScene): string[] {
     }
   }
   return issues
+}
+
+/**
+ * The markers belong to the scene and its time; a story counts from its own zero. Only the keyframes of the layout hang
+ * on a marker, which is how the scene places the blocks; a keyframe inside a story never does.
+ */
+function validateMarkerLinks(scene: EditorScene): string[] {
+  const owners = itemStoryIds(scene)
+  return scene.items.flatMap((item) => {
+    const owner = owners.get(item.id)
+    if (owner === undefined || owner === LAYOUT_STORY_ID || !item.keyframes.some((keyframe) => keyframe.markerId !== undefined)) return []
+    return [`Un keyframe de l'item « ${item.id} » de la story « ${owner} » est lié à un repère de scène : seuls ceux du layout le sont.`]
+  })
 }
 
 /** The story that owns an item: the one a first-level ancestor names, else null when the tree is broken. */

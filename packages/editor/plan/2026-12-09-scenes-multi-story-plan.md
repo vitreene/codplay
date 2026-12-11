@@ -24,8 +24,9 @@ Le graphe de stories reste suivi par le [plan Rete](./2026-12-07-editor-rete-poc
   du bloc, ses KFs en enfants en temps local. Déplacer l'intro déplace la story
   sans changer ses temps locaux. Premier état : départs déterministes (calculés
   au build) ; départ déclenché à la lecture renvoyé aux interactions.
-- **Compilation** : une seule `StoryDoc` tant qu'il n'existe qu'une story de
-  contenu ; stories distinctes dès la création de la deuxième.
+- **Compilation** : une seule `StoryDoc` tant que le document n'a qu'une story de
+  contenu et qu'un seul bloc la tient ; une `StoryDoc` par instance de story dès qu'il a une
+  deuxième story ou qu'un bloc de plus tient la même.
 - **Transfert d'items** vers un bloc story : par `attachItem`, sans circuit propre ;
   les instants de scène sont conservés et convertis en temps local ; un KF hors de
   la fenêtre du bloc devient indisponible (règle B-9 existante).
@@ -130,8 +131,8 @@ la lecture sort de `playing`) ; Safari : tracer une plage, Play, arrêt en fin d
 Fichiers : `app/commands/types.ts`, `story-model/`, persistance `server/projects/sqlite/` (+ migration).
 
 **Fait** (tests : `tests/story-model/`, `tests/app/persistence/`) :
-- Types : `ItemType` reçoit `'story'` ; `EditorScene.stories?: Record<string, StoryDef>` (`temp` :
-  optionnel jusqu'à l'action 4, qui le rend obligatoire) ; `Item.storyId` (premier niveau seulement) ;
+- Types : `ItemType` reçoit `'story'` ; `EditorScene.stories?: Record<string, StoryDef>` (optionnel : une vue de
+  story est un `EditorScene` sans `stories`, que lisent les circuits à racine unique ; un document stocké en a) ; `Item.storyId` (premier niveau seulement) ;
   `Item.storyBlock?: { storyId: string | null }` (présent ssi `type === 'story'`) ; `Zone.storyId`
   (zones de racine). `scene-layout` est implicite (`story-model/constants.ts`), jamais dans `stories`.
 - `story-model/story-validation.ts` : `validateStories` (appartenance, racine du layout limitée aux
@@ -144,15 +145,22 @@ Fichiers : `app/commands/types.ts`, `story-model/`, persistance `server/projects
   prochain démarrage.
 - Palette, en-tête et cible Décor : le bloc story est un item ordinaire (mêmes panneaux qu'un bloc).
 
-**Reste, avec le Builder (action 4)**, car sans lui une scène neuve ne se compile pas :
-- `StoryDef.rootCapsule` remplace `EditorScene.rootCapsule` ; lecteurs : `rootPlacementModeForScene`,
-  Builder, création de bloc, pont Décor (19 sites) ;
-- `createEmptyEditorScene` crée Story 1 et son bloc story (surface de la racine, intro à 0, outro à la
-  durée de la scène) ; `stories` devient obligatoire ;
-- adaptation des scènes de la base locale et des fixtures par l'API Editor (jamais `.editor-data`) :
-  leurs items de premier niveau passent dans Story 1, sans code de compatibilité ;
-- `childrenOf(items, null)` mélange aujourd'hui les premiers niveaux de toutes les stories : le rendre
-  propre à une story (timeline, Builder, ordre des items) ; `decor-editor/types.ts` redéclare `ItemType`.
+Les lecteurs de `rootCapsule` (mode de placement, création de bloc, pont Décor, Builder) et de `childrenOf(items, null)`
+(timeline, commandes, Builder) lisent la vue de la story éditée (`editedSceneOf`, `storyView`) : son premier niveau et sa
+racine sont ceux de la story, aucun site n'est à migrer.
+
+Scène neuve (fait, `tests/story-model/new-scene.spec.ts`) : `createEmptyEditorScene` crée le layout, Story 1 et son
+bloc de layout (surface de la racine, intro à 0, outro lié donc à la durée de la scène), par les commandes de création
+de l'auteur ; Story 1 est la story éditée. Les tests des circuits à racine unique (création, sélection, dépôt de média,
+placement racine) ont leur propre document sans stories (`tests/story-model/new-scene-fixture.ts`).
+
+**Reste** :
+- adaptation des scènes de la base locale par l'API Editor (jamais `.editor-data`) : leurs items de premier niveau
+  passent dans Story 1, qui garde la racine de la scène, sous un layout et un bloc ; sans code de compatibilité.
+  Adaptateur jetable essayé sur une copie de la base : les dix scènes se valident et se compilent avec le vrai
+  `CodPlay.build()`. À lancer sur la vraie base, serveur de dev démarré (puis rendre la scène active d'origine).
+- À trancher : l'enregistrement d'un document sans `stories` n'est pas refusé (le refuser casse une trentaine de tests
+  qui enregistrent des documents à racine unique).
 
 **Ordre d'exécution décidé** : 2, 4, 3, 5 (la façade ne se vérifie qu'avec un Builder qui compile).
 
@@ -175,7 +183,7 @@ changement de scène. Rattacher/détacher les stories aux blocs reste au graphe 
 `creationDisabledReason` lit la story éditée.
 Preuve : `tests/app/story-tab.spec.ts`, `tests/app/menu-tabs.spec.ts`, `tests/guards/story-block-class.spec.ts` (le CSS de
 l'interface ne cible pas la classe du bloc story de la scène : elle décalait tous les items de la story).
-**Reste de l'action 5** : vue graphe, réglage atténué/masqué du voile de contexte, ligne de contexte, centrage de la timeline sur la fenêtre du bloc.
+**Reste de l'action 5** : vue graphe (premier état en lecture seule fait, voir le [plan du graphe](./2026-12-07-editor-rete-poc-plan.md) ; reste l'attache et la détache), réglage atténué/masqué du voile de contexte, ligne de contexte, centrage de la timeline sur la fenêtre du bloc.
 Boîte du bloc (fait, validé Safari) : le bloc est un item ordinaire, il a la géométrie de son décor (`STORY_BLOCK_GEOMETRY` à la création : toute la surface, que l'auteur réduit ou déplace) et le Builder ne la force plus ; sans géométrie, la classe lui donne toute la place de son parent. Son cadre de sélection est celui de tout item. Non vérifié : un bloc dans une racine en grille fine.
 Sélection au pointeur (fait, validé Safari) : un clic simple ne prend jamais un bloc story (sa boîte couvre toute la scène et masquerait le contenu) ; l'Alt-clic parcourt en cycle les items empilés sous le pointeur, blocs compris (Alt+Maj dans l'autre sens), y compris depuis le corps du cadre de sélection. Preuve : `tests/story-model/scene-selection-stories.spec.ts`.
 
@@ -183,21 +191,30 @@ Sélection au pointeur (fait, validé Safari) : un clic simple ne prend jamais u
 
 Dans `app/commands/` (une opération = une commande de la façade centrale, historique et
 persistance existants) et `EditorActionsFacade` pour les séquences d'interface :
-1. `createStory({ label })` → nouvelle story vide, détachée.
-2. `createStoryBlock(place)` → bloc story dans la story éditée (mêmes règles de création que
-   `createItem` : naissance à la tête, place selon la sélection), sans story attachée.
-3. `attachStory({ blockId, storyId })` / `detachStory({ blockId })` ; refuse un cycle.
+1. `createStory({ label, rootCapsule? })` → nouvelle story vide, détachée (fait).
+2. `createStoryBlock(place)` → bloc story dans la story éditée (fait : tuile « Story » de l'onglet « Créer »,
+   `createItem` puis `assignType`, mêmes règles de création que tout item).
+3. `attachStory({ blockId, storyId })` / `detachStory({ blockId })` ; refuse un cycle (fait).
 4. `duplicateStory({ storyId })` → copie profonde (items, contenus, décors, zones), nouveaux
-   identifiants, story distincte.
-5. « Ajouter une story à partir d'items existants » : séquence `EditorActionsFacade` en une
-   transaction (un Undo) : `createStory` + `createStoryBlock` + transfert des items. Le transfert
-   réutilise `attachItem` (règles B-8/B-9) ; les instants de scène des KFs deviennent locaux
-   (instant − intro du bloc) ; un KF hors fenêtre devient indisponible.
-6. Cloisonnement : sélection, gestes et commandes ne visent que les items de la story éditée et
-   les blocs story de son niveau ; le contenu d'une story fille n'est pas éditable depuis la
-   parente. Exception : `moveMarker` agit sur tous les KFs rattachés ; il ne doit plus y en avoir
-   à l'intérieur d'une story fille (aucun lien KF interne → repère de scène), seules les bornes
-   des blocs s'y rattachent.
+   identifiants, story distincte (fait).
+5. « Ajouter une story à partir d'items existants » (fait côté façade : `EditorActionsFacade.createStoryFromItems`,
+   `tests/story-model/story-from-items.spec.ts` ; aucune entrée dans l'interface, à décider avec l'utilisateur). Une transaction, un
+   Undo : `createStory` (qui reprend la racine de la story source) + `createItem` / `assignType` / `attachStory` (le bloc,
+   qui dure autant que les items : intro à leur premier instant, outro verrouillé à leur dernier, lié s'ils vont
+   jusqu'à la fin de la story, juste au-dessus du plus haut d'entre eux) + `moveItemsToStory`. Le transfert
+   (`story-model/story-commands.ts`) ne vaut que pour des items de premier niveau avec leur sous-arbre ; les instants de
+   scène sont conservés : une borne liée est d'abord verrouillée à l'instant que la source lui avait résolu, puis chaque
+   KF perd l'intro du bloc ; les zones de racine qui placent les items les suivent (refus si un item qui reste les
+   partage) ; un KF lié à un repère de scène en est détaché. Le bloc couvrant tous les KFs, aucun n'est hors fenêtre à
+   la création ; un KF qui sortirait plus tard de la fenêtre du bloc devient indisponible par la règle B-9.
+   Une transaction enchaîne désormais des commandes de document (liste des stories, repères) et de la story éditée
+   (`mutateTransaction`, contrôleur central).
+6. Cloisonnement (fait) : sélection, gestes et commandes ne visent que les items de la story éditée et
+   les blocs story de son niveau. Les repères sont ceux de la scène : `moveMarker`, `removeMarker` et
+   `removeMarkerTrack` sont des commandes de document (elles atteignent les KFs du layout, quelle que soit la story
+   éditée), et `validateStories` refuse un KF d'item de story de contenu lié à un repère. Seuls les KFs du layout
+   (les blocs de premier niveau) s'y rattachent ; le calage d'un bloc imbriqué sur un repère de scène suppose une
+   conversion de temps et reste à décider.
 Acceptation : tests de commandes et d'historique (un Undo par opération et par séquence),
 SQLite, sélection cloisonnée.
 
@@ -206,7 +223,7 @@ SQLite, sélection cloisonnée.
 **Principe retenu** : la **vue d'une story** (`story-model/story-view.ts`, `storyView`) est un document à
 racine unique (premier niveau, zones de racine, `rootCapsule` et durée de la story). Tous les circuits écrits
 pour une racine (bornes, Builder, timeline, commandes) la lisent tels quels : aucun n'apprend les stories.
-Le Builder compose les vues ; une scène sans `stories` suit le chemin d'avant, inchangé.
+Le Builder compose les vues ; un document sans `stories` (une vue) suit le chemin d'avant, inchangé.
 
 **Fait** (`tests/story-model/`, `tests/scene-bounds/story-bounds.spec.ts`, `tests/builder-v2/stories.spec.ts`) :
 - `StoryDef.rootCapsule` (la racine du layout reste `EditorScene.rootCapsule`).
@@ -219,18 +236,23 @@ Le Builder compose les vues ; une scène sans `stories` suit le chemin d'avant, 
 - Validation : `EDITOR_V2_STORY_INVALID`, type `story` admis, pas de contenu sur un bloc.
 - Preuve en vraie instance CodPlay : bloc affiché de 2 à 4 s, items de la story de 2,5 à 3,5 s.
 
-**Reste** :
-- Une `StoryDoc` par story (aujourd'hui tout est dans `story-main`) et les instances d'une story tenue par
-  plusieurs blocs (aujourd'hui : avertissement `EDITOR_V2_STORY_INSTANCE_UNSUPPORTED`, une seule instance).
-- Les lecteurs de `rootCapsule` hors Builder (mode de placement, création de bloc, pont Décor) lisent la racine
-  de la story éditée ; `childrenOf(items, null)` dans les commandes, la timeline et l'ordre des items.
-- Scène neuve avec Story 1 et son bloc ; `stories` obligatoire ; adaptation des scènes de la base locale et des
-  fixtures par l'API Editor ; correspondance perso → item pour les instances.
+**Fait aussi** (`builder-v2/story-docs.ts`, `tests/builder-v2/stories.spec.ts`, `tests/builder-v2/story-docs.spec.ts`) :
+- Une `StoryDoc` par instance de story (règle de la décision « Compilation ») : le layout garde `story-main`, une story
+  `<id>`, sa copie `<id>--<n>`. `data-item-id` garde le préfixe `story-main:` : c'est un nom d'item, pas la `StoryDoc` ;
+  le pont Décor vise la vraie `StoryDoc` d'un item (`storyDocIdOfItem`).
+- Instances : un bloc de plus qui tient une story en fait une copie (`resolveStoryInstances`, une résolution par bloc,
+  donc ses propres bornes et son temps ancré sur l'intro de son bloc). La première instance garde les ids des items et
+  est celle que l'auteur édite ; une copie suffixe ses ids de persos (`<id>--<n>`, placements suivis) et n'a pas
+  `data-item-id`. Pré-roll : le plus long des instances. Limite : les KFs indisponibles (B-9) et les gestes suivent la
+  première instance.
+- Validé Safari (scène jetable, supprimée ensuite) : scène neuve (Story 1 et son bloc), création d'un bloc tracé, l'opération « story depuis des items » (zone et KFs suivis, un Undo, un Redo ; essayée par un lien d'interface retiré depuis), aperçu palette et geste du cadre dans une `StoryDoc` séparée, deux blocs qui tiennent la même story (la copie se joue de 5 à 7 s, la première instance de 1 à 3 s). Reste la revue manuelle de l'utilisateur.
+- Preuve en vraie instance CodPlay : le texte de la copie paraît de 6,5 à 7,5 s (son bloc va de 6 à 8 s), celui de la
+  première instance de 2,5 à 3,5 s.
 
 ### Action 5 — Vue d'édition d'une story fille
 
-1. Story éditée : état du contrôleur central (pas du document) ; ouverture par double-clic sur un
-   bloc story (le graphe s'y raccordera ensuite) ; retour au niveau parent.
+1. Story éditée : état du contrôleur central (pas du document) ; ouverture et retour au niveau parent par
+   l'onglet « Scène » (fait), puis par la vue graphe ; aucun contrôle propre sur le bloc.
 2. Timeline : lignes des items de la story éditée ; une ligne de fond pour le contexte (bloc et
    master du parent) ; bornes du bloc éditables (commandes existantes de KF sur le bloc) ; vue
    centrée sur la fenêtre du bloc avec une marge (constante de config) ; pose la plage de

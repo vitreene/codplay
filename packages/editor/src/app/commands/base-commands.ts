@@ -27,7 +27,7 @@ function childrenOf(scene: EditorScene, parentId: string | null): Item[] {
  */
 export function createItem(
   scene: EditorScene,
-  args: { geometry: OffsetData; parentId?: string | null; zoneId?: string; itemId?: string; introTimeMs?: number },
+  args: { geometry: OffsetData; parentId?: string | null; zoneId?: string; itemId?: string; introTimeMs?: number; outroTimeMs?: number },
 ): { scene: EditorScene; itemId: string } {
   const parentId = args.parentId ?? null
   const zone = args.zoneId === undefined ? undefined : scene.zones[args.zoneId]
@@ -51,6 +51,8 @@ export function createItem(
   }
   const order = nextOrderKey(childrenOf(scene, parentId).map((i) => i.order))
   const introTimeMs = args.introTimeMs === undefined ? undefined : Math.max(0, Math.min(args.introTimeMs, scene.meta.durationMs))
+  // An outro the caller names is locked at that time; without one, the outro is linked to the parent capsule.
+  const outroTimeMs = args.outroTimeMs === undefined || introTimeMs === undefined ? undefined : Math.max(introTimeMs, Math.min(args.outroTimeMs, scene.meta.durationMs))
   // The outro owns an empty decor: it inherits the intro's state, and an edit of the intro (the
   // initial decor) keeps applying to the whole item instead of being copied onto the outro.
   const outroDecorId = createId('decor')
@@ -64,11 +66,11 @@ export function createItem(
     contentId: null,
     initialDecorId: decorId,
     // The item is born with its two bounds at `introTimeMs`: the intro, locked at that time on the
-    // initial decor, and the outro, linked (placed by the parent capsule). The outro's `timeMs` is
-    // only its projection, written by the command facade after this command (`syncLinkedBoundTimes`).
+    // initial decor, and the outro, linked (placed by the parent capsule) unless `outroTimeMs` locks it. The linked
+    // outro's `timeMs` is only its projection, written by the command facade after this command (`syncLinkedBoundTimes`).
     keyframes: introTimeMs === undefined ? [] : [
       { id: createId('kf'), timeMs: introTimeMs, decorId, channel: 'pose' },
-      { id: createId('kf'), timeMs: introTimeMs, decorId: outroDecorId, channel: 'pose', autoBound: 'outro' },
+      { id: createId('kf'), timeMs: outroTimeMs ?? introTimeMs, decorId: outroDecorId, channel: 'pose', ...(outroTimeMs === undefined ? { autoBound: 'outro' as const } : {}) },
     ],
   }
 
@@ -356,7 +358,7 @@ function updateItem(scene: EditorScene, itemId: string, update: (item: Item) => 
   }
 }
 
-function collectDescendantIds(scene: EditorScene, rootId: string): Set<string> {
+export function collectDescendantIds(scene: EditorScene, rootId: string): Set<string> {
   const ids = new Set<string>([rootId])
   let grew = true
   while (grew) {
