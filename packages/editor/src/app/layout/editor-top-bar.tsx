@@ -64,7 +64,7 @@ export function EditorTopBar(handle: Handle<EditorTopBarProps>) {
       closeMenu()
       if (command === 'new-scene') actions.createScene()
       else if (command === 'import-media') scene !== null && importMedia(scene.id)
-      else if (command === 'delete-scene') scene !== null && actions.deleteScene(scene.id, persistence)
+      else if (command === 'delete-scene') scene !== null && actions.deleteScene(scene.id)
       else if (command === 'undo') actions.undo()
       else actions.redo()
     }

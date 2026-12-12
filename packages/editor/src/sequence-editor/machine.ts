@@ -1,4 +1,4 @@
-import { setup, assign, emit } from 'xstate'
+import { setup, assign, emit, enqueueActions } from 'xstate'
 import type {
   EditorScene, Item, Keyframe, LayoutProfile, DisplayConfig, Waveform, Transition, Marker,
 } from './types'
@@ -32,6 +32,10 @@ import { createId } from '../app/commands/ids'
  * piloté par une simulation de lecture propre à ce module) puis a été retiré
  * Le statut de lecture réel vit dans le port de coordination, jamais dupliqué ici — `playheadMs` reste la progression auteur ;
  * la sortie de lecture peut l'adopter une fois via `PLAYHEAD.RECONCILE`, sans boucle vers le player.
+ * La machine garde en revanche la dernière date confiée au player (`relayedMs`) et la phase de redémarrage d'une boucle
+ * (`loopRestarting`) : elle émet `playheadRelayed`, `loopRestartRequested` et `pauseRequested`, le montage les traduit en
+ * appels de transport. Les faits du transport (le player présente-t-il déjà cette date, la lecture atteint-elle sa fin)
+ * lui sont transmis par événement, jamais lus par la machine.
  *
  * `selection.markerId` fait exception : les marqueurs n'ont pas d'équivalent dans le modèle
  * `Selection` central (`{itemIds, keyframeId}` — pas de notion de marqueur sélectionné), donc
@@ -83,6 +87,10 @@ export interface MachineContext {
   playheadMs: number
   /** Distinguishes author seeks from one silent playback handoff. */
   playheadOrigin: 'author' | 'reconciled'
+  /** The author time the player was last given (relayed or adopted); null until the editor first relays its playhead. */
+  relayedMs: number | null
+  /** A loop restart is under way: the playback end it answers must not trigger a second one. */
+  loopRestarting: boolean
   playRange: PlayRange | null
   /** True: the playback restarts at the range start instead of pausing at its end. Local, never persisted. */
   loopPlayRange: boolean
@@ -113,6 +121,12 @@ export type SequenceEditorEmitted =
   | { type: 'selectionRequested'; itemIds: string[]; keyframeId?: string }
   /** Entry and exit of an editing gesture (keyframe drag, range drawing): the scene leaves reading. */
   | { type: 'editGestureChanged'; active: boolean }
+  /** The author playhead must be presented by the player at this time. */
+  | { type: 'playheadRelayed'; timeMs: number }
+  /** The playback reached the end of a looping range: it restarts at the range start. */
+  | { type: 'loopRestartRequested'; inMs: number }
+  /** The playback reached its end without looping: it pauses. */
+  | { type: 'pauseRequested' }
 
 // ─── Events de la machine ──────────────────────────────────────────────────────────
 
@@ -139,8 +153,16 @@ export type SequenceEditorEvent =
   | { type: 'CLIP.DRAW_MOVE'; pointerMs: number }
   | { type: 'CLIP.DRAW_END' }
   | { type: 'PLAYHEAD.SET'; timeMs: number }
+  /** Stop: the playhead goes to `timeMs`; `presentedByPlayer` says the idle player already presents that time. */
+  | { type: 'PLAYHEAD.STOP'; timeMs: number; presentedByPlayer: boolean }
+  /** Presents the current playhead to the player, whether or not it was already relayed (a mount's first relay). */
+  | { type: 'PLAYHEAD.RELAY' }
   /** Adopts one player time at a handoff boundary without emitting a new seek intention. */
   | { type: 'PLAYHEAD.RECONCILE'; timelineMs: number }
+  /** The playing player reached the end of the range (the end of the scene without a range). */
+  | { type: 'PLAYBACK.END_REACHED' }
+  /** The restart the machine asked for is over. */
+  | { type: 'LOOP.RESTART_DONE' }
   | { type: 'VIEWPORT.PAN_START'; pointerPx: number }
   | { type: 'VIEWPORT.PAN_MOVE'; pointerPx: number }
   | { type: 'VIEWPORT.PAN_END' }
@@ -276,6 +298,11 @@ function adjacentDecorId(keyframes: Keyframe[], timeMs: number): string | undefi
 }
 
 
+/** The playhead time kept inside the scene. */
+function clampPlayhead(context: MachineContext, timeMs: number): number {
+  return Math.max(0, Math.min(timeMs, context.scene.meta.durationMs))
+}
+
 // ─── Machine ─────────────────────────────────────────────────────────────────
 
 export const sequenceEditorMachine = setup({
@@ -285,10 +312,24 @@ export const sequenceEditorMachine = setup({
     input: MachineInput
     emitted: SequenceEditorEmitted
   },
-
+  actions: {
+    /** Gives the player the current playhead and remembers it as the time the player was last given. */
+    relayPlayhead: enqueueActions(({ context, enqueue }) => {
+      enqueue.emit({ type: 'playheadRelayed', timeMs: context.playheadMs })
+      enqueue.assign({ relayedMs: context.playheadMs })
+    }),
+  },
 }).createMachine({
   id: 'sequence-editor',
   initial: 'idle',
+
+  // Whatever moved the playhead (seek, keyframe selection, document load), an author time the player was not given yet
+  // is relayed once; a time adopted from the player is already presented. Nothing is relayed before the first
+  // `PLAYHEAD.RELAY`, which is the mount's.
+  always: {
+    guard: ({ context }) => context.relayedMs !== null && context.playheadOrigin === 'author' && context.playheadMs !== context.relayedMs,
+    actions: 'relayPlayhead',
+  },
 
   on: {
     'PLAYRANGE.SET': {
@@ -305,8 +346,23 @@ export const sequenceEditorMachine = setup({
     },
     // Handoff de sortie de lecture — un rendez-vous ponctuel, jamais un miroir de progression.
     'PLAYHEAD.RECONCILE': {
-      actions: assign(({ event }) => ({ playheadMs: event.timelineMs, playheadOrigin: 'reconciled' as const })),
+      actions: assign(({ event }) => ({ playheadMs: event.timelineMs, playheadOrigin: 'reconciled' as const, relayedMs: event.timelineMs })),
     },
+    'PLAYBACK.END_REACHED': [
+      {
+        guard: ({ context }) => context.playRange !== null && context.loopPlayRange && !context.loopRestarting,
+        actions: [
+          assign({ loopRestarting: true }),
+          emit(({ context }) => ({ type: 'loopRestartRequested' as const, inMs: context.playRange!.inMs })),
+        ],
+      },
+      {
+        guard: ({ context }) => context.playRange === null || !context.loopPlayRange,
+        actions: emit({ type: 'pauseRequested' as const }),
+      },
+    ],
+    'LOOP.RESTART_DONE': { actions: assign({ loopRestarting: false }) },
+    'PLAYHEAD.RELAY': { actions: 'relayPlayhead' },
     'VIEWPORT.SCROLL': {
       actions: assign(({ context, event }) => {
         const startMs = clampViewportStart(event.startMs, context.viewport, context.scene.meta.durationMs)
@@ -365,6 +421,8 @@ export const sequenceEditorMachine = setup({
       viewport: { startMs: 0, endMs: viewWidthPx / pixelsPerMs, pixelsPerMs, viewWidthPx, viewHeightPx },
       playheadMs: 0,
       playheadOrigin: 'author',
+      relayedMs: null,
+      loopRestarting: false,
       playRange: null,
       loopPlayRange: false,
       followPlayhead: false,
@@ -562,10 +620,24 @@ export const sequenceEditorMachine = setup({
 
         'PLAYHEAD.SET': {
           actions: assign(({ context, event }) => ({
-            playheadMs: Math.max(0, Math.min(event.timeMs, context.scene.meta.durationMs)),
+            playheadMs: clampPlayhead(context, event.timeMs),
             playheadOrigin: 'author' as const,
           })),
         },
+        // Stop relays its time even when the playhead already was there (the player may present a later frame),
+        // except when the idle player already presents it: a duplicate seek could restore the source's raw pose.
+        'PLAYHEAD.STOP': [
+          {
+            guard: ({ context, event }) => event.presentedByPlayer && context.relayedMs === clampPlayhead(context, event.timeMs),
+            actions: assign(({ context, event }) => ({ playheadMs: clampPlayhead(context, event.timeMs), playheadOrigin: 'author' as const })),
+          },
+          {
+            actions: [
+              assign(({ context, event }) => ({ playheadMs: clampPlayhead(context, event.timeMs), playheadOrigin: 'author' as const })),
+              'relayPlayhead',
+            ],
+          },
+        ],
 
         'VIEWPORT.PAN_START': {
           target: 'panning',

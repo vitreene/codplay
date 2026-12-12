@@ -125,13 +125,8 @@ export function previewStyle(
   return style
 }
 
-/**
- * Projects one Selection Frame delta into the authored frame written to the document, the frame
- * displayed by the Selection Frame and the base frame the sparse patch is measured from. A tangent
- * segment keeps its authored angle relative to the path; a `source` representation edits the
- * authored frame directly (`item-presentation-spec`).
- */
-export function resolveGestureCandidate(input: Readonly<{
+/** What a gesture candidate is projected from. */
+type GestureCandidateInput = Readonly<{
   delta: SelectionFrameDelta
   displayedBase: SelectionFrameValue
   authoredBase: SelectionFrameValue
@@ -143,48 +138,87 @@ export function resolveGestureCandidate(input: Readonly<{
   parent: ParentTransform | null
   /** Display projection of an authored frame on the tangent path (path moves only). */
   displayForAuthor: (frame: SelectionFrameValue) => SelectionFrameValue
-}>): { authorFrame: SelectionFrameValue; displayFrame: SelectionFrameValue; patchBaseFrame: SelectionFrameValue } {
-  const { delta, displayedBase, authoredBase, authoredBaseRotate, tangentMotion, sourceRepresentation } = input
+}>
+
+/** What the three projections of one gesture candidate share. */
+type CandidateFacts = Readonly<{
+  input: GestureCandidateInput
+  /** The displayed base moved by the delta, before any tangent or authored-source adjustment. */
+  rawDisplayCandidate: SelectionFrameValue
+  /** A rotation on a tangent segment: it turns the displayed angle and keeps the authored one whole. */
+  tangentRotation: boolean
+  /** The step a rotation turns. */
+  rotationDelta: number
+  /** The gesture edits the authored frame directly. */
+  editsAuthorSource: boolean
+  /** The parent a contained item is authored in; null for a zone-offset gesture, a tangent motion or an item at the root. */
+  containedIn: ParentTransform | null
+}>
+
+/**
+ * Projects one Selection Frame delta into the authored frame written to the document, the frame
+ * displayed by the Selection Frame and the base frame the sparse patch is measured from. A tangent
+ * segment keeps its authored angle relative to the path; a `source` representation edits the
+ * authored frame directly (`item-presentation-spec`).
+ */
+export function resolveGestureCandidate(input: GestureCandidateInput): { authorFrame: SelectionFrameValue; displayFrame: SelectionFrameValue; patchBaseFrame: SelectionFrameValue } {
+  const { delta, displayedBase, tangentMotion, sourceRepresentation } = input
   const rawDisplayCandidate = applyFrameDelta(displayedBase, delta)
   const tangentRotation = tangentMotion && delta.kind === 'rotate'
-  const editsAuthorSource = sourceRepresentation && !input.zoneOffsetGesture && !tangentMotion
   // On the tangent the displayed angle is the heading plus the authored one: the gesture's whole
   // step turns both, and the authored angle stays whole.
   const rotationDelta = tangentRotation && delta.kind === 'rotate'
     ? delta.dr
     : normalizeAngleDegrees((rawDisplayCandidate.rotate ?? 0) - (displayedBase.rotate ?? 0))
-  const displayedRotate = tangentRotation ? (displayedBase.rotate ?? 0) + rotationDelta : rawDisplayCandidate.rotate ?? 0
-  // A contained item is authored in its parent's coordinates: the gesture is applied there.
-  const containedIn = input.zoneOffsetGesture || tangentMotion ? null : input.parent
-  const authorFrame = containedIn !== null
-    ? applyFrameDelta(authoredBase, deltaRelativeToParent(delta, containedIn, authoredBase))
-    : tangentRotation
-      ? frameWithRotationAtPathAnchor(
-        authoredBase,
-        normalizeAngleDegrees(authoredBaseRotate + rotationDelta),
-        motionPathAnchorForFrame(authoredBase),
-      )
-      : editsAuthorSource
-        ? {
-          ...authoredBase,
-          x: authoredBase.x + (rawDisplayCandidate.x - displayedBase.x),
-          y: authoredBase.y + (rawDisplayCandidate.y - displayedBase.y),
-          ...(delta.kind === 'resize' ? {
-            width: authoredBase.width + (rawDisplayCandidate.width - displayedBase.width),
-            height: authoredBase.height + (rawDisplayCandidate.height - displayedBase.height),
-          } : {}),
-          ...(delta.kind === 'rotate' ? {
-            rotate: normalizeAngleDegrees(Math.round(authoredBaseRotate + rotationDelta)),
-          } : {}),
-          ...(delta.kind === 'pivot' ? { rotationOrigin: rawDisplayCandidate.rotationOrigin } : {}),
-        }
-        : delta.kind === 'move' && sourceRepresentation
-          ? applyFrameDelta(authoredBase, delta)
-          : tangentMotion
-            ? authorFrameForGesture(rawDisplayCandidate, authoredBaseRotate)
-            : rawDisplayCandidate
-  const displayFrame = tangentRotation
-    ? rotateSelectionFrameAffine(
+  const facts: CandidateFacts = {
+    input,
+    rawDisplayCandidate,
+    tangentRotation,
+    rotationDelta,
+    editsAuthorSource: sourceRepresentation && !input.zoneOffsetGesture && !tangentMotion,
+    // A contained item is authored in its parent's coordinates: the gesture is applied there.
+    containedIn: input.zoneOffsetGesture || tangentMotion ? null : input.parent,
+  }
+  const authorFrame = candidateAuthorFrame(facts)
+  return { authorFrame, displayFrame: candidateDisplayFrame(facts, authorFrame), patchBaseFrame: candidatePatchBase(facts) }
+}
+
+/** The frame the gesture writes to the document. */
+function candidateAuthorFrame({ input, rawDisplayCandidate, tangentRotation, rotationDelta, editsAuthorSource, containedIn }: CandidateFacts): SelectionFrameValue {
+  const { delta, displayedBase, authoredBase, authoredBaseRotate, tangentMotion, sourceRepresentation } = input
+  if (containedIn !== null) return applyFrameDelta(authoredBase, deltaRelativeToParent(delta, containedIn, authoredBase))
+  if (tangentRotation) {
+    return frameWithRotationAtPathAnchor(
+      authoredBase,
+      normalizeAngleDegrees(authoredBaseRotate + rotationDelta),
+      motionPathAnchorForFrame(authoredBase),
+    )
+  }
+  if (editsAuthorSource) {
+    return {
+      ...authoredBase,
+      x: authoredBase.x + (rawDisplayCandidate.x - displayedBase.x),
+      y: authoredBase.y + (rawDisplayCandidate.y - displayedBase.y),
+      ...(delta.kind === 'resize' ? {
+        width: authoredBase.width + (rawDisplayCandidate.width - displayedBase.width),
+        height: authoredBase.height + (rawDisplayCandidate.height - displayedBase.height),
+      } : {}),
+      ...(delta.kind === 'rotate' ? {
+        rotate: normalizeAngleDegrees(Math.round(authoredBaseRotate + rotationDelta)),
+      } : {}),
+      ...(delta.kind === 'pivot' ? { rotationOrigin: rawDisplayCandidate.rotationOrigin } : {}),
+    }
+  }
+  if (delta.kind === 'move' && sourceRepresentation) return applyFrameDelta(authoredBase, delta)
+  return tangentMotion ? authorFrameForGesture(rawDisplayCandidate, authoredBaseRotate) : rawDisplayCandidate
+}
+
+/** The frame the Selection Frame displays for the candidate. */
+function candidateDisplayFrame({ input, rawDisplayCandidate, tangentRotation, rotationDelta }: CandidateFacts, authorFrame: SelectionFrameValue): SelectionFrameValue {
+  const { delta, displayedBase, tangentMotion } = input
+  if (tangentRotation) {
+    const displayedRotate = (displayedBase.rotate ?? 0) + rotationDelta
+    return rotateSelectionFrameAffine(
       displayedBase,
       displayedRotate,
       frameWithRotationAtPathAnchor(
@@ -193,12 +227,14 @@ export function resolveGestureCandidate(input: Readonly<{
         motionPathAnchorForFrame(displayedBase),
       ),
     )
-    // Size and pivot edits keep the live affine orientation; only a path move recalculates its tangent.
-    : tangentMotion && delta.kind === 'move'
-      ? input.displayForAuthor(authorFrame)
-      : rawDisplayCandidate
-  const patchBaseFrame = containedIn !== null || editsAuthorSource || delta.kind === 'move' || tangentRotation
-    ? authoredBase
-    : tangentMotion ? authorFrameForGesture(displayedBase, authoredBaseRotate) : displayedBase
-  return { authorFrame, displayFrame, patchBaseFrame }
+  }
+  // Size and pivot edits keep the live affine orientation; only a path move recalculates its tangent.
+  return tangentMotion && delta.kind === 'move' ? input.displayForAuthor(authorFrame) : rawDisplayCandidate
+}
+
+/** The frame the sparse patch of the gesture is measured from. */
+function candidatePatchBase({ input, tangentRotation, editsAuthorSource, containedIn }: CandidateFacts): SelectionFrameValue {
+  const { delta, displayedBase, authoredBase, authoredBaseRotate, tangentMotion } = input
+  if (containedIn !== null || editsAuthorSource || delta.kind === 'move' || tangentRotation) return authoredBase
+  return tangentMotion ? authorFrameForGesture(displayedBase, authoredBaseRotate) : displayedBase
 }

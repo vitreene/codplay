@@ -153,7 +153,7 @@ export function EditorMenuRegion(handle: Handle<EditorMenuRegionProps>) {
               disabled={catalogue.listDisabled}
               // The document changes only once the chosen scene is loaded: until then, and when the
               // choice is refused, the current scene stays the highlighted one.
-              mix={on('click', () => actions.selectScene(savedScene.id, persistence))}
+              mix={on('click', () => actions.selectScene(savedScene.id))}
             >{savedScene.title}</button>
           </li>)}
         </ul>

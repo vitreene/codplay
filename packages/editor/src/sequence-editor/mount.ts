@@ -117,12 +117,14 @@ export function mountSequenceEditor(
   // ── Transport (fourni par le bridge de coordination) ────────────────────────────
 
   const transport = options.transport ?? null
-  let transportState = transport?.getState() ?? null
-  let playbackProgress = transport?.getProgress() ?? null
-  let lastPlayheadMs: number | null = null
-  let loopRestarting = false
   let unsubscribeTransportChange: (() => void) | null = null
   let unsubscribeTransportProgress: (() => void) | null = null
+  // What the machine asks of the player: the author's time, a loop restart, a pause at the playback end.
+  const unsubscribeRelay = options.onPlayheadChange === undefined ? null : ctrl.onPlayheadRelay(options.onPlayheadChange)
+  const unsubscribeLoopRestart = transport === null ? null : ctrl.onLoopRestart((inMs) => {
+    void transport.restartAt(inMs).finally(() => ctrl.endLoopRestart())
+  })
+  const unsubscribePauseRequest = transport === null ? null : ctrl.onPauseRequest(() => transport.pause())
 
   // ── Build container ──────────────────────────────────────────────────────────
 
@@ -578,27 +580,19 @@ export function mountSequenceEditor(
   }
   btnPlay.addEventListener('click', onPlayClick)
 
-  /** Resets the author playhead to the play range start (zero without range) and presents that frame. */
+  /**
+   * Resets the author playhead to the play range start (zero without range) and presents that frame.
+   * The machine decides whether the player is given the time; it is told what the player presents.
+   */
   function onStopClick(): void {
-    // Set the author playhead first so the local head and time display reset immediately. Normally
-    // render() relays this changed value as a seek. If it was already 0, the render diff suppresses
-    // that relay even though the player may still present a later frame; Stop must seek 0 anyway.
-    // Once the player is idle at author time 0, another Stop is a no-op: a duplicate same-time
-    // seek can restore the source's raw CSS pose over a path-resolved frame and desynchronize item/CS.
     const stopMs = ctrl.getPlayRange()?.inMs ?? 0
-    const lastRelayedPlayheadMs = lastPlayheadMs
     const transportState = transport?.getState() ?? null
     const transportProgress = transport?.getProgress() ?? null
-    const alreadyStoppedAtInitialFrame = lastPlayheadMs === stopMs
-      && transportState !== null
+    const presentedByPlayer = transportState !== null
       && transportState.status !== 'playing'
       && transportProgress !== null
       && isSameAuthorTime(transportProgress.timelineMs, stopMs)
-    ctrl.seek(stopMs)
-    if (lastPlayheadMs === lastRelayedPlayheadMs && !alreadyStoppedAtInitialFrame) {
-      lastPlayheadMs = stopMs
-      options.onPlayheadChange?.(stopMs)
-    }
+    ctrl.stopPlayhead(stopMs, presentedByPlayer)
     options.onPlayheadRelease?.(stopMs)
   }
   btnStop.addEventListener('click', onStopClick)
@@ -656,17 +650,12 @@ export function mountSequenceEditor(
    * le navigateur exige le même nœud pour reconnaître un `dblclick` (signalé en test réel : "la
    * tête de lecture capte le click", un simple clic pour scruter suffit à casser le geste suivant).
    */
-  let lastRowsViewport: MachineContext['viewport'] | null = null
-  let lastRowsScene: MachineContext['scene'] | null = null
-  let lastRowsSelection: MachineContext['selection'] | null = null
-  let lastRowsInteraction: MachineContext['interaction'] | null = null
-  let lastRowsVirtualKeyframes: MachineContext['virtualKeyframes'] | null = null
-  let lastRowsLayoutProfile: MachineContext['layoutProfile'] | null = null
+  let lastRowsInputs: readonly unknown[] | null = null
 
   function render(snap: { context: MachineContext }): void {
     const ctx = snap.context
-    const displayedTimeMs = transportState?.status === 'playing'
-      ? playbackProgress?.timelineMs ?? ctx.playheadMs
+    const displayedTimeMs = transport?.getState()?.status === 'playing'
+      ? transport.getProgress()?.timelineMs ?? ctx.playheadMs
       : ctx.playheadMs
     timeDisplay.textContent = formatTimeMs(displayedTimeMs, ctx.displayConfig.timeUnit)
     btnFollow.classList.toggle('seq-toolbar__btn--active', ctx.followPlayhead)
@@ -675,15 +664,6 @@ export function mountSequenceEditor(
     btnLoop.classList.toggle('seq-toolbar__btn--active', ctx.loopPlayRange)
     btnZoomRange.style.display = hasRange ? '' : 'none'
     btnClearRange.style.display = hasRange ? '' : 'none'
-
-    // A time adopted from the player (pause, rewind, end of playback) is already presented: it is the
-    // new reference of the relay. Without it, a later author seek back to the previously relayed time
-    // (for example 0 after the scene ended) would look unchanged and never reach the player.
-    if (ctx.playheadOrigin === 'reconciled') lastPlayheadMs = ctx.playheadMs
-    if (options.onPlayheadChange && ctx.playheadOrigin === 'author' && ctx.playheadMs !== lastPlayheadMs) {
-      lastPlayheadMs = ctx.playheadMs
-      options.onPlayheadChange(ctx.playheadMs)
-    }
 
     const currentPxPerSec = Math.round(ctx.viewport.pixelsPerMs * 1000)
     if (Number(zoomSlider.value) !== currentPxPerSec) zoomSlider.value = String(currentPxPerSec)
@@ -730,20 +710,9 @@ export function mountSequenceEditor(
       },
     )
     markerAddSpacer.style.height = `${ctx.layoutProfile.rowHeightMarkers + 1}px`
-    if (
-      ctx.viewport !== lastRowsViewport ||
-      ctx.scene !== lastRowsScene ||
-      ctx.selection !== lastRowsSelection ||
-      ctx.interaction !== lastRowsInteraction ||
-      ctx.virtualKeyframes !== lastRowsVirtualKeyframes ||
-      ctx.layoutProfile !== lastRowsLayoutProfile
-    ) {
-      lastRowsViewport = ctx.viewport
-      lastRowsScene = ctx.scene
-      lastRowsSelection = ctx.selection
-      lastRowsInteraction = ctx.interaction
-      lastRowsVirtualKeyframes = ctx.virtualKeyframes
-      lastRowsLayoutProfile = ctx.layoutProfile
+    const rowsInputs = [ctx.viewport, ctx.scene, ctx.selection, ctx.interaction, ctx.virtualKeyframes, ctx.layoutProfile]
+    if (lastRowsInputs === null || rowsInputs.some((input, index) => input !== lastRowsInputs![index])) {
+      lastRowsInputs = rowsInputs
       renderTrackRows(
         trackRows,
         ctx,
@@ -857,36 +826,24 @@ export function mountSequenceEditor(
 
   if (transport) {
     const initialState = transport.getState()
-    if (initialState) {
-      transportState = initialState
-      setButtonGlyph(btnPlay, initialState.status === 'playing' ? '⏸' : '▶')
-    }
+    if (initialState) setButtonGlyph(btnPlay, initialState.status === 'playing' ? '⏸' : '▶')
     unsubscribeTransportChange = transport.onChange((state) => {
-      transportState = state
       setButtonGlyph(btnPlay, state.status === 'playing' ? '⏸' : '▶')
       render(ctrl.getSnapshot())
     })
     unsubscribeTransportProgress = transport.onProgress((progress) => {
-      playbackProgress = progress
       const ctx = ctrl.getSnapshot().context
-      // Playback ends with the active play range, or with the scene without one. A looped range
-      // restarts at its start instead; further progress notifications wait for that restart.
+      // Playback ends with the active play range, or with the scene without one: the machine then restarts
+      // a looped range at its start (once, whatever the progress notifications that follow) or pauses.
       const endMs = ctx.playRange?.outMs ?? ctx.scene.meta.durationMs
-      if (transportState?.status === 'playing' && progress.timelineMs >= endMs) {
-        if (ctx.playRange !== null && ctx.loopPlayRange) {
-          if (!loopRestarting) {
-            loopRestarting = true
-            void transport.restartAt(ctx.playRange.inMs).finally(() => { loopRestarting = false })
-          }
-        } else {
-          transport.pause()
-        }
-      }
+      if (transport.getState()?.status === 'playing' && progress.timelineMs >= endMs) ctrl.reachPlaybackEnd()
       render(ctrl.getSnapshot())
     })
   }
 
   ctrl.notifyResize(timeline.clientWidth, timeline.clientHeight)
+  // A mount presents the playhead to the player once, as the first render did.
+  ctrl.relayPlayhead()
   const unsubscribe = ctrl.subscribe(render)
 
   return {
@@ -897,6 +854,9 @@ export function mountSequenceEditor(
       document.removeEventListener('keydown', onKeyDown)
       unsubscribeTransportChange?.()
       unsubscribeTransportProgress?.()
+      unsubscribeRelay?.()
+      unsubscribeLoopRestart?.()
+      unsubscribePauseRequest?.()
       container.innerHTML = ''
     },
   }

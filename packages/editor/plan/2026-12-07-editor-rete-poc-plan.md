@@ -1,7 +1,9 @@
 # Module de graphe de stories — suite du POC Rete
 
-**Statut : En cours** — l'interface du POC est retenue ; les contrats du module
-et ses frontières restent à définir avant son extraction.
+**Statut : En cours** (repris le 12 déc.) — le premier état (lecture seule) est réalisé ; le point 4 du
+[plan des machines implicites](./2026-12-11-machines-implicites-plan.md), qui avait suspendu la suite, est fait. Le second
+état attend le go de l'utilisateur et la revue manuelle du premier (voir « État »). L'interface du POC est retenue ; les
+contrats du module et ses frontières restent à définir avant son extraction.
 
 ## Objectif
 
@@ -48,7 +50,14 @@ page autonome et ses stories restent fictives ; il ne lit ni ne modifie
   gestes d'édition et la palette n'ont pas de transition ni d'effet dans cet état. Revue manuelle de l'utilisateur en
   attente.
 - Second état (tirer un lien d'un bloc vers une story pour l'attacher, le supprimer pour la détacher) : à faire après
-  la revue du premier. Le POC (`rete-poc.html`) reste jusqu'à l'intégration complète (action 8).
+  la revue du premier. Le POC (`rete-poc.html`) reste jusqu'à l'intégration complète (action 8). Proposition, pas un contrat :
+  gestes du POC (tirer depuis le port d'un bloc vers le port d'une story ; cliquer un lien le supprime) ; écriture par les
+  commandes existantes `attachStory` et `detachStory` de la façade (`RUN_COMMAND` est un événement racine : il passe dans l'état
+  `graph`), donc annulable par l'historique ; un bloc montre une seule story (son port de sortie n'accepte qu'un lien : en
+  tirer un autre le déplace) ; une story peut être montrée par plusieurs blocs (son port d'entrée en accepte plusieurs) ; le
+  layout n'a pas de port d'entrée ; un lien qui créerait un cycle est refusé par la validation du document et le graphe se
+  redessine d'après le document. Le graphe est redessiné d'après le document après chaque commande : à vérifier que les
+  positions des nœuds sont conservées.
 
 ## Décisions ouvertes
 

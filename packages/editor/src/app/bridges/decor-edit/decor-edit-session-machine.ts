@@ -135,6 +135,12 @@ export type DecorEditSessionEvent =
   | { type: 'CAPTURE_DISPATCHED' }
   /** A history or document boundary drops the waiting captures and their candidates. */
   | { type: 'CAPTURES_DISCARDED' }
+  /** The scene root changed size. */
+  | { type: 'RESIZE_NOTIFIED' }
+  /** The projection the resize asked for ran. */
+  | { type: 'RESIZE_PROJECTED' }
+  /** The host went away before the projection ran. */
+  | { type: 'RESIZE_CANCELLED' }
 
 /**
  * Signals of the gesture region, relayed by the bridge to the controller's `editing` state: the
@@ -149,6 +155,8 @@ export type DecorEditSessionEmitted =
   | { type: 'captureSeekRequested'; timeMs: number }
   /** The first waiting capture's time is presented: the timeline dispatches it now. */
   | { type: 'captureReady'; capture: DeferredKeyframeCapture }
+  /** A root resize waits for one projection, after the runtime has refreshed its own presentation. */
+  | { type: 'resizeProjectionRequested' }
 
 /** Registry key of one item at one author time. */
 export function editRegistryKey(itemId: string, timeMs: number): string {
@@ -346,6 +354,21 @@ export const decorEditSessionMachine = setup({
               actions: assign({ commitCandidate: ({ context, event }) => context.commitCandidate ?? event.fallback }),
             },
           },
+        },
+      },
+    },
+    /**
+     * Root-resize notifications arrive in bursts: the first one asks for a projection, the others
+     * wait for it, so every overlay artefact is refreshed in one pass.
+     */
+    resize: {
+      initial: 'idle',
+      states: {
+        idle: {
+          on: { RESIZE_NOTIFIED: { target: 'queued', actions: emit({ type: 'resizeProjectionRequested' as const }) } },
+        },
+        queued: {
+          on: { RESIZE_PROJECTED: 'idle', RESIZE_CANCELLED: 'idle' },
         },
       },
     },

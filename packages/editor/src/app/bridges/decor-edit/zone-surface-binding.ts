@@ -12,6 +12,8 @@ import { editsItems } from '../../controller/authoring-mode'
 import type { EditorActionsFacade } from '../../facades/editor-actions-facade'
 import { composeRenderedItem, runtimeItemId } from '../presentation-reading'
 import { editedSceneOf } from '../../controller/edited-scene'
+import { sceneToolsOff, sceneTracing } from '../../controller/scene-tools'
+import { zoneOverlayState } from './zone-overlay-state'
 
 /** Binding of the shared Zone Editor overlay to the selected capsule (or the scene root) zone surface. */
 
@@ -20,8 +22,6 @@ export type ZoneSurfaceBindingPorts = Readonly<{
   machine: Actor<typeof controllerMachine>
   actions: EditorActionsFacade
   presentation: () => EditorPlayerPresentationFrame | null
-  isPlaybackActive: () => boolean
-  isCreating: () => boolean
   inspectorPanel: () => 'decor' | 'capsule'
 }>
 
@@ -48,7 +48,6 @@ export class ZoneSurfaceBinding {
   private zoneEditorRoot: HTMLElement | null = null
   private host: HTMLElement | null = null
   private syncingSelection = false
-  private blockMoveGestureActive = false
 
   constructor(ports: ZoneSurfaceBindingPorts) {
     this.ports = ports
@@ -121,31 +120,23 @@ export class ZoneSurfaceBinding {
     const grid = scene === null ? null : capsuleGridForScene(scene, capsuleId)
     const finePlacementGrid = grid?.rows === ROOT_PLACEMENT_GRID['fine-grid'].rows
       && grid.cols === ROOT_PLACEMENT_GRID['fine-grid'].cols
-    const blockMovePreview = editsItems(context.authoringMode) && this.blockMoveGestureActive
-    // A capsule's cells are implicit zones: the move shows its grid as targets, with its declared
-    // zones; the fine root grid shows only its tracks.
-    const gridDropTarget = blockMovePreview && (finePlacementGrid || capsuleId !== null)
-    const playbackActive = this.ports.isPlaybackActive()
-    const visible = !playbackActive
-      && scene !== null
-      && hasZoneSurface(scene, capsuleId)
-      && (context.zonesVisible || context.authoringMode === 'zone' || capsuleGridEditing || blockMovePreview)
-      && (!(context.authoringMode === 'block' && context.hideZonesInBlockMode) || blockMovePreview)
-    const showGrid = visible && (gridDropTarget
-      || (!blockMovePreview && (context.zonesVisible || context.authoringMode === 'zone' || capsuleGridEditing)))
-    this.zoneEditor?.setPartVisibility('grid', showGrid)
-    this.zoneEditor?.setPartVisibility('zones', visible && !(blockMovePreview && finePlacementGrid))
-    this.zoneEditor?.setPartVisibility('labels', visible && !(blockMovePreview && finePlacementGrid))
-    if (this.zoneEditorRoot !== null) {
-      this.zoneEditorRoot.inert = context.authoringMode === 'block' || blockMovePreview || playbackActive || this.ports.isCreating()
-    }
-  }
-
-  /** Keeps the target overlay visible for the lifetime of one block move gesture. */
-  setBlockMoveGestureActive(active: boolean): void {
-    if (this.blockMoveGestureActive === active) return
-    this.blockMoveGestureActive = active
-    this.syncVisibility()
+    const snapshot = this.ports.machine.getSnapshot()
+    const overlay = zoneOverlayState({
+      toolsOff: sceneToolsOff(snapshot),
+      tracing: sceneTracing(snapshot),
+      blockMovePreview: editsItems(context.authoringMode) && snapshot.hasTag('blockMove'),
+      authoringMode: context.authoringMode,
+      zonesVisible: context.zonesVisible,
+      hideZonesInBlockMode: context.hideZonesInBlockMode,
+      capsuleGridEditing,
+      hasZoneSurface: scene !== null && hasZoneSurface(scene, capsuleId),
+      finePlacementGrid,
+      onCapsule: capsuleId !== null,
+    })
+    this.zoneEditor?.setPartVisibility('grid', overlay.grid)
+    this.zoneEditor?.setPartVisibility('zones', overlay.zones)
+    this.zoneEditor?.setPartVisibility('labels', overlay.labels)
+    if (this.zoneEditorRoot !== null) this.zoneEditorRoot.inert = overlay.inert
   }
 
   /** Restores the overlay highlight from the controller's selected zone. */

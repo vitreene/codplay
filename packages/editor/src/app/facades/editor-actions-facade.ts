@@ -1,6 +1,6 @@
 import type { Actor } from 'xstate'
 import { DocumentHistory, type DocumentHistoryState } from '../history/document-history'
-import { applyDefaultTextFontSize, applyDefaultZonePlacementStyle } from '../commands/default-decor-presets'
+import { withSceneDefaults } from '../commands/default-decor-presets'
 import { itemTransitionDurationMs, type ChoosableTransitionKey } from '../config/item-transitions'
 import { boundKeyframesOf, childrenOf } from '../../scene-bounds/scene-bounds'
 import { STORY_BLOCK_GEOMETRY } from '../../story-model/constants'
@@ -12,11 +12,11 @@ import { createEmptyEditorScene } from '../scenes/editor-scene'
 import { removeTrajectoryCommands } from '../commands/item-trajectory'
 import { creationPlace } from '../commands/item-creation/creation-place'
 import type { controllerMachine } from '../controller/controller-machine'
-import type { AuthoringMode, Command } from '../controller/types'
+import type { AuthoringMode, Command, SceneSwitch } from '../controller/types'
 import type { ItemHold } from '../../builder-v2/types'
-import type { EditorScenePersistence } from '../persistence/editor-scene-persistence'
 import { SegmentChain } from '../../segment-model/segment-chain'
 import { editedSceneOf } from '../controller/edited-scene'
+import type { InspectorPanel } from '../controller/inspector-panel'
 
 /** Arguments of one named document command. */
 type CommandArgs<Name extends Command['name']> = Extract<Command, { name: Name }>['args']
@@ -61,17 +61,14 @@ export class EditorActionsFacade {
   }
 
   /** Replaces the current scene with a saved one, once pending writes have reached SQLite. */
-  selectScene(sceneId: string, persistence: EditorScenePersistence): void {
+  selectScene(sceneId: string): void {
     if (sceneId === this.controller.getSnapshot().context.currentSceneId) return
-    this.switchScene(persistence, async () => {
-      await persistence.flush()
-      return persistence.getStatus().kind === 'error' ? null : persistence.loadScene(sceneId)
-    })
+    this.switchScene({ kind: 'select', sceneId })
   }
 
   /** Deletes a saved scene and replaces it with the one the database activates instead. */
-  deleteScene(sceneId: string, persistence: EditorScenePersistence): void {
-    this.switchScene(persistence, () => persistence.deleteScene(sceneId))
+  deleteScene(sceneId: string): void {
+    this.switchScene({ kind: 'delete', sceneId })
   }
 
   /** Creates an empty story, held by no block, and returns its id. */
@@ -132,6 +129,21 @@ export class EditorActionsFacade {
   /** Replaces the scene by the graph of the stories in the central region, or gives the scene back. */
   showStoryGraph(open: boolean): void {
     this.controller.send({ type: 'STORY_GRAPH_SET', open })
+  }
+
+  /** The pointer is down on the move control of a block: the zones show as drop targets until the gesture ends. */
+  pressBlockMove(): void {
+    this.controller.send({ type: 'BLOCK_MOVE_PRESSED' })
+  }
+
+  /** The pointer is released, or the gesture aborted: a press that moved nothing ends here. */
+  releaseBlockMove(): void {
+    this.controller.send({ type: 'BLOCK_MOVE_RELEASED' })
+  }
+
+  /** Shows another panel of the inspector: the palette of the Decor, or the settings of the capsule or of the scene. */
+  setInspectorPanel(panel: InspectorPanel): void {
+    this.controller.send({ type: 'INSPECTOR_PANEL_SET', panel })
   }
 
   /** Edits another story: the editing circuits read it from now on. */
@@ -402,24 +414,10 @@ export class EditorActionsFacade {
 
   /**
    * Commits the pending author edit, then hands the change to the controller: it pauses a running
-   * playback, obtains the next document from `nextScene`, loads it and waits for its activation.
+   * playback and announces the change, which the persistence answers by loading the next document.
    */
-  private switchScene(persistence: EditorScenePersistence, nextScene: () => Promise<EditorScene | null>): void {
+  private switchScene(sceneSwitch: SceneSwitch): void {
     this.controller.send({ type: 'HISTORY_BOUNDARY' })
-    this.controller.send({
-      type: 'SCENE_SWITCH_REQUEST',
-      sceneSwitch: {
-        prepare: async () => {
-          const scene = await nextScene()
-          return scene === null ? null : withSceneDefaults(scene)
-        },
-        activate: () => persistence.flush(),
-      },
-    })
+    this.controller.send({ type: 'SCENE_SWITCH_REQUEST', sceneSwitch })
   }
-}
-
-/** Completes a loaded document with the authoring defaults every scene relies on. */
-function withSceneDefaults(scene: EditorScene): EditorScene {
-  return applyDefaultZonePlacementStyle(applyDefaultTextFontSize(scene))
 }
