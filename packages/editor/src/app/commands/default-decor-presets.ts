@@ -35,6 +35,11 @@ export const DEFAULT_DECOR_PRESET: Partial<Record<ItemType, Partial<Omit<Decor, 
   },
 }
 
+/** Completes a loaded document with the authoring defaults every scene relies on. */
+export function withSceneDefaults(scene: EditorScene): EditorScene {
+  return applyDefaultZonePlacementStyle(applyDefaultTextFontSize(scene))
+}
+
 /** Adds the responsive text-size default to legacy text items that predate it. */
 export function applyDefaultTextFontSize(scene: EditorScene): EditorScene {
   const decors = scene.items.reduce((currentDecors, item) => {

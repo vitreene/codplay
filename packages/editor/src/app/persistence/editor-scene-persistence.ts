@@ -1,8 +1,13 @@
 import type { EditorScene } from '../commands/types'
 import type { controllerMachine } from '../controller/controller-machine'
+import type { SceneSwitch } from '../controller/types'
+import { createActor } from 'xstate'
 import type { Actor } from 'xstate'
 import type { DeleteEditorSceneResult, EditorSceneSummary, SaveEditorSceneResult, StoredEditorScene } from './editor-scene-persistence-types'
+import { withSceneDefaults } from '../commands/default-decor-presets'
 import { stringifyJson } from './json-serialization'
+import { outcomeOf, persistenceMachine, sceneWriterMachine, untilState } from './persistence-machine'
+import type { PersistenceActor, SceneWriter } from './persistence-machine'
 
 type SceneCatalogue = Readonly<{
   scenes: EditorSceneSummary[]
@@ -15,23 +20,31 @@ export type EditorScenePersistenceStatus = Readonly<{
   ephemeralSourceCount: number
 }>
 
-/** Persists EditorScene snapshots through the local SQLite API at existing commit boundaries. */
+/**
+ * Persists EditorScene snapshots through the local SQLite API at existing commit boundaries. The
+ * catalogue, the revisions and the document cache are kept here; the phases (a writer per scene, the
+ * activation of the loaded scene, a deletion, the outcome shown) are states of `persistence-machine.ts`.
+ */
 export class EditorScenePersistence {
   private scenes: EditorSceneSummary[] = []
   private activeSceneId: string | null = null
   private readonly sceneCache = new Map<string, EditorScene>()
   private readonly revisions = new Map<string, number>()
-  private readonly pendingSnapshots = new Map<string, EditorScene>()
-  private readonly writeQueues = new Map<string, Promise<void>>()
-  private status: EditorScenePersistenceStatus = {
-    kind: 'ready',
-    message: 'Connexion à la base SQLite locale…',
-    ephemeralSourceCount: 0,
-  }
-  private readonly listeners = new Set<() => void>()
+  private readonly writers = new Map<string, SceneWriter>()
+  private readonly phases: PersistenceActor
   private readonly stopSubscriptions: Array<() => void> = []
-  private deletingSceneId: string | null = null
-  private activation: Promise<void> = Promise.resolve()
+
+  /** Starts the phases of the persistence; the requests they run are this class's. */
+  constructor() {
+    this.phases = createActor(persistenceMachine, {
+      input: {
+        activate: (scene) => this.activate(scene),
+        remove: (sceneId) => this.removeScene(sceneId),
+      },
+    })
+    this.phases.start()
+    this.stopSubscriptions.push(() => this.phases.stop())
+  }
 
   /** Loads the active scene from the local API and caches its revision. */
   async open(): Promise<EditorScene | null> {
@@ -69,12 +82,13 @@ export class EditorScenePersistence {
 
   /** Returns the current local database connection and save status. */
   getStatus(): EditorScenePersistenceStatus {
-    return this.status
+    return outcomeOf(this.phases.getSnapshot())
   }
 
   /** Reports whether a scene deletion is currently in flight. */
   isDeletingScene(sceneId: string): boolean {
-    return this.deletingSceneId === sceneId
+    const snapshot = this.phases.getSnapshot()
+    return snapshot.matches({ deletion: 'deleting' }) && snapshot.context.deletingSceneId === sceneId
   }
 
   /** Loads a scene on demand, reusing its cached author document when possible. */
@@ -95,9 +109,116 @@ export class EditorScenePersistence {
 
   /** Flushes the current document, deletes its matching SQLite revision, and returns the replacement scene. */
   async deleteScene(sceneId: string): Promise<EditorScene | null> {
-    if (this.deletingSceneId !== null || this.scenes.length <= 1 || this.status.kind === 'error') return null
-    this.deletingSceneId = sceneId
+    if (this.scenes.length <= 1) return null
+    this.phases.send({ type: 'DELETE_REQUESTED', sceneId })
+    // Refused while a deletion runs or the last save failed.
+    if (!this.phases.getSnapshot().matches({ deletion: 'deleting' })) return null
     this.publish({ kind: 'ready', message: 'Suppression de la scène…', ephemeralSourceCount: 0 })
+    const finished = await untilState(this.phases, (snapshot) => snapshot.matches({ deletion: 'idle' }))
+    const replacement = finished.context.removed
+    if (replacement !== null) this.publishSceneStatus(replacement, 'Scène supprimée.')
+    return replacement
+  }
+
+  /** Attaches the SQLite writer to the central scene load and document commit events. */
+  attach(controller: Actor<typeof controllerMachine>): void {
+    let observedScene = controller.getSnapshot().context.scene
+    /** Writes a document replacement once, including history restores without a normal commit. */
+    const persistIfChanged = (scene: EditorScene): void => {
+      if (scene === observedScene) return
+      observedScene = scene
+      void this.persist(scene)
+    }
+    const loaded = controller.on('sceneLoaded', ({ scene }) => {
+      observedScene = scene
+      this.phases.send({ type: 'ACTIVATION_REQUESTED', scene })
+    })
+    const committed = controller.on('documentCommitted', ({ afterScene }) => persistIfChanged(afterScene))
+    const restored = controller.on('sceneCommitted', ({ scene }) => persistIfChanged(scene))
+    const switching = controller.on('sceneSwitchRequested', ({ sceneSwitch }) => {
+      void this.answerSceneSwitch(controller, sceneSwitch)
+    })
+    this.stopSubscriptions.push(
+      () => loaded.unsubscribe(),
+      () => committed.unsubscribe(),
+      () => restored.unsubscribe(),
+      () => switching.unsubscribe(),
+    )
+  }
+
+  /** Notifies Remix views when the scene list or persistence status changes: the phases are what changes. */
+  subscribe(listener: () => void): () => void {
+    const subscription = this.phases.subscribe(() => listener())
+    return () => subscription.unsubscribe()
+  }
+
+  /** Waits for the latest queued snapshots and the loaded scene's SQLite activation. */
+  async flush(): Promise<void> {
+    for (let busy = this.busyWriters(); busy.length > 0; busy = this.busyWriters()) {
+      await Promise.all(busy.map((writer) => untilState(writer, (snapshot) => snapshot.matches('idle'))))
+    }
+    await untilState(this.phases, (snapshot) => snapshot.matches({ activation: 'idle' }))
+  }
+
+  /** Releases controller subscriptions and stops the phases when the Remix application is removed. */
+  destroy(): void {
+    this.stopSubscriptions.splice(0).forEach((stop) => stop())
+    this.writers.forEach((writer) => writer.stop())
+    this.writers.clear()
+  }
+
+  /** Hands the newest snapshot to the writer of its scene, which serializes the writes of that scene. */
+  private async persist(scene: EditorScene): Promise<void> {
+    this.publish({
+      kind: 'ready',
+      message: 'Enregistrement dans SQLite…',
+      ephemeralSourceCount: countEphemeralMediaSources(scene),
+    })
+    const writer = this.writerOf(scene.id)
+    writer.send({ type: 'SNAPSHOT', scene })
+    await untilState(writer, (snapshot) => snapshot.matches('idle'))
+  }
+
+  /** The writer of one scene, started on its first snapshot; it reports each save and each failure. */
+  private writerOf(sceneId: string): SceneWriter {
+    const existing = this.writers.get(sceneId)
+    if (existing !== undefined) return existing
+    const writer = createActor(sceneWriterMachine, { input: { write: (scene) => this.saveSnapshot(scene) } })
+    writer.on('written', ({ scene, superseded }) => {
+      if (!superseded) {
+        this.publishSceneStatus(scene, countEphemeralMediaSources(scene) === 0
+          ? 'Modèle auteur sauvegardé dans SQLite.'
+          : 'La scène est sauvegardée, mais ses URLs blob: ne survivront pas au rechargement.')
+      }
+    })
+    writer.on('writeFailed', ({ scene, error }) => {
+      this.publish({ kind: 'error', message: persistenceErrorMessage(error), ephemeralSourceCount: countEphemeralMediaSources(scene) })
+    })
+    writer.start()
+    this.writers.set(sceneId, writer)
+    return writer
+  }
+
+  /** The writers that are saving a snapshot or hold one to save. */
+  private busyWriters(): SceneWriter[] {
+    return [...this.writers.values()].filter((writer) => !writer.getSnapshot().matches('idle'))
+  }
+
+  /** Writes one scene revision and refreshes its catalogue entry. */
+  private async saveSnapshot(scene: EditorScene): Promise<void> {
+    const response = await fetch(`/api/scenes/${encodeURIComponent(scene.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: stringifyJson({ scene, expectedRevision: this.revisions.get(scene.id) ?? null }),
+    })
+    const result = await responseValue<SaveEditorSceneResult>(response)
+    if (result.kind === 'conflict') throw new Error('La scène a une révision plus récente en base. Recharge-la avant de poursuivre.')
+    this.cacheScene(scene, result.revision)
+    this.activeSceneId = scene.id
+  }
+
+  /** Deletes a saved scene once its writes reached the database; answers null, with an error status, when it cannot. */
+  private async removeScene(sceneId: string): Promise<EditorScene | null> {
     try {
       await this.flush()
       if (this.getStatus().kind === 'error') {
@@ -118,120 +239,36 @@ export class EditorScenePersistence {
       this.scenes = this.scenes.filter((candidate) => candidate.id !== sceneId)
       this.sceneCache.delete(sceneId)
       this.revisions.delete(sceneId)
+      this.writers.get(sceneId)?.stop()
+      this.writers.delete(sceneId)
       this.activeSceneId = scene.id
       this.cacheScene(scene, revision)
-      this.deletingSceneId = null
-      this.publishSceneStatus(scene, 'Scène supprimée.')
       return scene
     } catch (error) {
-      this.deletingSceneId = null
       this.publish({ kind: 'error', message: persistenceErrorMessage(error), ephemeralSourceCount: 0 })
       return null
     }
   }
 
-  /** Attaches the SQLite writer to the central scene load and document commit events. */
-  attach(controller: Actor<typeof controllerMachine>): void {
-    let observedScene = controller.getSnapshot().context.scene
-    /** Writes a document replacement once, including history restores without a normal commit. */
-    const persistIfChanged = (scene: EditorScene): void => {
-      if (scene === observedScene) return
-      observedScene = scene
-      void this.persist(scene)
+  /**
+   * Answers one catalogue change the controller announced: saves the pending writes, loads the chosen scene (or
+   * deletes the current one and loads its replacement), then says when the loaded scene is the active one.
+   */
+  private async answerSceneSwitch(controller: Actor<typeof controllerMachine>, sceneSwitch: SceneSwitch): Promise<void> {
+    const scene = sceneSwitch.kind === 'delete' ? await this.deleteScene(sceneSwitch.sceneId) : await this.sceneToSelect(sceneSwitch.sceneId)
+    if (scene === null) {
+      controller.send({ type: 'SCENE_SWITCH_ABANDONED' })
+      return
     }
-    const loaded = controller.on('sceneLoaded', ({ scene }) => {
-      observedScene = scene
-      this.activation = this.activate(scene)
-    })
-    const committed = controller.on('documentCommitted', ({ afterScene }) => persistIfChanged(afterScene))
-    const restored = controller.on('sceneCommitted', ({ scene }) => persistIfChanged(scene))
-    this.stopSubscriptions.push(
-      () => loaded.unsubscribe(),
-      () => committed.unsubscribe(),
-      () => restored.unsubscribe(),
-    )
+    controller.send({ type: 'SCENE_LOADED', scene: withSceneDefaults(scene) })
+    await this.flush()
+    controller.send({ type: 'SCENE_SWITCH_ACTIVATED' })
   }
 
-  /** Notifies Remix views when the scene list or persistence status changes. */
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
-  }
-
-  /** Waits for the latest queued snapshots and the loaded scene's SQLite activation. */
-  async flush(): Promise<void> {
-    while (this.pendingSnapshots.size > 0 || this.writeQueues.size > 0) {
-      for (const sceneId of this.pendingSnapshots.keys()) this.startSceneWrites(sceneId)
-      await Promise.all(this.writeQueues.values())
-    }
-    await this.activation
-  }
-
-  /** Releases controller subscriptions when the Remix application is removed. */
-  destroy(): void {
-    this.stopSubscriptions.splice(0).forEach((stop) => stop())
-    this.listeners.clear()
-  }
-
-  /** Keeps only the newest pending document snapshot and serializes writes per scene. */
-  private persist(scene: EditorScene): Promise<void> {
-    this.publish({
-      kind: 'ready',
-      message: 'Enregistrement dans SQLite…',
-      ephemeralSourceCount: countEphemeralMediaSources(scene),
-    })
-    this.pendingSnapshots.set(scene.id, scene)
-    return this.startSceneWrites(scene.id)
-  }
-
-  /** Starts one writer per scene; changes during an HTTP write replace its pending snapshot. */
-  private startSceneWrites(sceneId: string): Promise<void> {
-    const running = this.writeQueues.get(sceneId)
-    if (running !== undefined) return running
-
-    const queued = this.writePendingSnapshots(sceneId)
-    this.writeQueues.set(sceneId, queued)
-    void queued.then(() => {
-      if (this.writeQueues.get(sceneId) !== queued) return
-      this.writeQueues.delete(sceneId)
-      if (this.pendingSnapshots.has(sceneId)) this.startSceneWrites(sceneId)
-    })
-    return queued
-  }
-
-  /** Saves pending snapshots in revision order, skipping superseded snapshots not yet sent. */
-  private async writePendingSnapshots(sceneId: string): Promise<void> {
-    while (this.pendingSnapshots.has(sceneId)) {
-      const scene = this.pendingSnapshots.get(sceneId)
-      if (scene === undefined) return
-      this.pendingSnapshots.delete(sceneId)
-      try {
-        await this.saveSnapshot(scene)
-      } catch (error) {
-        this.publish({
-          kind: 'error',
-          message: persistenceErrorMessage(error),
-          ephemeralSourceCount: countEphemeralMediaSources(scene),
-        })
-      }
-    }
-  }
-
-  /** Writes one scene revision and refreshes its catalogue entry. */
-  private async saveSnapshot(scene: EditorScene): Promise<void> {
-    const response = await fetch(`/api/scenes/${encodeURIComponent(scene.id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: stringifyJson({ scene, expectedRevision: this.revisions.get(scene.id) ?? null }),
-    })
-    const result = await responseValue<SaveEditorSceneResult>(response)
-    if (result.kind === 'conflict') throw new Error('La scène a une révision plus récente en base. Recharge-la avant de poursuivre.')
-    this.cacheScene(scene, result.revision)
-    this.activeSceneId = scene.id
-    if (this.pendingSnapshots.has(scene.id)) return
-    this.publishSceneStatus(scene, countEphemeralMediaSources(scene) === 0
-      ? 'Modèle auteur sauvegardé dans SQLite.'
-      : 'La scène est sauvegardée, mais ses URLs blob: ne survivront pas au rechargement.')
+  /** Waits for the writes of the scene being left, then loads the chosen one; null when a save failed or the load did. */
+  private async sceneToSelect(sceneId: string): Promise<EditorScene | null> {
+    await this.flush()
+    return this.getStatus().kind === 'error' ? null : this.loadScene(sceneId)
   }
 
   /** Selects a loaded document as active, creating a new scene row when it has no revision yet. */
@@ -279,10 +316,9 @@ export class EditorScenePersistence {
         })
   }
 
-  /** Updates persistence state and requests a Remix render. */
+  /** Records the outcome shown to the author; the phases request the Remix render. */
   private publish(status: EditorScenePersistenceStatus): void {
-    this.status = status
-    for (const listener of this.listeners) listener()
+    this.phases.send({ type: 'STATUS_SET', ...status })
   }
 }
 

@@ -16,9 +16,6 @@ import type { IconName } from '../../../ui/icons'
  * pressed. Pure functions of the controller state; the components only render their result.
  */
 
-/** Panel shown in the inspector: the Decor palette, or the capsule / scene settings. */
-export type InspectorPanel = 'decor' | 'capsule'
-
 /** Root placement choices, with their button label and the grid they apply. */
 const ROOT_PLACEMENT_OPTIONS: ReadonlyArray<Readonly<{ value: RootPlacementMode; label: string; title: string }>> = [
   { value: 'transform', label: 'Libre', title: 'Grille 1 × 1' },
@@ -27,23 +24,6 @@ const ROOT_PLACEMENT_OPTIONS: ReadonlyArray<Readonly<{ value: RootPlacementMode;
 
 /** Title of a root placement choice refused because root zones still use the fine grid. */
 const ROOT_PLACEMENT_REFUSED_TITLE = 'Retirer les zones racine avant de passer en grille 1 × 1'
-
-/**
- * Object edited by the scene panel: the selected capsule's id, `'root'` when nothing is selected,
- * or `null` when the selection has no capsule or scene settings.
- */
-export function scenePanelTarget(scene: EditorScene | null, selection: ControllerContext['selection']): string | null {
-  if (scene === null) return null
-  if (selection.itemIds.length === 0) return 'root'
-  if (selection.itemIds.length !== 1) return null
-  const item = scene.items.find((candidate) => candidate.id === selection.itemIds[0])
-  return item?.type === 'capsule' && item.capsule !== undefined ? item.id : null
-}
-
-/** Panel opened when the scene-panel target changes: its settings when it has some, the palette otherwise. */
-export function defaultInspectorPanel(target: string | null): InspectorPanel {
-  return target === null ? 'decor' : 'capsule'
-}
 
 /**
  * Zone/Block toolbar. `locked` is true during playback or item creation. The offset tool exists, out

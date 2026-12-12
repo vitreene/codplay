@@ -71,8 +71,6 @@ describe('gutters shown by the editor', () => {
         itemId: runtimeItemId('cap-0'), representation: 'source', progress: 1,
         pose: { origin: { x: 0, y: 0 }, matrix: { a: 1, b: 0, c: 0, d: 1 }, localWidth: 587, localHeight: 276 },
       }] }) as unknown as ReturnType<ConstructorParameters<typeof ZoneSurfaceBinding>[0]['presentation']>,
-      isPlaybackActive: () => false,
-      isCreating: () => false,
       inspectorPanel: () => 'capsule',
     })
     binding.mount(host)

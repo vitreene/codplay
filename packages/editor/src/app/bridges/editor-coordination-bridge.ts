@@ -1,3 +1,4 @@
+import { Emitter } from '../store/emitter'
 import { createActor, type Actor } from 'xstate'
 import type {
   CodPlayInstance,
@@ -91,8 +92,8 @@ export class EditorCoordinationBridge {
   private sceneHost: HTMLElement | null = null
   private styleDefaultScene: EditorScene | null = null
   private styleDefaultsByItem: ReadonlyMap<string, StyleDefaultCapture> = new Map()
-  private readonly sceneHostListeners = new Set<EditorSceneHostListener>()
-  private readonly playbackReconciledListeners = new Set<EditorPlaybackReconciledListener>()
+  private readonly sceneHostChanges = new Emitter<[HTMLElement | null]>()
+  private readonly playbackReconciliations = new Emitter<[number]>()
   private readonly machine: Actor<typeof controllerMachine>
   private readonly player: EditorPlayerCommandFacade
   private readonly stopHandoffSubscription: () => void
@@ -152,14 +153,14 @@ export class EditorCoordinationBridge {
   /** Publishes the stable scene-region host to editor overlays without exposing the player. */
   bindSceneHost(host: HTMLElement): void {
     this.sceneHost = host
-    for (const listener of this.sceneHostListeners) listener(host)
+    this.sceneHostChanges.emit(host)
   }
 
   /** Removes the scene-region host only when it is the currently bound host. */
   unbindSceneHost(host: HTMLElement): void {
     if (this.sceneHost !== host) return
     this.sceneHost = null
-    for (const listener of this.sceneHostListeners) listener(null)
+    this.sceneHostChanges.emit(null)
   }
 
   /** Returns the current overlay host, never a player item node. */
@@ -184,9 +185,9 @@ export class EditorCoordinationBridge {
 
   /** Subscribes to scene-host lifecycle changes and immediately reports the current host. */
   onSceneHostChange(listener: EditorSceneHostListener): () => void {
-    this.sceneHostListeners.add(listener)
+    const stop = this.sceneHostChanges.on(listener)
     listener(this.sceneHost)
-    return () => { this.sceneHostListeners.delete(listener) }
+    return stop
   }
 
   /** Binds the current V2 player to the separate player facade. */
@@ -246,8 +247,7 @@ export class EditorCoordinationBridge {
 
   /** Subscribes to the one-shot player-to-author time handoff after pause or rewind. */
   onPlaybackReconciled(listener: EditorPlaybackReconciledListener): () => void {
-    this.playbackReconciledListeners.add(listener)
-    return () => { this.playbackReconciledListeners.delete(listener) }
+    return this.playbackReconciliations.on(listener)
   }
 
   /** Executes one command through the player facade and exposes its checked result to callers. */
@@ -269,14 +269,14 @@ export class EditorCoordinationBridge {
     this.sceneHost = null
     this.styleDefaultScene = null
     this.styleDefaultsByItem = new Map()
-    this.sceneHostListeners.clear()
-    this.playbackReconciledListeners.clear()
+    this.sceneHostChanges.clear()
+    this.playbackReconciliations.clear()
   }
 
   /** Applies one checked player time to the autonomous sequence and its editor projections. */
   private reconcilePlaybackTime(timelineMs: number): void {
     this.sequence?.reconcilePlaybackTime(timelineMs)
-    for (const listener of this.playbackReconciledListeners) listener(timelineMs)
+    this.playbackReconciliations.emit(timelineMs)
   }
 
   /** Clamps a natural pause to the active play range end, else to the authored scene boundary (no virtual capsule tails). */

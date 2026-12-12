@@ -13,15 +13,16 @@
 import { syncLinkedBoundTimes } from '../../scene-bounds/scene-bounds'
 import { defaultEditedStoryId, editedScene, hasStory, mergeEditedScene } from '../../story-model/edited-story'
 import { isDocumentCommand } from '../../story-model/story-commands'
+import { defaultInspectorPanel, scenePanelTarget } from './inspector-panel'
 import { validateStories } from '../../story-model/story-validation'
 import { keepStoriesInResizedFrames } from '../../story-model/story-frame'
-import { assign, emit, enqueueActions, fromPromise, raise, setup } from 'xstate'
+import { assign, emit, enqueueActions, setup } from 'xstate'
 import { CommandError, runCommand, transaction } from '../commands/facade'
-import { EMPTY_SELECTION } from './types'
+import { EMPTY_SELECTION, sameSelection } from './types'
 import { editedSceneOf } from './edited-scene'
 import { editsItems } from './authoring-mode'
 import type { EditorScene } from '../commands/types'
-import type { Command, CommandFailure, ControllerContext, ControllerEmitted, ControllerEvent, EditPanel, SceneSwitch, Selection } from './types'
+import type { Command, CommandFailure, ControllerContext, ControllerEmitted, ControllerEvent, Selection } from './types'
 
 /**
  * Runs one document mutation at the controller boundary. A refused command becomes the failure
@@ -145,10 +146,6 @@ export const controllerMachine = setup({
     events: ControllerEvent
     emitted: ControllerEmitted
   },
-  actors: {
-    prepareSceneSwitch: fromPromise(({ input }: { input: SceneSwitch }) => input.prepare()),
-    activateScene: fromPromise(({ input }: { input: SceneSwitch }) => input.activate()),
-  },
   actions: {
     /** Les émetteurs de sélection convergent ici, un seul point de vérité. */
     selectItem: assign({
@@ -244,16 +241,15 @@ export const controllerMachine = setup({
         : { itemType: context.creatingType, placementMode: context.creatingPlacementMode },
     })),
 
-    openPanel: assign({
-      openPanels: ({ context, event }) => {
-        if (event.type !== 'OPEN_PANEL') return context.openPanels
-        const panel: EditPanel = event.panel
-        return context.openPanels.includes(panel) ? context.openPanels : [...context.openPanels, panel]
-      },
+    setInspectorPanel: assign({
+      inspector: ({ context, event }) => event.type === 'INSPECTOR_PANEL_SET' ? { ...context.inspector, panel: event.panel } : context.inspector,
     }),
-    closePanel: assign({
-      openPanels: ({ context, event }) =>
-        event.type === 'CLOSE_PANEL' ? context.openPanels.filter((p) => p !== event.panel) : context.openPanels,
+    /** A new target of the scene panel brings back its default panel; the same target keeps the author's choice. */
+    followInspectorTarget: assign({
+      inspector: ({ context }) => {
+        const target = scenePanelTarget(editedSceneOf(context), context.selection)
+        return { target, panel: defaultInspectorPanel(target) }
+      },
     }),
 
     /** La seule action qui écrit le document : dispatch vers la façade, jamais une mutation directe. */
@@ -346,10 +342,22 @@ export const controllerMachine = setup({
      * autant bloquer toute la transition derrière un `guard`.
      */
     emitSceneCommitted: enqueueActions(({ context, enqueue }) => {
-      if (!context.scene) return
-      enqueue.emit({ type: 'sceneCommitted', scene: context.scene, selection: context.selection })
+      const { scene, selection, observed } = context
+      if (!scene) return
+      enqueue.emit({
+        type: 'sceneCommitted',
+        scene,
+        selection,
+        sceneChanged: observed?.scene !== scene,
+        selectionChanged: observed === null || !sameSelection(observed.selection, selection),
+      })
+      enqueue.assign({ observed: { scene, selection } })
     }),
-    emitSceneLoaded: emit(({ context }) => ({ type: 'sceneLoaded' as const, scene: context.scene! })),
+    emitSceneLoaded: enqueueActions(({ context, enqueue }) => {
+      const { scene, selection } = context
+      enqueue.emit({ type: 'sceneLoaded', scene: scene! })
+      enqueue.assign({ observed: { scene: scene!, selection } })
+    }),
 
     /** Relais pur — `playheadMs` n'est jamais stocké ici, `sequence-editor` en reste l'unique possesseur. */
     emitSeek: emit(({ event }) => ({ type: 'seek' as const, timelineMs: event.type === 'SEEK' ? event.timelineMs : 0 })),
@@ -371,6 +379,8 @@ export const controllerMachine = setup({
     /** Entrée/sortie de l'état `playing` (spécification d'intégration Editor V2). */
     emitPlaybackActive: emit(() => ({ type: 'playbackActiveChanged' as const, active: true })),
     emitPlaybackInactive: emit(() => ({ type: 'playbackActiveChanged' as const, active: false })),
+    emitToolsOff: emit(() => ({ type: 'toolsOffChanged' as const, off: true })),
+    emitToolsOn: emit(() => ({ type: 'toolsOffChanged' as const, off: false })),
 
     /** Asks the coordination to stop the player for the pause, rewind or scene change underway. */
     requestPlaybackHandoff: emit(({ event }) => ({
@@ -390,6 +400,7 @@ export const controllerMachine = setup({
       sceneSwitch: ({ context, event }) => event.type === 'SCENE_SWITCH_REQUEST' ? event.sceneSwitch : context.sceneSwitch,
     }),
     clearSceneSwitch: assign({ sceneSwitch: () => null }),
+    emitSceneSwitchRequested: emit(({ context }) => ({ type: 'sceneSwitchRequested' as const, sceneSwitch: context.sceneSwitch! })),
   },
 }).createMachine({
   id: 'controller',
@@ -401,10 +412,11 @@ export const controllerMachine = setup({
     editedStoryId: null,
 
     selection: EMPTY_SELECTION,
+    observed: null,
     selectedZoneId: null,
     authoringMode: null,
     hideZonesInBlockMode: false,
-    openPanels: [],
+    inspector: { target: null, panel: 'decor' },
     editGesture: null,
     imageFraming: false,
     zonesVisible: false,
@@ -412,6 +424,11 @@ export const controllerMachine = setup({
     creatingPlacementMode: null,
     failure: null,
     sceneSwitch: null,
+  },
+  /** Whatever the event, the panel of the inspector follows the object the scene panel edits. */
+  always: {
+    guard: ({ context }) => scenePanelTarget(editedSceneOf(context), context.selection) !== context.inspector.target,
+    actions: 'followInspectorTarget',
   },
   on: {
     /** Ces événements sont valides quel que soit le mode courant — ni la sélection ni les panneaux ne dépendent du mode de geste. */
@@ -430,8 +447,7 @@ export const controllerMachine = setup({
     TOGGLE_ZONES_VISIBLE: { actions: 'toggleZonesVisible' },
     SET_EDIT_GESTURE: { actions: 'setEditGesture' },
     SET_IMAGE_FRAMING: { actions: 'setImageFraming' },
-    OPEN_PANEL: { actions: 'openPanel' },
-    CLOSE_PANEL: { actions: 'closePanel' },
+    INSPECTOR_PANEL_SET: { actions: 'setInspectorPanel' },
     RUN_COMMAND: { actions: ['runCommand', 'emitSceneCommitted'] },
     RUN_TRANSACTION: { actions: ['runTransaction', 'emitSceneCommitted'] },
     RESTORE_DOCUMENT: { actions: ['restoreDocument', 'emitSceneCommitted'] },
@@ -468,7 +484,19 @@ export const controllerMachine = setup({
       on: {
         CREATE_MODE_ENTER: { target: 'creating', actions: ['enterCreateMode', 'emitCreationModeChanged'] },
         AUTHOR_GESTURE_START: { target: 'editing' },
+        BLOCK_MOVE_PRESSED: { target: 'blockMovePressed' },
         STORY_GRAPH_SET: { guard: ({ event }) => event.open, target: 'graph' },
+      },
+    },
+    /**
+     * The pointer is down on the move control of a block and nothing moved yet: the zones already show as drop targets.
+     * A press without a move ends here; the first preview of the gesture goes on in `editing.blockMove`.
+     */
+    blockMovePressed: {
+      tags: ['blockMove'],
+      on: {
+        AUTHOR_GESTURE_START: { target: 'editing.blockMove' },
+        BLOCK_MOVE_RELEASED: { target: 'idle' },
       },
     },
     /**
@@ -478,6 +506,9 @@ export const controllerMachine = setup({
      * loading of a scene leave it by their own root transitions.
      */
     graph: {
+      tags: ['toolsOff', 'sceneHidden'],
+      entry: 'emitToolsOff',
+      exit: 'emitToolsOn',
       on: {
         STORY_GRAPH_SET: { guard: ({ event }) => !event.open, target: 'idle' },
       },
@@ -492,6 +523,9 @@ export const controllerMachine = setup({
     editing: {
       entry: 'emitAuthorGestureActive',
       exit: 'emitAuthorGestureInactive',
+      initial: 'free',
+      /** `blockMove`: the gesture moves a block, begun by a press on its move control (`blockMovePressed`). */
+      states: { free: {}, blockMove: { tags: ['blockMove'] } },
       on: {
         AUTHOR_GESTURE_END: { target: 'idle' },
         SEEK: {},
@@ -506,6 +540,7 @@ export const controllerMachine = setup({
       },
     },
     creating: {
+      tags: ['tracing'],
       exit: ['exitCreateMode', 'emitCreationModeChanged'],
       on: {
         CREATE_COMMIT: { target: 'idle' },
@@ -526,8 +561,9 @@ export const controllerMachine = setup({
      * qu'AJOUTER la sortie vers `idle` pour cet état précis.
      */
     playing: {
-      entry: 'emitPlaybackActive',
-      exit: 'emitPlaybackInactive',
+      tags: ['toolsOff'],
+      entry: ['emitPlaybackActive', 'emitToolsOff'],
+      exit: ['emitPlaybackInactive', 'emitToolsOn'],
       initial: 'running',
       on: {
         TELCO_PAUSE_REQUEST: { target: '.pausing', actions: 'requestPlaybackHandoff' },
@@ -564,27 +600,17 @@ export const controllerMachine = setup({
         SCENE_SWITCH_REQUEST: {},
       },
       states: {
+        /** The persistence saves the pending writes, then loads the target: `SCENE_LOADED`, or `SCENE_SWITCH_ABANDONED`. */
         preparing: {
-          invoke: {
-            src: 'prepareSceneSwitch',
-            input: ({ context }) => context.sceneSwitch!,
-            onDone: [
-              { guard: ({ event }) => event.output === null, target: '#controller.idle' },
-              { actions: raise(({ event }) => ({ type: 'SCENE_LOADED' as const, scene: event.output! })) },
-            ],
-            onError: { target: '#controller.idle' },
-          },
+          entry: 'emitSceneSwitchRequested',
           on: {
             SCENE_LOADED: { target: 'activating', actions: ['sceneLoaded', 'emitSceneLoaded'] },
+            SCENE_SWITCH_ABANDONED: '#controller.idle',
           },
         },
+        /** The loaded document becomes the active one once the persistence says so. */
         activating: {
-          invoke: {
-            src: 'activateScene',
-            input: ({ context }) => context.sceneSwitch!,
-            onDone: { target: '#controller.idle' },
-            onError: { target: '#controller.idle' },
-          },
+          on: { SCENE_SWITCH_ACTIVATED: '#controller.idle' },
         },
       },
     },

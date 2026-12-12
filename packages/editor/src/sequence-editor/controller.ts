@@ -104,6 +104,24 @@ export class SequenceEditorController {
     return () => sub.unsubscribe()
   }
 
+  /** The playhead must be presented by the player at this time (an author seek, never an adopted playback time). */
+  onPlayheadRelay(cb: (timeMs: number) => void): Unsubscribe {
+    const sub = this.actor.on('playheadRelayed', (e) => cb(e.timeMs))
+    return () => sub.unsubscribe()
+  }
+
+  /** The playing player reached its end and the range loops: playback restarts at this time. */
+  onLoopRestart(cb: (inMs: number) => void): Unsubscribe {
+    const sub = this.actor.on('loopRestartRequested', (e) => cb(e.inMs))
+    return () => sub.unsubscribe()
+  }
+
+  /** The playing player reached its end and nothing loops: playback pauses. */
+  onPauseRequest(cb: () => void): Unsubscribe {
+    const sub = this.actor.on('pauseRequested', () => cb())
+    return () => sub.unsubscribe()
+  }
+
   /** Intention de sélection — le contrôleur central reste l'unique possesseur de `selection`. */
   onSelectionRequest(cb: (itemIds: string[], keyframeId?: string) => void): Unsubscribe {
     const sub = this.actor.on('selectionRequested', (e) => cb(e.itemIds, e.keyframeId))
@@ -199,6 +217,20 @@ export class SequenceEditorController {
   // ── Playhead ────────────────────────────────────────────────────────────────
 
   seek(timeMs: number): void { this.send({ type: 'PLAYHEAD.SET', timeMs }) }
+
+  /** Presents the current playhead to the player, whether or not it was already relayed. */
+  relayPlayhead(): void { this.send({ type: 'PLAYHEAD.RELAY' }) }
+
+  /** Stop: the playhead goes to `timeMs` and the player presents it, unless it is idle on that time already. */
+  stopPlayhead(timeMs: number, presentedByPlayer: boolean): void {
+    this.send({ type: 'PLAYHEAD.STOP', timeMs, presentedByPlayer })
+  }
+
+  /** The playing player reached the end of the range (of the scene without a range). */
+  reachPlaybackEnd(): void { this.send({ type: 'PLAYBACK.END_REACHED' }) }
+
+  /** The loop restart the machine asked for is over. */
+  endLoopRestart(): void { this.send({ type: 'LOOP.RESTART_DONE' }) }
 
   /** Adopts one player time at the end of a transport handoff without emitting a seek. */
   reconcilePlaybackTime(timelineMs: number): void {

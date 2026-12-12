@@ -6,6 +6,7 @@ import type { EditorCoordinationBridge } from './editor-coordination-bridge'
 import type { controllerMachine } from '../controller/controller-machine'
 import type { EditorActionsFacade } from '../facades/editor-actions-facade'
 import { editedSceneOf } from '../controller/edited-scene'
+import { pointerSelectionSuspended } from '../controller/scene-tools'
 
 type SceneSelectionCoordination = Pick<EditorCoordinationBridge, 'getSceneHost' | 'presentation'>
 
@@ -100,7 +101,7 @@ export function createSceneSelectionHandler(
       || target.closest('#editor-scene-region') === null) return
     const snapshot = controller.getSnapshot()
     const context = snapshot.context
-    if (context.authoringMode === 'zone' || snapshot.value === 'creating' || snapshot.value === 'graph') return
+    if (pointerSelectionSuspended(snapshot)) return
     const inFrame = target.closest('[data-selection-frame], [data-selection-frame-creation]') !== null
     const itemTarget = target.closest('[data-item-id]')
     const onOverlay = itemTarget === null && target.closest('[data-editor-overlay]') !== null

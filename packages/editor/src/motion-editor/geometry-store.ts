@@ -1,3 +1,4 @@
+import { Store } from '../app/store/store'
 import type { SelectionFrameValue } from '../decor-editor/types'
 import type { MotionGeometryPose } from './geometry'
 import type { MotionOverlayGhost, MotionOverlaySegment } from './overlay'
@@ -27,19 +28,14 @@ const EMPTY_PROJECTION: MotionGeometryProjection = Object.freeze({
 
 /** Creates the one published geometry projection consumed by the frame and motion overlay. */
 export function createMotionGeometryStore(): MotionGeometryStore {
-  let projection = EMPTY_PROJECTION
-  const listeners = new Set<(projection: MotionGeometryProjection) => void>()
+  const store = new Store<MotionGeometryProjection>(EMPTY_PROJECTION)
 
   return {
-    get: () => projection,
-    publish: (next) => {
-      projection = next
-      for (const listener of listeners) listener(projection)
-    },
+    get: () => store.getState(),
+    publish: (next) => store.setState(next),
     subscribe: (listener) => {
-      listeners.add(listener)
-      listener(projection)
-      return () => { listeners.delete(listener) }
+      listener(store.getState())
+      return store.subscribe((projection) => listener(projection))
     },
   }
 }

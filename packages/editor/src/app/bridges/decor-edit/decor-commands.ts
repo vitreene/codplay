@@ -7,6 +7,9 @@ import { mergePatch } from '../../../decor-editor/merge'
 import { hasExplicitPlacementGeometry, missingZoneFillStyle } from '../../commands/offset-placement'
 import type { Target } from './decor-target'
 
+/** What writing a decor patch at a target produces: the commands, the keyframe they create (if any), and the time it takes effect. */
+export type DecorWrite = Readonly<{ commands: Command[]; createdKeyframeId: string | null; timeMs: number }>
+
 /** Document commands that write one Decor edit; the copy-on-write rule belongs to `setItemDecor`. */
 
 /** Écart routé vers `assignContent` (`text`/`textAutoSize`/`mediaFit`) — fusionné sur le `Content` existant, jamais un remplacement partiel (`assignContent` remplace tout l'objet) ni une clé absente écrite à `undefined` (la persistance JSON la refuse). */

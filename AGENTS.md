@@ -24,11 +24,6 @@
 - JavaScript classes are allowed when useful.
 - Every parent element in authored `markup` must have an explicit `id`; never
   leave an authored parent element anonymous.
-  - Never measure an element's geometry with `getBoundingClientRect`: it ignores
-    the transform a parent applies to its child. Compose geometry with the affine
-    capture (`captureHtmlPose`) and local box sizes. Exactly two cases are
-    authorized: measuring the root frame, and the parent-matrix computation
-    function itself.
 
 ## Project vocabulary
 
@@ -229,10 +224,6 @@
 - `A relire` marks a module or decision that requires explicit review before dependent work.
 - `Fini` means the module is implemented, tested, documented, and complete for the stated CodPlay version.
 - Never mark a module `Fini` to make a prototype appear complete; change the status back when a new gap is found.
-
-## Current workspace note
-
-- The root `src/` currently contains the default Vite demo and may be removed.
 
 # Style Guide
 

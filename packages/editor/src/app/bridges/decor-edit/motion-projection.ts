@@ -1,7 +1,7 @@
 import type { OffsetPatch } from '../../../decor-editor/types'
 import { resolveKeyframeChannel } from '../../commands/types'
 import { createId } from '../../commands/ids'
-import type { EditorScene, Item, OffsetData } from '../../commands/types'
+import type { EditorScene, Item, Keyframe, OffsetData } from '../../commands/types'
 import type { Command } from '../../controller/types'
 import type { MotionOverlayRole, MotionOverlaySegment } from '../../../motion-editor/overlay'
 import { type Target } from './decor-target'
@@ -216,6 +216,23 @@ export function resolveGestureMotion(
   }
 }
 
+/** What the segments of one item's projection share: the document, the selection, the endpoints and the active pair. */
+type SegmentProjection = Readonly<{
+  scene: EditorScene
+  item: Item
+  /** The keyframes that define the position, in order: the segments join them two by two. */
+  keyframes: readonly Keyframe[]
+  currentMotion: ActiveMotion | null
+  selectedPair: ReturnType<typeof resolveMotionPair>
+  selectedKeyframe: Keyframe | undefined
+  selectionGeometry: MotionGeometryPose | null
+  timelineMs: number
+  view: MotionProjectionView
+  endpoints: ReadonlyMap<string, MotionEndpointProjection>
+  activeSourceId: string | undefined
+  activeTargetId: string | undefined
+}>
+
 /** Builds all adjacent document segments for the selected item in one shared overlay projection. */
 export function resolveMotionOverlaySegments(
   scene: EditorScene,
@@ -232,22 +249,52 @@ export function resolveMotionOverlaySegments(
   if (itemPlacedByCapsule(scene, item, timelineMs, selectedKeyframeId)) return { selection: selectionGeometry, segments: [] }
   const keyframes = SegmentChain.positions(scene, item).keyframes
   const selectedPair = resolveMotionPair(scene, item, selectedKeyframeId, timelineMs)
-  const activeSourceId = currentMotion?.sourceKeyframeId ?? selectedPair?.sourceKeyframe.id
-  const activeTargetId = currentMotion?.targetKeyframeId ?? selectedPair?.targetKeyframe.id
-  const content = item.contentId === null ? undefined : scene.contents[item.contentId]
   const selectedKeyframe = selectedKeyframeId === null
     ? undefined
     : item.keyframes.find((keyframe) => keyframe.id === selectedKeyframeId)
+  const projection: SegmentProjection = {
+    scene,
+    item,
+    keyframes,
+    currentMotion,
+    selectedPair,
+    selectedKeyframe,
+    selectionGeometry,
+    timelineMs,
+    view,
+    endpoints: resolveEndpointProjections(scene, item, keyframes, selectedKeyframe, rootWidthPx, timelineMs, view),
+    activeSourceId: currentMotion?.sourceKeyframeId ?? selectedPair?.sourceKeyframe.id,
+    activeTargetId: currentMotion?.targetKeyframeId ?? selectedPair?.targetKeyframe.id,
+  }
+  const segments = keyframes.slice(0, -1)
+    .flatMap((sourceKeyframe, index) => projectSegment(projection, sourceKeyframe, keyframes[index + 1]!) ?? [])
+  return { selection: selectionGeometry, segments }
+}
+
+/**
+ * The frame and the anchor of every position keyframe. Endpoint anchors belong to the document,
+ * independently of selection/seek history: only an active or just-committed author gesture may
+ * replace its current endpoint.
+ */
+function resolveEndpointProjections(
+  scene: EditorScene,
+  item: Item,
+  keyframes: readonly Keyframe[],
+  selectedKeyframe: Keyframe | undefined,
+  rootWidthPx: number,
+  timelineMs: number,
+  view: MotionProjectionView,
+): Map<string, MotionEndpointProjection> {
+  const content = item.contentId === null ? undefined : scene.contents[item.contentId]
   const selectedTargetIsAtTimeline = selectedKeyframe !== undefined
     && isSameAuthorTime(selectedKeyframe.timeMs, timelineMs)
-  const endpointGeometry = new Map<string, MotionEndpointProjection>()
-  for (const keyframe of keyframes) {
+  return new Map(keyframes.flatMap((keyframe): [string, MotionEndpointProjection][] => {
     const logicalFrame = readLogicalFrame(
       null,
       item.id,
       resolveEffectiveKeyframePatch(scene, item, keyframe.id, content),
     )
-    if (logicalFrame === null) continue
+    if (logicalFrame === null) return []
     const isSelectedEndpoint = view.frameTarget?.itemId === item.id
       && !view.frameTarget.isTemporary
       && view.frameTarget.keyframeId === keyframe.id
@@ -255,104 +302,89 @@ export function resolveMotionOverlaySegments(
     const authorFrame = frameInScene(isSelectedEndpoint && view.authorFrame !== null
       ? view.authorFrame
       : logicalFrameToPx(logicalFrame, rootWidthPx), view.parent)
-    // Endpoint anchors belong to the document, independently of selection/seek history.
-    // Only an active or just-committed author gesture may replace its current endpoint.
     const previewFrame = isSelectedEndpoint && view.frameOwnsEndpoint
       ? view.commitCandidate ?? view.displayFrame
       : null
-    endpointGeometry.set(keyframe.id, {
-      geometry: resolveMotionGeometryPose(previewFrame ?? authorFrame),
-      authorFrame,
-    })
-  }
-  const segments: MotionOverlaySegment[] = []
+    return [[keyframe.id, { geometry: resolveMotionGeometryPose(previewFrame ?? authorFrame), authorFrame }]]
+  }))
+}
 
-  for (let index = 0; index < keyframes.length - 1; index += 1) {
-    const sourceKeyframe = keyframes[index]!
-    const targetKeyframe = keyframes[index + 1]!
-    if (placedByCapsuleAtPoseKeyframe(scene, item, sourceKeyframe.id)
-      && placedByCapsuleAtPoseKeyframe(scene, item, targetKeyframe.id)) continue
-    const sourceEndpoint = endpointGeometry.get(sourceKeyframe.id)
-    const targetEndpoint = endpointGeometry.get(targetKeyframe.id)
-    if (sourceEndpoint === undefined || targetEndpoint === undefined) continue
-    const sourceGeometry = sourceEndpoint.geometry
-    const targetGeometry = targetEndpoint.geometry
-
-    const pairIsActive = activeSourceId === sourceKeyframe.id && activeTargetId === targetKeyframe.id
-    const sourceDocumentFrame = sourceEndpoint.authorFrame
-    const targetDocumentFrame = targetEndpoint.authorFrame
-    const path = pairIsActive && currentMotion !== null
-      ? currentMotion.path
-      : resolveMotionPath(scene, item, targetKeyframe.id)
-    const orientToPath = item.rotationMode === 'tangent'
-    const sourceCenter = sourceGeometry.pathAnchor
-    const targetCenter = targetGeometry.pathAnchor
-    const tangentPath = orientToPath ? path ?? STRAIGHT_MOTION_PATH : undefined
-    // CodPlay orients a tangent item on the path between its translations (the frames' corners).
-    const sourceTranslation = { x: sourceDocumentFrame.x, y: sourceDocumentFrame.y }
-    const targetTranslation = { x: targetDocumentFrame.x, y: targetDocumentFrame.y }
-    const sourceTangent = tangentPath === undefined
-      ? undefined
-      : motionPathTangentAngle(tangentPath, sourceTranslation, targetTranslation, 0)
-    const targetTangent = tangentPath === undefined
-      ? undefined
-      : motionPathTangentAngle(tangentPath, sourceTranslation, targetTranslation, 1)
-    // A tangent endpoint shows the heading plus its offset, raised by what its keyframe keeps of a join.
-    const joined = (frame: SelectionFrameValue, keyframe: typeof sourceKeyframe) =>
-      ({ ...frame, rotate: (frame.rotate ?? 0) + segmentTangentJoin(scene, keyframe) })
-    const sourceFrame = sourceTangent === undefined
-      ? sourceDocumentFrame
-      : frameWithTangentAtPathAnchor(
-        joined(sourceDocumentFrame, sourceKeyframe),
-        sourceCenter,
-        sourceTangent,
-      )
-    const targetFrame = targetTangent === undefined
-      ? targetDocumentFrame
-      : frameWithTangentAtPathAnchor(
-        joined(targetDocumentFrame, targetKeyframe),
-        targetCenter,
-        targetTangent,
-      )
-    const control = path === undefined
-      ? midpoint(sourceCenter, targetCenter)
-      : motionControlFromPath(path, sourceCenter, targetCenter) ?? midpoint(sourceCenter, targetCenter)
-    const role = pairIsActive
-      ? currentMotion?.role ?? (selectedPair?.sourceKeyframe.id === sourceKeyframe.id ? 'source' : 'target')
-      : undefined
-    const isTemporary = pairIsActive
-      && (selectedKeyframe === undefined || !keyframes.includes(selectedKeyframe))
-      && timelineMs > sourceKeyframe.timeMs
-      && timelineMs < targetKeyframe.timeMs
-    const sourcePose = sourceTangent === undefined
-      ? sourceGeometry
-      : resolveMotionGeometryPose(sourceFrame)
-    const targetPose = targetTangent === undefined
-      ? targetGeometry
-      : resolveMotionGeometryPose(targetFrame)
-    segments.push({
-      id: `${item.id}:${sourceKeyframe.id}->${targetKeyframe.id}`,
-      sourceKeyframeId: sourceKeyframe.id,
-      targetKeyframeId: targetKeyframe.id,
-      sourceGeometry: sourcePose,
-      targetGeometry: targetPose,
-      ...(selectionGeometry === null ? {} : { selectionGeometry }),
-      control,
-      ...(path === undefined ? {} : { path }),
-      ...(targetKeyframe.transitionIn?.kind === 'interpolated' && typeof targetKeyframe.transitionIn.easing === 'string'
-        ? { easing: targetKeyframe.transitionIn.easing }
-        : {}),
-      ...(orientToPath ? { orientToPath: true } : {}),
-      active: pairIsActive,
-      ...(role === undefined ? {} : { role }),
-      ...(isTemporary ? {
-        isTemporary: true,
-        splitProgress: segmentProgress(SegmentChain.positions(scene, item).endingAt(targetKeyframe.id)!.clock, timelineMs),
-        ...(!view.gestureActive ? {} : { posePreview: true }),
-      } : {}),
-    })
+/**
+ * One segment between two position keyframes: the poses of its endpoints, its path and the control
+ * of it, its easing, and what marks it active or temporary. Null when a capsule places both ends or
+ * an endpoint has no frame.
+ */
+function projectSegment(projection: SegmentProjection, sourceKeyframe: Keyframe, targetKeyframe: Keyframe): MotionOverlaySegment | null {
+  const { scene, item, currentMotion, selectionGeometry, timelineMs, view } = projection
+  if (placedByCapsuleAtPoseKeyframe(scene, item, sourceKeyframe.id)
+    && placedByCapsuleAtPoseKeyframe(scene, item, targetKeyframe.id)) return null
+  const source = projection.endpoints.get(sourceKeyframe.id)
+  const target = projection.endpoints.get(targetKeyframe.id)
+  if (source === undefined || target === undefined) return null
+  const { active, role, isTemporary } = segmentActivity(projection, sourceKeyframe, targetKeyframe)
+  const path = active && currentMotion !== null
+    ? currentMotion.path
+    : resolveMotionPath(scene, item, targetKeyframe.id)
+  const orientToPath = item.rotationMode === 'tangent'
+  const tangentPath = orientToPath ? path ?? STRAIGHT_MOTION_PATH : undefined
+  // CodPlay orients a tangent item on the path between its translations (the frames' corners).
+  const sourceTranslation = { x: source.authorFrame.x, y: source.authorFrame.y }
+  const targetTranslation = { x: target.authorFrame.x, y: target.authorFrame.y }
+  const tangentAt = (progress: number) => tangentPath === undefined
+    ? undefined
+    : motionPathTangentAngle(tangentPath, sourceTranslation, targetTranslation, progress)
+  const sourceCenter = source.geometry.pathAnchor
+  const targetCenter = target.geometry.pathAnchor
+  const control = path === undefined
+    ? midpoint(sourceCenter, targetCenter)
+    : motionControlFromPath(path, sourceCenter, targetCenter) ?? midpoint(sourceCenter, targetCenter)
+  return {
+    id: `${item.id}:${sourceKeyframe.id}->${targetKeyframe.id}`,
+    sourceKeyframeId: sourceKeyframe.id,
+    targetKeyframeId: targetKeyframe.id,
+    sourceGeometry: tangentEndpointPose(scene, sourceKeyframe, source, tangentAt(0)),
+    targetGeometry: tangentEndpointPose(scene, targetKeyframe, target, tangentAt(1)),
+    ...(selectionGeometry === null ? {} : { selectionGeometry }),
+    control,
+    ...(path === undefined ? {} : { path }),
+    ...(targetKeyframe.transitionIn?.kind === 'interpolated' && typeof targetKeyframe.transitionIn.easing === 'string'
+      ? { easing: targetKeyframe.transitionIn.easing }
+      : {}),
+    ...(orientToPath ? { orientToPath: true } : {}),
+    active,
+    ...(role === undefined ? {} : { role }),
+    ...(isTemporary ? {
+      isTemporary: true,
+      splitProgress: segmentProgress(SegmentChain.positions(scene, item).endingAt(targetKeyframe.id)!.clock, timelineMs),
+      ...(!view.gestureActive ? {} : { posePreview: true }),
+    } : {}),
   }
-  return { selection: selectionGeometry, segments }
+}
+
+/** Whether the segment is the active pair, which end the selection stands on, and whether it is the temporary pose the playhead cuts. */
+function segmentActivity(projection: SegmentProjection, sourceKeyframe: Keyframe, targetKeyframe: Keyframe) {
+  const { keyframes, currentMotion, selectedPair, selectedKeyframe, timelineMs } = projection
+  const active = projection.activeSourceId === sourceKeyframe.id && projection.activeTargetId === targetKeyframe.id
+  const role = active
+    ? currentMotion?.role ?? (selectedPair?.sourceKeyframe.id === sourceKeyframe.id ? 'source' : 'target')
+    : undefined
+  const isTemporary = active
+    && (selectedKeyframe === undefined || !keyframes.includes(selectedKeyframe))
+    && timelineMs > sourceKeyframe.timeMs
+    && timelineMs < targetKeyframe.timeMs
+  return { active, role, isTemporary }
+}
+
+/** The pose an endpoint shows: its own, or on a tangent segment the heading plus its offset, raised by what its keyframe keeps of a join. */
+function tangentEndpointPose(
+  scene: EditorScene,
+  keyframe: Keyframe,
+  endpoint: MotionEndpointProjection,
+  tangent: number | undefined,
+): MotionGeometryPose {
+  if (tangent === undefined) return endpoint.geometry
+  const joined = { ...endpoint.authorFrame, rotate: (endpoint.authorFrame.rotate ?? 0) + segmentTangentJoin(scene, keyframe) }
+  return resolveMotionGeometryPose(frameWithTangentAtPathAnchor(joined, endpoint.geometry.pathAnchor, tangent))
 }
 
 /** Builds one ghost projection for every real keyframe in the item's temporal chain. */
@@ -368,65 +400,84 @@ export function resolveMotionOverlayGhosts(
 ): MotionOverlayGhost[] {
   if (itemPlacedByCapsule(scene, item, timelineMs, selectedKeyframeId)) return []
   const keyframes = SegmentChain.poseKeyframes(item)
-  const content = item.contentId === null ? undefined : scene.contents[item.contentId]
-  const activeSegment = projectedSegments.find((candidate) => candidate.active === true)
-  const selectedIndex = selectedKeyframeId === null
-    ? -1
-    : keyframes.findIndex((keyframe) => keyframe.id === selectedKeyframeId)
-  const activeSourceIndex = activeSegment?.sourceKeyframeId === undefined
-    ? -1
-    : keyframes.findIndex((keyframe) => keyframe.id === activeSegment.sourceKeyframeId)
-  const activeTargetIndex = activeSegment?.targetKeyframeId === undefined
-    ? -1
-    : keyframes.findIndex((keyframe) => keyframe.id === activeSegment.targetKeyframeId)
-  const anchorIndices = selectedIndex >= 0
-    ? [selectedIndex]
-    : [activeSourceIndex, activeTargetIndex].filter((index) => index >= 0)
-
+  const anchorIndices = ghostAnchorIndices(keyframes, selectedKeyframeId, projectedSegments)
   return keyframes.flatMap((keyframe, index) => {
     if (placedByCapsuleAtPoseKeyframe(scene, item, keyframe.id)) return []
-    const outgoingSegment = projectedSegments.find((segment) =>
-      segment.sourceKeyframeId === keyframe.id && segment.path !== undefined)
-    const incomingSegment = projectedSegments.find((segment) => segment.targetKeyframeId === keyframe.id)
-    const ownerSegment = outgoingSegment ?? incomingSegment
-    const projectedGeometry = ownerSegment === undefined
-      ? undefined
-      : ownerSegment === outgoingSegment
-        ? ownerSegment.sourceGeometry
-        : ownerSegment.targetGeometry
-    const fallbackPatch = resolveEffectiveKeyframePatch(scene, item, keyframe.id, content)
-    const fallbackFrame = projectedGeometry === undefined
-      ? readLogicalFrame(null, item.id, fallbackPatch)
-      : null
-    const geometry = projectedGeometry
-      ?? (fallbackFrame === null ? undefined : resolveMotionGeometryPose(
-        frameInScene(logicalFrameToPx(fallbackFrame, rootWidthPx), view.parent),
-      ))
+    const geometry = documentGhostGeometry(scene, item, keyframe, rootWidthPx, projectedSegments, view)
     if (geometry === undefined) return []
-    const atCurrentKeyframe = view.frameTarget?.itemId === item.id
-      && isSameAuthorTime(view.authorTimeMs, keyframe.timeMs)
-    const currentFrame = atCurrentKeyframe ? view.commitCandidate ?? view.displayFrame : null
-    // At the current KF the acknowledged presentation (or accepted preview) owns the ghost,
-    // including the compiler's path quantization. Other KFs use their owning segment projection.
-    const usesSelectedGeometry = atCurrentKeyframe
-      && view.frameTarget?.keyframeId === keyframe.id
-      && selectionGeometry !== null
-    const ghostGeometry = usesSelectedGeometry
-      ? selectionGeometry
-      : currentFrame === null
-        ? geometry
-        : resolveMotionGeometryPose(currentFrame)
     const chainDistance = anchorIndices.length === 0
       ? index
       : Math.min(...anchorIndices.map((anchorIndex) => Math.abs(index - anchorIndex)))
     return [{
       id: `${item.id}:ghost:${keyframe.id}`,
       keyframeId: keyframe.id,
-      geometry: ghostGeometry,
+      geometry: presentedGhostGeometry(item, keyframe, geometry, selectionGeometry, view),
       chainDistance,
       ...(index === 0 ? { isInitial: true } : {}),
     }]
   })
+}
+
+/** The indices the ghosts' chain distance is measured from: the selected keyframe, else both ends of the active segment. */
+function ghostAnchorIndices(
+  keyframes: readonly Keyframe[],
+  selectedKeyframeId: string | null,
+  projectedSegments: readonly MotionOverlaySegment[],
+): number[] {
+  const selectedIndex = selectedKeyframeId === null
+    ? -1
+    : keyframes.findIndex((keyframe) => keyframe.id === selectedKeyframeId)
+  if (selectedIndex >= 0) return [selectedIndex]
+  const activeSegment = projectedSegments.find((candidate) => candidate.active === true)
+  const indexOf = (keyframeId: string | undefined) => keyframeId === undefined
+    ? -1
+    : keyframes.findIndex((keyframe) => keyframe.id === keyframeId)
+  return [indexOf(activeSegment?.sourceKeyframeId), indexOf(activeSegment?.targetKeyframeId)].filter((index) => index >= 0)
+}
+
+/** The geometry a keyframe's ghost has from the document: the end of the segment that owns it, else its own effective frame. */
+function documentGhostGeometry(
+  scene: EditorScene,
+  item: Item,
+  keyframe: Keyframe,
+  rootWidthPx: number,
+  projectedSegments: readonly MotionOverlaySegment[],
+  view: MotionProjectionView,
+): MotionGeometryPose | undefined {
+  const outgoingSegment = projectedSegments.find((segment) =>
+    segment.sourceKeyframeId === keyframe.id && segment.path !== undefined)
+  if (outgoingSegment !== undefined) return outgoingSegment.sourceGeometry
+  const incomingSegment = projectedSegments.find((segment) => segment.targetKeyframeId === keyframe.id)
+  if (incomingSegment !== undefined) return incomingSegment.targetGeometry
+  const content = item.contentId === null ? undefined : scene.contents[item.contentId]
+  const fallbackFrame = readLogicalFrame(null, item.id, resolveEffectiveKeyframePatch(scene, item, keyframe.id, content))
+  return fallbackFrame === null
+    ? undefined
+    : resolveMotionGeometryPose(frameInScene(logicalFrameToPx(fallbackFrame, rootWidthPx), view.parent))
+}
+
+/**
+ * What a ghost shows. At the current keyframe the acknowledged presentation (or accepted preview)
+ * owns it, including the compiler's path quantization; other keyframes use their segment's projection.
+ */
+function presentedGhostGeometry(
+  item: Item,
+  keyframe: Keyframe,
+  geometry: MotionGeometryPose,
+  selectionGeometry: MotionGeometryPose | null,
+  view: MotionProjectionView,
+): MotionGeometryPose {
+  const atCurrentKeyframe = view.frameTarget?.itemId === item.id
+    && isSameAuthorTime(view.authorTimeMs, keyframe.timeMs)
+  const currentFrame = atCurrentKeyframe ? view.commitCandidate ?? view.displayFrame : null
+  const usesSelectedGeometry = atCurrentKeyframe
+    && view.frameTarget?.keyframeId === keyframe.id
+    && selectionGeometry !== null
+  return usesSelectedGeometry
+    ? selectionGeometry
+    : currentFrame === null
+      ? geometry
+      : resolveMotionGeometryPose(currentFrame)
 }
 
 /** Reports whether the target pose is presented on a path-owned tangent segment. */

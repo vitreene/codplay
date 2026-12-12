@@ -1,3 +1,4 @@
+import { Emitter } from '../store/emitter'
 import type {
   CodPlayInstance,
   CodPlayPresentationFrame,
@@ -70,8 +71,8 @@ export class EditorPlayerCommandFacade {
   private authorDurationMs = 0
   private unsubscribeTelcoChange: (() => void) | null = null
   private unsubscribeTelcoProgress: (() => void) | null = null
-  private readonly transportListeners = new Set<EditorPlayerTransportListener>()
-  private readonly progressListeners = new Set<EditorPlayerProgressListener>()
+  private readonly transportChanges = new Emitter<[EditorPlayerTransportState]>()
+  private readonly progressChanges = new Emitter<[EditorPlayerProgress]>()
 
   /** Binds one V2 instance and replaces the previous transport observation. */
   bind(instance: CodPlayInstance, preRollMs: number, authorDurationMs: number): void {
@@ -172,25 +173,25 @@ export class EditorPlayerCommandFacade {
 
   /** Subscribes to state changes and immediately provides the current state when available. */
   onTransportChange(listener: EditorPlayerTransportListener): () => void {
-    this.transportListeners.add(listener)
+    const stop = this.transportChanges.on(listener)
     const state = this.getState()
     if (state !== null) listener(state)
-    return () => { this.transportListeners.delete(listener) }
+    return stop
   }
 
   /** Subscribes to playback progress without writing to the editor playhead. */
   onPlaybackProgress(listener: EditorPlayerProgressListener): () => void {
-    this.progressListeners.add(listener)
+    const stop = this.progressChanges.on(listener)
     const progress = this.getProgress()
     if (progress !== null) listener(progress)
-    return () => { this.progressListeners.delete(listener) }
+    return stop
   }
 
   /** Releases subscriptions and listeners owned by the application facade. */
   destroy(): void {
     this.unbind()
-    this.transportListeners.clear()
-    this.progressListeners.clear()
+    this.transportChanges.clear()
+    this.progressChanges.clear()
   }
 
   /** Adapts one V2 telco state from player time to author time. */
@@ -220,7 +221,7 @@ export class EditorPlayerCommandFacade {
       timelineMs: toAuthorTime(state.timelineMs, this.preRollMs),
       playerTimeMs: state.timelineMs,
     }
-    for (const listener of this.transportListeners) listener(adapted)
+    this.transportChanges.emit(adapted)
   }
 
   /** Publishes a progress update to all editor-facing listeners. */
@@ -230,7 +231,7 @@ export class EditorPlayerCommandFacade {
       durationMs: progress.durationMs,
       playerTimeMs: progress.timelineMs,
     }
-    for (const listener of this.progressListeners) listener(adapted)
+    this.progressChanges.emit(adapted)
   }
 }
 

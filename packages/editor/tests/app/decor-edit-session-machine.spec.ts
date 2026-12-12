@@ -233,3 +233,35 @@ describe('Decor edit session — latest accepted preview', () => {
     expect(session.getSnapshot().context.previewPatches).toBeNull()
   })
 })
+
+describe('Decor edit session — root resize region', () => {
+  /** The session, with the projection requests it emits. */
+  function startWithRequests() {
+    const session = startSession()
+    const requests: string[] = []
+    session.on('resizeProjectionRequested', () => requests.push('requested'))
+    return { session, requests }
+  }
+
+  it('asks for one projection for a burst of notifications, and again once it ran', () => {
+    const { session, requests } = startWithRequests()
+    session.send({ type: 'RESIZE_NOTIFIED' })
+    session.send({ type: 'RESIZE_NOTIFIED' })
+    session.send({ type: 'RESIZE_NOTIFIED' })
+    expect(requests).toEqual(['requested'])
+    expect(session.getSnapshot().matches({ resize: 'queued' })).toBe(true)
+    session.send({ type: 'RESIZE_PROJECTED' })
+    expect(session.getSnapshot().matches({ resize: 'idle' })).toBe(true)
+    session.send({ type: 'RESIZE_NOTIFIED' })
+    expect(requests).toEqual(['requested', 'requested'])
+  })
+
+  it('forgets the waiting projection when the host goes away', () => {
+    const { session, requests } = startWithRequests()
+    session.send({ type: 'RESIZE_NOTIFIED' })
+    session.send({ type: 'RESIZE_CANCELLED' })
+    expect(session.getSnapshot().matches({ resize: 'idle' })).toBe(true)
+    session.send({ type: 'RESIZE_NOTIFIED' })
+    expect(requests).toEqual(['requested', 'requested'])
+  })
+})
