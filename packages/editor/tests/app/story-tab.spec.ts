@@ -96,21 +96,25 @@ describe('« Scène » tab — the stories of the scene', () => {
     expect(menu.view.container.querySelector('#editor-story-duplicate-scene-layout')).toBeNull()
   })
 
-  it('opens the graph of the stories from its button, which says what it does', () => {
+  it('switches between the scene and the graph with one button, which says what it does', () => {
     actions.loadScene(storyScene())
     const menu = mountMenu()
-    const button = () => menu.view.container.querySelector<HTMLButtonElement>('#editor-story-graph-open')!
+    const button = () => menu.view.container.querySelector<HTMLButtonElement>('#editor-story-graph-toggle')!
     expect(button().textContent?.trim()).toBe('Graphe des stories')
     expect(button().title).toContain('graphe des stories')
     expect(button().disabled).toBe(false)
-    menu.press('#editor-story-graph-open')
+    menu.press('#editor-story-graph-toggle')
     expect(controller.getSnapshot().matches('graph')).toBe(true)
+    expect(button().textContent?.trim()).toBe('Scène')
+    menu.press('#editor-story-graph-toggle')
+    expect(controller.getSnapshot().matches('graph')).toBe(false)
+    expect(button().textContent?.trim()).toBe('Graphe des stories')
   })
 
   it('has no graph to open for a scene without stories', () => {
     actions.loadScene(emptyRootScene('Sans stories'))
     const menu = mountMenu()
-    expect(menu.view.container.querySelector<HTMLButtonElement>('#editor-story-graph-open')!.disabled).toBe(true)
+    expect(menu.view.container.querySelector<HTMLButtonElement>('#editor-story-graph-toggle')!.disabled).toBe(true)
   })
 
   it('locks the switching and the creation while the player runs or an item is being traced', () => {

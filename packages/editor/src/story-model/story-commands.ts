@@ -5,13 +5,15 @@ import { ROOT_PLACEMENT_GRID } from '../app/commands/root-placement-commands'
 import { resolveSceneBounds } from '../scene-bounds/scene-bounds'
 import { LAYOUT_STORY_ID } from './constants'
 import { editedScene } from './edited-story'
+import { validateStories } from './story-validation'
 import { itemStoryIds } from './story-view'
 
 /**
  * Names of the commands that act on the whole document: the others act on the edited story (its view). The markers
- * are the scene's, and the keyframes of the layout that hang on them are in no story the author may be editing.
+ * are the scene's, and the keyframes of the layout that hang on them are in no story the author may be editing. The
+ * story a block holds is a link between two stories, which the graph edits for the blocks of every story.
  */
-const DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(['createStory', 'duplicateStory', 'moveItemsToStory', 'moveMarker', 'removeMarker', 'removeMarkerTrack'])
+const DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(['createStory', 'duplicateStory', 'moveItemsToStory', 'attachStory', 'detachStory', 'moveMarker', 'removeMarker', 'removeMarkerTrack'])
 
 /** True for a command that reads and writes the whole document, because it works on the list of stories. */
 export function isDocumentCommand(name: string): boolean {
@@ -64,6 +66,14 @@ function withAttachedStory(scene: EditorScene, blockId: string, storyId: string 
 /** Makes a block hold a story: the block is the container of that story. */
 export function attachStory(scene: EditorScene, args: { blockId: string; storyId: string }): EditorScene {
   return withAttachedStory(scene, args.blockId, args.storyId, 'attachStory')
+}
+
+/**
+ * Whether a block may hold a story: the document stays valid, that is the story exists, it is not the layout and no
+ * story ends up holding itself. A refused command stops the editor, so a gesture asks before it sends one.
+ */
+export function canAttachStory(scene: EditorScene, blockId: string, storyId: string): boolean {
+  return validateStories(attachStory(scene, { blockId, storyId })).length === 0
 }
 
 /** Empties a block: its story stays in the document, no longer shown. */

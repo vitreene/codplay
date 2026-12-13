@@ -792,33 +792,30 @@ body,
   background: var(--app-bg);
 }
 
-.editor-story-graph__bar {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid var(--app-border);
-}
-
-.editor-story-graph__back {
-  flex: none;
-  padding: 0.3rem 0.7rem;
-  white-space: nowrap;
+.editor-story-graph__close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
   border: 1px solid var(--app-border);
   border-radius: 0.4rem;
-  color: var(--app-text);
-  background: transparent;
-  font: inherit;
+  color: var(--app-text-muted);
+  background: var(--app-bg);
   cursor: pointer;
 }
 
-.editor-story-graph__back:hover {
+.editor-story-graph__close:hover {
   border-color: var(--app-text-muted);
+  color: var(--app-text);
 }
 
-.editor-story-graph__hint {
-  margin: 0;
-  color: var(--app-text-muted);
+.editor-story-graph__close-icon {
+  display: flex;
 }
 
 .editor-story-graph__body {

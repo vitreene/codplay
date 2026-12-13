@@ -1,9 +1,10 @@
 import { createRoot, on, ref, type Handle, type VirtualRoot } from 'remix/component'
 import { ClassicPreset, NodeEditor, Scope, type GetSchemes } from 'rete'
 import { AreaExtensions, AreaPlugin, type Area2D, type RenderSignal } from 'rete-area-plugin'
+import { ConnectionPlugin, Presets, type ConnectionExtra } from 'rete-connection-plugin'
 import { classicConnectionPath, getDOMSocketPosition } from 'rete-render-utils'
 import { arrangeGraph } from './arrange'
-import { blockPortKey, type GraphLink, type GraphStory, type StoryGraphData } from './graph-data'
+import { blockIdOfPort, blockPortKey, type GraphLink, type GraphStory, type StoryGraphData } from './graph-data'
 import './story-graph.css'
 
 type Side = 'input' | 'output'
@@ -22,7 +23,7 @@ class StoryNode extends ClassicPreset.Node<{ in: ClassicPreset.Socket }, Record<
   }
 }
 
-type StoryConnection = ClassicPreset.Connection<StoryNode, StoryNode>
+type StoryConnection = ClassicPreset.Connection<StoryNode, StoryNode> & ConnectionExtra
 type GraphSchemes = GetSchemes<StoryNode, StoryConnection>
 type SocketRenderSignal = RenderSignal<'socket', { nodeId: string; side: Side; key: string }>
 type GraphAreaSignals = Area2D<GraphSchemes> | SocketRenderSignal
@@ -36,27 +37,35 @@ type ConnectionViewState = {
   stopTarget: () => void
 }
 
-/** The graph drawn in a host element: it takes a whole graph at a time, and says which story the author opens. */
+/** What the author does in the graph, told to the host application: the graph itself changes only by being given a graph. */
+type StoryGraphActions = Readonly<{
+  onOpen: (storyId: string) => void
+  onAttach: (blockId: string, storyId: string) => void
+  onDetach: (blockId: string) => void
+}>
+
+/** The graph drawn in a host element: it takes a whole graph at a time. */
 type StoryGraph = Readonly<{
   show: (data: StoryGraphData) => Promise<void>
   destroy: () => void
 }>
 
-type StoryGraphViewProps = Readonly<{
-  graph: StoryGraphData
-  /** The author clicked a story: the host application opens it. */
-  onOpen: (storyId: string) => void
-}>
+type StoryGraphViewProps = StoryGraphActions & Readonly<{ graph: StoryGraphData }>
 
 /**
  * The view of the graph of a scene: the stories as nodes, each block as an output port, a link from a block to the
- * story it shows. Read only: nothing in it changes the scene, a story is only opened.
+ * story it shows. The author draws a link from a block to a story, clicks a link to remove it, clicks a story to open
+ * it; the view only reports it. The document decides, and the view draws the graph the host gives it back.
  */
 export function StoryGraphView(handle: Handle<StoryGraphViewProps>) {
   let graph: StoryGraph | null = null
   let shownKey = ''
   const hostRef = ref((host, signal) => {
-    const mounted = createStoryGraph(host as HTMLElement, (storyId) => handle.props.onOpen(storyId))
+    const mounted = createStoryGraph(host as HTMLElement, {
+      onOpen: (storyId) => handle.props.onOpen(storyId),
+      onAttach: (blockId, storyId) => handle.props.onAttach(blockId, storyId),
+      onDetach: (blockId) => handle.props.onDetach(blockId),
+    })
     graph = mounted
     shownKey = JSON.stringify(handle.props.graph)
     void mounted.show(handle.props.graph)
@@ -78,25 +87,40 @@ export function StoryGraphView(handle: Handle<StoryGraphViewProps>) {
 }
 
 /** Connects Rete's area signals to Remix roots, and draws the graph it is given. */
-function createStoryGraph(host: HTMLElement, onOpen: (storyId: string) => void): StoryGraph {
+function createStoryGraph(host: HTMLElement, { onOpen, onAttach, onDetach }: StoryGraphActions): StoryGraph {
   const editor = new NodeEditor<GraphSchemes>()
   const area: GraphArea = new AreaPlugin<GraphSchemes, SocketRenderSignal>(host)
+  const connectionPlugin = new ConnectionPlugin<GraphSchemes, GraphAreaSignals>()
+  connectionPlugin.addPreset(Presets.classic.setup())
   const socketPositions = getDOMSocketPosition<GraphSchemes, GraphAreaSignals>()
   const positionScope = new Scope<never, [GraphAreaSignals]>('story-graph-socket-positions')
   const nodeRoots = new Map<HTMLElement, VirtualRoot>()
   const connectionViews = new Map<HTMLElement, ConnectionViewState>()
-  // The author does not move the nodes: only the graph puts them, while it is shown.
+  // The author changes neither the nodes nor the links of the graph: only the graph does, while it is shown.
   let placing = false
+  // The first drawing frames the whole graph; the later ones keep the view the author has.
+  let framed = false
   let queue: Promise<void> = Promise.resolve()
   let disposed = false
 
   editor.use(area)
+  area.use(connectionPlugin)
   area.use(positionScope)
   socketPositions.attach(positionScope)
 
   area.addPipe((context) => {
     if (context.type === 'nodetranslate' && !placing) return undefined
     return context
+  })
+
+  // A link drawn by the author is reported, not kept: it appears when the document holds it.
+  editor.addPipe((context) => {
+    if (placing) return context
+    if (context.type === 'connectioncreate') {
+      onAttach(blockIdOfPort(String(context.data.sourceOutput)), context.data.target)
+      return undefined
+    }
+    return context.type === 'connectionremove' ? undefined : context
   })
 
   area.addPipe(async (context) => {
@@ -116,16 +140,23 @@ function createStoryGraph(host: HTMLElement, onOpen: (storyId: string) => void):
         view = { root: createRoot(element), start: null, end: null, stopSource: () => {}, stopTarget: () => {} }
         connectionViews.set(element, view)
         const mounted = view
-        mounted.stopSource = socketPositions.listen(connection.source, 'output', String(connection.sourceOutput), (position) => {
-          mounted.start = position
-          renderConnection(mounted, connection)
-        })
-        mounted.stopTarget = socketPositions.listen(connection.target, 'input', String(connection.targetInput), (position) => {
-          mounted.end = position
-          renderConnection(mounted, connection)
-        })
+        // The link being drawn has no node at one end: that end follows the pointer, given with the render signal.
+        if (connection.source !== '') {
+          mounted.stopSource = socketPositions.listen(connection.source, 'output', String(connection.sourceOutput), (position) => {
+            mounted.start = position
+            renderConnection(mounted, connection, onDetach)
+          })
+        }
+        if (connection.target !== '') {
+          mounted.stopTarget = socketPositions.listen(connection.target, 'input', String(connection.targetInput), (position) => {
+            mounted.end = position
+            renderConnection(mounted, connection, onDetach)
+          })
+        }
       }
-      renderConnection(view, connection)
+      if (context.data.start !== undefined) view.start = context.data.start
+      if (context.data.end !== undefined) view.end = context.data.end
+      renderConnection(view, connection, onDetach)
       await area.emit({ type: 'rendered', data: { element, type: 'connection', payload: connection } })
     }
 
@@ -160,7 +191,8 @@ function createStoryGraph(host: HTMLElement, onOpen: (storyId: string) => void):
       await area.translate(node.id, positions.get(node.id)!)
     }
     for (const link of data.links) await addLink(link, nodes)
-    if (!disposed) await AreaExtensions.zoomAt(area, editor.getNodes())
+    if (!disposed && !framed) await AreaExtensions.zoomAt(area, editor.getNodes())
+    framed = true
     placing = false
   }
 
@@ -182,6 +214,7 @@ function createStoryGraph(host: HTMLElement, onOpen: (storyId: string) => void):
     destroy: () => {
       if (disposed) return
       disposed = true
+      connectionPlugin.drop()
       area.destroy()
     },
   }
@@ -221,7 +254,7 @@ function StoryNodeView(handle: Handle<StoryNodeViewProps>) {
             nodeId={story.id}
             side="output"
             socketKey={blockPortKey(block.id)}
-            title={`${block.label} : se relie à la story que ce bloc montre`}
+            title={`${block.label} : tirer vers une story pour que ce bloc la montre`}
           />
         </li>)}
       </ul>
@@ -251,14 +284,20 @@ function GraphSocket(handle: Handle<GraphSocketProps>) {
       id={`story-graph-socket-${nodeId}-${socketKey}`}
       className={`story-graph-socket story-graph-socket--${side}`}
       title={title}
-      mix={socketRef}
+      mix={[socketRef, on('pointerdown', (event) => event.stopPropagation())]}
     />
   }
 }
 
-/** Draws the arrowed SVG link of a connection in its Rete host element. */
-function renderConnection(view: ConnectionViewState, connection: StoryConnection): void {
-  view.root.render(<ConnectionLine id={connection.id} start={view.start} end={view.end} />)
+/** Draws the arrowed SVG link of a connection in its Rete host element; clicking it removes it. */
+function renderConnection(view: ConnectionViewState, connection: StoryConnection, onDetach: (blockId: string) => void): void {
+  view.root.render(<ConnectionLine
+    id={connection.id}
+    start={view.start}
+    end={view.end}
+    isPseudo={connection.isPseudo === true}
+    onRemove={() => onDetach(blockIdOfPort(String(connection.sourceOutput)))}
+  />)
   view.root.flush()
 }
 
@@ -266,12 +305,15 @@ type ConnectionLineProps = Readonly<{
   id: string
   start: { x: number; y: number } | null
   end: { x: number; y: number } | null
+  /** True for the link the author is drawing, which follows the pointer and is not yet in the graph. */
+  isPseudo: boolean
+  onRemove: () => void
 }>
 
 /** Renders one arrowed link between two ports, once both are known. */
 function ConnectionLine(handle: Handle<ConnectionLineProps>) {
   return () => {
-    const { id, start, end } = handle.props
+    const { id, start, end, isPseudo, onRemove } = handle.props
     if (start === null || end === null) return null
     return <svg id={`story-graph-link-svg-${id}`} className="story-graph-link-svg" width="9999" height="9999" aria-label="Lien">
       <defs id={`story-graph-link-defs-${id}`}>
@@ -281,9 +323,10 @@ function ConnectionLine(handle: Handle<ConnectionLineProps>) {
       </defs>
       <path
         id={`story-graph-link-path-${id}`}
-        className="story-graph-link"
+        className={isPseudo ? 'story-graph-link story-graph-link--preview' : 'story-graph-link'}
         d={classicConnectionPath([start, end], 0.35)}
         marker-end={`url(#story-graph-arrow-${id})`}
+        mix={[on('pointerdown', (event) => event.stopPropagation()), on('click', () => onRemove())]}
       />
     </svg>
   }

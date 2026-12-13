@@ -136,6 +136,23 @@
   fill: none;
   stroke: var(--graph-link);
   stroke-width: 2.5px;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.story-graph-link:hover {
+  stroke: var(--graph-accent);
+  stroke-width: 4px;
+}
+
+/* The link being drawn follows the pointer and takes no click. */
+.story-graph-link--preview {
+  stroke-dasharray: 6 6;
+  pointer-events: none;
+}
+
+.story-graph-socket {
+  cursor: crosshair;
 }
 
 .story-graph-arrow-head {

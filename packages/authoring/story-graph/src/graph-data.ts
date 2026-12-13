@@ -23,7 +23,14 @@ export type GraphLink = Readonly<{ id: string; fromStoryId: string; blockId: str
 /** The whole graph of a scene. */
 export type StoryGraphData = Readonly<{ stories: readonly GraphStory[]; links: readonly GraphLink[] }>
 
+const PORT_PREFIX = 'block-'
+
 /** Key of the output port of a block, in the node of its story. */
 export function blockPortKey(blockId: string): string {
-  return `block-${blockId}`
+  return `${PORT_PREFIX}${blockId}`
+}
+
+/** The block an output port belongs to: the inverse of `blockPortKey`. */
+export function blockIdOfPort(portKey: string): string {
+  return portKey.slice(PORT_PREFIX.length)
 }
