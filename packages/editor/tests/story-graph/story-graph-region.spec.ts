@@ -58,7 +58,6 @@ describe('the graph region, in the real controller', () => {
     // The layout shows its block, the stories theirs; the story no block shows is told so.
     expect(view.container.querySelector('#story-graph-block-block-1')).not.toBeNull()
     expect(view.container.querySelector('#story-graph-node-kind-scene-layout')?.textContent).toBe('LAYOUT')
-    expect(view.container.querySelector('#editor-story-graph-hint')?.textContent).toContain('Chaque lien relie un bloc')
   })
 
   it('opens the story the author clicks in the scene, and closes the graph', async () => {
@@ -73,13 +72,13 @@ describe('the graph region, in the real controller', () => {
     expect(view.container.querySelector('#editor-story-graph')).toBeNull()
   })
 
-  it('gives the scene back with its button, changing nothing in the document', async () => {
+  it('gives the scene back with its close icon, changing nothing in the document', async () => {
     const refresh = mount()
     const before = controller.getSnapshot().context.scene
     actions.showStoryGraph(true)
     refresh()
     await drawn()
-    view.container.querySelector<HTMLButtonElement>('#editor-story-graph-back')!.click()
+    view.container.querySelector<HTMLButtonElement>('#editor-story-graph-close')!.click()
     expect(controller.getSnapshot().matches('graph')).toBe(false)
     expect(controller.getSnapshot().context.scene).toBe(before)
     expect(controller.getSnapshot().context.editedStoryId).toBe('story-1')

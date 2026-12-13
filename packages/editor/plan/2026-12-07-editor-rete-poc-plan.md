@@ -2,7 +2,7 @@
 
 **Statut : En cours** (repris le 12 déc.) — le premier état (lecture seule) est réalisé ; le point 4 du
 [plan des machines implicites](./2026-12-11-machines-implicites-plan.md), qui avait suspendu la suite, est fait. Le second
-état attend le go de l'utilisateur et la revue manuelle du premier (voir « État »). L'interface du POC est retenue ; les
+état est réalisé et vérifié dans Safari ; la revue manuelle de l'utilisateur est en attente (voir « État »). L'interface du POC est retenue ; les
 contrats du module et ses frontières restent à définir avant son extraction.
 
 ## Objectif
@@ -28,8 +28,8 @@ page autonome et ses stories restent fictives ; il ne lit ni ne modifie
   et d'outro des stories. Le Builder doit synchroniser les événements de la
   scène avec les temps relatifs à l'instant zéro de chaque story.
 - **Vue graphe dans Editor** (utilisateur, 11 déc.) : elle remplace la scène au centre tant qu'elle est
-  ouverte. Une commande « Graphe » en haut de l'onglet « Scène » l'ouvre ; la vue porte un bouton
-  « Retour à la scène ». Premier état, en lecture seule : les stories de la scène en nœuds (le layout compris),
+  ouverte. Un bouton unique en haut de l'onglet « Scène » bascule entre les deux (« Graphe des stories » ouvre la vue,
+  « Scène » la ferme) ; la vue porte en plus une petite icône de fermeture (utilisateur, 12 déc.). Premier état, en lecture seule : les stories de la scène en nœuds (le layout compris),
   un lien de chaque bloc vers la story qu'il montre ; cliquer une story l'ouvre dans la scène. Second état :
   tirer un lien d'un bloc vers une story l'attache, supprimer le lien la détache.
 - Le son de scène est représenté par une liste de pistes. Pour cette version,
@@ -43,21 +43,26 @@ page autonome et ses stories restent fictives ; il ne lit ni ne modifie
 ## État
 
 - Premier état (lecture seule) réalisé et validé dans Safari Technology Preview sur la démo multi-story : bouton
-  « Graphe des stories » en haut de l'onglet « Scène », vue qui remplace la scène, « Retour à la scène », clic sur une
+  « Graphe des stories » en haut de l'onglet « Scène », vue qui remplace la scène, bascule par ce même bouton ou par l'icône de fermeture, clic sur une
   story pour l'ouvrir. Code : package `packages/authoring/story-graph` (données, disposition, vue Rete/Remix) et
   `src/app/story-graph/` côté Editor (document → graphe, région). Le graphe est un état de la machine du contrôleur
   (`graph`, frère d'`idle`, `creating` et `playing`) : la scène n'est ni visible ni atteignable, la création, les
   gestes d'édition et la palette n'ont pas de transition ni d'effet dans cet état. Revue manuelle de l'utilisateur en
   attente.
-- Second état (tirer un lien d'un bloc vers une story pour l'attacher, le supprimer pour la détacher) : à faire après
-  la revue du premier. Le POC (`rete-poc.html`) reste jusqu'à l'intégration complète (action 8). Proposition, pas un contrat :
-  gestes du POC (tirer depuis le port d'un bloc vers le port d'une story ; cliquer un lien le supprime) ; écriture par les
-  commandes existantes `attachStory` et `detachStory` de la façade (`RUN_COMMAND` est un événement racine : il passe dans l'état
-  `graph`), donc annulable par l'historique ; un bloc montre une seule story (son port de sortie n'accepte qu'un lien : en
-  tirer un autre le déplace) ; une story peut être montrée par plusieurs blocs (son port d'entrée en accepte plusieurs) ; le
-  layout n'a pas de port d'entrée ; un lien qui créerait un cycle est refusé par la validation du document et le graphe se
-  redessine d'après le document. Le graphe est redessiné d'après le document après chaque commande : à vérifier que les
-  positions des nœuds sont conservées.
+- Second état (tirer un lien d'un bloc vers une story pour l'attacher, cliquer un lien pour le détacher) : réalisé le
+  12 déc., **vérifié dans Safari Technology Preview** (souris réelle, copie jetable de la démo multi-story, supprimée
+  ensuite) ; revue manuelle de l'utilisateur en attente. La vue ne garde aucun lien : un lien tiré ou cliqué est signalé
+  à l'hôte (`onAttach`, `onDetach`) et le graphe se redessine d'après le document ; le premier dessin cadre le graphe,
+  les suivants gardent la vue de l'auteur. Écriture par `attachStory` et `detachStory` de la façade, devenues commandes
+  de document (utilisateur, 12 déc. : les règles d'association ne sont pas arrêtées, rien n'est fermé définitivement, à
+  éprouver à l'usage) : elles atteignent le bloc de n'importe quelle story, un Undo par lien. Un bloc montre une seule
+  story (attacher remplace) ; une story peut être montrée par plusieurs blocs. Une commande refusée arrête l'éditeur
+  (`COMMAND_FAILED` mène à l'état final `failed`) : le graphe interroge donc d'abord `canAttachStory` (story-model,
+  qui réutilise `validateStories`) et n'envoie pas un lien que le document refuserait (story absente, layout, cycle) ;
+  le refus est silencieux, le graphe reste tel quel. Vérifié : détacher par clic, attacher par glissement, déplacer le
+  lien d'un bloc, bloc d'une story qui n'est pas la story éditée, cycle refusé sans arrêt de l'éditeur ni lien
+  d'aperçu résiduel, vue conservée après chaque lien, Undo/Redo avec redessin. Non fait : un retour visible du refus
+  (message, port refusé) — à décider à l'usage. Le POC (`rete-poc.html`) reste jusqu'à l'intégration complète (action 8).
 
 ## Décisions ouvertes
 

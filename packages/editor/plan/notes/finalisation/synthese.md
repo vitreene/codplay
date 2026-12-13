@@ -17,8 +17,15 @@ du module de graphe restent suivies dans son [plan](../../2026-12-07-editor-rete
 | 6. [Pont Elcé–Editor](./integration-elce-editor.md) | Intégrer Editor comme application satellite pilotée par Elcé au niveau du projet. Mettre les ressources et les textes à disposition et [empaqueter les scènes](./paquet-scene-editor.md) avec leurs raccords au projet. |
 | 7. [Préconstruction depuis un scénario](./preconstruction-projet-scenario.md) | Dans le projet commun, étudier comment préparer la structure Elcé, les scènes Editor et leurs références aux ressources à partir d'un document de scénario. |
 | 8. [Pilotage de la construction par MCP](./pilotage-mcp.md) | Préparer les deux skills sur les opérations stabilisées d'Elcé et d'Editor, puis exercer un parcours de construction commun via le pont. |
+| 9. [Assistant de dialogue](../2026-12-13-assistant-dialogue-note.md) | Formaliser les requêtes et mettre en place le bot, réduit au dialogue et à l'application des règles, une fois tous ses [prérequis](../../../../../prospective/pilotage-ia/2026-12-13-assistant-dialogue-prerequis-plan.md) codés. |
 
 ## Extensions qui peuvent avancer en parallèle
+
+- **Prérequis de l'assistant de dialogue** (blocs A, B, D, E du
+  [plan provisoire](../../../../../prospective/pilotage-ia/2026-12-13-assistant-dialogue-prerequis-plan.md)) : indépendants des
+  étapes ci-dessus, ils peuvent avancer dès maintenant. Les blocs C (voix) et
+  F (contexte projet) suivent les étapes 3–4 et 6. La facade d'intentions sert
+  aussi l'étape 8.
 
 - **Définitions d'actions — à reprendre.** Des animations rattachées à une
   action et non à la timeline générale, pour qu'une story réagisse à un

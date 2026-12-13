@@ -6,6 +6,7 @@ import type { EditorScene } from '../../src/app/commands/types'
 import { controllerMachine } from '../../src/app/controller/controller-machine'
 import { EditorActionsFacade } from '../../src/app/facades/editor-actions-facade'
 import { buildSceneDocV2 } from '../../src/builder-v2'
+import { canAttachStory } from '../../src/story-model/story-commands'
 import { validateStories } from '../../src/story-model/story-validation'
 import { item, storyScene } from './story-scene-fixture'
 
@@ -62,8 +63,7 @@ describe('story operations, through the real controller and actions facade', () 
   it('attaches a story to a block and detaches it, leaving the story in the document', () => {
     const facade = started(storyScene())
     const storyId = facade.createStory('Extra')
-    // `empty-block` belongs to story 2: edit that story to reach it.
-    facade.setEditedStory('story-2')
+    // `empty-block` belongs to story 2, which is not the edited story: the link is a document command.
     facade.attachStory('empty-block', storyId)
     expect(scene().items.find((entry) => entry.id === 'empty-block')!.storyBlock).toEqual({ storyId })
     facade.detachStory('empty-block')
@@ -71,11 +71,23 @@ describe('story operations, through the real controller and actions facade', () 
     expect(scene().stories![storyId]).toBeDefined()
   })
 
-  it('refuses a block that the edited story does not hold', () => {
+  it('reaches a block of another story than the edited one, in one step of history', () => {
+    const facade = started(storyScene())
+    const storyId = facade.createStory('Extra')
+    const edited = context().editedStoryId
+    facade.attachStory('empty-block', storyId)
+    expect(context().failure).toBeNull()
+    expect(context().editedStoryId).toBe(edited)
+    expect(scene().items.find((entry) => entry.id === 'empty-block')!.storyBlock).toEqual({ storyId })
+    facade.undo()
+    expect(scene().items.find((entry) => entry.id === 'empty-block')!.storyBlock).toEqual({ storyId: null })
+  })
+
+  it('refuses a block that the document does not hold', () => {
     started(storyScene())
-    actor!.send({ type: 'RUN_COMMAND', command: { name: 'attachStory', args: { blockId: 'empty-block', storyId: 'story-2' } } })
+    actor!.send({ type: 'RUN_COMMAND', command: { name: 'attachStory', args: { blockId: 'nowhere-block', storyId: 'story-2' } } })
     expect(context().failure).toMatchObject({ commandName: 'attachStory' })
-    expect(context().failure!.message).toContain("no item 'empty-block'")
+    expect(context().failure!.message).toContain("no item 'nowhere-block'")
   })
 
   it('refuses to attach a story that does not exist', () => {
@@ -93,6 +105,15 @@ describe('story operations, through the real controller and actions facade', () 
     actor!.send({ type: 'RUN_COMMAND', command: { name: 'attachStory', args: { blockId: 'empty-block', storyId: 'story-1' } } })
     expect(context().failure!.message).toContain('propres descendants')
     expect(scene()).toBe(before)
+  })
+
+  it('tells beforehand whether a block may hold a story, without touching the document', () => {
+    const document = storyScene()
+    // `empty-block` is in story 2, which story 1 shows through `block-2`: holding story 1 closes a loop.
+    expect(canAttachStory(document, 'empty-block', 'story-1')).toBe(false)
+    expect(canAttachStory(document, 'empty-block', 'nowhere')).toBe(false)
+    expect(canAttachStory(document, 'empty-block', 'story-2')).toBe(false)
+    expect(canAttachStory(document, 'block-2', 'story-2')).toBe(true)
   })
 
   it('refuses to attach an item that is no story block', () => {

@@ -116,12 +116,12 @@ export class EditorActionsFacade {
     return storyId
   }
 
-  /** Makes a story block of the edited story hold a story. */
+  /** Makes a story block hold a story; the block may belong to any story of the document. */
   attachStory(blockId: string, storyId: string): void {
     this.runCommand({ name: 'attachStory', args: { blockId, storyId } })
   }
 
-  /** Empties a story block of the edited story; the story stays in the document. */
+  /** Empties a story block of any story of the document; the story stays in the document. */
   detachStory(blockId: string): void {
     this.runCommand({ name: 'detachStory', args: { blockId } })
   }

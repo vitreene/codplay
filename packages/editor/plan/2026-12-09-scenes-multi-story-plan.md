@@ -194,7 +194,7 @@ persistance existants) et `EditorActionsFacade` pour les séquences d'interface 
 1. `createStory({ label, rootCapsule? })` → nouvelle story vide, détachée (fait).
 2. `createStoryBlock(place)` → bloc story dans la story éditée (fait : tuile « Story » de l'onglet « Créer »,
    `createItem` puis `assignType`, mêmes règles de création que tout item).
-3. `attachStory({ blockId, storyId })` / `detachStory({ blockId })` ; refuse un cycle (fait).
+3. `attachStory({ blockId, storyId })` / `detachStory({ blockId })` ; refuse un cycle (fait). Commandes de document depuis le 12 déc. : la vue graphe les écrit pour le bloc de n'importe quelle story (règles d'association à éprouver à l'usage).
 4. `duplicateStory({ storyId })` → copie profonde (items, contenus, décors, zones), nouveaux
    identifiants, story distincte (fait).
 5. « Ajouter une story à partir d'items existants » (fait côté façade : `EditorActionsFacade.createStoryFromItems`,

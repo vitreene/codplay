@@ -13,7 +13,8 @@ type StoryTabPanelProps = Readonly<{
 
 /**
  * The « Scène » tab of the left menu: the stories of the scene, to open, create and duplicate. It is the direct
- * access to the stories; attaching them to their blocks belongs to the graph view.
+ * access to the stories; attaching them to their blocks belongs to the graph view, which one button of this tab opens
+ * in place of the scene and closes again.
  */
 export function StoryTabPanel(handle: Handle<StoryTabPanelProps>) {
   const { controller, actions } = handle.props
@@ -23,6 +24,7 @@ export function StoryTabPanel(handle: Handle<StoryTabPanelProps>) {
     const { context } = snapshot
     const locked = snapshot.matches('playing') || snapshot.matches('creating') || context.sceneSwitch !== null
     const state = storyTabState(context.scene, context.editedStoryId, locked)
+    const graphOpen = snapshot.matches('graph')
 
     return <div id="editor-menu-panel-stories" className="editor-menu-panel" role="tabpanel" aria-labelledby="editor-menu-tab-stories" hidden={handle.props.hidden}>
       <button
@@ -36,14 +38,16 @@ export function StoryTabPanel(handle: Handle<StoryTabPanelProps>) {
         Nouvelle story
       </button>
       <button
-        id="editor-story-graph-open"
+        id="editor-story-graph-toggle"
         type="button"
         className="editor-menu-secondary"
-        title="Afficher le graphe des stories à la place de la scène : les blocs et les stories qu’ils montrent"
+        title={graphOpen
+          ? 'Revenir à la scène'
+          : 'Afficher le graphe des stories à la place de la scène : les blocs et les stories qu’ils montrent'}
         disabled={!state.available || state.locked}
-        mix={on('click', () => actions.showStoryGraph(true))}
+        mix={on('click', () => actions.showStoryGraph(!graphOpen))}
       >
-        Graphe des stories
+        {graphOpen ? 'Scène' : 'Graphe des stories'}
       </button>
       {!state.available && <p id="editor-story-empty" className="editor-menu-hint">Cette scène n’a pas de stories.</p>}
       <ul id="editor-story-list" className="editor-scene-list editor-story-list" aria-label="Stories">
