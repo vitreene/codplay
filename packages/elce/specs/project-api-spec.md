@@ -30,6 +30,12 @@ le plan de transposition prévoit son remplacement par les scripts du serveur
 Remix quand cette étape sera appliquée. Pour lancer l’API seule :
 `npm run dev:api --workspace=@codplay/elce`.
 
+`ELCE_DATA_DIRECTORY` désigne le répertoire qui contient `elce.sqlite` et
+`media/`. La commande racine `npm run dev:elce` conserve une valeur explicite ;
+sinon, elle sélectionne `~/Projets/Elce/Elce-donnees` si la base et le dossier
+`media/` y existent. Sans ce répertoire complet, le serveur utilise
+`.elce-data` dans le paquet Elcé.
+
 Pour essayer le lecteur sur un téléphone du même réseau local, la commande
 racine `npm run dev:elce:network` lance l’interface et l’API sur les ports
 `5175` et `5181`, liées aux interfaces réseau de la machine. Le lancement

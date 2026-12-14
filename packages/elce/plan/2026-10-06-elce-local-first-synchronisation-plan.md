@@ -110,6 +110,11 @@ donnée documentaire à persister.
 Créer une petite API Elcé accessible directement depuis l’application et
 adossée à SQLite.
 
+- [x] Dans `package.json`, faire utiliser par `dev:elce` le chemin
+  `~/Projets/Elce/Elce-donnees` si la base et `media/` existent et si
+  `ELCE_DATA_DIRECTORY` n’est pas défini ; documenter ce choix dans
+  `packages/elce/specs/project-api-spec.md`.
+
 - Catalogue multi-projets : créer, lister, ouvrir, renommer et supprimer.
 - Persister le modèle en tables relationnelles, sans colonne contenant le
   document complet en JSON. Le JSON généré par Tiptap reste le contenu riche
