@@ -139,6 +139,7 @@ describe('Elcé Sighty package export', () => {
     })
     expect(strFromU8(files['runtime/sighty.js']!)).toMatch(/from\s*["']\.\/codplay\.js["']/)
     expect(strFromU8(files['runtime/elce-engine.js']!)).toMatch(/from\s*["']\.\/codplay\.js["']/)
+    expect(readText('runtime/elce-engine.js')).toContain('sourceAdapterFactories')
     expect(readText('loader.mjs')).toMatch(/from\s*["']\.\/runtime\/elce-engine\.js["']/)
     expect(readText('loader.mjs')).toContain('owner.load(packagePath, { root })')
     expect(readText('README.md')).toContain("loadSightyPackage({ root: '#player' })")

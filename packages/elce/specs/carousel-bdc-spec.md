@@ -169,6 +169,28 @@ du geste résident dans [`carousel.ts`](../src/builders/scene-functions/carousel
 et [`viewport-expansion.ts`](../src/builders/scene-functions/viewport-expansion.ts) ;
 la capture des vues est composée dans
 [`carousel-scene-builder.ts`](../src/resources/bdcs/carousel/reading/carousel-scene-builder.ts).
+
+### Agrandissement des images
+
+Le clic sur l’image et les touches Espace ou Entrée sur l’image focalisée
+déplacent la vue courante vers le cadre d’agrandissement. Une fois le
+déplacement terminé, le cadre contient une image entière à son ratio
+d’origine, y compris après un redimensionnement de la fenêtre. Les actions
+`img.style` appliquent le cadrage `contain` durant l’agrandissement et
+rétablissent le cadrage de la vue à son retour.
+
+La [source clavier Elcé](../src/resources/viewport-expansion/viewport-expansion-keyboard-source.ts)
+envoie la demande de bascule au strap de la story du média focalisé via le port
+HTML de CodPlay. Le clic et le swipe restent portés par la capture du média.
+Espace ou Entrée sur une flèche focalisée active le bouton natif de cette
+flèche, qui émet la commande de sélection de vue. Échap ferme le cadre, libère
+le défilement et rend le focus au média de la vue sélectionnée.
+
+Le [test du lecteur](../src/mods/learning/reading/learning-player.test.ts)
+exerce la sélection au clavier, le cadrage et sa restauration, le changement de
+vue, le swipe et la réactivation après Pause, Seek et Play. Le même circuit
+alimente la Preview et la [diffusion Sighty](./sighty-export-spec.md).
+
 ### Enchaînement automatique et commandes de session
 
 La story Carousel conserve la séquence de vues et traite les commandes

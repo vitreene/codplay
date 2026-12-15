@@ -47,30 +47,12 @@ export function createViewportExpansionStyleSheet(
   overscroll-behavior: contain;
 }
 
-.elce-player-stage .elce-viewport-content--expanded {
+.elce-player-stage [data-elce-viewport-content='graph'].elce-viewport-content--expanded {
   width: 100%;
   height: 100%;
   max-width: 100vw;
   max-height: 100vh;
   box-sizing: border-box;
-}
-
-.elce-player-stage [data-elce-viewport-content='image'].elce-viewport-content--expanded {
-  pointer-events: none;
-  user-select: none;
-}
-
-.elce-player-stage [data-elce-viewport-content='image'].elce-viewport-content--expanded > .cp-img-inner {
-  display: block;
-  width: 100% !important;
-  height: 100% !important;
-  max-width: 100%;
-  max-height: 100%;
-  aspect-ratio: auto !important;
-  object-fit: contain !important;
-}
-
-.elce-player-stage [data-elce-viewport-content='graph'].elce-viewport-content--expanded {
   overflow: auto;
   aspect-ratio: auto;
   container-type: inline-size;

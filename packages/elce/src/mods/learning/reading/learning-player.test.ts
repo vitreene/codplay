@@ -2553,16 +2553,14 @@ describe('Elcé player composition', () => {
     expect(figure?.textContent).toContain('Ventes par région')
     expect(figure?.textContent).toContain('Les ventes progressent au nord.')
 
-    dispatchPointerEvent(nextButton!, 'pointerdown')
-    dispatchPointerEvent(window, 'pointerup')
+    nextButton!.click()
     await waitForPlayerActions()
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
     expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain('bdc-carousel-image')
     expect(viewportHost?.querySelector('[data-elce-viewport-content="image"]')).not.toBeNull()
     expect(graphView?.classList.contains('elce-carousel-view--hidden')).toBe(true)
 
-    dispatchPointerEvent(previousButton!, 'pointerdown')
-    dispatchPointerEvent(window, 'pointerup')
+    previousButton!.click()
     await waitForPlayerActions()
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
     expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain('bdc-carousel-graph')
@@ -2647,7 +2645,7 @@ describe('Elcé player composition', () => {
     expect(document.activeElement).toBe(graphRoot)
   })
 
-  it('navigates only image views by arrow and swipe in an expanded Carousel', async () => {
+  it('expands only the focused Carousel media and navigates images by arrow and swipe', async () => {
     const initialDocument = learningDocumentService.createInitialDocument()
     let documentModel = applyDocumentCommand(initialDocument, {
       type: 'media.add',
@@ -2685,25 +2683,44 @@ describe('Elcé player composition', () => {
 
     const viewportHost = stage.querySelector<HTMLElement>('.elce-viewport-expansion-host')
     const firstImageRoot = stage.querySelector<HTMLElement>('.elce-carousel-view--visible [data-elce-viewport-content="image"]')
+    const firstImage = firstImageRoot?.querySelector('img')
     const nextButton = stage.querySelector<HTMLButtonElement>('.elce-viewport-expansion__arrow--next')
     const scrollport = stage.querySelector<HTMLElement>('.elce-flux-scrollport')
     expect(firstImageRoot).not.toBeNull()
     expect(nextButton).not.toBeNull()
     expect(scrollport).not.toBeNull()
-    dispatchPointerEvent(firstImageRoot!, 'pointerdown')
-    dispatchPointerEvent(window, 'pointerup')
+    const unfocusedSpace = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Space', key: ' ' })
+    stage.dispatchEvent(unfocusedSpace)
+    await waitForPlayerActions()
+    expect(unfocusedSpace.defaultPrevented).toBe(false)
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(false)
+
+    firstImageRoot!.focus()
+    const focusedSpace = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Space', key: ' ' })
+    firstImageRoot!.dispatchEvent(focusedSpace)
+    expect(focusedSpace.defaultPrevented).toBe(true)
+    await expect.poll(() => firstImageRoot?.parentElement).toBe(viewportHost)
+    expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain(firstImageBdcId)
+    expect(viewportHost?.querySelectorAll('[data-elce-viewport-content="image"]')).toHaveLength(1)
+    expect(firstImage?.style.objectFit).toBe('contain')
     await waitForPlayerActions()
     expect(nextButton?.disabled).toBe(false)
     expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
 
-    dispatchPointerEvent(nextButton!, 'pointerdown')
-    dispatchPointerEvent(window, 'pointerup')
+    nextButton!.focus()
+    const arrowSpace = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Space', key: ' ' })
+    nextButton!.dispatchEvent(arrowSpace)
+    expect(arrowSpace.defaultPrevented).toBe(false)
+    nextButton!.click()
     await waitForPlayerActions()
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
 
     expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain('bdc-expansion-last-image')
     const lastImageRoot = viewportHost?.querySelector<HTMLElement>('[data-elce-viewport-content="image"]')
     expect(lastImageRoot).not.toBeNull()
+    expect(viewportHost?.querySelectorAll('[data-elce-viewport-content="image"]')).toHaveLength(1)
+    expect(firstImage?.style.objectFit).toBe('')
+    expect(lastImageRoot?.querySelector('img')?.style.objectFit).toBe('contain')
     expect(firstImageRoot?.getAttribute('aria-pressed')).toBe('false')
     expect(lastImageRoot?.getAttribute('aria-pressed')).toBe('true')
     expect(nextButton?.disabled).toBe(true)
@@ -2726,6 +2743,22 @@ describe('Elcé player composition', () => {
     expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(false)
     expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain(firstImageBdcId)
     expect(document.activeElement).toBe(stage.querySelector('.elce-carousel-view--visible [data-elce-viewport-content="image"]'))
+    expect(firstImage?.style.objectFit).toBe('')
+
+    const runtime = (composition as unknown as { runtime: { api: SightyRuntimeApi } }).runtime.api
+    const instance = runtime.getInstance('scene-page-a')
+    if (instance === undefined) throw new Error('Carousel instance missing')
+    await instance.telco.pause()
+    const pausedEnter = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Enter', key: 'Enter' })
+    firstImageRoot!.dispatchEvent(pausedEnter)
+    expect(pausedEnter.defaultPrevented).toBe(false)
+    await instance.telco.seek(0)
+    await instance.telco.play()
+
+    firstImageRoot!.focus()
+    firstImageRoot!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Enter', key: 'Enter' }))
+    await expect.poll(() => firstImageRoot?.parentElement).toBe(viewportHost)
+    expect(viewportHost?.querySelectorAll('[data-elce-viewport-content="image"]')).toHaveLength(1)
   })
 
   it('pauses an automatic Carousel while expanded and resumes it on close without a manual selection', async () => {

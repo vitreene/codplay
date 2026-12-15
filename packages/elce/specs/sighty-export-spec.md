@@ -53,10 +53,11 @@ partagées du Graphe sont fournies à la feuille layout depuis leur CSS canoniqu
 de lecture ; elles sont transportées comme texte CSS de scène et compilées dans
 le paquet. L’export ne dépend pas des feuilles globales de l’application auteur.
 
-`elce-engine.js` ne contient que les capacités Elcé nécessaires au catalogue
-CodPlay, ici celles de Rive. `scroll-container`, sa progression et ses
-observations font partie du cœur embarqué par `codplay.js` : ni définition ni
-adaptateur HTML ne sont fournis par Elcé.
+`elce-engine.js` fournit les capacités Rive du catalogue et les options HTML
+partagées avec la Preview. Le loader transmet `codplayOptions.htmlHost` au
+lecteur pour raccorder la [source clavier Elcé](../src/resources/viewport-expansion/viewport-expansion-keyboard-source.ts)
+de l’agrandissement. `scroll-container`, sa progression et ses observations
+font partie du cœur embarqué par `codplay.js`.
 
 La diffusion Elcé utilise le format compact Sighty V2. `scenario.mjs` contient
 le graphe et les données nécessaires à l’exécution ainsi que les seuls

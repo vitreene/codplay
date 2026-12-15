@@ -20,6 +20,22 @@
 Le [index des contrats et plans V2](../../codplay/plan/codplay-v2-plan.md)
 a été relu après identification des plans détaillés.
 
+## Ciblage clavier du Carousel
+
+Dans la Preview d’*Histoire de l’amiante*, une pression sur Espace émettait au
+même instant quatre bascules média et deux sélections de flèche. La bascule et
+la sélection plaçaient deux images dans le cadre fixe, dont la grille donnait
+à chacune la moitié de la hauteur. Au clic, une seule image occupait le cadre,
+avec un `object-fit` calculé de `cover`.
+
+La règle `keyCode` du `Perso.emit` ordinaire correspond à un raccourci global
+hérité de V1. La cible `ref` ne limite pas cette règle et les données d’un
+`keydown` ciblé ne fournissent pas le code natif. La combinaison de la cible
+et du code est prise en charge par la source HTML d’Elcé configurée via
+`htmlHost.sourceAdapterFactories`. Elle réutilise le dispatcher, le strap et
+le `move` existants. Les flèches utilisent l’activation native des boutons
+déjà présents. Les actions de l’image portent le cadrage d’agrandissement.
+
 ## Capacité et perso : deux niveaux à distinguer
 
 Un perso est une occurrence dans la scène, avec son état, ses actions et sa

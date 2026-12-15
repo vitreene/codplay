@@ -20,7 +20,7 @@ import { bindLearningMenuDrawer } from './learning-menu-drawer'
 import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
 import { learningTestStateService } from './learning-test-state-service'
 import { ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY } from '../../../scorm/scorm-types'
-import { ELCE_ENGINE_CAPABILITIES } from '../../../player/elce-player-engine'
+import { codplayOptions, ELCE_ENGINE_CAPABILITIES } from '../../../player/elce-player-engine'
 import { ElceEditorSettingsResolver } from '../../../domain/editor-settings/editor-settings-resolver'
 import { learningProfileService } from '../profile/domain/learning-profile-service'
 import { learningReaderProjectionService } from '../profile/reading/learning-reader-projection-service'
@@ -85,6 +85,7 @@ export class LearningPlayer {
         },
         instanceIds,
         codplay: {
+          ...codplayOptions,
           engine: {
             ...ELCE_ENGINE_CAPABILITIES,
             idle: false,

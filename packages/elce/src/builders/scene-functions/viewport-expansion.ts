@@ -22,8 +22,6 @@ type CarouselRuntimeConfiguration = Readonly<{
 type ViewportExpansionRuntimeConfiguration = Readonly<{
   storyId: string
   hostId: string
-  previousControlId?: string
-  nextControlId?: string
   contentIds: readonly string[]
   views: readonly Readonly<{ bdcId: string; persoId: string }>[]
   carousel?: CarouselRuntimeConfiguration
@@ -107,18 +105,6 @@ export function viewportExpansionStrap(input: StrapExecutionInput): StrapRuntime
   }
 
   if (Math.abs(deltaX) >= TAP_TOLERANCE_PX || Math.abs(deltaY) >= TAP_TOLERANCE_PX) return undefined
-  const controlDirection = sourceId === configuration.previousControlId
-    ? 'previous'
-    : sourceId === configuration.nextControlId ? 'next' : undefined
-  if (controlDirection !== undefined) {
-    if (expandedContentId === undefined) {
-      return closingContentId === undefined ? undefined : openExpansion(closingContentId, configuration)
-    }
-    return configuration.carousel === undefined
-      ? undefined
-      : { events: [{ name: configuration.carousel.selectionEvent, data: { direction: controlDirection }, visibility: 'story' }] }
-  }
-
   if (expandedContentId !== undefined) {
     return sourceId === configuration.hostId || sourceId === expandedContentId
       ? closeExpansion(expandedContentId, expandedCardId(expandedContentId, configuration), configuration)
@@ -148,15 +134,13 @@ export function carouselViewportCurrentEvent(storyId: string, bdcId: string): st
 }
 
 /** Reads and validates the compact viewport parameters carried by story state. */
-function readViewportExpansionConfiguration(
+export function readViewportExpansionConfiguration(
   state: Readonly<Record<string, unknown>>,
 ): ViewportExpansionRuntimeConfiguration | undefined {
   const value = state[ELCE_VIEWPORT_EXPANSION_RUNTIME_KEY]
   if (!isRecord(value)
     || typeof value.storyId !== 'string'
     || typeof value.hostId !== 'string'
-    || (value.previousControlId !== undefined && typeof value.previousControlId !== 'string')
-    || (value.nextControlId !== undefined && typeof value.nextControlId !== 'string')
     || !isStringArray(value.contentIds)
     || !Array.isArray(value.views)
     || value.views.some((view) => !isRecord(view) || typeof view.bdcId !== 'string' || typeof view.persoId !== 'string')
