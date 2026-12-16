@@ -21,6 +21,7 @@ export interface LearningPreviewSnapshot {
   readonly selectedPageId: PageId | null
   readonly mediaSources: Readonly<Record<string, string>>
   readonly testState: ProjectTestState
+  readonly adminStylesheet?: string
 }
 
 export interface LearningPreviewSessionView {
@@ -76,6 +77,7 @@ export class LearningPreviewSession {
   private started = false
   private destroyed = false
   private receivedEditorSnapshot = false
+  private stopWatchingStylesheet: (() => void) | null = null
 
   /** Receives the Learning adapters and the host stage for this preview window. */
   public constructor(options: LearningPreviewSessionOptions) {
@@ -119,6 +121,10 @@ export class LearningPreviewSession {
     document.title = 'Elcé — lecture'
 
     if (this.projectId !== null) {
+      this.stopWatchingStylesheet = this.projectApi.watchProjectStylesheet(
+        this.projectId,
+        (cssText) => this.updateAdminStylesheet(cssText),
+      )
       void this.loadServerProject(this.projectId)
       return
     }
@@ -212,6 +218,7 @@ export class LearningPreviewSession {
       documentModel: snapshot.documentModel,
       selectedPageId,
       mediaSources: snapshot.mediaSources,
+      adminStylesheet: snapshot.adminStylesheet ?? '',
       testState: snapshot.testState,
       previewAccessMode: this.previewAccessMode,
       ...(this.previewEvaluationResultBranch === null ? {} : { previewEvaluationResultBranch: this.previewEvaluationResultBranch }),
@@ -247,6 +254,15 @@ export class LearningPreviewSession {
     const profilePersistence = options.profilePersistence ?? (submittedNow ? 'save' : undefined)
     if (profilePersistence !== undefined) await this.persistProfile(profilePersistence, state)
     if (rebuild) await this.presentSnapshot(this.snapshot, selectedPageId)
+  }
+
+  /** Applies a compiled theme update while retaining the current reader instance. */
+  public updateAdminStylesheet(cssText: string): void {
+    if (this.destroyed || this.projectId === null && !this.automaticSync) return
+    const snapshot = this.snapshot
+    if (snapshot === null) return
+    this.snapshot = { ...snapshot, adminStylesheet: cssText }
+    this.composition?.setAdminStylesheet(cssText)
   }
 
   /** Clears profile answers while preserving independent page and question progress. */
@@ -319,6 +335,8 @@ export class LearningPreviewSession {
     this.destroyed = true
     if (this.responseTimer !== null) window.clearTimeout(this.responseTimer)
     window.removeEventListener('message', this.receiveMessage)
+    this.stopWatchingStylesheet?.()
+    this.stopWatchingStylesheet = null
     this.composition?.destroy()
     this.composition = null
     for (const source of this.sourceUrls.values()) {
@@ -334,12 +352,13 @@ export class LearningPreviewSession {
     try {
       const { document: documentModel } = await this.projectApi.readProject(projectId)
       if (this.destroyed) return
+      const adminStylesheet = await this.projectApi.readProjectStylesheet(projectId)
       const mediaSources = loadServerPreviewMediaSources({
         documentId: documentModel.id,
         media: documentModel.medias,
         urlProvider: this.projectApi,
       })
-      await this.presentDocument(documentModel, this.startPageId, true, mediaSources)
+      await this.presentDocument(documentModel, this.startPageId, true, mediaSources, false, adminStylesheet)
     } catch (cause: unknown) {
       if (this.destroyed) return
       this.error = cause instanceof Error ? cause.message : 'La lecture du document a échoué.'
@@ -354,6 +373,7 @@ export class LearningPreviewSession {
     fromServer: boolean,
     serverMediaSources?: Readonly<Record<string, string>>,
     automatic = false,
+    adminStylesheet = '',
   ): Promise<void> {
     try {
       const mediaSources = serverMediaSources ?? await loadPreviewMediaSources({
@@ -387,6 +407,7 @@ export class LearningPreviewSession {
           : null,
         mediaSources,
         testState,
+        adminStylesheet,
       }
       await this.presentSnapshot(snapshot)
       if (this.destroyed) return
@@ -406,13 +427,24 @@ export class LearningPreviewSession {
       if (this.automaticSync) this.requestEditor('synchronize', true)
       return
     }
+    if (event.data.type === 'theme-stylesheet') {
+      this.updateAdminStylesheet(event.data.cssText)
+      return
+    }
     if (event.data.requestId !== this.pendingRequest?.id) return
     if (event.data.type === 'snapshot') {
       if (event.data.requestId === 0) this.receivedEditorSnapshot = true
       try {
         const documentModel = learningPreviewService.decodeDocument(event.data.document)
         const automatic = this.pendingRequest?.automatic === true
-        void this.presentDocument(documentModel, event.data.selectedPageId, false, undefined, automatic)
+        void this.presentDocument(
+          documentModel,
+          event.data.selectedPageId,
+          false,
+          undefined,
+          automatic,
+          event.data.stylesheet ?? '',
+        )
       } catch (cause: unknown) {
         this.pendingRequest = null
         this.pending = false

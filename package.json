@@ -30,6 +30,8 @@
     "demo:sighty": "npm run dev --workspace=@codplay/demos -- --open /sighty.html",
     "test": "npm run test --workspace=codplay-v1",
     "test:gates": "npm run test:gates --workspace=codplay-v1",
+    "check:architecture": "node scripts/architecture/cli.mjs",
+    "test:architecture": "node --test \"scripts/architecture/*.test.mjs\"",
     "build": "npm run build --workspace=codplay-v1"
   },
   "devDependencies": {

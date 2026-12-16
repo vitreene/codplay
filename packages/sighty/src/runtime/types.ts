@@ -57,6 +57,7 @@ export type SightyRuntimeApi<
   scenarioState: SightyScenarioStateApi<SceneKey, SlotName>
   getInstance: (sceneKey: SceneKey) => CodPlayInstance | undefined
   getInstanceAt: (slotAddress: string) => CodPlayInstance | undefined
+  setStyle: (slot: string, cssText: string | null) => void
   initialize: () => Promise<void>
   dispatch: (event: SightyRuntimeEvent<SceneKey>) => Promise<boolean>
   updateContext: (patch: Readonly<Record<string, unknown>>) => Promise<void>

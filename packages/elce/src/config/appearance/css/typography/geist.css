@@ -1,10 +1,10 @@
 @scope (.elce-player-layout) {
   @scope (.headings-geist) {
-    :scope :is(h1, h2, h3, h4, h5, h6) { font-family: 'Geist', sans-serif; }
+    :scope :is(h1, h2, h3, h4, h5, h6) { font-family: var(--elce-appearance-heading-font, 'Geist'), sans-serif; }
   }
 
   .body-geist {
-    font-family: 'Geist', sans-serif;
+    font-family: var(--elce-appearance-body-font, 'Geist'), sans-serif;
     line-height: 1.45;
   }
 }

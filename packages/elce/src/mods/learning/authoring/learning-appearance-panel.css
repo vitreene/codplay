@@ -185,3 +185,34 @@
   text-decoration: underline;
   text-underline-offset: 0.12rem;
 }
+.elce-admin-theme-panel {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.elce-admin-theme-heading,
+.elce-admin-theme-create-form,
+.elce-admin-theme-item {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.elce-admin-theme-list {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.elce-admin-theme-item {
+  padding: 0.9rem;
+  border: 1px solid var(--elce-panel-border, #d9d4c9);
+  border-radius: 0.5rem;
+}
+
+.elce-admin-theme-item code {
+  overflow-wrap: anywhere;
+  font-size: 0.8em;
+}

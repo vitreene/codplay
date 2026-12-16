@@ -118,7 +118,10 @@ export class LearningPageSceneCatalog {
     const questionReset = scene.questionReset
     const sceneDoc = withPageMediaStop(scene.sceneDoc)
     const styleSheets = [...scene.styleSheets]
-    const styleSheet = styleSheets.join('\n')
+    const styleSheet = styleSheets.length === 0 ? '' : [
+      '@layer elce.base, elce.defaults, elce.admin, elce.author;',
+      `@layer elce.base {\n${styleSheets.join('\n')}\n}`,
+    ].join('\n')
     const source: SightySceneSourceValue = questionReset === undefined && styleSheet.length === 0 ? sceneDoc : {
       sceneDoc,
       ...(styleSheet.length === 0 ? {} : { styleSheet }),

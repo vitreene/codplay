@@ -1,5 +1,6 @@
 interface RevisionSubscriber {
   send(revision: number | null): void
+  sendStylesheet(cssText: string): void
   close(): void
 }
 
@@ -25,6 +26,9 @@ export class ProjectRevisionEvents {
     const writer = writable.getWriter()
     const subscriber: RevisionSubscriber = {
       send: (revision) => { void writer.write(encoder.encode(`data: ${revision}\n\n`)).catch(unsubscribe) },
+      sendStylesheet: (cssText) => {
+        void writer.write(encoder.encode(`event: css\ndata: ${JSON.stringify(cssText)}\n\n`)).catch(unsubscribe)
+      },
       close: () => {
         unsubscribe()
         void writer.close().catch(() => undefined)
@@ -43,6 +47,11 @@ export class ProjectRevisionEvents {
   /** Sends a revision, or null when the project was deleted. */
   public publish(projectId: string, revision: number | null): void {
     this.subscribers.get(projectId)?.forEach((subscriber) => subscriber.send(revision))
+  }
+
+  /** Sends a compiled stylesheet without changing the project's document revision. */
+  public publishStylesheet(projectId: string, cssText: string): void {
+    this.subscribers.get(projectId)?.forEach((subscriber) => subscriber.sendStylesheet(cssText))
   }
 
   /** Finishes streams before the HTTP listener shuts down. */

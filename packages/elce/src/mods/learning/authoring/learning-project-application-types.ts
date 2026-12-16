@@ -13,6 +13,7 @@ import type {
 import type { InlineTextLabelSelection } from '../profile/authoring/profile-token-events'
 import type { ProfileDefinition } from '../profile/domain/learning-profile-types'
 import type { ClipboardTab } from './learning-authoring-config'
+import type { LearningAdminThemePanelProps } from './learning-admin-theme-panel'
 
 export type ProjectApplicationView = Pick<
   LearningAppContext,
@@ -23,6 +24,8 @@ export interface ProjectApplicationWorkspaceState {
   readonly responsivePanel: ResponsivePanel
   readonly panelVisibility: WorkspacePanelVisibility
   readonly sidePanelTab: SidePanelTab
+  readonly adminEnabled: boolean
+  readonly adminThemePanel: LearningAdminThemePanelProps
   readonly appearanceTarget: AppearanceTarget
   readonly summarySettingsOpen: boolean
   readonly clipboardTab: ClipboardTab

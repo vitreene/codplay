@@ -29,6 +29,7 @@ import { CAROUSEL_BDC_TYPE, CAROUSEL_PLAYBACK_MODE } from '../../../resources/bd
 import { bindCarouselRuntimeEvents } from '../../../resources/bdcs/carousel/reading/carousel-runtime-events'
 
 const editorSettingsResolver = new ElceEditorSettingsResolver()
+const ADMIN_STYLESHEET_SLOT = 'elce-admin-document'
 
 /** Owns the real Sighty/CodPlay player used to preview the current document. */
 export class LearningPlayer {
@@ -67,9 +68,6 @@ export class LearningPlayer {
       options.stage.ownerDocument,
       appearanceThemeCssAssetPathsForDocument(prepared.document),
     )
-    void this.appearanceThemeCssLinks.loaded.catch((error: unknown) => {
-      options.onLog?.(`Feuilles CSS d’apparence indisponibles : ${String(error)}`, 'error')
-    })
     const scenario = prepared.scenario
     for (const warning of validateHtmlElementMethodActions(scenario.scenes ?? {})) {
       options.onLog?.(warning, 'warn')
@@ -84,6 +82,7 @@ export class LearningPlayer {
             : { [ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY]: options.scormSession }),
         },
         instanceIds,
+        styles: options.adminStylesheet === undefined ? [] : [{ slot: ADMIN_STYLESHEET_SLOT, cssText: options.adminStylesheet }],
         codplay: {
           ...codplayOptions,
           engine: {
@@ -102,6 +101,9 @@ export class LearningPlayer {
 
   /** Initializes Sighty and starts the persistent layout and current page. */
   public async initialize(): Promise<void> {
+    await this.appearanceThemeCssLinks.loaded.catch((error: unknown) => {
+      this.options.onLog?.(`Feuilles CSS d’apparence indisponibles : ${String(error)}`, 'error')
+    })
     await this.runtime.initialize()
     this.removePageChangeSubscription = this.runtime.api.onSlotChange(ELCE_SCENARIO.CONTENT_SLOT, (sceneKey) => {
       const page = this.document.pages.find((candidate) => `scene-${candidate.id}` === sceneKey)
@@ -146,6 +148,11 @@ export class LearningPlayer {
   public getCurrentPageId(): string | undefined {
     const sceneKey = this.runtime.api.scenarioState.active?.sceneKey
     return this.document.pages.find((page) => `scene-${page.id}` === sceneKey)?.id
+  }
+
+  /** Replaces the active document's admin CSS without rebuilding its scenes. */
+  public setAdminStylesheet(cssText: string | null): void {
+    this.runtime.api.setStyle(ADMIN_STYLESHEET_SLOT, cssText)
   }
 
   /** Destroys all player resources owned by this composition. */
@@ -224,10 +231,11 @@ function createLearningPlayerScenarioModel(
   }
   const layoutSceneDoc = 'sceneDoc' in layoutSource ? layoutSource.sceneDoc : layoutSource
   const playerSettings = editorSettingsResolver.resolvePlayer()
+  const appearanceStyleSheet = createDocumentAppearanceStyleSheet(document, fontSourcePrefix)
   const layoutStyleSheet = [
-    createDocumentAppearanceStyleSheet(document, fontSourcePrefix),
-    createLearningPlayerStyleSheet(),
-    createViewportExpansionStyleSheet(playerSettings.interactions.viewportExpansion),
+    appearanceStyleSheet,
+    '@layer elce.base, elce.defaults, elce.admin, elce.author;',
+    `@layer elce.base {\n${createLearningPlayerStyleSheet()}\n${createViewportExpansionStyleSheet(playerSettings.interactions.viewportExpansion)}\n}`,
   ].join('\n')
   return {
     document,

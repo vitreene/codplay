@@ -13,10 +13,12 @@ import type { SightySceneCatalog, SightySceneResetHandler } from '../types'
 export class RuntimeSceneManager<SceneKey extends string, SlotName extends string> {
   private readonly state: SightyRuntimeState<SceneKey, SlotName>
   private readonly installedSceneStyleSheets = new Set<SceneKey>()
+  private readonly runtimeStyles: Map<string, string>
 
   /** Creates a scene manager over one shared runtime state. */
   constructor(state: SightyRuntimeState<SceneKey, SlotName>) {
     this.state = state
+    this.runtimeStyles = new Map(state.styles.map(({ slot, cssText }) => [slot, cssText]))
   }
 
   /** Compiles every synchronously supplied scene without invoking deferred sources. */
@@ -125,10 +127,10 @@ export class RuntimeSceneManager<SceneKey extends string, SlotName extends strin
 
   /** Installs configured styles through CodPlay's scoped CSS channel. */
   installStyles(): void {
-    for (const style of this.state.styles) {
+    for (const [slot, cssText] of this.runtimeStyles) {
       this.state.owner.preload.css.set({
-        slot: style.slot,
-        cssText: style.cssText,
+        slot,
+        cssText,
         container: this.state.root,
       })
     }
@@ -146,11 +148,25 @@ export class RuntimeSceneManager<SceneKey extends string, SlotName extends strin
 
   /** Clears only Sighty-owned styles while preserving prepared package styles for retry. */
   clearInstalledStyles(): void {
-    for (const style of this.state.styles) this.state.owner.preload.css.clear(style.slot)
+    for (const slot of this.runtimeStyles.keys()) this.state.owner.preload.css.clear(slot)
     for (const sceneKey of this.installedSceneStyleSheets) {
       this.state.owner.preload.css.clear(sceneStyleSlot(sceneKey))
     }
     this.installedSceneStyleSheets.clear()
+  }
+
+  /** Replaces one application-owned stylesheet through CodPlay's scoped CSS channel. */
+  setRuntimeStyle(slot: string, cssText: string | null): void {
+    if (slot.length === 0 || slot.startsWith('sighty-scene:')) {
+      throw new Error('Un slot de style applicatif Sighty non vide et hors du préfixe de scène est requis.')
+    }
+    if (cssText === null || cssText.trim() === '') {
+      this.runtimeStyles.delete(slot)
+      if (this.state.initialized) this.state.owner.preload.css.clear(slot)
+      return
+    }
+    this.runtimeStyles.set(slot, cssText)
+    if (this.state.initialized) this.state.owner.preload.css.set({ slot, cssText, container: this.state.root })
   }
 
   /** Installs one scene stylesheet in a stable preload slot scoped to the Sighty root. */

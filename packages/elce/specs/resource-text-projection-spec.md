@@ -36,6 +36,6 @@ comportement dépendant du mod est injecté à la frontière de composition.
   vérifie le montage d’une Carte image dans l’ancre de Section du lecteur réel.
 - [`quiz-hunt-player.test.ts`](../src/mods/quiz-hunt/reading/quiz-hunt-player.test.ts)
   vérifie le rendu d’une Section de banque dans le lecteur réel Quiz Hunt.
-- [`check-mod-boundaries.mjs`](../scripts/check-mod-boundaries.mjs)
+- [`frontieres.mjs`](../../../scripts/architecture/rules/frontieres.mjs)
   vérifie que le graphe de production ne comporte aucun import interdit d’une
   ressource ou du core vers un mod.

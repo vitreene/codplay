@@ -9,11 +9,12 @@ import type { InlineTextLabelSelection } from '../profile/authoring/profile-toke
 import type { ProfileDefinition } from '../profile/domain/learning-profile-types'
 import type { ClipboardTab } from './learning-authoring-config'
 import type { EditorPanelName, EditorPanelVisibility } from '../../../core/authoring/layout/editor-frame'
+import type { LearningAdminThemePanelProps } from './learning-admin-theme-panel'
 
 export type ResponsivePanel = 'outline' | 'properties' | null
 export type WorkspacePanelName = EditorPanelName
 export type WorkspacePanelVisibility = EditorPanelVisibility
-export type SidePanelTab = 'clipboard' | 'variables' | 'style'
+export type SidePanelTab = 'clipboard' | 'variables' | 'style' | 'admin'
 export type DraggedScenarioEntry = ScenarioEntry | null
 
 export interface EditorWorkspaceViewProps {
@@ -24,6 +25,8 @@ export interface EditorWorkspaceViewProps {
   readonly panelVisibility?: WorkspacePanelVisibility
   readonly sidePanelTab: SidePanelTab
   readonly appearanceTarget: AppearanceTarget
+  readonly adminEnabled?: boolean
+  readonly adminThemePanel?: LearningAdminThemePanelProps
   readonly summarySettingsOpen: boolean
   readonly clipboardTab?: ClipboardTab
   readonly profileDraft?: ProfileDefinition | null

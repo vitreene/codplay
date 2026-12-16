@@ -29,6 +29,8 @@ import type { ProjectApplicationView, ProjectApplicationWorkspaceState } from '.
 import type { AppearanceTarget } from '../commands/learning-document-command-types'
 import { INLINE_TEXT_LABEL_SELECTION_EVENT, type InlineTextLabelSelectionEventDetail } from '../profile/authoring/profile-token-events'
 import type { ProfileDefinition } from '../profile/domain/learning-profile-types'
+import { LearningProjectApiClient } from '../persistence/learning-project-api-client'
+import type { LearningTheme, LearningThemeSettings } from '../themes/theme-types'
 
 const learningPreviewDocumentCodec = {
   encode: (document: LearningDocument) => document.toJSON(),
@@ -64,6 +66,120 @@ export function LearningProjectApplication(handle: Handle) {
   let exportError: string | null = null
   let exportNotice: string | null = null
   let popupPreviewHost: PopupPreviewHost<LearningDocument, LearningDocumentData> | null = null
+  const adminEnabled = window.__ELCE_ADMIN_ENABLED__ === true
+  const projectApi = new LearningProjectApiClient()
+  let adminThemes: readonly LearningTheme[] = []
+  let adminThemeSettings: LearningThemeSettings = { assignedThemeIds: [], activeThemeIds: [] }
+  let adminThemeName = ''
+  let adminThemeLoading = false
+  let adminThemeSaving = false
+  let adminThemeError: string | null = null
+  let themeProjectId: string | null = null
+  let themeStylesheetEventRevision = 0
+  let adminStylesheet = ''
+  let stopWatchingThemeStylesheet: (() => void) | null = null
+  const watchProjectThemeStylesheet = (projectId: string | null): void => {
+    stopWatchingThemeStylesheet?.()
+    stopWatchingThemeStylesheet = null
+    themeProjectId = projectId
+    adminStylesheet = ''
+    if (projectId === null) return
+    const readRevision = themeStylesheetEventRevision
+    stopWatchingThemeStylesheet = projectApi.watchProjectStylesheet(projectId, (cssText) => {
+      if (themeProjectId !== projectId) return
+      themeStylesheetEventRevision += 1
+      adminStylesheet = cssText
+      popupPreviewHost?.notifyThemeStylesheet(projectId, cssText)
+    })
+    void projectApi.readProjectStylesheet(projectId).then((cssText) => {
+      if (themeProjectId !== projectId || themeStylesheetEventRevision !== readRevision) return
+      adminStylesheet = cssText
+      popupPreviewHost?.notifyThemeStylesheet(projectId, cssText)
+    }).catch((cause: unknown) => {
+      console.warn('La feuille CSS admin du projet Elcé est indisponible.', cause)
+    })
+  }
+  const loadAdminThemes = async (projectId: string | null): Promise<void> => {
+    adminThemeError = null
+    adminThemes = []
+    adminThemeSettings = { assignedThemeIds: [], activeThemeIds: [] }
+    if (!adminEnabled || projectId === null) {
+      adminThemeLoading = false
+      return
+    }
+    adminThemeLoading = true
+    void handle.update()
+    try {
+      const [themes, settings] = await Promise.all([
+        projectApi.listThemes(),
+        projectApi.readThemeSettings(projectId),
+      ])
+      if (view.activeProject?.id !== projectId) return
+      adminThemes = themes
+      adminThemeSettings = settings
+    } catch (cause: unknown) {
+      if (view.activeProject?.id === projectId) {
+        adminThemeError = cause instanceof Error ? cause.message : 'Le catalogue CSS n’a pas pu être chargé.'
+      }
+    } finally {
+      if (view.activeProject?.id === projectId) {
+        adminThemeLoading = false
+        void handle.update()
+      }
+    }
+  }
+  const saveAdminThemeSettings = async (settings: LearningThemeSettings): Promise<void> => {
+    const projectId = view.activeProject?.id
+    if (projectId === undefined || adminThemeSaving) return
+    adminThemeSaving = true
+    adminThemeSettings = settings
+    adminThemeError = null
+    void handle.update()
+    try {
+      adminThemeSettings = await projectApi.setThemeSettings(projectId, settings)
+    } catch (cause: unknown) {
+      const error = cause instanceof Error ? cause.message : 'Le décor du document n’a pas pu être enregistré.'
+      await loadAdminThemes(projectId)
+      adminThemeError = error
+    } finally {
+      adminThemeSaving = false
+      void handle.update()
+    }
+  }
+  const createAdminTheme = async (): Promise<void> => {
+    const name = adminThemeName.trim()
+    if (name.length === 0 || adminThemeSaving) return
+    adminThemeSaving = true
+    adminThemeError = null
+    void handle.update()
+    try {
+      await projectApi.createTheme(name)
+      adminThemeName = ''
+      await loadAdminThemes(view.activeProject?.id ?? null)
+    } catch (cause: unknown) {
+      adminThemeError = cause instanceof Error ? cause.message : 'Le fichier CSS n’a pas pu être créé.'
+    } finally {
+      adminThemeSaving = false
+      void handle.update()
+    }
+  }
+  const deleteAdminTheme = async (themeId: string): Promise<void> => {
+    if (adminThemeSaving) return
+    adminThemeSaving = true
+    adminThemeError = null
+    void handle.update()
+    try {
+      await projectApi.deleteTheme(themeId)
+      await loadAdminThemes(view.activeProject?.id ?? null)
+    } catch (cause: unknown) {
+      adminThemeError = cause instanceof Error ? cause.message : 'Le fichier CSS n’a pas pu être supprimé.'
+    } finally {
+      adminThemeSaving = false
+      void handle.update()
+    }
+  }
+  void loadAdminThemes(view.activeProject?.id ?? null)
+  watchProjectThemeStylesheet(view.activeProject?.id ?? null)
   const setSidePanelTab = (tab: SidePanelTab): void => {
     if (tab === 'variables') actions.selectCatalogTab(CATALOG_TAB.PROFILE)
     if (sidePanelTab === tab) return
@@ -143,6 +259,7 @@ export function LearningProjectApplication(handle: Handle) {
         projectId: context.activeProject.id,
         document: context.document,
         selectedPageId: context.selection.selectedPageId ?? context.document.pages[0]?.id ?? null,
+        stylesheet: adminStylesheet,
       }
     }, learningPreviewDocumentCodec, (listener) => {
       const subscription = controller.subscribe(() => listener())
@@ -230,6 +347,8 @@ export function LearningProjectApplication(handle: Handle) {
       const nextProjectId = nextView.activeProject?.id ?? null
       if (appearanceProjectId !== nextProjectId) {
         appearanceProjectId = nextProjectId
+        void loadAdminThemes(nextProjectId)
+        watchProjectThemeStylesheet(nextProjectId)
         appearanceTarget = { kind: 'document' }
         learningWorkspaceState.profileDraft = null
       }
@@ -292,6 +411,7 @@ export function LearningProjectApplication(handle: Handle) {
     window.addEventListener('resize', handleResize)
     const dispose = (): void => {
       subscription.unsubscribe()
+      stopWatchingThemeStylesheet?.()
       document.removeEventListener('keydown', handleKeyDown, true)
       document.removeEventListener('input', handleInput)
       document.removeEventListener('focusin', handleProfileTokenFocusIn, true)
@@ -311,6 +431,32 @@ export function LearningProjectApplication(handle: Handle) {
     panelVisibility: panelController.visibility,
     sidePanelTab,
     appearanceTarget,
+    adminEnabled,
+    adminThemePanel: {
+      projectId: view.activeProject?.id ?? '',
+      themes: adminThemes,
+      settings: adminThemeSettings,
+      name: adminThemeName,
+      loading: adminThemeLoading,
+      saving: adminThemeSaving,
+      error: adminThemeError,
+      onNameChange: (name) => { adminThemeName = name; void handle.update() },
+      onCreate: () => { void createAdminTheme() },
+      onDelete: (themeId) => { void deleteAdminTheme(themeId) },
+      onAssign: (themeId, assigned) => {
+        const assignedThemeIds = assigned
+          ? [...new Set([...adminThemeSettings.assignedThemeIds, themeId])]
+          : adminThemeSettings.assignedThemeIds.filter((id) => id !== themeId)
+        const activeThemeIds = adminThemeSettings.activeThemeIds.filter((id) => assignedThemeIds.includes(id))
+        void saveAdminThemeSettings({ assignedThemeIds, activeThemeIds })
+      },
+      onActivate: (themeId, active) => {
+        const activeThemeIds = active
+          ? [...new Set([...adminThemeSettings.activeThemeIds, themeId])]
+          : adminThemeSettings.activeThemeIds.filter((id) => id !== themeId)
+        void saveAdminThemeSettings({ ...adminThemeSettings, activeThemeIds })
+      },
+    },
     summarySettingsOpen: learningWorkspaceState.summarySettingsOpen,
     clipboardTab: learningWorkspaceState.clipboardTab,
     profileDraft: learningWorkspaceState.profileDraft,
@@ -447,6 +593,8 @@ function renderApplication(
       responsivePanel: workspace.responsivePanel,
       panelVisibility: workspace.panelVisibility,
       sidePanelTab: workspace.sidePanelTab,
+      adminEnabled: workspace.adminEnabled,
+      adminThemePanel: workspace.adminThemePanel,
       appearanceTarget: workspace.appearanceTarget,
       summarySettingsOpen: workspace.summarySettingsOpen,
       clipboardTab: workspace.clipboardTab,

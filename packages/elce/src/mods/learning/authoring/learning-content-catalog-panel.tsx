@@ -5,6 +5,7 @@ import type { LearningContentCatalogPanelProps } from './learning-content-catalo
 import { renderAppearancePanel } from './learning-appearance-panel'
 import { renderWorkspacePanelReduceButton } from './workspace-panel-controls'
 import { renderLearningClipboardPanel } from './learning-clipboard-panel'
+import { renderLearningAdminThemePanel } from './learning-admin-theme-panel'
 
 /** Renders the right-side Presse-papiers, Variables and Style panels. */
 export function renderLearningContentCatalogPanel(props: LearningContentCatalogPanelProps): RemixNode {
@@ -72,6 +73,15 @@ export function renderLearningContentCatalogPanel(props: LearningContentCatalogP
         >
           Style
         </button>
+        {props.adminEnabled ? <button
+          id="elce-side-panel-tab-admin"
+          className={props.sidePanelTab === 'admin' ? 'elce-side-panel-tab elce-side-panel-tab--active' : 'elce-side-panel-tab'}
+          type="button"
+          role="tab"
+          aria-selected={props.sidePanelTab === 'admin'}
+          aria-controls="elce-admin-tabpanel"
+          mix={on<HTMLButtonElement, 'click'>('click', () => props.onSetSidePanelTab('admin'))}
+        >Admin</button> : null}
       </div>
     </div>
     <section
@@ -126,6 +136,15 @@ export function renderLearningContentCatalogPanel(props: LearningContentCatalogP
         target: props.appearanceTarget,
       })}
     </section>
+    {props.adminEnabled ? <section
+      id="elce-admin-tabpanel"
+      className="elce-properties-tabpanel"
+      role="tabpanel"
+      aria-labelledby="elce-side-panel-tab-admin"
+      hidden={props.sidePanelTab !== 'admin'}
+    >
+      {renderLearningAdminThemePanel(props.adminThemePanel)}
+    </section> : null}
   </aside>
 }
 
@@ -138,5 +157,7 @@ function rightPanelLabelId(tab: LearningContentCatalogPanelProps['sidePanelTab']
       return 'elce-side-panel-tab-variables'
     case 'style':
       return 'elce-appearance-title'
+    case 'admin':
+      return 'elce-side-panel-tab-admin'
   }
 }

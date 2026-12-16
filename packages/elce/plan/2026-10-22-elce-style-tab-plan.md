@@ -6,7 +6,7 @@ auteur et la barre technique de preview restent hors de cette portée.
 
 ## Presets et feuilles custom par document
 
-**À appliquer.** Pour les déclarations ordinaires, la priorité monte de
+**En cours.** Pour les déclarations ordinaires, la priorité monte de
 `elce.base` à `elce.defaults`, puis à `elce.admin` et à `elce.author`.
 
 L’auteur choisit au niveau document un thème par défaut dans la liste
@@ -21,43 +21,51 @@ défaut dans `elce.admin`. L’auteur peut changer le défaut du document.
 `@layer` et la cascade CSS à l’intérieur de chaque couche.
 [Catalogue d’apparence existant](../specs/appearance-spec.md#catalogue)
 
-Chaque custom est réservé par défaut à un utilisateur. Il peut être dupliqué
-pour un autre utilisateur. En cas de suppression, le custom est retiré des
-documents auxquels il est affecté et ces documents basculent sur le défaut
-de l’application.
+En cas de suppression, le custom est retiré des documents auxquels il est
+affecté et ces documents basculent sur le défaut de l’application. La
+réservation par utilisateur, le filtrage utilisateur et la duplication vers un
+autre utilisateur relèvent du contrat ultérieur sur les comptes et les ACL.
+Pendant cette tranche locale, la configuration d’essai ouvre l’accès Admin et
+fournit le catalogue de test sans filtrage par document, auteur ou rôle ; les
+choix de décor restent enregistrés par document.
 
-Le panneau **Admin** donne accès aux réglages de décor d’un utilisateur.
-L’admin y retrouve ses customs, peut les dupliquer ou les supprimer et gère
-leur affectation et l’activation du décor sur un document de cet utilisateur.
+Le panneau **Admin**, activé par cette configuration locale, donne accès au
+catalogue de test : l’admin peut créer, supprimer et affecter ses customs à un
+document, puis activer le décor.
 
 Une seule feuille CSS peut contenir l’habillage et le placement. Les
 variables de couleur et de police sont définies dans les sources initiales.
 
-Les feuilles proposent les sélecteurs des classes CSS disponibles dans le
-projet, avec des blocs vides par défaut, par exemple `.elce-card__title {}`.
+Le modèle custom préremplit les sélecteurs stables du lecteur avec des blocs
+vides, en séparant layout et apparence dans cet ordre. Il inclut les classes de
+page, navigation et BDC ; les marqueurs techniques et classes de calage
+générées par occurrence restent hors du modèle.
 [Relevé des classes et états des BDC](../notes/2026-12-15-releve-classes-bdc.md)
 
-1. Préparer les feuilles des presets et les modèles custom. Raccorder au
-   document ouvert le preset choisi. Raccorder le panneau Admin à la liste
-   des customs de l’utilisateur, à la duplication et à la suppression, puis
-   à l’affectation des feuilles et à l’activation du décor du document.
-2. À chaque sauvegarde externe, valider la source avec PostCSS et compiler
-   une copie. Signaler la feuille compilée valide sur le SSE du projet par un
-   événement CSS distinct du message de révision.
-3. Relayer la mise à jour par le `postMessage` de la session existante. Dans
-   `learning-preview-session.ts` et `learning-player.ts`, respecter la bascule
-   de synchronisation et remplacer la feuille du lecteur via
-   `preload.css.set()`.
+1. [x] Conserver le sélecteur auteur de preset et exposer Admin avec la
+   configuration locale `ELCE_ADMIN_ENABLED=1`. Le catalogue de customs est
+   local ; les affectations et activations sont enregistrées par identifiant de
+   document, sans comptes ni ACL.
+2. [x] Créer et supprimer les sources CSS custom. À chaque sauvegarde externe,
+   valider avec PostCSS, retirer les règles vides de la copie compilée et
+   publier uniquement la dernière feuille valide sur le SSE du projet, dans
+   un événement CSS distinct des révisions.
+3. [x] Relayer le CSS compilé par le `postMessage` de la session existante et
+   remplacer la feuille du lecteur sans reconstruire ses scènes. Sighty expose
+   `runtime.setStyle()` sur son canal CSS existant.
+4. [ ] Valider l’acceptation ci-dessous dans le lecteur réel, puis inclure les
+   presets et customs actifs dans les exports selon la section dédiée.
    [Session de projet](../specs/project-session-spec.md) ·
    [Canal CSS en mémoire](../../codplay/specs/preload-v2-spec.md#canal-css-en-mémoire)
 
 **Acceptation.** Choisir un preset dans la liste auteur. Dans le panneau
-Admin d’un utilisateur, affecter un premier fichier custom à son document,
-activer le décor et ajouter un second fichier. Vérifier le circuit commun,
-la priorité selon les couches CSS et la possibilité pour l’auteur de changer
-le défaut. Vérifier la liste des customs par utilisateur, la duplication
-pour un autre utilisateur et le retour au défaut de l’application après
-suppression d’un custom affecté.
+Admin activé par la configuration locale, affecter un premier
+fichier custom à un document, activer le décor et ajouter un second fichier.
+Vérifier le circuit commun, la priorité selon les couches CSS et la possibilité
+pour l’auteur de changer le défaut. Vérifier le retour au défaut de
+l’application après suppression d’un custom affecté. Le filtrage et la
+duplication entre utilisateurs attendent le contrat ultérieur sur les comptes
+et les ACL.
 Vérifier ensuite les variables initiales et les sélecteurs vides des sources.
 Modifier un fichier d’un document dans un éditeur externe. Sa preview change
 en gardant la page et la position. Un autre document dont les affectations

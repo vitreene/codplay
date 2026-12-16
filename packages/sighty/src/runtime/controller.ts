@@ -122,6 +122,13 @@ class SightyRuntimeController<SceneKey extends string, SlotName extends string>
     return this.scenes.getInstanceAt(slotAddress)
   }
 
+  /** Replaces one host-owned stylesheet without rebuilding mounted scene occurrences. */
+  setStyle(slot: string, cssText: string | null): void {
+    if (this.state.destroyed) throw new Error('Le runtime Sighty est déjà détruit.')
+    if (!this.state.initialized) throw new Error('Le runtime Sighty n’est pas initialisé.')
+    this.scenes.setRuntimeStyle(slot, cssText)
+  }
+
   /** Validates, prepares and mounts the initial authored composition. */
   async initialize(): Promise<void> {
     if (this.state.destroyed) throw new Error('Le runtime Sighty est déjà détruit.')

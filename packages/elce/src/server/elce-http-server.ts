@@ -1,17 +1,21 @@
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
+import { dirname, join } from 'node:path'
 import { createRequestListener } from 'remix/node-fetch-server'
 import { isNetworkPreviewApiRequestAllowed } from '../core/server/http/network-preview-api-policy'
 import { createQuizHuntServerComposition } from '../mods/quiz-hunt/composition/server/quiz-hunt-server-composition'
 import { isQuizHuntGameStateNetworkPreviewRequestAllowed } from '../mods/quiz-hunt/persistence/server/quiz-hunt-game-state-routes'
 import { createLearningServerComposition } from '../mods/learning/composition/server/server-composition'
 import { isLearningTestStateNetworkPreviewRequestAllowed } from '../mods/learning/persistence/server/learning-test-state-routes'
+import { isLearningThemeNetworkPreviewRequestAllowed } from '../mods/learning/themes/learning-theme-routes'
 import { openElceProjectDatabase } from './elce-project-database'
 
 /** Supplies the filesystem locations owned by one local Elcé server. */
 export interface ElceHttpServerOptions {
   readonly databaseFile: string
   readonly mediaDirectory: string
+  readonly themeDirectory?: string
+  readonly adminEnabled?: boolean
   readonly networkPreviewOrigin?: string
 }
 
@@ -24,8 +28,15 @@ export interface ElceHttpServer {
 /** Creates one local HTTP server for the project API and media file routes. */
 export async function createElceHttpServer(options: ElceHttpServerOptions): Promise<ElceHttpServer> {
   const database = await openElceProjectDatabase(options.databaseFile)
+  let closeLearning: (() => void) | null = null
   try {
-    const learning = await createLearningServerComposition({ database, mediaDirectory: options.mediaDirectory })
+    const learning = await createLearningServerComposition({
+      database,
+      mediaDirectory: options.mediaDirectory,
+      themeDirectory: options.themeDirectory ?? join(dirname(options.databaseFile), 'themes'),
+      adminEnabled: options.adminEnabled ?? false,
+    })
+    closeLearning = learning.close
     const quizHunt = await createQuizHuntServerComposition({ database, mediaDirectory: options.mediaDirectory })
     const requestListener = createRequestListener((request) => {
       const pathname = new URL(request.url).pathname
@@ -42,6 +53,7 @@ export async function createElceHttpServer(options: ElceHttpServerOptions): Prom
           requestedMethod: request.headers['access-control-request-method'],
         }, networkPreviewOrigin, [
           isLearningTestStateNetworkPreviewRequestAllowed,
+          isLearningThemeNetworkPreviewRequestAllowed,
           isQuizHuntGameStateNetworkPreviewRequestAllowed,
         ])) {
         response.writeHead(403)
@@ -55,6 +67,7 @@ export async function createElceHttpServer(options: ElceHttpServerOptions): Prom
     return {
       server,
       async close() {
+        learning.close()
         learning.router.closeProjectEvents()
         quizHunt.router.closeProjectEvents()
         if (server.listening) {
@@ -66,6 +79,7 @@ export async function createElceHttpServer(options: ElceHttpServerOptions): Prom
       },
     }
   } catch (error) {
+    closeLearning?.()
     await database.close()
     throw error
   }

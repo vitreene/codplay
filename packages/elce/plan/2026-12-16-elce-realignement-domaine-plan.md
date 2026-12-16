@@ -1,0 +1,347 @@
+# Elcé — réalignement du domaine sur des propriétaires par unité
+
+## Objet
+
+Réaligner Elcé sur son contrat de construction (classes métier propriétaires
+de leurs données, façades, machines XState) de sorte qu'un geste ne traite que
+les unités qu'il modifie, de l'éditeur à la preview et au serveur.
+
+Constat et mesures :
+[diagnostic d'architecture](../notes/2026-12-16-diagnostic-architecture-elce.md).
+L'écriture au serveur et la synchronisation font l'objet du
+[plan d'enregistrement granulaire](2026-12-16-elce-enregistrement-granulaire-plan.md),
+qui emploie les contrats posés ici.
+
+## Préalables
+
+- Le [plan Sighty des scènes modifiables](../../sighty/plan/2026-12-16-sighty-scenes-modifiables-plan.md)
+  est réalisé : Sighty ajoute, remplace et retire une scène en cours de
+  lecture, sans rechargement global.
+- Les bibliothèques d'Elcé sont à jour (étape 0) : le nouveau code est écrit
+  directement contre leurs versions courantes.
+
+## Exigences
+
+- Un document de 1500 pages s'édite sans ralentissement.
+- Un geste ne déclenche aucun traitement du document entier : ni contrôle, ni
+  copie, ni sérialisation, ni rendu, ni reconstruction de la preview, ni
+  réécriture au serveur. Le coût d'un geste est proportionnel aux unités qu'il
+  touche.
+- L'effort serveur et la pression mémoire suivent la même règle.
+- Le métier vit dans des classes dédiées ; les façades transmettent les
+  intentions au propriétaire ; XState coordonne.
+- Les composants ne font que le rendu. Ils affichent des valeurs lues chez
+  leur propriétaire et appellent ses méthodes ; ils ne calculent aucun contenu
+  métier et ne gardent aucune copie d'une valeur métier. Un état de composant
+  ne concerne que l'interface (menu ouvert, survol, onglet affiché, saisie en
+  cours avant sa validation).
+- Un état est tenu par une classe ou une machine, jamais par une fermeture.
+- DRY, SOLID, KISS ; un fichier, un propriétaire ; pas de fichier géant.
+- Chaque classe, fonction et variable importante porte un commentaire JSDoc
+  qui dit ce qu'elle tient ou fait, et pourquoi.
+- Ces contrats sont ceux sur lesquels s'appuiera l'édition simultanée à
+  plusieurs.
+
+## Vocabulaire
+
+- _unité_ : la plus petite partie du document qui a un propriétaire, une
+  identité et une persistance propres.
+- _clé d'unité_ : l'identité d'une unité, par exemple `page:<id>` ou
+  `bdc:<id>`.
+- _transaction d'unités_ : le seul moyen de modifier le document ; elle lit et
+  écrit des unités par leur clé et relève celles qu'elle écrit.
+- _lot de changements_ : ce qu'un geste a modifié, unité par unité, avec la
+  valeur avant et la valeur après.
+- _règle d'unités_ : un invariant déclaré avec les types d'unités qui le
+  déclenchent et les unités qu'il lit.
+
+## Modèle
+
+### Unités de Learning
+
+| Clé | Contenu | Propriétaire |
+| --- | --- | --- |
+| `document` | Nom, apparence du document, réglages du sommaire, profil, transitions par défaut, couleurs personnalisées | Classe document du mod |
+| `scenario:root`, `scenario:<chapterId>` | Liste ordonnée des entrées d'un parent | Classe organisation du mod |
+| `catalog` | Pages et BDC du catalogue | Classe organisation du mod |
+| `chapter:<id>` | Un chapitre | Classe organisation du mod |
+| `page:<id>` | Une page, dont l'ordre de ses BDC | Ressource du type de page (Flux, Diapo) |
+| `bdc:<id>` | Un BDC, dont l'ordre et les réglages de ses enfants | Ressource du type de BDC |
+| `media:<id>` | Les métadonnées d'un média | Service média du noyau |
+
+Chaque type d'unité est décrit une fois, par une _définition d'unité_ fournie
+par son propriétaire :
+
+- la forme de sa valeur et sa validation, sur l'unité seule ;
+- les commandes qu'il traite ;
+- les règles d'unités qu'il possède ;
+- son codec de persistance (enregistrement IndexedDB, lignes SQLite) ;
+- les dépendances de lecture qu'il apporte à une scène de page.
+
+Le mod compose les définitions de ses unités ; le noyau ne connaît que le
+contrat de définition.
+
+### Magasin d'unités
+
+Le document est tenu par un magasin d'unités indexé par clé : l'accès à une
+unité est direct, sans parcours de liste. Le magasin n'est modifiable que par
+une transaction d'unités ouverte par le contrôleur XState pour un geste.
+
+Le magasin est mutable et possédé par le contrôleur. Le contexte XState garde
+le magasin et un numéro de version. Une transaction écrit en place, incrémente
+la version de chaque unité écrite et produit le lot de changements.
+L'historique conserve des lots, pas des états : la mémoire suit les unités
+touchées. Les vues comparent des versions d'unité. Hors transaction, le
+magasin n'expose que des lectures.
+
+### Commandes
+
+Une table de traitement, indexée par le `type` de commande et typée de façon
+exhaustive sur l'union des commandes du mod, adresse chaque commande à son
+propriétaire. Une commande ajoutée sans traitement ne compile pas. Le
+traitement reçoit la transaction d'unités ; il ne construit jamais le document.
+
+Exemple : `bdc.section.update` est traitée par la ressource Section. Elle
+écrit `bdc:<section>`, et supprime par la même transaction les BDC enfants
+dont elle retire l'ancre ; la ressource Liste supprime de même les Listes
+dont la référence disparaît. Le lot contient exactement ces unités.
+
+### Règles d'unités
+
+Les contrôles du document entier (`assertDocumentInvariants`,
+`reconcileListBdcReferences`) sont remplacés par des règles d'unités. Après
+une transaction, seules les règles déclenchées par les types d'unités écrites
+sont évaluées, en ne lisant que les unités qu'elles déclarent.
+
+Exemple : la règle « un BDC ancré dans une Section en est l'enfant » se
+déclenche sur l'écriture d'une Section et lit les BDC qu'elle ancre.
+
+### Lot de changements
+
+Chaque transaction produit un lot de changements. Ce lot est l'unique
+description d'un geste pour tous ses consommateurs :
+
+| Consommateur | Emploi du lot |
+| --- | --- |
+| Historique | Annuler applique les valeurs avant ; Rétablir les valeurs après |
+| Cache local | Ajoute le lot au journal IndexedDB |
+| Synchronisation | Ajoute les clés du lot aux unités en attente |
+| Preview | Reçoit le lot et reconstruit les seules scènes concernées |
+| Rendu | Les vues abonnées aux unités du lot se mettent à jour |
+
+Annuler et Rétablir produisent eux-mêmes un lot (les mêmes clés), consommé de
+la même façon.
+
+### Dépendances de scène
+
+Les dépendances d'une scène de page deviennent une déclaration, tirée des
+définitions d'unités : la page, ses BDC et leurs enfants, le `document` pour
+l'apparence, et, si la page contient un Sommaire, les listes du scénario et
+les titres. Un index inverse donne, pour une clé d'unité, les scènes qui en
+dépendent. Il remplace la signature calculée par sérialisation.
+
+### Cycles de vie
+
+Les cycles de vie sont des machines XState nommées, coordonnées par le
+contrôleur : session de projet, verrou de fenêtre, enregistrement local,
+synchronisation, session de preview. Leurs effets sont délégués à des classes.
+Ce plan reprend le périmètre du
+[plan des machines explicites](2026-11-09-elce-explicit-state-machines-plan.md),
+complété par l'enregistrement local et la session de projet.
+
+## Réécrire, modifier, conserver
+
+Une partie construite sur le document entier, ou dont l'état est tenu par une
+fermeture, ne peut pas devenir granulaire par retouches : elle est réécrite
+contre les nouveaux contrats, puis l'ancienne est supprimée dans la même
+étape. Une partie déjà propriétaire de ses données est modifiée.
+
+| Partie | Sort | Ce qui change |
+| --- | --- | --- |
+| `mods/learning/commands/` (service, `operations/`, `document-invariants.ts`) | Réécrit | Traitements par propriétaire et règles d'unités (étape 4). |
+| `core/controller/controller-machine.ts` | Réécrit | Le contrôleur tient le magasin et ouvre les transactions ; la fabrique à fermetures disparaît (étapes 3 et 10). |
+| `core/history/document-history.ts` | Réécrit | Historique par lots (étape 5). |
+| `core/persistence/document-persistence.ts` | Réécrit | Cache local en image et journal, machine et classe d'effets (étape 6). |
+| `core/sync/`, `core/projects/project-session-coordinator.ts`, sessions de projet des mods | Réécrit | Machines de cycle de vie (étapes 7 et 10). |
+| Persistances SQLite de Learning et de Quiz Hunt | Réécrit | Persistance commune du noyau, par unité ([plan d'enregistrement](2026-12-16-elce-enregistrement-granulaire-plan.md)). |
+| Sessions de preview des mods, catalogues de scènes de page | Réécrit | Session commune en machine, index des dépendances de scène (étape 8). |
+| `learning-project-application.tsx`, `quiz-hunt-project-application.tsx` | Réécrit | Rendu seul ; leurs états métier passent chez leurs propriétaires (étape 9). |
+| Éditeurs de BDC et panneaux (Section, Carrousel, Liste, Carte, Résultat, réglages du sommaire, panneau Scénario) | Modifié | Lecture par unité, appels de façade, état d'interface dans un `Store` (étape 9). |
+| Ressources BDC et pages : domaine et codecs | Modifié | Elles deviennent les définitions de leurs unités (étapes 3 et 4). |
+| Contrôleur d'API Remix | Modifié | Route de patch par unité ([plan d'enregistrement](2026-12-16-elce-enregistrement-granulaire-plan.md)). |
+| Union des commandes, classes de domaine des BDC, exports Sighty et SCORM, configuration d'apparence | Conservé | Les exports lisent le magasin au lieu du document. |
+
+## Étapes
+
+Chaque étape laisse l'application fonctionnelle et ses tests verts.
+
+### 0. Mise à jour des bibliothèques
+
+Avant toute réécriture, et avec l'accord explicite de l'utilisateur pour
+l'installation :
+
+- `remix` de 3.1.0 (version figée) à 3.4.0. Lire les notes de version 3.2,
+  3.3 et 3.4 des modules employés par Elcé : `component` et `component/test`,
+  `data-table` et `data-table/sqlite`, `spa`, `router`, `assets`,
+  `node-fetch-server`, `file-storage`, `lazy-file`, `fs`, `response`,
+  `component-hmr`. Relever les changements d'API et les nouveautés utiles au
+  plan (état, abonnements, rendu partiel) avant de les employer.
+- Les mises à jour mineures : `xstate` (5.33), `vite` (8.4), TipTap et les
+  autres dépendances relevées par `npm outdated`.
+- Les versions majeures disponibles (TypeScript 7, Vitest 5) sont partagées
+  par tout le dépôt : elles ne sont pas faites ici et relèvent d'une décision
+  séparée.
+
+Acceptation : typecheck, tests, `check:architecture`, build, et dans Brave
+l'ouverture d'un projet, une saisie, la preview et un export.
+
+### 1. Spécifications
+
+Écrire avant le code : le contrat de définition d'unité, la transaction
+d'unités, le lot de changements, les règles d'unités et les dépendances de
+scène, dans une spécification du noyau ; mettre à jour
+[document-model-spec.md](../specs/document-model-spec.md) et
+[document-history-spec.md](../specs/document-history-spec.md).
+
+### 2. Banc de mesure et compteurs
+
+Ajouter au paquet le générateur de document de 1500 pages et le banc de mesure
+du diagnostic (`scripts/`). Ajouter des tests de comptage, indépendants de la
+machine : pour un geste donné, nombre d'unités lues et écrites, de règles
+évaluées, de scènes reconstruites, de lignes écrites. Ces compteurs sont les
+critères d'acceptation des étapes suivantes.
+
+### 3. Magasin, transaction et lot
+
+Le magasin d'unités de Learning, la transaction et le lot de changements. Le
+contrôleur l'emploie ; `LearningDocument` devient une vue en lecture du
+magasin pour les consommateurs non encore migrés.
+
+### 4. Commandes par propriétaire
+
+La table de traitement des commandes ; migration des opérations de
+`mods/learning/commands/operations/` vers les propriétaires (ressources BDC et
+pages, classes organisation et document du mod). Les règles de chaque
+ressource la rejoignent. Suppression du routage `?? … ??`, des constructions
+directes du document et des deux passes globales.
+
+Acceptation : pour chaque type de commande, le lot ne contient que les unités
+attendues ; aucune règle hors de celles déclenchées n'est évaluée.
+
+### 5. Historique par lots
+
+L'historique conserve des lots. `media.merge` ne réécrit que les entrées dont
+les unités référencent le média fusionné. Suppression de
+`retainedHistoryMediaIds` sur chaque instantané : les médias retenus sont
+tenus à jour par lot.
+
+### 6. Cache local : journal et compaction
+
+Le cache local d'un document se compose :
+
+- d'une _image_ : une entrée par unité et un en-tête de document ;
+- d'un _journal_ : les lots de changements, ajoutés dans l'ordre, un
+  enregistrement par lot ;
+- du checkpoint, qui garde les clés des unités en attente de confirmation par
+  le serveur.
+
+Chaque geste ajoute son lot au journal ; c'est la seule écriture d'un geste.
+La _compaction_ reconstruit l'image en y appliquant les lots du journal, puis
+vide le journal. Elle a lieu quand l'application est inactive, à une fréquence
+lente, et à la fermeture du projet. Les clés en attente sont conservées par le
+checkpoint : la compaction ne change pas ce qui reste à envoyer au serveur.
+
+L'ouverture lit l'image et rejoue le journal. Un ancien enregistrement de
+document complet devient l'image à sa première lecture.
+
+L'enregistrement local devient une machine avec sa classe d'effets ; il
+consomme les lots.
+
+### 7. Synchronisation et serveur
+
+[Plan d'enregistrement granulaire](2026-12-16-elce-enregistrement-granulaire-plan.md).
+
+### 8. Preview par lots
+
+La preview emploie les opérations de scène de Sighty
+([plan des scènes modifiables](../../sighty/plan/2026-12-16-sighty-scenes-modifiables-plan.md)).
+
+- Une session de preview commune au noyau, en machine XState, remplace les
+  deux sessions des mods.
+- À l'ouverture, la preview reçoit le document une fois ; ensuite, elle
+  reçoit les lots. Sa copie du magasin les applique.
+- L'index des dépendances de scène donne les scènes à reconstruire. Elles
+  sont remplacées dans le lecteur en cours par `replace-scene`, avec la
+  politique `preserve`. Une page créée devient `add-scene` puis `add-view` ;
+  une page supprimée, `remove-view` puis `remove-scene` ; un déplacement de
+  page, une opération de vue.
+
+Acceptation : un geste sur une page reconstruit la seule scène de cette page
+(et celles qui en dépendent déclarativement).
+
+### 9. Rendu par unité et respect des façades
+
+- Les vues s'abonnent aux unités qu'elles affichent ; la vue racine n'inclut
+  plus le document. Le panneau Scénario lit les listes du scénario et les
+  titres par clé.
+- Les vues n'instancient plus de service métier : l'éditeur de Résultat, la
+  Liste, la Carte et les réglages du profil appellent les méthodes de leur
+  façade.
+- Les copies de valeurs métier tenues par les composants disparaissent : le
+  composant lit la valeur chez son propriétaire. Exemples dans
+  `LearningProjectApplication` : `appearanceProjectId` et `themeProjectId`
+  recopient l'identifiant du projet actif, déjà tenu par le contrôleur.
+- Les états métier tenus par les composants rejoignent une classe dédiée ou
+  une machine : exports (`exportBusy`, `exportKind`, `exportError`,
+  `exportNotice`), administration des thèmes (six variables `adminTheme…`,
+  feuille d'administration et son abonnement), erreurs d'édition et de
+  preview. Le composant appelle leurs méthodes et affiche leur état.
+- Un état d'interface est tenu par une classe `Store`, inspirée de la
+  bibliothèque zustand, sur le modèle de celle d'Editor (`getState`,
+  `setState`, `subscribe`, `subscribeTo`) ; une annonce ponctuelle passe par
+  une classe `Emitter`. Les deux classes sont placées dans le noyau d'Elcé
+  (`core/state/`).
+
+Acceptation : une mise à jour de Section ne relance que le rendu de cette
+Section et des vues abonnées à son unité.
+
+### 10. Cycles de vie en machines
+
+Session de projet, verrou de fenêtre, enregistrement local et synchronisation
+deviennent des machines XState coordonnées par le contrôleur. La session de
+projet est découpée par responsabilité.
+
+### 11. Quiz Hunt
+
+Quiz Hunt adopte les mêmes contrats : définitions d'unités, magasin, lots,
+persistance par unité, session de preview commune.
+
+### 12. Frontières et tailles
+
+- `domain/commands/` ne dépend plus d'un mod ; `check:architecture` passe.
+- Un fichier, un propriétaire. Le seuil de 400 lignes est un indicateur : il
+  signale un fichier à examiner, pas une limite. Un fichier signalé est
+  découpé quand il réunit plusieurs responsabilités, dans l'étape qui le
+  touche.
+
+## Vérification
+
+À chaque étape : les tests de comptage de l'étape 2, les tests existants, le
+typecheck, le [contrôle d'architecture](../../../docs/plans/2026-12-16-controle-architecture-depot-plan.md)
+(`check:architecture` passe, et chaque fichier réécrit ou modifié par l'étape
+est sorti de `architecture.baseline.json`, qui est réduite par
+`--shrink-baseline`), puis, dans Brave, sur une copie du projet
+« Accueil pour le personnel intérimaire Nutrition & Santé » et sur le document
+de 1500 pages : saisie dans une Section, Annuler, Rétablir, déplacement de BDC
+et de pages, preview ouverte en synchronisation automatique.
+
+## Limites
+
+- Le magasin mutable impose que toute écriture passe par la transaction ;
+  l'encapsulation du magasin (lecture seule hors transaction) en est la
+  garantie, vérifiée par les tests de comptage.
+- L'ouverture d'un document charge et indexe toutes ses unités, et la
+  compaction réécrit l'image : ce sont les seuls traitements complets, hors
+  du chemin d'édition.
+- Les exports Sighty et SCORM lisent par nature tout le document ; ils restent
+  des traitements complets, hors du chemin d'édition.

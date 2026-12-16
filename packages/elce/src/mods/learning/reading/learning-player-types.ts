@@ -10,6 +10,7 @@ import type { PreviewAccessMode } from './learning-scenario-types'
 export type LearningPlayerOptions = Readonly<{
   readonly stage: HTMLElement
   readonly document: LearningDocument
+  readonly adminStylesheet?: string
   readonly startPageId?: PageId
   readonly mediaSources?: Readonly<Record<MediaId, string>>
   readonly sceneCache?: PageSceneCache

@@ -28,7 +28,7 @@ export function appearanceThemeCssAssetUrl(path: string): string {
 
 /** Builds the local CSS import used by CodPlay's existing Sighty package exporter. */
 export function appearanceThemeCssImport(path: string): string {
-  return `@import "./appearance/css/${path}";`
+  return `@import "./appearance/css/${path}" layer(elce.defaults);`
 }
 
 /** Resolves one catalog reference to its authored stylesheet path. */

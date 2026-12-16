@@ -13,6 +13,7 @@ export interface LearningPreviewPlayerOptions {
   readonly documentModel: LearningDocument
   readonly selectedPageId: PageId | null
   readonly mediaSources: Readonly<Record<MediaId, string>>
+  readonly adminStylesheet?: string
   readonly sceneCache?: PageSceneCache
   readonly testState?: ProjectTestState
   readonly previewAccessMode?: PreviewAccessMode
@@ -62,6 +63,7 @@ export class LearningPreviewService {
       onTestStateChange: props.onTestStateChange,
       onPageChange: props.onPageChange,
       mediaSources: props.mediaSources,
+      adminStylesheet: props.adminStylesheet,
       sceneCache: props.sceneCache,
       onLog: (message, level) => {
         if (level === 'error') console.error(`[Elcé] ${message}`)

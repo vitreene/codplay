@@ -124,6 +124,11 @@ export class ProjectApiController<Document extends ProjectApiDocument> {
     return this.revisionEvents.subscribe(projectId, signal)
   }
 
+  /** Publishes a valid stylesheet update without advancing document revision. */
+  public publishStylesheet(projectId: string, cssText: string): void {
+    this.revisionEvents.publishStylesheet(projectId, cssText)
+  }
+
   /** Disconnects project readers before the API stops. */
   public closeProjectEvents(): void {
     this.revisionEvents.close()

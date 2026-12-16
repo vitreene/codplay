@@ -1,6 +1,6 @@
 # Plan — mise à jour vers Remix 3.1.0
 
-**Statut : En cours. Mise à jour vers la dernière version explicitement demandée le 4 novembre 2026.**
+**Statut : Fini — repris et poursuivi par l'étape 0 du [plan de réalignement du domaine](2026-12-16-elce-realignement-domaine-plan.md) : Remix 3.4.0.**
 
 ## Décisions et invariants
 
