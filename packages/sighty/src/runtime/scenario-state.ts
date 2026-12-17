@@ -16,6 +16,7 @@ type ScenarioStateReaders<SceneKey extends string, SlotName extends string> = Re
 /** Exposes live scenario state and delegates guard decisions to navigation. */
 export class SightyScenarioState<SceneKey extends string, SlotName extends string>
   implements SightyScenarioStateApi<SceneKey, SlotName> {
+  /** Functions that read the live state of the owning runtime. */
   private readonly readers: ScenarioStateReaders<SceneKey, SlotName>
 
   /** Creates a read-only state surface over the owning Sighty runtime. */

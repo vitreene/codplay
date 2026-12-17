@@ -1,7 +1,7 @@
 import type {
   SightyViewGraph,
 } from '../types'
-import { getAuthoredGraphEntries, isAuthoredViewMap } from './graph-entries'
+import { getAuthoredGraphEntries, isAuthoredViewMap, joinGraphPath } from './graph-entries'
 import type {
   IndexedEntry,
   IndexedGraph,
@@ -100,7 +100,7 @@ export function getDirectEntries<
     .filter(({ view }) => view.hidden !== true)
     .map(({ key, view }, index) => ({
       key,
-      path: graphPath.length === 0 ? key : `${graphPath}/${key}`,
+      path: joinGraphPath(graphPath, key),
       graphPath,
       graph,
       view,

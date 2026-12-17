@@ -3,11 +3,20 @@ import type { ActiveSelection } from '../navigation/types'
 import type { SightyPublicEvent } from '../public-events'
 import { occurrenceKeyForSelection, reportWarning } from './helpers'
 import type { DispatchRequest, RuntimeBinding } from './types'
-import { getLayoutSceneKey, type SightyRuntimeState } from './state'
+import type { SightyRuntimeState } from './state'
+
+/**
+ * Generation of the permanent layout binding. The layout occurrence lives as
+ * long as the initialized runtime, and a reset or a reload reopens its binding
+ * rather than versioning it: it never has another generation.
+ */
+const LAYOUT_GENERATION = 1
 
 /** Owns active scene-event subscriptions and their generation validation. */
 export class RuntimeBindingManager<SceneKey extends string, SlotName extends string> {
+  /** Shared state of the runtime this class belongs to. */
   private readonly state: SightyRuntimeState<SceneKey, SlotName>
+  /** Submits an event of a scene occurrence to the runtime operation queue. */
   private readonly enqueue: (request: DispatchRequest<SceneKey>) => Promise<boolean>
 
   /** Creates a binding manager over one runtime state and event queue. */
@@ -33,13 +42,13 @@ export class RuntimeBindingManager<SceneKey extends string, SlotName extends str
       reportWarning('SIGHTY_EVENT_LISTENER_FAILED', error)
     }
     void task.catch((error: unknown) => {
-      if (!this.state.destroyed) reportWarning('SIGHTY_NAVIGATION_FAILED', error)
+      if (!this.state.machine.destroyed) reportWarning('SIGHTY_NAVIGATION_FAILED', error)
     })
   }
 
   /** Rejects an event captured from a selection whose generation has ended. */
   isCurrentBinding(binding: RuntimeBinding<SceneKey>): boolean {
-    if (this.state.destroyed || this.state.transitioning) return false
+    if (this.state.machine.destroyed) return false
     const active = this.state.activeBindings.get(binding.slotAddress)
     if (
       active === undefined
@@ -47,12 +56,11 @@ export class RuntimeBindingManager<SceneKey extends string, SlotName extends str
       || active.sceneKey !== binding.sceneKey
       || active.generation !== binding.generation
     ) return false
-    if (binding.slotAddress === (this.state.layoutEntry?.path ?? 'layout')) {
-      return binding.occurrenceKey === (this.state.layoutEntry?.path ?? 'layout')
-        && binding.sceneKey === getLayoutSceneKey(this.state)
-        && this.state.layoutGeneration === binding.generation
+    if (binding.slotAddress === (this.state.views.layoutEntry?.path ?? 'layout')) {
+      return binding.occurrenceKey === (this.state.views.layoutEntry?.path ?? 'layout')
+        && binding.sceneKey === this.state.views.layoutSceneKey()
     }
-    const selection = this.state.composition.selections.get(binding.slotAddress)
+    const selection = this.state.machine.composition.selections.get(binding.slotAddress)
     return selection?.sceneKey === binding.sceneKey
       && selection.generation === binding.generation
       && occurrenceKeyForSelection(selection) === binding.occurrenceKey
@@ -67,10 +75,10 @@ export class RuntimeBindingManager<SceneKey extends string, SlotName extends str
   /** Opens the permanent binding used by the authored layout scene. */
   openLayoutBinding(): void {
     this.openBinding({
-      slotAddress: this.state.layoutEntry?.path ?? 'layout',
-      occurrenceKey: this.state.layoutEntry?.path ?? 'layout',
-      sceneKey: getLayoutSceneKey(this.state),
-      generation: this.state.layoutGeneration,
+      slotAddress: this.state.views.layoutEntry?.path ?? 'layout',
+      occurrenceKey: this.state.views.layoutEntry?.path ?? 'layout',
+      sceneKey: this.state.views.layoutSceneKey(),
+      generation: LAYOUT_GENERATION,
     })
   }
 

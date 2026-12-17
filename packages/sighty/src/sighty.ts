@@ -1,8 +1,8 @@
 import { CodPlay, type CodPlayOptions } from 'codplay'
 import { SightyScenarioImpl } from './scenario'
-import type { SightySceneResetHandler } from './types'
 import { loadSightyScenarioPackage } from './scenario-package-loader'
 import { createSightyRuntime } from './runtime'
+import { deriveSceneInstanceId } from './runtime/scene-registry'
 import type {
   SightyScenarioApi,
   SightyScenarioDefinition,
@@ -13,7 +13,7 @@ import type {
   SightyRuntimeApi,
   SightyRuntimeConfiguration,
 } from './runtime'
-import type { SightyRuntimeBuild, SightyRuntimeOptions } from './runtime/types'
+import type { SightyPackagedScene, SightyRuntimeOptions } from './runtime/types'
 
 /** Configures the existing authored Sighty facade. */
 export type SightyAuthorOptions<
@@ -52,10 +52,15 @@ export class Sighty<
   SceneKey extends string = string,
   SlotName extends string = string,
 > {
+  /** Scenario and runtime of the project, once it is loaded. */
   #project: SightyProjectState<SceneKey, SlotName> | undefined
+  /** CodPlay owner created in owner mode, until the facade is destroyed. */
   #owner: CodPlay | undefined
+  /** Runtime options given by the host in owner mode. */
   #ownerRuntimeOptions: SightyOwnerOptions<SceneKey>['runtime']
+  /** Tells whether this facade created and owns its CodPlay. */
   #ownerMode = false
+  /** Set while a project is loading, to refuse a second load. */
   #loading = false
 
   /** Scenario resources and authoring queries for this project. */
@@ -96,13 +101,11 @@ export class Sighty<
       const runtimeOptions: SightyRuntimeConfiguration<SceneKey> = {
         ...this.#ownerRuntimeOptions,
         root: loaded.root,
-        instanceIds: options.instanceIds ?? createInstanceIds(loaded.scenario, loaded.packagedSceneKeys),
+        instanceIds: options.instanceIds ?? createInstanceIds(loaded.scenario, new Set(loaded.packagedScenes.keys())),
       }
       this.attachProject(loaded.scenario as SightyScenarioDefinition<SceneKey, SlotName>, runtimeOptions, {
         owner,
-        preparedBuilds: loaded.preparedBuilds,
-        packagedSceneKeys: loaded.packagedSceneKeys,
-        packagedSceneResetHandlers: loaded.sceneResetHandlers,
+        packagedScenes: loaded.packagedScenes,
       })
       return this
     } finally {
@@ -130,22 +133,18 @@ export class Sighty<
     runtimeConfiguration: SightyRuntimeConfiguration<SceneKey>,
     prepared?: Readonly<{
       owner: CodPlay
-      preparedBuilds: ReadonlyMap<SceneKey, SightyRuntimeBuild>
-      packagedSceneKeys: ReadonlySet<SceneKey>
-      packagedSceneResetHandlers: ReadonlyMap<SceneKey, SightySceneResetHandler>
+      packagedScenes: ReadonlyMap<SceneKey, SightyPackagedScene>
     }>,
   ): void {
     const scenario = new SightyScenarioImpl(scenarioDefinition, prepared === undefined
       ? undefined
-      : { sceneKeys: prepared.packagedSceneKeys })
+      : { sceneKeys: new Set(prepared.packagedScenes.keys()) })
     const runtimeOptions: SightyRuntimeOptions<SceneKey, SlotName> = {
       ...runtimeConfiguration,
       scenario,
       ...(prepared === undefined ? {} : {
         owner: prepared.owner,
-        preparedBuilds: prepared.preparedBuilds,
-        packagedSceneKeys: prepared.packagedSceneKeys,
-        packagedSceneResetHandlers: prepared.packagedSceneResetHandlers,
+        packagedScenes: prepared.packagedScenes,
       }),
     }
     this.#project = {
@@ -166,11 +165,10 @@ function createInstanceIds<SceneKey extends string>(
   scenario: SightyScenarioDefinition<SceneKey>,
   packagedSceneKeys: ReadonlySet<SceneKey> = new Set(),
 ): Readonly<Record<SceneKey, string>> {
-  const prefix = encodeURIComponent(scenario.id ?? 'sighty-scenario')
   const sceneKeys = new Set<SceneKey>([...Object.keys(scenario.scenes ?? {}) as SceneKey[], ...packagedSceneKeys])
   return Object.fromEntries([...sceneKeys].map((sceneKey) => [
     sceneKey,
-    `sighty-${prefix}-${encodeURIComponent(sceneKey)}`,
+    deriveSceneInstanceId(scenario.id, sceneKey),
   ])) as Readonly<Record<SceneKey, string>>
 }
 

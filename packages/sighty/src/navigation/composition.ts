@@ -79,7 +79,10 @@ export function resolveInitialAnchor<
   return current
 }
 
-/** Builds the target composition from the layout branch and one optional target. */
+/**
+ * Builds the target composition from the layout branch and one optional target.
+ * A slot with no visible view stays declared and empty: it gets no selection.
+ */
 export function buildComposition<
   SceneKey extends string = string,
   SlotName extends string = string,
@@ -101,7 +104,7 @@ export function buildComposition<
   for (const slot of index.slots) {
     if (!activeViewPaths.has(slot.ownerPath)) continue
     const entry = entryForSlot(index, slot, target)
-    if (entry === undefined) throw new Error(`Le slot Sighty ${slot.slotName} est vide.`)
+    if (entry === undefined) continue
     const currentGeneration = generations.get(slot.address) ?? 0
     desired.set(
       slot.address,

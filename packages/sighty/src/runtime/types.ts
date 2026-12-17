@@ -8,19 +8,18 @@ import type {
   CodPlayTraceEvent,
   RuntimePreloadMode,
 } from 'codplay'
-import type { SceneDoc } from 'codplay/scene/types'
 import type { SightyPublicEvents } from '../public-events'
+import type { RuntimeViewDerivation } from './view-index'
 import type {
   ActiveComposition,
   ActiveSelection,
-  IndexedEntry,
-  ViewIndex,
 } from '../navigation/types'
 import type {
   SightyMutationReloadPolicy,
-  SightyScenarioMutation,
+  SightyMutationRequest,
   SightyScenarioApi,
   SightyRuntimeEvent,
+  SightySceneResetHandler,
   SightyScenarioStateApi,
 } from '../types'
 
@@ -63,7 +62,7 @@ export type SightyRuntimeApi<
   updateContext: (patch: Readonly<Record<string, unknown>>) => Promise<void>
   reset: () => Promise<void>
   mutate: (
-    mutation: SightyScenarioMutation<SceneKey, SlotName>,
+    request: SightyMutationRequest<SceneKey, SlotName>,
     policy?: SightyMutationReloadPolicy,
   ) => Promise<boolean>
   getMountedSceneKey: (slotName: SlotName) => SceneKey | undefined
@@ -83,18 +82,26 @@ export type SightyRuntimeOptions<
 > = SightyRuntimeConfiguration<SceneKey> & Readonly<{
   scenario: SightyScenarioApi<SceneKey, SlotName>
   owner?: CodPlay
-  preparedBuilds?: ReadonlyMap<SceneKey, SightyRuntimeBuild>
-  packagedSceneKeys?: ReadonlySet<SceneKey>
-  packagedSceneResetHandlers?: ReadonlyMap<SceneKey, import('../types').SightySceneResetHandler>
+  /** Scenes loaded from a scenario package, by scene key. */
+  packagedScenes?: ReadonlyMap<SceneKey, SightyPackagedScene>
 }>
 
-/** Groups compiled scenes by their stable author scene key. */
+/** Holds a compiled scene with the strap collections CodPlay needs to instantiate it. */
 export type SightyRuntimeBuild = CodPlayCompileSuccess & Readonly<{
   strapCollections?: import('codplay').StrapCollections
 }>
 
-/** Groups compiled scenes by their stable author scene key. */
-export type SightyRuntimeBuilds<SceneKey extends string> = ReadonlyMap<SceneKey, SightyRuntimeBuild>
+/** Describes one scene prepared by the package loader before the runtime exists. */
+export type SightyPackagedScene = Readonly<{
+  /** Build prepared by CodPlay from the scene's own package. */
+  build: SightyRuntimeBuild
+  /** Reset handler exported with the package for this scene, if any. */
+  onReset: SightySceneResetHandler | undefined
+  /** CSS slot the loader installed for the scene's package, if any. */
+  styleSlot: string | undefined
+  /** Resource addresses the loader prepared for the scene's package. */
+  resourceAddresses: readonly string[]
+}>
 
 /** Identifies one active scene-to-Sighty event binding. */
 export type RuntimeBinding<SceneKey extends string> = Readonly<{
@@ -129,19 +136,10 @@ export type RuntimeMutationSnapshot<
   SceneKey extends string,
   SlotName extends string,
 > = Readonly<{
-  viewIndex: ViewIndex<SceneKey, SlotName>
-  authoredSceneKeys: readonly SceneKey[]
-  layoutEntry: IndexedEntry<SceneKey, SlotName> | undefined
-  initialAnchor: IndexedEntry<SceneKey, SlotName> | undefined
+  views: RuntimeViewDerivation<SceneKey, SlotName>
   composition: ActiveComposition<SceneKey, SlotName>
   context: Readonly<Record<string, unknown>>
-  layoutGeneration: number
   generationCounters: ReadonlyMap<string, number>
-  compiledBuilds: ReadonlyMap<SceneKey, SightyRuntimeBuild>
-  sceneDocuments: ReadonlyMap<SceneKey, SceneDoc<string>>
-  sceneStyleSheets: ReadonlyMap<SceneKey, string>
-  resourceUrlsByScene: ReadonlyMap<SceneKey, readonly string[]>
-  resourceUrls: readonly string[]
   instances: ReadonlyMap<string, CodPlayInstance>
   instanceSceneKeys: ReadonlyMap<string, SceneKey>
   presentation: readonly PresentationRelation<SceneKey, SlotName>[]

@@ -250,6 +250,11 @@ projet réel, et les démos Sighty existantes, sans les modifier.
   une approximation, comme le dit la note d'intention.
 - `reset` et `reload` restent des opérations sur toute la composition, par
   définition.
+- Seul le remplacement sur place est spécifié. L'attente visible avant
+  republication et la mise à jour d'une valeur sans rechargement de la scène
+  sont d'autres méthodes de mise à jour, hors de ce chantier : elles
+  s'examinent avec Elcé après les tests, et donnent lieu, si besoin, à un
+  complément de ce plan.
 - Une opération de vue reconstruit aujourd'hui l'index entier des vues et
   valide tout le scénario. Le banc de l'étape 2 en mesure le coût sur 1500
   vues ; s'il compte pour un geste, l'index devient incrémental dans un

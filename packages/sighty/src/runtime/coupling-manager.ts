@@ -15,7 +15,9 @@ type CouplingMatch<SceneKey extends string, SlotName extends string> = Readonly<
 
 /** Mediates declared controller events to the telco of an active target slot. */
 export class RuntimeCouplingManager<SceneKey extends string, SlotName extends string> {
+  /** Shared state of the runtime this class belongs to. */
   private readonly state: SightyRuntimeState<SceneKey, SlotName>
+  /** Tells whether a binding still belongs to the active composition. */
   private readonly isCurrentBinding: (binding: RuntimeBinding<SceneKey>) => boolean
 
   /** Creates a coupling manager over one runtime state. */
@@ -58,7 +60,7 @@ export class RuntimeCouplingManager<SceneKey extends string, SlotName extends st
     match: CouplingMatch<SceneKey, SlotName>,
   ): boolean {
     if (!this.isCurrentBinding(sourceBinding)) return false
-    const current = this.state.composition.selections.get(match.selection.slotAddress)
+    const current = this.state.machine.composition.selections.get(match.selection.slotAddress)
     return current !== undefined
       && current.sceneKey === match.selection.sceneKey
       && current.generation === match.selection.generation
@@ -71,14 +73,14 @@ export class RuntimeCouplingManager<SceneKey extends string, SlotName extends st
     eventName: string,
   ): CouplingMatch<SceneKey, SlotName> | undefined {
     const matches: CouplingMatch<SceneKey, SlotName>[] = []
-    for (const entry of this.state.viewIndex.entries) {
+    for (const entry of this.state.views.index.entries) {
       const descriptor = entry.view.coupling
       if (descriptor === undefined) continue
       if (!this.isControllerSlot(entry, descriptor, sourceSlotAddress)) continue
       const command = descriptor.commands[eventName]
       if (command === undefined) continue
       const targetAddress = `${entry.path}/${descriptor.controlledSlot}`
-      const selection = this.state.composition.selections.get(targetAddress)
+      const selection = this.state.machine.composition.selections.get(targetAddress)
       if (selection === undefined) continue
       matches.push({ descriptor, selection, command })
     }

@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { Sighty } from '@codplay/sighty'
-import type { SightyScenarioMutation } from '@codplay/sighty'
+import type { SightyMutationRequest, SightyScenarioMutation } from '@codplay/sighty'
 import type { ElceSceneKey, ElceSlotName } from '../mods/learning/reading/learning-scenario-types'
 import { INITIAL_PROJECT_TEST_STATE } from '../mods/learning/reading/learning-test-state-types'
 import { BDC_TYPE, DEFAULT_PRESET_ID } from '../mods/learning/learning-definition'
@@ -240,8 +240,8 @@ describe('SCORM package state restoration', () => {
             events.push(event.name)
             return true
           },
-          mutate: async (mutation: SightyScenarioMutation<ElceSceneKey, ElceSlotName>) => {
-            mutations.push(mutation)
+          mutate: async (request: SightyMutationRequest<ElceSceneKey, ElceSlotName>) => {
+            mutations.push(...[request].flat())
             return true
           },
           updateContext: async (patch: Readonly<Record<string, unknown>>) => {
@@ -353,8 +353,8 @@ describe('SCORM package state restoration', () => {
         initialize: async () => {},
         play: async () => {},
         dispatch: async () => true,
-        mutate: async (mutation: SightyScenarioMutation<ElceSceneKey, ElceSlotName>) => {
-          mutations.push(mutation)
+        mutate: async (request: SightyMutationRequest<ElceSceneKey, ElceSlotName>) => {
+          mutations.push(...[request].flat())
           return true
         },
         updateContext: async () => {},
