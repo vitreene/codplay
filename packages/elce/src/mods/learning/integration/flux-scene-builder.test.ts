@@ -292,31 +292,36 @@ describe('Elcé Flux scene builder', () => {
     })
     const image = build.sceneDoc.stories['page-a-page']?.persos.find((perso) => perso.type === (mediaType === MEDIA_TYPE.IMAGE ? 'img' : 'media'))
 
+    if (mediaType === MEDIA_TYPE.IMAGE) {
+      // The image carries no transform channel: the Card revelation circuit reveals its wrapping layout.
+      const reveal = build.sceneDoc.stories['page-a-page']?.persos.find((perso) => perso.id === `${image?.id}-reveal`)
+      expect(image).toMatchObject({
+        type: 'img',
+        initial: { src: 'blob:question-image', img: { className: 'elce-flux-image__native' }, move: { target: `${image?.id}:reveal` } },
+      })
+      expect(image?.emit).not.toHaveProperty('observe')
+      expect(image?.actions).not.toHaveProperty(`${image?.id}:enter`)
+      expect(image?.initial).not.toHaveProperty('style')
+      expect(reveal).toMatchObject({
+        type: 'layout',
+        emit: { observe: { root: 'page-a-scrollport', enter: [{ name: `${image?.id}:enter` }], leave: [{ name: `${image?.id}:leave` }] } },
+        actions: { [`${image?.id}:enter`]: expect.any(Object), [`${image?.id}:leave`]: expect.any(Object) },
+      })
+      return
+    }
     expect(image).toMatchObject({
-      type: mediaType === MEDIA_TYPE.IMAGE ? 'img' : 'media',
-      initial: {
-        src: 'blob:question-image',
-        ...(mediaType === MEDIA_TYPE.IMAGE
-          ? { img: { className: 'elce-flux-image__native' } }
-          : { sync: 'independent', controls: true }),
-      },
-      emit: mediaType === MEDIA_TYPE.IMAGE ? { observe: {
-        root: 'page-a-scrollport',
-        initial: 'enter',
-        enter: [{ name: `${image?.id}:enter`, once: true }],
-      } } : { observe: {
+      type: 'media',
+      initial: { src: 'blob:question-image', sync: 'independent', controls: true },
+      emit: { observe: {
         root: 'page-a-scrollport',
         enter: [{ name: `${image?.id}:fully-visible` }],
         leave: [{ name: `${image?.id}:half-hidden` }],
       } },
-      actions: mediaType === MEDIA_TYPE.IMAGE ? {
-        [`${image?.id}:enter`]: expect.objectContaining({ style: expect.any(Object) }),
-      } : {
+      actions: {
         [`${image?.id}:fully-visible`]: { broadcast: { type: 'START' } },
         [`${image?.id}:half-hidden`]: { broadcast: { type: 'PAUSE' } },
       },
     })
-    if (mediaType === MEDIA_TYPE.IMAGE) expect(image?.emit).not.toHaveProperty('observe.leave')
   })
 
   it('projects identified Card BDCs through AutoCapsule, CodPlay stories, and reusable media persos', () => {

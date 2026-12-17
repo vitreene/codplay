@@ -108,8 +108,8 @@ dont la référence disparaît. Le lot contient exactement ces unités.
 
 ### Règles d'unités
 
-Les contrôles du document entier (`assertDocumentInvariants`,
-`reconcileListBdcReferences`) sont remplacés par des règles d'unités. Après
+Les contrôles du document entier ne s'exécutent plus à chaque geste : des règles
+d'unités les remplacent (`assertDocumentInvariants` ne valide plus qu'un document lu). Après
 une transaction, seules les règles déclenchées par les types d'unités écrites
 sont évaluées, en ne lisant que les unités qu'elles déclarent.
 
@@ -197,25 +197,33 @@ l'ouverture d'un projet, une saisie, la preview et un export.
 
 ### 1. Spécifications
 
-Écrire avant le code : le contrat de définition d'unité, la transaction
-d'unités, le lot de changements, les règles d'unités et les dépendances de
-scène, dans une spécification du noyau ; mettre à jour
-[document-model-spec.md](../specs/document-model-spec.md) et
-[document-history-spec.md](../specs/document-history-spec.md).
+Le contrat du noyau (définition d'unité, transaction, lot, magasin) est décrit
+par [document-units-spec.md](../specs/document-units-spec.md), l'historique par
+[document-history-spec.md](../specs/document-history-spec.md). Restent à écrire,
+avec leur étape : les règles d'unités (étape 4), les dépendances de scène
+(étape 8), puis la mise à jour de
+[document-model-spec.md](../specs/document-model-spec.md) (étape 4).
 
 ### 2. Banc de mesure et compteurs
 
-Ajouter au paquet le générateur de document de 1500 pages et le banc de mesure
-du diagnostic (`scripts/`). Ajouter des tests de comptage, indépendants de la
-machine : pour un geste donné, nombre d'unités lues et écrites, de règles
-évaluées, de scènes reconstruites, de lignes écrites. Ces compteurs sont les
-critères d'acceptation des étapes suivantes.
+Réalisé : générateur de 1500 pages et banc (`npm run bench:gesture`), compteurs
+d'unités lues et écrites du magasin. Reste : tests de comptage, par geste, des
+règles évaluées (étape 4), des scènes reconstruites (étape 8) et des lignes
+écrites (étape 6). Ces compteurs sont les critères d'acceptation des étapes
+concernées.
 
 ### 3. Magasin, transaction et lot
 
-Le magasin d'unités de Learning, la transaction et le lot de changements. Le
-contrôleur l'emploie ; `LearningDocument` devient une vue en lecture du
-magasin pour les consommateurs non encore migrés.
+Réalisé : le magasin d'unités de Learning et de Quiz Hunt, la transaction, le
+lot ; le contrôleur tient le magasin et la vue `document`.
+
+Pont `temp` : les commandes de Quiz Hunt calculent encore une valeur de
+document ; le contrôleur l'écrit dans le magasin par `moveTo` (`writeDifference`
+du codec), qui compare les unités par référence. Portée : Quiz Hunt seul
+(Learning écrit ses unités). Retrait : à l'étape 11, quand les commandes de
+Quiz Hunt écrivent leurs unités.
+
+Reste : Quiz Hunt passe de l'unité unique `document` à ses unités (étape 11).
 
 ### 4. Commandes par propriétaire
 
@@ -223,17 +231,55 @@ La table de traitement des commandes ; migration des opérations de
 `mods/learning/commands/operations/` vers les propriétaires (ressources BDC et
 pages, classes organisation et document du mod). Les règles de chaque
 ressource la rejoignent. Suppression du routage `?? … ??`, des constructions
-directes du document et des deux passes globales.
+directes du document et des passes globales par geste.
+
+Démarche, pour laisser l'application fonctionnelle à chaque famille de
+commandes :
+
+1. Noyau : `UnitRule` (types d'unités déclencheurs, lecture des changements
+   avant/après du lot, vérification sur un `UnitReader`) et `UnitRuleSet`, qui
+   compte les règles évaluées. Le traitement d'une commande évalue les règles
+   dans la transaction : une règle qui échoue annule les écritures.
+2. Learning : un `LearningCommandProcessor` reçoit le magasin et la commande.
+   La table des commandes associe un type de commande à son traitement
+   (transaction typée : `page(id)`, `bdc(id)`, écriture d'une unité) ; elle est
+   exhaustive (`{ [type in LearningDocumentCommand['type']]: … }`) et le
+   compilateur refuse un type sans traitement.
+3. Règles : `assertDocumentInvariants` est découpé en contrôles par unité
+   (`assertBdcInvariants`, placement d'une page, entrée de scénario, document)
+   qui lisent par un accès commun (`page(id)`, `bdc(id)`, `media(id)`). La
+   passe globale existante les appelle sur toutes les unités ; les règles les
+   appellent sur les seules unités écrites. Une règle globale par nature
+   (cycle des prérequis de lecture, références du profil) se garde par
+   comparaison avant/après du lot.
+4. Familles, dans l'ordre : réglages du document (nom, sommaire, profil,
+   transitions, apparence, palette) ; texte de Section et ancres (geste le plus
+   fréquent) ; pages et chapitres ; création, déplacement et suppression de
+   BDC ; Question, Carte, Carrousel, Graphe, Liste, Avatar, Résultat ; médias.
+   `deleteBdc` devient une suppression d'unités : enfants issus du contenu de
+   la Section (ancres, références de Liste), du Carrousel et du Résultat ; page
+   ou catalogue qui le porte ; entrée du Carrousel parent ; associations de
+   mots de l'Avatar limitées à sa page.
+
+Réalisé : toutes les familles de commandes écrivent leurs unités ; table
+exhaustive ; suppression de l'ancien circuit sur document entier, du routage
+`?? … ??`, de `reconcileListBdcReferences` et du pont `moveTo` pour Learning
+([spec](../specs/document-units-spec.md)).
+Restent : `canMoveBdcToPage` construit encore un magasin du document entier à
+chaque survol de glisser-déposer (étape 7 : aperçu par lots) ; la fusion de
+médias et le nom automatique d'une page lisent respectivement tous les BDC et
+toutes les pages.
 
 Acceptation : pour chaque type de commande, le lot ne contient que les unités
-attendues ; aucune règle hors de celles déclenchées n'est évaluée.
+attendues ; aucune règle hors de celles déclenchées n'est évaluée ; une mise à
+jour de Section sur le document de 1500 pages lit et écrit un nombre d'unités
+indépendant de la taille du document (vérifié pour la Section).
 
 ### 5. Historique par lots
 
-L'historique conserve des lots. `media.merge` ne réécrit que les entrées dont
-les unités référencent le média fusionné. Suppression de
-`retainedHistoryMediaIds` sur chaque instantané : les médias retenus sont
-tenus à jour par lot.
+Réalisé : l'historique conserve des lots et la sélection ; Annuler et Rétablir
+appliquent le lot au magasin ; `media.merge` réécrit seulement les lots qui
+touchent un BDC ou un média ; les médias retenus se déduisent des lots.
 
 ### 6. Cache local : journal et compaction
 

@@ -128,9 +128,10 @@ commandes envoyées ni le format documentaire courant v17.
 `LearningDocumentCommandService` est l’unique répartiteur des commandes
 documentaires Learning. Il délègue aux services de page, BDC, ancrage, média et
 Révélation, puis appelle les invariants avant de retourner le nouveau document.
-`LearningPageCommandService` possède la création, le renommage, le déplacement
-et la suppression des pages et chapitres, ainsi que les calculs d’index du
-parcours. `LearningDocumentService` porte les factories Learning de page,
+Les commandes de page, de chapitre, de Section, de BDC (création, placement,
+suppression) et de réglages du document s’appliquent sur les unités du document
+(`handlers/` du dossier `commands/`, voir
+[document-units-spec.md](document-units-spec.md)). `LearningDocumentService` porte les factories Learning de page,
 chapitre et Résultat. Les autres transformations Learning restent dans
 `mods/learning/commands/operations/` et sont appelées par leur service dédié.
 L’ancien point d’import `domain/commands/document-commands/` délègue au service
@@ -262,7 +263,7 @@ retrait d’un BDC ne crée pas de copie de la ressource au catalogue.
 `media.merge` reste disponible pour consolider explicitement d’anciennes ressources déjà
 dupliquées.
 
-`LearningDocumentService.assertDocumentInvariants()` appelle le contrôle commun
+`LearningDocumentService.assertDocumentInvariants()` (validation d’un document lu) appelle le contrôle commun
 `assertContentPlacementInvariants()` avec les pages, BDC et emplacements de
 catalogue/scénario, puis le contrôle Learning. Le contrôle commun fonctionne
 avec des types de page et de BDC indépendants de Learning ; il vérifie les

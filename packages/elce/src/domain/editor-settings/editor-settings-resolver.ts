@@ -83,7 +83,6 @@ export class ElceEditorSettingsResolver {
         carouselsByBdcId,
         cardObservationZone: ELCE_EDITOR_SETTINGS.revelation.flux.cardObservationZone,
         graphObservation: ELCE_EDITOR_SETTINGS.revelation.flux.graphObservation,
-        imageEntrance: ELCE_EDITOR_SETTINGS.revelation.flux.imageEntrance,
       },
     }
   }

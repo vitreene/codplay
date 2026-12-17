@@ -34,17 +34,15 @@ la phase B.
 [Scènes modifiables](../../sighty/plan/2026-12-16-sighty-scenes-modifiables-plan.md)
 intégrées à `elce` depuis `develop` (`ab265dd4`). Acceptation Elcé en cours.
 
-- Qualifier les cinq échecs supplémentaires de `learning-player.test.ts`
-  par rapport à `e89ca05d` : agrandissement d'image et retour à la vue,
-  navigation et reprise du Carousel, illustration de Question en Diapo.
-  Examiner la largeur transmise par le circuit d'agrandissement Elcé
-  à la composition des transformations (`RUNTIME_LAYER_UNIT`).
 - Preview, copie de « Nutrition & Santé » vérifiée dans Brave : un changement
   de titre est synchronisé et enregistré, « Suivant » coupe le suivi et le
   retour à la page éditée le réactive. L'image de la page Flux s'agrandit et
-  se referme avec Échap. L'édition remonte aussi le layout. Rejouer le test de
-  conservation du layout et de l'état de lecture après le raccordement des
-  mutations dans l'[étape 8 du réalignement](2026-12-16-elce-realignement-domaine-plan.md#8-preview-par-lots).
+  se referme avec Échap. L'édition remonte aussi le layout. Le test de
+  conservation du layout et de l'état de lecture se rejoue en acceptation de
+  C7, après le raccordement des mutations dans l'[étape 8 du réalignement](2026-12-16-elce-realignement-domaine-plan.md#8-preview-par-lots).
+- Contrôle navigateur du zoom après le verrou de transition : double appui
+  rapide, Échap pendant l'ouverture, enveloppe de révélation de l'illustration
+  de Question en Flux.
 - Export SCORM 2004 vérifié dans Brave pour « Nutrition & Santé » et pour
   « Histoire de l’amiante » avec une Liste neuve après le raccord du BDC au
   [contrat d’export compact](../specs/sighty-export-spec.md#contrat).
@@ -57,7 +55,7 @@ référence.
 
 ### B1. Bilan
 
-Un tableau unique des constats, chacun avec sa destination : un plan
+[Tableau](../notes/2026-12-17-bilan-diagnostics-refonte.md), `A relire`. Un tableau unique des constats, chacun avec sa destination : un plan
 détaillé, une correction ponctuelle à faire avant la refonte, ou un constat
 clos parce que la partie concernée est réécrite. Sources :
 

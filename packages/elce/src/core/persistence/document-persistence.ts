@@ -28,7 +28,7 @@ export async function attachDocumentPersistence<TDocument, TSelection, TProject>
 ): Promise<AttachedDocumentPersistence<TDocument>> {
   let persistedDocument = controller.getSnapshot().context.document
   const historyMediaIds = (document: TDocument): readonly MediaId[] => documentServices.media(document).map((media) => media.id)
-  let retainedMediaIds = retainedHistoryMediaIds(controller.getSnapshot().context.history, historyMediaIds)
+  let retainedMediaIds = retainedMediaIdsOf(controller)
   let pendingSave = Promise.resolve()
   let lastSaveError: unknown = null
 
@@ -61,8 +61,8 @@ export async function attachDocumentPersistence<TDocument, TSelection, TProject>
 
   /** Queues the latest actor-owned document once for local persistence. */
   function queueDocumentPersistence(): void {
-    const { document, history } = controller.getSnapshot().context
-    const nextRetainedMediaIds = retainedHistoryMediaIds(history, historyMediaIds)
+    const { document } = controller.getSnapshot().context
+    const nextRetainedMediaIds = retainedMediaIdsOf(controller)
     const documentChanged = document !== persistedDocument
     if (!documentChanged && sameMediaIds(retainedMediaIds, nextRetainedMediaIds)) return
 
@@ -153,6 +153,14 @@ export async function attachDocumentPersistence<TDocument, TSelection, TProject>
   }
 }
 
+/** Lists the media the history still needs, read from the batches the controller recorded. */
+function retainedMediaIdsOf<TDocument, TSelection, TProject>(
+  controller: ProjectControllerPort<TDocument, TSelection, TProject, ProjectSessionOperation>,
+): ReadonlySet<MediaId> {
+  const { history, units } = controller.getSnapshot().context
+  return retainedHistoryMediaIds(history, (batch) => units.createdMediaIds(batch))
+}
+
 /** Avoids scheduling a store write when the history retains the same blobs. */
 function sameMediaIds(left: ReadonlySet<MediaId>, right: ReadonlySet<MediaId>): boolean {
   return left.size === right.size && [...left].every((mediaId) => right.has(mediaId))
@@ -173,10 +181,7 @@ async function restoreMediaSources<TDocument, TSelection, TProject>(
     const uploadedImage = uploadedMediaIds.includes(media.id)
       && mediaTypeFromMimeType(media.mimeType) === MEDIA_TYPE.IMAGE
       && mediaSourceUrl !== undefined
-      && !retainedHistoryMediaIds(
-        controller.getSnapshot().context.history,
-        (current) => documentServices.media(current).map((item) => item.id),
-      ).has(media.id)
+      && !retainedMediaIdsOf(controller).has(media.id)
     const blob = uploadedImage ? null : await store.loadMedia(media.id)
     let source: string | null = null
     if (uploadedImage) {

@@ -6,11 +6,6 @@ import { ElceCarouselService } from '../../../resources/bdcs/carousel/domain/car
 import { ElceEvaluationResultService } from '../evaluation/domain/learning-evaluation-result-service'
 import { ElceQuestionService } from '../../../resources/bdcs/question/domain/question-service'
 import { ElceStatisticalGraphService } from '../../../resources/bdcs/statistical-graph/domain/statistical-graph-service'
-import { LearningAnchorCommandService } from './learning-anchor-command-service'
-import { LearningBdcCommandService } from './learning-bdc-command-service'
-import { LearningMediaCommandService } from './learning-media-command-service'
-import { LearningPageCommandService } from './learning-page-command-service'
-import { LearningRevelationCommandService } from './learning-revelation-command-service'
 
 /** Builds the current Learning command services as one domain composition. */
 export function createLearningDocumentCommandService(): LearningDocumentCommandService {
@@ -22,15 +17,9 @@ export function createLearningDocumentCommandService(): LearningDocumentCommandS
     cardService: new ElceCardService(),
     statisticalGraphService: new ElceStatisticalGraphService(),
   }
-  const bdcCommands = new LearningBdcCommandService(resources)
   return new LearningDocumentCommandService(
     learningDocumentService,
     resources,
-    new LearningPageCommandService(learningDocumentService, bdcCommands),
-    bdcCommands,
-    new LearningAnchorCommandService(resources),
-    new LearningMediaCommandService(),
-    new LearningRevelationCommandService(),
   )
 }
 

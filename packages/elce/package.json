@@ -16,6 +16,7 @@
     "package-scorm": "node scripts/package-scorm.mjs",
     "prepackage-scorm": "npm run generate:elce-sources",
     "build": "vite build",
+    "bench:gesture": "node scripts/bench-gesture.mjs",
     "check:architecture": "node ../../scripts/architecture/cli.mjs --package elce",
     "prebuild": "npm run generate:elce-sources",
     "preview": "vite preview",

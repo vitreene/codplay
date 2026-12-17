@@ -2,14 +2,21 @@ import type { LearningDocument } from '../../document/learning-document'
 import type { ProjectTestState } from '../../reading/learning-test-state-types'
 import { MEDIA_TYPE } from '../../../../core/media/media-config'
 import { mediaTypeFromMimeType } from '../../../../domain/media/media-resource-service'
-import type { LearningBdc } from '../../document/learning-document-types'
+import type { LearningBdc, LearningDocumentData } from '../../document/learning-document-types'
 import type { ChapterId, PageId } from '../../../../core/document/content-document-types'
 import type { RichTextNode } from '../../../../resources/bdcs/section/domain/section-types'
 import type { AuthoredTextValue } from '../../../../resources/document/rich-text-types'
-import type { ProfileCondition, ProfileConstraint, ProfileConditionRow, ProfileProperty, ProfileValue, ReadingConstraint } from './learning-profile-types'
+import type { ProfileCondition, ProfileConstraint, ProfileConditionRow, ProfileDefinition, ProfileProperty, ProfileValue, ReadingConstraint, SummarySettings } from './learning-profile-types'
 import { scenarioChapterAncestors } from '../../organization/learning-scenario-tree'
 import { scenarioEntriesForParent, scenarioParentChapterId, scenarioChapterIdsInOrder } from '../../organization/learning-scenario-tree'
 import { SCENARIO_ENTRY_KIND } from '../../organization/learning-organization-config'
+
+/** Tells whether the chapter, page or BDC a profile rule targets still exists, wherever it is stored. */
+export interface ProfileTargetExistence {
+  chapter(id: ChapterId): boolean
+  page(id: PageId): boolean
+  bdc(id: string): boolean
+}
 
 export class LearningProfileService {
 
@@ -21,13 +28,7 @@ export class LearningProfileService {
   /** Validates the project-owned summary and profile definitions. */
   public assertSummaryProfileInvariants(document: LearningDocument): void {
     const { profile, summary } = document.data
-    if (summary.backgroundMediaId !== null) {
-      const background = document.medias.find((media) => media.id === summary.backgroundMediaId)
-      if (background === undefined) throw new Error(`Média de fond du Sommaire introuvable : ${summary.backgroundMediaId}`)
-      if (mediaTypeFromMimeType(background.mimeType) !== MEDIA_TYPE.IMAGE) {
-        throw new Error(`Le média ${summary.backgroundMediaId} ne peut pas servir de fond au Sommaire.`)
-      }
-    }
+    this.assertSummaryBackground(summary, document.medias.find((media) => media.id === summary.backgroundMediaId))
     if (summary.endChapterDestination === 'summary' && !summary.showAtRoot) {
       throw new Error('Le retour de fin de chapitre exige la présentation racine du Sommaire.')
     }
@@ -54,12 +55,13 @@ export class LearningProfileService {
     const knownChapters = new Set(document.chapters.map((chapter) => chapter.id))
     const knownPages = new Set(document.pages.map((page) => page.id))
     const knownBdcs = new Set(document.bdcs.map((bdc) => bdc.id))
+    const exists: ProfileTargetExistence = { chapter: (id) => knownChapters.has(id), page: (id) => knownPages.has(id), bdc: (id) => knownBdcs.has(id) }
     const constraintKeys = new Set<string>()
     for (const constraint of profile.constraints) {
       const key = `${constraint.target.kind}:${constraint.target.id}`
       if (constraintKeys.has(key)) throw new Error(`Une seule visibilité est permise par cible : ${key}`)
       constraintKeys.add(key)
-      this.assertTargetExists(constraint.target, knownChapters, knownPages, knownBdcs)
+      this.assertTargetExists(constraint.target, exists)
       if (constraint.unmetBehavior === 'lock' && constraint.target.kind === 'bdc') {
         throw new Error(`Le verrouillage de visibilité ne cible pas les BDC : ${key}`)
       }
@@ -83,9 +85,32 @@ export class LearningProfileService {
       }
     }
 
+    this.assertReadingConstraints(profile, document.data, exists.chapter)
+  }
+
+  /** Checks that the summary background, when there is one, is an existing image. */
+  public assertSummaryBackground(summary: SummarySettings, background: { readonly mimeType: string } | undefined): void {
+    if (summary.backgroundMediaId === null) return
+    if (background === undefined) throw new Error(`Média de fond du Sommaire introuvable : ${summary.backgroundMediaId}`)
+    if (mediaTypeFromMimeType(background.mimeType) !== MEDIA_TYPE.IMAGE) {
+      throw new Error(`Le média ${summary.backgroundMediaId} ne peut pas servir de fond au Sommaire.`)
+    }
+  }
+
+  /** Checks that every visibility rule still targets a chapter, page or BDC that exists. */
+  public assertConstraintTargetsExist(profile: ProfileDefinition, exists: ProfileTargetExistence): void {
+    for (const constraint of profile.constraints) this.assertTargetExists(constraint.target, exists)
+  }
+
+  /** Checks the reading rules against the chapters and their order: known targets, one rule per chapter, no cycle. */
+  public assertReadingConstraints(
+    profile: ProfileDefinition,
+    tree: Pick<LearningDocumentData, 'chapters' | 'scenarioEntries'>,
+    hasChapter: (chapterId: ChapterId) => boolean,
+  ): void {
     const readingTargets = new Set<string>()
     for (const constraint of profile.readingConstraints) {
-      if (!knownChapters.has(constraint.target.id)) throw new Error(`Chapitre cible introuvable : ${constraint.target.id}`)
+      if (!hasChapter(constraint.target.id)) throw new Error(`Chapitre cible introuvable : ${constraint.target.id}`)
       if (readingTargets.has(constraint.target.id)) throw new Error(`Une seule règle de lecture est permise par chapitre : ${constraint.target.id}`)
       readingTargets.add(constraint.target.id)
       if (constraint.requirement.kind === 'chapters') {
@@ -94,21 +119,33 @@ export class LearningProfileService {
         }
         this.assertUniqueIds(constraint.requirement.chapterIds, `chapitre requis pour ${constraint.target.id}`)
         for (const chapterId of constraint.requirement.chapterIds) {
-          if (!knownChapters.has(chapterId)) throw new Error(`Prérequis vers un chapitre introuvable : ${chapterId}`)
+          if (!hasChapter(chapterId)) throw new Error(`Prérequis vers un chapitre introuvable : ${chapterId}`)
         }
       }
     }
     this.assertNoReadingCycle(
       profile.readingConstraints,
-      scenarioChapterIdsInOrder(document.data),
-      new Map(document.chapters.map((chapter) => {
-        const parentChapterId = scenarioParentChapterId(document.data, chapter.id)
-        const entries = scenarioEntriesForParent(document.data, parentChapterId)
+      scenarioChapterIdsInOrder(tree),
+      new Map(tree.chapters.map((chapter) => {
+        const parentChapterId = scenarioParentChapterId(tree, chapter.id)
+        const entries = scenarioEntriesForParent(tree, parentChapterId)
         const chapterIndex = entries.findIndex((entry) => entry.kind === SCENARIO_ENTRY_KIND.CHAPTER && entry.chapterId === chapter.id)
         const previousEntry = chapterIndex > 0 ? entries[chapterIndex - 1] : undefined
         return [chapter.id, previousEntry?.kind === SCENARIO_ENTRY_KIND.CHAPTER ? previousEntry.chapterId : undefined]
       })),
     )
+  }
+
+  /** Fails when a title or name refers to a profile property the profile does not define. */
+  public assertTextProfileReferences(value: AuthoredTextValue, usage: string, properties: readonly ProfileProperty[]): void {
+    const collector = this.createReferenceCollector()
+    collector.addText(value, usage)
+    const known = new Set(properties.map((property) => property.id))
+    for (const [propertyId, usages] of collector.references) {
+      if (!known.has(propertyId)) {
+        throw new Error(`Référence à une propriété de profil introuvable : ${propertyId}. Utilisations : ${usages.join(' ; ')}.`)
+      }
+    }
   }
 
   /** Resolves profile defaults without inventing values for absent properties. */
@@ -363,8 +400,35 @@ export class LearningProfileService {
     for (const chapterId of edges.keys()) visit(chapterId)
   }
 
-  /** Finds one inline Tiptap profile-label node with a stable property reference. */
+  /** Collects every profile reference of the document, with where each one is used. */
   private collectProfileReferences(document: LearningDocument): Map<string, string[]> {
+    const collector = this.createReferenceCollector()
+    collector.addText(document.data.summary.title, 'titre du Sommaire')
+    collector.addText(document.data.summary.description, 'description du Sommaire')
+    for (const chapter of document.chapters) collector.addText(chapter.name, `titre du chapitre ${chapter.id}`)
+    for (const page of document.pages) collector.addText(page.name, `titre de la page ${page.id}`)
+    for (const bdc of document.bdcs) this.addBdcProfileReferences(bdc, collector.addText, collector.addRichText)
+    return collector.references
+  }
+
+  /** Fails when a text field of this BDC refers to a profile property the profile does not define. */
+  public assertBdcProfileReferences(bdc: LearningBdc, properties: readonly ProfileProperty[]): void {
+    const collector = this.createReferenceCollector()
+    this.addBdcProfileReferences(bdc, collector.addText, collector.addRichText)
+    const known = new Set(properties.map((property) => property.id))
+    for (const [propertyId, usages] of collector.references) {
+      if (!known.has(propertyId)) {
+        throw new Error(`Référence à une propriété de profil introuvable : ${propertyId}. Utilisations : ${usages.join(' ; ')}.`)
+      }
+    }
+  }
+
+  /** Builds the functions that record each inline Tiptap profile label and `{{profile:…}}` text reference. */
+  private createReferenceCollector(): {
+    references: Map<string, string[]>
+    addText: (value: AuthoredTextValue, usage: string) => void
+    addRichText: (nodes: readonly RichTextNode[], usage: string) => void
+  } {
     const references = new Map<string, string[]>()
     const addText = (value: AuthoredTextValue, usage: string): void => {
       if (typeof value !== 'string') {
@@ -387,13 +451,7 @@ export class LearningProfileService {
         if (node.content !== undefined) addRichText(node.content, usage)
       }
     }
-
-    addText(document.data.summary.title, 'titre du Sommaire')
-    addText(document.data.summary.description, 'description du Sommaire')
-    for (const chapter of document.chapters) addText(chapter.name, `titre du chapitre ${chapter.id}`)
-    for (const page of document.pages) addText(page.name, `titre de la page ${page.id}`)
-    for (const bdc of document.bdcs) this.addBdcProfileReferences(bdc, addText, addRichText)
-    return references
+    return { references, addText, addRichText }
   }
 
   /** Collects profile references from every BDC text field exposed by the reader. */
@@ -479,16 +537,11 @@ export class LearningProfileService {
   }
 
   /** Checks that one rule target still exists in the project document. */
-  private assertTargetExists(
-    target: ProfileConstraint['target'],
-    chapters: ReadonlySet<ChapterId>,
-    pages: ReadonlySet<PageId>,
-    bdcs: ReadonlySet<string>,
-  ): void {
-    const exists = target.kind === 'chapter' ? chapters.has(target.id)
-      : target.kind === 'page' ? pages.has(target.id)
-        : bdcs.has(target.id)
-    if (!exists) throw new Error(`Cible de contrainte introuvable : ${target.kind} ${target.id}`)
+  private assertTargetExists(target: ProfileConstraint['target'], exists: ProfileTargetExistence): void {
+    const found = target.kind === 'chapter' ? exists.chapter(target.id)
+      : target.kind === 'page' ? exists.page(target.id)
+        : exists.bdc(target.id)
+    if (!found) throw new Error(`Cible de contrainte introuvable : ${target.kind} ${target.id}`)
   }
 
   /** Rejects an empty or repeated identifier in one collection. */

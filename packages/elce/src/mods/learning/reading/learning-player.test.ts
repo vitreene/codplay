@@ -80,7 +80,7 @@ async function waitForPlayerActions(): Promise<void> {
 
 /** Waits past the enlargement `move` (320 ms by default): inputs given before then are ignored. */
 async function waitForViewportTransition(): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, 360))
+  await new Promise<void>((resolve) => setTimeout(resolve, 600))
 }
 
 describe('Elcé player composition', () => {
@@ -2730,7 +2730,7 @@ describe('Elcé player composition', () => {
     expect(arrowSpace.defaultPrevented).toBe(false)
     nextButton!.click()
     await waitForPlayerActions()
-    await new Promise<void>((resolve) => setTimeout(resolve, 360))
+    await waitForViewportTransition()
 
     expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain('bdc-expansion-last-image')
     const lastImageRoot = viewportHost?.querySelector<HTMLElement>('[data-elce-viewport-content="image"]')
@@ -2746,14 +2746,14 @@ describe('Elcé player composition', () => {
     dispatchPointerEvent(window, 'pointermove', { movementX: 64 })
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
-    await new Promise<void>((resolve) => setTimeout(resolve, 360))
+    await waitForViewportTransition()
 
     expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain(firstImageBdcId)
     expect(firstImageRoot?.getAttribute('aria-pressed')).toBe('true')
     expect(lastImageRoot?.getAttribute('aria-pressed')).toBe('false')
     expect(nextButton?.disabled).toBe(false)
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
-    await new Promise<void>((resolve) => setTimeout(resolve, 360))
+    await waitForViewportTransition()
     viewportHost?.dispatchEvent(new Event('transitionend', { bubbles: true }))
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closed')).toBe(true)
@@ -3025,6 +3025,52 @@ describe('Elcé player composition', () => {
 
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
+    viewportHost?.dispatchEvent(new Event('transitionend', { bubbles: true }))
+    await waitForPlayerActions()
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closed')).toBe(true)
+    expect(document.activeElement).toBe(imageRoot)
+  })
+
+  it('opens and closes a Flux Question illustration and ignores inputs during its transitions', async () => {
+    const withMedia = applyDocumentCommand(learningDocumentService.createInitialDocument(), {
+      type: 'media.add',
+      media: { id: 'media-flux-question-expansion', name: 'question.svg', mimeType: 'image/svg+xml', size: 100, caption: '' },
+    })
+    let documentModel = applyDocumentCommand(withMedia, createQuestionBdcCommand('bdc-flux-question-expansion', 'page-a', 1))
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.question.media.set', bdcId: 'bdc-flux-question-expansion', mediaId: 'media-flux-question-expansion',
+    })
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    composition = new LearningPlayer({
+      stage,
+      document: documentModel,
+      startPageId: 'page-a',
+      mediaSources: {
+        'media-flux-question-expansion': 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 4 3%22%3E%3C/svg%3E',
+      },
+    })
+    vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
+
+    await composition.initialize()
+
+    const imageRoot = stage.querySelector<HTMLElement>('[data-elce-viewport-content="image"]')
+    const viewportHost = stage.querySelector<HTMLElement>('.elce-viewport-expansion-host')
+    expect(imageRoot).not.toBeNull()
+    dispatchPointerEvent(imageRoot!, 'pointerdown')
+    dispatchPointerEvent(window, 'pointerup')
+    await waitForPlayerActions()
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+
+    // A click during the opening transition is ignored: the host stays open.
+    dispatchPointerEvent(viewportHost!, 'pointerdown')
+    dispatchPointerEvent(window, 'pointerup')
+    await waitForPlayerActions()
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    await waitForViewportTransition()
+
+    viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
+    await waitForViewportTransition()
     viewportHost?.dispatchEvent(new Event('transitionend', { bubbles: true }))
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closed')).toBe(true)

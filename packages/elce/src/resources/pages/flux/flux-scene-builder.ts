@@ -674,14 +674,15 @@ function createQuestionMediaPerso(
   const mediaType = options.mediaTypes?.[mediaId]
   switch (mediaType) {
     case MEDIA_TYPE.IMAGE:
-      return [createImagePerso(
+      return createImagePersos(
         page,
         bdc,
         target,
         scrollPortId,
         resolveMediaSource(bdc.id, mediaId, options),
-        options.editorSettings.revelation.imageEntrance,
-      )]
+        getBdcRevelationSettings(options.editorSettings, bdc.id),
+        options.editorSettings.revelation.cardObservationZone,
+      )
     case MEDIA_TYPE.VIDEO:
       return [createVideoPerso(
         page,
@@ -742,47 +743,57 @@ function isEmptyText(value: import('../../document/rich-text-types').ElceTextVal
   return authoredTextToPlainText(value).trim().length === 0
 }
 
-function createImagePerso(
+/**
+ * Mounts a Question illustration image inside a layout revealed by the Card revelation circuit. The
+ * revelation transform stays on that layout: the image perso carries no transform channel, so the
+ * viewport expansion can move it.
+ */
+function createImagePersos(
   page: ContentPage,
   bdc: ResourceBdc,
   articlePartId: string,
   scrollPortId: string,
   source: string,
-  entrance: ElceResolvedPageSettings['revelation']['imageEntrance'],
-): PersoDoc<string> {
+  revelation: RevelationTransitionDefaults,
+  observationZone: ElceResolvedPageSettings['revelation']['cardObservationZone'],
+): readonly PersoDoc<string>[] {
   const imageId = `${page.id}-${bdc.id}-image`
+  const revealId = `${imageId}-reveal`
+  const revealPartId = `${imageId}:reveal`
   const enterEvent = `${imageId}:enter`
-  return {
+  const leaveEvent = `${imageId}:leave`
+  const reveal: PersoDoc<string> = {
+    id: revealId,
+    type: 'layout',
+    initial: {
+      move: { target: articlePartId },
+      style: createRevelationInitialStyle(revelation.intro),
+      markup: `<div id="${revealId}-frame"><!-- data-part="${revealPartId}" --></div>`,
+    },
+    emit: {
+      observe: {
+        root: scrollPortId,
+        zone: observationZone,
+        enter: [{ name: enterEvent }],
+        leave: [{ name: leaveEvent }],
+      },
+    },
+    actions: {
+      [enterEvent]: createRevelationAction(revelation.intro, EVENT_ACTION.intro),
+      [leaveEvent]: createRevelationAction(revelation.outro, EVENT_ACTION.outro),
+    },
+  }
+  const image: PersoDoc<string> = {
     id: imageId,
     type: 'img',
     initial: {
       src: source,
       className: 'elce-flux-image',
-      style: { translateX: entrance.restingTranslateX },
       img: { className: 'elce-flux-image__native' },
-      move: { target: articlePartId },
-    },
-    emit: {
-      observe: {
-        root: scrollPortId,
-        initial: entrance.initial,
-        zone: entrance.zone,
-        enter: [{ name: enterEvent, once: entrance.once }],
-      },
-    },
-    actions: {
-      [enterEvent]: {
-        style: {
-          translateX: {
-            from: entrance.fromTranslateX,
-            to: entrance.toTranslateX,
-            duration: entrance.duration,
-            ease: entrance.ease,
-          },
-        },
-      },
+      move: { target: revealPartId },
     },
   }
+  return [reveal, image]
 }
 
 function createVideoPerso(

@@ -5,6 +5,7 @@ import type { LearningDocumentCommandService } from '../commands/learning-docume
 import { LearningDocumentChangeService } from '../commands/learning-document-change-service'
 import type { LearningDocumentChange } from '../commands/learning-document-change-types'
 import { learningDocumentService } from '../document/learning-document-service'
+import { LearningUnitCodec } from '../units/learning-unit-codec'
 import { CATALOG_TAB } from './learning-authoring-config'
 import { LearningSelectionService } from './learning-selection-service'
 import type {
@@ -40,19 +41,18 @@ function createLearningControllerServices(documentCommands: LearningDocumentComm
   return {
   document: {
     createInitialDocument: () => learningDocumentService.createInitialDocument(),
+    createUnits: (document) => LearningUnitCodec.createStore(document),
     createPageCommand: (document, event) => learningDocumentService.createDefaultPageCommand(
       document,
       event.placement,
       event.name,
       event.pageType,
     ),
-    applyCommand: (document, command) => documentCommands.applyCommand(document, command),
-    mergeMedia: (document, canonicalMediaId, duplicateMediaIds) => {
-      const mediaIds = new Set(document.medias.map((media) => media.id))
+    applyCommand: (units, command) => documentCommands.applyToStore(units, command),
+    mergeMedia: (units, canonicalMediaId, duplicateMediaIds) => {
+      const mediaIds = new Set(units.view().medias.map((media) => media.id))
       if (!mediaIds.has(canonicalMediaId) || duplicateMediaIds.some((mediaId) => !mediaIds.has(mediaId))) return null
-      return documentCommands.applyCommand(document, {
-        type: 'media.merge', canonicalMediaId, duplicateMediaIds,
-      })
+      return documentCommands.applyToStore(units, { type: 'media.merge', canonicalMediaId, duplicateMediaIds })
     },
   },
   changes: {

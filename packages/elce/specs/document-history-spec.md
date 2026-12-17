@@ -5,8 +5,9 @@
 Le contrôleur XState possède un seul historique pour le document. Les commandes
 documentaires, les éditions de Section et les imports acceptés sont validés dans
 leur ordre d’arrivée ; une commande de page ne dépasse pas une édition de texte
-encore en traitement. Chaque geste réussi conserve les états documentaires avant
-et après ainsi que la page sélectionnée. Annuler remonte cet ordre ; Rétablir le
+encore en traitement. Chaque geste réussi conserve son lot de changements
+([unités du document](document-units-spec.md)) ainsi que la sélection avant et
+après. Annuler remonte cet ordre ; Rétablir le
 rejoue ; une nouvelle édition après Annuler abandonne Rétablir. L’historique,
 limité à 100 gestes, reste dans la session et est vidé au changement de projet
 ou à l’installation d’un document différent. Restaurer une copie locale
@@ -29,7 +30,7 @@ de 100 entrées. Un bouton séparé « Annuler l’import » interrompt une écr
 locale encore en cours sans consommer un geste Undo ; sa copie provisoire est
 nettoyée après l’arrêt du worker. Un refus du stockage nettoie également cette
 copie sans modifier le document ni l’historique. Quand le serveur signale un
-média déjà présent, `media.merge` réécrit les états concernés de l’historique
+média déjà présent, `media.merge` réécrit les lots concernés de l’historique
 au lieu de devenir un geste auteur supplémentaire.
 
 L’insertion d’une Carte image vide depuis la barre Section ajoute la Carte et
@@ -59,11 +60,12 @@ autre cache projet sont conservés. Ainsi, une image retirée par Undo reste
 rétablissable pendant la session courante, mais ses octets ne sont pas gardés
 après un rechargement si aucun document local ne les référence.
 
-`DocumentHistory<TDocument, TSelection>` dans `core/history/` contient la
-politique commune de regroupement, de branche Annuler/Rétablir et de limite
-d’historique. L’acteur Learning lui fournit la fusion métier des documents et
-conserve la sélection de page dans le même historique ; il n’existe pas de
-second acteur pour l’historique.
+`DocumentHistory<TSelection>` dans `core/history/` contient la politique
+commune de regroupement (les lots des saisies regroupées sont composés), de
+branche Annuler/Rétablir et de limite d’historique. Annuler et Rétablir
+appliquent le lot au magasin d’unités du contrôleur. L’acteur conserve la
+sélection de page dans le même historique ; il n’existe pas de second acteur
+pour l’historique.
 
 ## Preuves
 

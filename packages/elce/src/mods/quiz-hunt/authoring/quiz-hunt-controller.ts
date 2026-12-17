@@ -12,6 +12,7 @@ import { SECTION_BDC_TYPE } from '../../../resources/bdcs/section/section-config
 import type { MediaMetadata } from '../../../core/document/content-document-types'
 import { createObjectUrl, resolveImportedMedia } from '../../../core/media/media-import-service'
 import { QuizHuntDocumentService } from '../document/quiz-hunt-document-service'
+import { QuizHuntUnitCodec } from '../units/quiz-hunt-unit-codec'
 import type { QuizHuntDocument, QuizHuntGroup, QuizHuntSettings } from '../document/quiz-hunt-document-types'
 
 export type QuizHuntCommand =
@@ -112,9 +113,17 @@ export function createQuizHuntControllerMachine(documents = new QuizHuntDocument
   const services: QuizHuntControllerServices = {
     document: {
       createInitialDocument: () => documents.createInitialDocument(),
+      createUnits: (document) => QuizHuntUnitCodec.createStore(document, documents),
       createPageCommand: (_document, event) => event,
-      applyCommand: (document, command) => applyCommand(documents, document, command),
-      mergeMedia: (document, canonicalMediaId, duplicateMediaIds) => documents.mergeMedia(document, canonicalMediaId, duplicateMediaIds),
+      applyCommand: (units, command) => {
+        const before = units.view()
+        return units.moveTo(before, applyCommand(documents, before, command))
+      },
+      mergeMedia: (units, canonicalMediaId, duplicateMediaIds) => {
+        const before = units.view()
+        const merged = documents.mergeMedia(before, canonicalMediaId, duplicateMediaIds)
+        return merged === null ? null : units.moveTo(before, merged)
+      },
     },
     changes: {
       documentChangeForEvent: (event, recordedAt) => {

@@ -1,34 +1,19 @@
-import { assertAvatarContent } from '../../../../resources/bdcs/avatar/domain/avatar-service'
-import { AVATAR_PRESET_ID } from '../../../../resources/bdcs/avatar/avatar-config'
-import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../../learning-definition'
-import { CARD_LAYOUT_IDS, CARD_PRESET_ID } from '../../../../resources/bdcs/card/card-config'
+import { CARD_PRESET_ID } from '../../../../resources/bdcs/card/card-config'
+import { BDC_TYPE } from '../../learning-definition'
 import { CHAPTER_TYPE, MAX_SCENARIO_CHAPTER_DEPTH, SCENARIO_ENTRY_KIND } from '../../organization/learning-organization-config'
-import { STATISTICAL_GRAPH_LAYOUT_IDS } from '../../../../resources/bdcs/statistical-graph/statistical-graph-config'
-import type { CardLayoutId } from '../../../../resources/bdcs/card/card-config'
-import type { StatisticalGraphLayoutId } from '../../../../resources/bdcs/statistical-graph/statistical-graph-config'
 import { LearningDocument } from '../../document/learning-document'
 import type { BdcId } from '../../../../core/document/content-document-types'
 import { assertContentPlacementInvariants } from '../../../../core/document/content-placement-service'
 import type { LearningCommandResourceServices } from '../learning-command-resource-services'
-import { LearningPageCommandService } from '../learning-page-command-service'
 import { fail, requireSectionData } from './command-helpers'
-import { assertQuestionMediaAllowed, assertCardMediaAllowed } from './media-commands'
 import { learningProfileService } from '../../profile/domain/learning-profile-service'
-import {
-  APPEARANCE_COLOR_ROLES,
-  getAppearanceBackgroundGradient,
-  APPEARANCE_DENSITIES,
-  getAppearanceFont,
-  getAppearancePalette,
-  getAppearancePreset,
-} from '../../../../config/appearance/appearance-config'
-import type { AppearanceColorRole } from '../../../../config/appearance/appearance-types'
+import { assertBdcInvariants } from '../rules/bdc-checks'
+import { assertPageContentInvariants } from '../rules/page-checks'
+import type { BdcCheckLookup } from '../rules/bdc-checks'
+import { assertAppearanceSettings, assertCustomAppearanceColors } from '../rules/appearance-checks'
 import { ListReferenceService } from '../../../../resources/list/domain/list-reference-service'
-import { ListService } from '../../../../resources/list/domain/list-service'
-import { LIST_PRESET_ID } from '../../../../resources/list/list-config'
 
 const listReferenceService: ListReferenceService = new ListReferenceService()
-const listService: ListService = new ListService()
 
 /** Checks placement and anchor-reference invariants for a document value. */
 export function assertDocumentInvariants(document: LearningDocument, resources: LearningCommandResourceServices): void {
@@ -150,215 +135,14 @@ export function assertDocumentInvariants(document: LearningDocument, resources: 
     if (!isCatalogPage && !scenarioPageIds.has(page.id)) fail(`Page absente du scénario et du catalogue : ${page.id}`)
   }
 
-  for (const page of document.pages) {
-    const questions = page.bdcIds.flatMap((bdcId) => {
-      const bdc = document.bdcs.find((candidate) => candidate.id === bdcId)
-      switch (bdc?.type) {
-        case BDC_TYPE.QUESTION:
-          return [bdc]
-        default:
-          return []
-      }
-    })
-    if (questions.length > 1) fail(`Une page ne peut contenir qu’une Question : ${page.id}`)
-    switch (page.type) {
-      case PAGE_TYPE.FLUX:
-        break
-      case PAGE_TYPE.DIAPO: {
-        const avatars = page.bdcIds.filter((id) => bdcById.get(id)?.type === BDC_TYPE.AVATAR)
-        const principal = page.bdcIds.filter((id) => bdcById.get(id)?.type !== BDC_TYPE.AVATAR)
-        if (avatars.length > 1 || principal.length > 1) fail(`Une Diapo accepte un contenu principal et un seul Avatar : ${page.id}`)
-        const carouselCount = page.bdcIds.filter((bdcId) => bdcById.get(bdcId)?.type === BDC_TYPE.CAROUSEL).length
-        if (avatars.length === 1 && carouselCount !== 1) fail(`Un Avatar de Diapo doit être placé à côté de son Carousel : ${page.id}`)
-        const unsupportedBdc = page.bdcIds.find((bdcId) => {
-          const type = bdcById.get(bdcId)?.type
-          switch (type) {
-            case BDC_TYPE.AVATAR:
-            case BDC_TYPE.CAROUSEL:
-            case BDC_TYPE.QUESTION:
-            case BDC_TYPE.CARD:
-            case BDC_TYPE.STATISTICAL_GRAPH:
-            case BDC_TYPE.SUMMARY:
-              return false
-            case BDC_TYPE.EVALUATION_RESULT:
-              return !LearningPageCommandService.pageBelongsToEvaluationChapter(document, page)
-            default:
-              return true
-          }
-        })
-        if (carouselCount > 1) fail(`Une page Diapo ne peut contenir qu’un BDC Carousel : ${page.id}`)
-        if (unsupportedBdc !== undefined) fail(`Le BDC ${unsupportedBdc} n’est pas pris en charge dans une page Diapo.`)
-        continue
-      }
-    }
-    for (const bdc of questions) {
-      if (bdc.question === null) fail(`Bdc Question incomplet : ${bdc.id}`)
-      resources.questionService.assertValid(bdc.question)
-      if (bdc.question?.mediaId != null) assertQuestionMediaAllowed(document, bdc.question.mediaId)
-    }
+  const lookup: BdcCheckLookup = {
+    page: (pageId) => pagesById.get(pageId),
+    bdc: (bdcId) => bdcById.get(bdcId),
+    media: (mediaId) => document.media(mediaId),
+    pageBelongsToEvaluationChapter: (page) => document.chapters.find((chapter) => chapter.id === page.chapterId)?.type === CHAPTER_TYPE.EVALUATION,
   }
-
-  for (const bdc of document.bdcs) {
-    if (bdc.type !== BDC_TYPE.AVATAR && bdc.avatar != null) fail(`Payload Avatar inattendu : ${bdc.id}`)
-    if (bdc.type !== BDC_TYPE.LIST && bdc.list != null) fail(`Payload Liste inattendu : ${bdc.id}`)
-    switch (bdc.type) {
-      case BDC_TYPE.AVATAR: {
-        if (bdc.presetId !== AVATAR_PRESET_ID || bdc.avatar == null || bdc.parentBdcId !== null || bdc.section != null || bdc.question != null
-          || bdc.card != null || bdc.carousel != null || bdc.statisticalGraph != null || bdc.evaluationResult != null) fail(`BDC Avatar incomplet : ${bdc.id}`)
-        if (bdc.pageId !== null && document.pages.find((page) => page.id === bdc.pageId)?.type !== PAGE_TYPE.DIAPO) fail('Un Avatar doit être placé dans une Diapo.')
-        assertAvatarContent(bdc.avatar)
-        if (bdc.avatar.take !== null && !document.medias.some((media) => media.id === bdc.avatar?.take?.audioMediaId && media.mimeType.startsWith('audio/'))) {
-          fail(`La voix de l’Avatar ${bdc.id} doit référencer un média audio.`)
-        }
-        break
-      }
-      case BDC_TYPE.QUESTION: {
-        if (bdc.question === null || bdc.section !== null || bdc.parentBdcId !== null || bdc.statisticalGraph != null) fail(`Bdc Question incomplet : ${bdc.id}`)
-        resources.questionService.assertValid(bdc.question)
-        if (bdc.question.mediaId !== null) assertQuestionMediaAllowed(document, bdc.question.mediaId)
-        break
-      }
-      case BDC_TYPE.EVALUATION_RESULT: {
-        if (bdc.presetId !== DEFAULT_PRESET_ID.EVALUATION_RESULT
-          || bdc.evaluationResult == null
-          || bdc.section !== null
-          || bdc.question !== null
-          || bdc.carousel != null
-          || bdc.card != null
-          || bdc.statisticalGraph != null) {
-          fail(`Bdc Résultat incomplet : ${bdc.id}`)
-        }
-        if (bdc.parentBdcId !== null) fail(`Le BDC Résultat ${bdc.id} ne peut pas être enfant d’un autre BDC.`)
-        if (bdc.pageId !== null) {
-          const page = document.pages.find((candidate) => candidate.id === bdc.pageId)
-          if (page === undefined || !LearningPageCommandService.pageBelongsToEvaluationChapter(document, page)) {
-            fail(`Le BDC Résultat ${bdc.id} doit appartenir à une page d’un chapitre Évaluation.`)
-          }
-        }
-        resources.evaluationResultService.assertValid(bdc.evaluationResult)
-        break
-      }
-      case BDC_TYPE.CAROUSEL: {
-        if (bdc.carousel === null || bdc.carousel === undefined || bdc.section !== null || bdc.question !== null || bdc.card != null || bdc.statisticalGraph != null) {
-          fail(`Bdc Carousel incomplet : ${bdc.id}`)
-        }
-        resources.carouselService.assertValid(bdc.carousel)
-        for (const [index, entry] of bdc.carousel.cards.entries()) {
-          const word = entry.cue?.word
-          if (word === undefined) continue
-          const avatar = bdcById.get(word.avatarBdcId)
-          const take = avatar?.avatar?.take
-          const wordExists = take?.words[word.wordIndex] !== undefined
-          if (avatar?.pageId !== bdc.pageId || bdc.pageId === null || take == null || take.id !== word.takeId
-            || !wordExists || index === 0) {
-            fail('Association de mot incohérente avec la prise ou la Diapo du Carousel.')
-          }
-        }
-        if (bdc.parentBdcId !== null) fail(`Un bdc Carousel ne peut pas être enfant d’un autre BDC : ${bdc.id}`)
-        break
-      }
-      case BDC_TYPE.CARD: {
-        if (bdc.card === null || bdc.card === undefined || bdc.section !== null || bdc.question !== null
-          || bdc.evaluationResult != null
-          || bdc.carousel != null || bdc.statisticalGraph != null || (bdc.pageId !== null && bdc.parentBdcId !== null)) {
-          fail(`Bdc Carte incomplet : ${bdc.id}`)
-        }
-        if (bdc.parentBdcId !== null) {
-          const parent = bdcById.get(bdc.parentBdcId)
-          switch (parent?.type) {
-            case BDC_TYPE.CAROUSEL:
-            case BDC_TYPE.SECTION:
-              break
-            case BDC_TYPE.EVALUATION_RESULT:
-              if (parent.evaluationResult == null
-          || (parent.evaluationResult.success.cardBdcId !== bdc.id && parent.evaluationResult.failure.cardBdcId !== bdc.id)
-                || bdc.presetId !== CARD_PRESET_ID.TEXT_SHORT) {
-                fail(`La Carte ${bdc.id} doit être une Carte Texte court référencée par son BDC Résultat.`)
-              }
-              break
-            default:
-              fail(`Le parent de la Carte ${bdc.id} doit être un Carousel ou une Section.`)
-          }
-        }
-        if (bdc.pageId !== null && document.pages.find((page) => page.id === bdc.pageId) === undefined) {
-          fail(`La page de la Carte ${bdc.id} est absente.`)
-        }
-        if (!CARD_LAYOUT_IDS.includes(bdc.presetId as CardLayoutId)) fail(`Layout de carte inconnu : ${bdc.presetId}`)
-        if (bdc.presetId === CARD_PRESET_ID.LIST && bdc.card.list === null) fail(`La Carte Liste ${bdc.id} ne contient pas son sous-module.`)
-        resources.cardService.assertValid(bdc.card)
-        if (bdc.card.mediaId !== null) assertCardMediaAllowed(document, bdc.card.mediaId)
-        break
-      }
-      case BDC_TYPE.STATISTICAL_GRAPH: {
-        if (bdc.statisticalGraph == null || bdc.section !== null || bdc.question !== null
-          || bdc.evaluationResult != null || bdc.carousel != null || bdc.card != null) {
-          fail(`Bdc Graphe incomplet : ${bdc.id}`)
-        }
-        if (!STATISTICAL_GRAPH_LAYOUT_IDS.includes(bdc.presetId as StatisticalGraphLayoutId)) {
-          fail(`Layout de graphe inconnu : ${bdc.presetId}`)
-        }
-        if (bdc.parentBdcId !== null) {
-          const parent = bdcById.get(bdc.parentBdcId)
-          switch (parent?.type) {
-            case BDC_TYPE.CAROUSEL:
-            case BDC_TYPE.SECTION:
-              break
-            default:
-              fail(`Le parent du Graphe ${bdc.id} doit être un Carousel ou une Section.`)
-          }
-        }
-        if (bdc.pageId !== null && document.pages.find((page) => page.id === bdc.pageId) === undefined) {
-          fail(`La page du Graphe ${bdc.id} est absente.`)
-        }
-        resources.statisticalGraphService.assertStatisticalGraphContent(bdc.statisticalGraph)
-        break
-      }
-      case BDC_TYPE.SUMMARY: {
-        if (bdc.presetId !== DEFAULT_PRESET_ID.SUMMARY
-          || bdc.avatar != null
-          || bdc.section != null
-          || bdc.question != null
-          || bdc.evaluationResult != null
-          || bdc.carousel != null
-          || bdc.card != null
-          || bdc.statisticalGraph != null
-          || bdc.parentBdcId !== null) {
-          fail(`BDC Sommaire incomplet : ${bdc.id}`)
-        }
-        if (bdc.pageId === null || document.pages.find((candidate) => candidate.id === bdc.pageId) === undefined) {
-          fail(`Le BDC Sommaire ${bdc.id} doit appartenir directement à une page.`)
-        }
-        break
-      }
-      case BDC_TYPE.LIST: {
-        if (bdc.presetId !== LIST_PRESET_ID || bdc.list == null || bdc.pageId !== null || bdc.parentBdcId === null
-          || bdc.avatar != null || bdc.section != null || bdc.question != null || bdc.carousel != null
-          || bdc.card != null || bdc.statisticalGraph != null || bdc.evaluationResult != null) {
-          fail(`BDC Liste incomplet : ${bdc.id}`)
-        }
-        const reference = listReferences.find((candidate) => candidate.bdcId === bdc.id && candidate.ownerBdcId === bdc.parentBdcId)
-        if (reference === undefined) {
-          fail(`Le BDC Liste ${bdc.id} doit être référencé par le champ texte de son parent.`)
-        }
-        const parent = bdcById.get(bdc.parentBdcId)
-        if (reference.field === 'card-message'
-          && (parent?.type !== BDC_TYPE.CARD || parent.card == null
-            || parent.presetId !== CARD_PRESET_ID.TEXT_SHORT && parent.presetId !== CARD_PRESET_ID.TEXT_IMAGE)) {
-          fail(`Le parent de la Liste ${bdc.id} doit être une Carte texte.`)
-        }
-        if (reference.field === 'section-content' && (parent?.type !== BDC_TYPE.SECTION || parent.section == null)) {
-          fail(`Le parent de la Liste ${bdc.id} doit être une Section.`)
-        }
-        listService.assertValid(bdc.list)
-        break
-      }
-      default:
-        if (bdc.card != null || bdc.parentBdcId !== null) fail(`Un bdc ${bdc.type} ne peut pas être un enfant de conteneur : ${bdc.id}`)
-        if (bdc.question !== null) fail(`Un bdc ${bdc.type} ne peut pas porter de Question : ${bdc.id}`)
-        if (bdc.carousel != null) fail(`Un bdc ${bdc.type} ne peut pas porter un Carousel : ${bdc.id}`)
-        if (bdc.statisticalGraph != null) fail(`Un bdc ${bdc.type} ne peut pas porter un Graphe : ${bdc.id}`)
-    }
-  }
+  for (const page of document.pages) assertPageContentInvariants(page, lookup, resources)
+  for (const bdc of document.bdcs) assertBdcInvariants(bdc, lookup, resources)
 
   const referencedAnchorBdcIds = new Set<BdcId>()
   for (const sectionBdc of document.bdcs) {
@@ -398,100 +182,4 @@ export function assertDocumentInvariants(document: LearningDocument, resources: 
     }
   }
   learningProfileService.assertSummaryProfileInvariants(document)
-}
-
-/** Ensures each project palette entry is a unique six-digit CSS hex color. */
-function assertCustomAppearanceColors(value: unknown): void {
-  if (!Array.isArray(value)) fail('Palette de couleurs personnalisées invalide.')
-  const seen = new Set<string>()
-  for (const color of value as readonly unknown[]) {
-    if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) || seen.has(color.toLowerCase())) {
-      fail(`Couleur personnalisée de projet invalide ou répétée : ${color}`)
-    }
-    seen.add(color.toLowerCase())
-  }
-}
-
-/** Rejects unknown appearance references and malformed sparse settings at any document scope. */
-function assertAppearanceSettings(
-  value: unknown,
-  allowGeneralPreset: boolean,
-  allowGradientBackground: boolean,
-): void {
-  if (value === undefined) return
-  if (!isAppearanceRecord(value)) fail('Réglages d’apparence invalides.')
-
-  const allowedProperties = new Set([
-    'presetId', 'paletteId', 'headingFontId', 'bodyFontId', 'density', 'background', 'textColor', 'autoContrast', 'frame',
-  ])
-  if (Object.keys(value).some((property) => !allowedProperties.has(property))) {
-    fail('Réglages d’apparence : propriété inconnue.')
-  }
-
-  if ('presetId' in value && !allowGeneralPreset) {
-    fail('Le preset général d’apparence est réservé au projet.')
-  }
-  if ('presetId' in value) assertAppearanceReference(value.presetId, getAppearancePreset, 'preset')
-  if ('paletteId' in value) assertAppearanceReference(value.paletteId, getAppearancePalette, 'palette')
-  if ('headingFontId' in value) assertAppearanceReference(value.headingFontId, getAppearanceFont, 'police de titre')
-  if ('bodyFontId' in value) assertAppearanceReference(value.bodyFontId, getAppearanceFont, 'police de corps')
-  if ('density' in value && !APPEARANCE_DENSITIES.some((entry) => entry.value === value.density)) {
-    fail('Densité d’apparence inconnue.')
-  }
-  if ('background' in value) {
-    if (!isAppearanceRecord(value.background)) fail('Fond d’apparence invalide.')
-    if (value.background.kind === 'gradient') {
-      if (!allowGradientBackground) fail('Les fonds dégradés sont réservés aux Cartes.')
-      if (typeof value.background.id !== 'string') fail('Dégradé de fond invalide.')
-      assertAppearanceReference(value.background.id, getAppearanceBackgroundGradient, 'dégradé')
-    } else {
-      assertAppearanceColor(value.background)
-    }
-  }
-  if ('textColor' in value) assertAppearanceColor(value.textColor)
-  if ('autoContrast' in value && typeof value.autoContrast !== 'boolean') {
-    fail('Le contraste automatique doit être un booléen.')
-  }
-  if ('frame' in value && typeof value.frame !== 'boolean') {
-    fail('Le cadre doit être un booléen.')
-  }
-}
-
-/** Verifies that a local palette or custom color choice is a valid value. */
-function assertAppearanceColor(value: unknown): void {
-  if (!isAppearanceRecord(value)) fail('Couleur d’apparence invalide.')
-  switch (value.kind) {
-    case 'palette':
-      if (typeof value.role !== 'string'
-        || !APPEARANCE_COLOR_ROLES.includes(value.role as AppearanceColorRole)) {
-        fail('Rôle de couleur de palette inconnu.')
-      }
-      return
-    case 'custom':
-      if (typeof value.value !== 'string' || !/^#[\da-f]{6}$/i.test(value.value)) {
-        fail('Une couleur personnalisée doit être un hexadécimal #RRGGBB.')
-      }
-      return
-    default:
-      fail('Source de couleur d’apparence inconnue.')
-  }
-}
-
-/** Resolves one stable catalog reference and translates missing entries into a document invariant. */
-function assertAppearanceReference<T>(
-  value: unknown,
-  lookup: (id: string) => T,
-  label: string,
-): void {
-  if (typeof value !== 'string') fail(`Référence de ${label} invalide.`)
-  try {
-    lookup(value)
-  } catch {
-    fail(`Référence de ${label} inconnue : ${value}`)
-  }
-}
-
-/** Narrows JSON values to an object record for appearance validation. */
-function isAppearanceRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

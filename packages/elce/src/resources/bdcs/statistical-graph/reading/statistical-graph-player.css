@@ -59,7 +59,7 @@
   container-name: elce-graph;
 }
 
-.elce-statistical-graph__chart-frame {
+.elce-statistical-graph__chart-canvas {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   width: 100%;
@@ -69,7 +69,7 @@
   overflow: hidden;
 }
 
-.elce-statistical-graph__chart-shell {
+.elce-statistical-graph__chart-frame {
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -129,7 +129,7 @@
   font-size: clamp(0.875rem, calc(8.75rem / 1cqw * 0.0625rem * var(--elce-graph-label-scale, 1)), 2.5rem);
 }
 
-.elce-statistical-graph__visual-content.elce-viewport-content--expanded .elce-statistical-graph__chart-shell {
+.elce-statistical-graph__visual-content.elce-viewport-content--expanded .elce-statistical-graph__chart-canvas {
   container-type: size;
 }
 

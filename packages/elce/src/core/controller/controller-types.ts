@@ -1,5 +1,6 @@
 import type { ChapterId, MediaId, PageId } from '../document/content-document-types'
 import type { DocumentHistory } from '../history/document-history'
+import type { DocumentUnitStore } from '../units/document-unit-store'
 
 export type DocumentSyncStatus = 'pending' | 'synced' | 'conflict'
 export type ProjectControllerStatus = 'loading' | 'list' | 'opening' | 'active' | 'busy' | 'error'
@@ -42,13 +43,15 @@ export interface ControllerContext<
   TProjectSession,
 > {
   readonly document: TDocument
+  /** Holds the document as units; the controller is the only writer. */
+  readonly units: DocumentUnitStore<TDocument>
   readonly selection: TSelection
   readonly mediaSources: Readonly<Record<MediaId, string>>
   readonly syncStatus: DocumentSyncStatus
   readonly editAccess: 'waiting' | 'active'
   readonly documentStore: TStore | null
   readonly documentChanges: readonly TChange[]
-  readonly history: DocumentHistory<TDocument, TSelection>
+  readonly history: DocumentHistory<TSelection>
   readonly historyRestore: Readonly<{ selection: TSelection }> | null
   readonly projectSession: TProjectSession | null
   readonly projects: readonly TProject[]
@@ -96,7 +99,8 @@ export type ControllerEvent<
 
 export interface ProjectControllerSnapshotContext<TDocument, TSelection, TProject> {
   readonly document: TDocument
-  readonly history: DocumentHistory<TDocument, TSelection>
+  readonly units: DocumentUnitStore<TDocument>
+  readonly history: DocumentHistory<TSelection>
   readonly mediaSources: Readonly<Record<MediaId, string>>
   readonly activeProject: TProject | null
   readonly projects: readonly TProject[]

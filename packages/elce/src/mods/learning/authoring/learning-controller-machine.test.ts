@@ -6,7 +6,7 @@ import { createLearningControllerMachine } from './learning-controller-machine'
 describe('Learning controller composition', () => {
   it('uses the command service supplied to its machine factory', () => {
     const documentCommands = createLearningDocumentCommandService()
-    const applyCommand = vi.spyOn(documentCommands, 'applyCommand')
+    const applyCommand = vi.spyOn(documentCommands, 'applyToStore')
     const controller = createActor(createLearningControllerMachine(documentCommands), { input: {} })
     controller.start()
     controller.send({ type: 'editor.access.activate' })

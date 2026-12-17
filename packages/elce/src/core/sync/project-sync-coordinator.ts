@@ -218,7 +218,7 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
       if (mediaTypeFromMimeType(mediaItem.mimeType) === MEDIA_TYPE.IMAGE
         && !retainedHistoryMediaIds(
           this.controller.getSnapshot().context.history,
-          (current) => this.documentServices.media(current).map((item) => item.id),
+          (batch) => this.controller.getSnapshot().context.units.createdMediaIds(batch),
         ).has(mediaItem.id)) {
         await this.store.deleteMedia([mediaItem.id])
         this.replaceMediaSource(mediaItem.id, source)

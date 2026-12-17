@@ -115,8 +115,13 @@ export class LearningDocumentService {
 
   /** Returns the next automatic page name without inspecting presentation state. */
   public nextPageName(document: LearningDocument): string {
-    const names = new Set(document.pages.map((page) => plainTextFromValue(page.name)))
-    let index = document.pages.length
+    return this.nextPageNameAmong(document.pages)
+  }
+
+  /** Returns the next automatic page name given the pages that already exist. */
+  public nextPageNameAmong(pages: readonly LearningPage[]): string {
+    const names = new Set(pages.map((page) => plainTextFromValue(page.name)))
+    let index = pages.length
     let name = pageNameForIndex(index)
     while (names.has(name)) {
       index += 1

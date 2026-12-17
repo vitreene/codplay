@@ -1,5 +1,5 @@
 import { SCENARIO_ENTRY_KIND } from '../organization/learning-organization-config'
-import type { LearningBdc, LearningChapter, LearningDocumentData, LearningPage, PageId } from './learning-document-types'
+import type { LearningBdc, LearningChapter, LearningDocumentData, LearningPage, MediaId, MediaMetadata, PageId } from './learning-document-types'
 import { authoredTextToPlainText } from '../../../core/document/rich-text-utils'
 import { isRichTextDocument, parseInlineTextTokens } from '../inline-text/learning-inline-text-value'
 import { migrateLegacyCarouselCueDurations } from '../../../resources/bdcs/carousel/domain/carousel-service'
@@ -50,6 +50,11 @@ export class LearningDocument {
 
   public get medias() {
     return this.data.medias
+  }
+
+  /** Returns one media record, or undefined when the document has none with this identifier. */
+  public media(mediaId: MediaId): MediaMetadata | undefined {
+    return this.data.medias.find((candidate) => candidate.id === mediaId)
   }
 
   /** Returns the structured-clone-safe value stored in IndexedDB. */

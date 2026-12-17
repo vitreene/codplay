@@ -11,16 +11,6 @@ export const ELCE_EDITOR_SETTINGS = {
         initial: 'enter',
         zone: { threshold: 0 },
       },
-      imageEntrance: {
-        initial: 'enter',
-        zone: { threshold: 0 },
-        once: true,
-        restingTranslateX: '0%',
-        fromTranslateX: '-112%',
-        toTranslateX: '0%',
-        duration: 1000,
-        ease: 'outCubic',
-      },
     },
     carousel: {
       generateDefaultOutro: true,
