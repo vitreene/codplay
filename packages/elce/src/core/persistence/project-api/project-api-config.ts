@@ -8,6 +8,7 @@ declare global {
   interface Window {
     __ELCE_API_ORIGIN__?: string
     __ELCE_PREVIEW_ORIGIN__?: string | null
+    __ELCE_ADMIN_ENABLED__?: boolean
   }
 }
 

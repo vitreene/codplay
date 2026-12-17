@@ -35,6 +35,7 @@ export type ViewportExpansionCarouselView = Readonly<{
 
 export type ViewportExpansionCarousel = Readonly<{
   readonly selectionEvent: string
+  readonly commandEvent: string
   readonly views: readonly ViewportExpansionCarouselView[]
   readonly automatic: boolean
   readonly trackId: string
@@ -49,6 +50,27 @@ type ViewportExpansionPersoDoc = Readonly<{
 }>
 
 type ViewportExpansionContentKind = 'image' | 'graph'
+
+const expandedImageFrameStyle = {
+  width: '100%',
+  height: '100%',
+  maxWidth: '100vw',
+  maxHeight: '100vh',
+  aspectRatio: 'auto',
+  boxSizing: 'border-box',
+  pointerEvents: 'none',
+  userSelect: 'none',
+}
+
+const expandedImageStyle = {
+  display: 'block',
+  width: '100%',
+  height: '100%',
+  maxWidth: '100%',
+  maxHeight: '100%',
+  aspectRatio: 'auto',
+  objectFit: 'contain',
+}
 
 /** Adds the viewport target and its interactions to a story containing expandable Elcé content. */
 export function addViewportExpansionToStory(
@@ -78,6 +100,7 @@ export function addViewportExpansionToStory(
   const contentById = new Map(contents.map((content) => [content.id, content]))
   const viewByContentId = new Map((carousel?.views ?? []).map((view) => [view.persoId, view]))
   const contentIds = new Set(contentById.keys())
+  const dialogAttributes = { role: 'dialog', 'aria-label': 'Affichage agrandi', tabindex: '-1' }
 
   const expandedContents = contents.map((content) => {
     const kind = viewportExpansionContentKind(content)
@@ -87,16 +110,26 @@ export function addViewportExpansionToStory(
     const closeEvent = contentCloseEvent(story.id, content.id)
     const focusEvent = viewportFocusEvent(story.id, content.id)
     const view = viewByContentId.get(content.id)
+    const imagePart = asRecord(content.initial?.img)
+    const imageStyle = asRecord(imagePart.style)
+    const open = createContentMoveAction(hostPartId, kind, true, settings, kind === 'image' ? {
+      style: expandedImageFrameStyle,
+      img: { ...imagePart, style: { ...imageStyle, ...expandedImageStyle } },
+    } : {})
+    const close = createContentMoveAction(sourceTarget, kind, false, settings, kind === 'image' ? {
+      style: restoreStyle(expandedImageFrameStyle, asRecord(content.initial?.style)),
+      img: { ...imagePart, style: { ...imageStyle, ...restoreStyle(expandedImageStyle, imageStyle) } },
+    } : {})
     const actions: Record<string, unknown> = {
       ...content.actions,
-      [openEvent]: createContentMoveAction(hostPartId, kind, true, settings),
-      [closeEvent]: createContentMoveAction(sourceTarget, kind, false, settings),
+      [openEvent]: open,
+      [closeEvent]: close,
       [focusEvent]: { htmlElementMethod: ['focus', 'preventscroll'] },
     }
 
     if (view !== undefined) {
-      actions[carouselViewExpandedEvent(story.id, view.bdcId)] = createContentMoveAction(hostPartId, kind, true, settings)
-      actions[carouselViewCollapsedEvent(story.id, view.bdcId)] = createContentMoveAction(sourceTarget, kind, false, settings)
+      actions[carouselViewExpandedEvent(story.id, view.bdcId)] = open
+      actions[carouselViewCollapsedEvent(story.id, view.bdcId)] = close
     }
 
     return {
@@ -111,22 +144,14 @@ export function addViewportExpansionToStory(
       emit: {
         ...content.emit,
         pointerdown: createPointerGestureRule(content.id, gestureEndEvent),
-        ...(['image', 'graph'].includes(kind) ? {
-          keydown: [
-            ...asEventRules(content.emit?.keydown),
-            { keyCode: 'Enter', preventDefault: true, event: { name: keyboardToggleEvent, data: { contentPersoId: content.id }, visibility: 'story' } },
-            { keyCode: 'Space', preventDefault: true, event: { name: keyboardToggleEvent, data: { contentPersoId: content.id }, visibility: 'story' } },
-            { keyCode: 'Escape', preventDefault: true, event: { name: escapeEvent, visibility: 'story' } },
-          ],
-        } : {}),
-      } as NonNullable<PersoDoc<string>['emit']>,
+      },
       actions,
     } satisfies PersoDoc<string>
   })
 
   const navigationPersos = carousel === undefined
     ? []
-    : createCarouselNavigationPersos(story.id, hostId, carousel, gestureEndEvent, escapeEvent)
+    : createCarouselNavigationPersos(story.id, hostId, carousel)
   const host: PersoDoc<string> = {
     id: `${hostId}-host`,
     type: 'layout',
@@ -134,11 +159,9 @@ export function addViewportExpansionToStory(
       move: '@root',
       className: 'elce-viewport-expansion-host elce-viewport-expansion-host--closed',
       attr: {
-        role: 'dialog',
-        'aria-label': 'Affichage agrandi',
+        ...dialogAttributes,
         'aria-hidden': 'true',
         inert: true,
-        tabindex: '-1',
       },
       style: { opacity: 1 },
       markup: `<div id="${hostId}-frame" class="elce-viewport-expansion-host__frame"><!-- data-part="${hostPartId}" --><!-- data-part="${hostId}:previous" --><!-- data-part="${hostId}:next" --></div>`,
@@ -150,7 +173,7 @@ export function addViewportExpansionToStory(
           remove: 'elce-viewport-expansion-host--closed elce-viewport-expansion-host--closing',
         },
         style: { opacity: 1 },
-        attr: { 'aria-hidden': 'false', inert: false },
+        attr: { ...dialogAttributes, 'aria-hidden': 'false', inert: false },
         htmlElementMethod: ['focus', 'preventscroll'],
       },
       [closeHostEvent]: {
@@ -166,7 +189,7 @@ export function addViewportExpansionToStory(
       },
       [finishCloseHostEvent]: {
         className: { add: 'elce-viewport-expansion-host--closed', remove: 'elce-viewport-expansion-host--closing elce-viewport-expansion-host--open' },
-        attr: { 'aria-hidden': 'true', inert: true },
+        attr: { ...dialogAttributes, 'aria-hidden': 'true', inert: true },
       },
     },
     emit: {
@@ -185,15 +208,12 @@ export function addViewportExpansionToStory(
       [ELCE_VIEWPORT_EXPANSION_RUNTIME_KEY]: {
         storyId: story.id,
         hostId: `${hostId}-host`,
-        ...(carousel === undefined ? {} : {
-          previousControlId: `${hostId}-previous`,
-          nextControlId: `${hostId}-next`,
-        }),
         contentIds: [...contentIds],
         views: [...viewByContentId].map(([persoId, view]) => ({ persoId, bdcId: view.bdcId })),
         ...(carousel === undefined ? {} : {
           carousel: {
             selectionEvent: carousel.selectionEvent,
+            commandEvent: carousel.commandEvent,
             automatic: carousel.automatic,
             trackId: carousel.trackId,
             trackActivateEvent: TRACK_EVENT_ACTIVATE,
@@ -284,6 +304,7 @@ function createContentMoveAction(
   kind: ViewportExpansionContentKind,
   expanded: boolean,
   settings: ElceResolvedPlayerSettings['interactions']['viewportExpansion'],
+  presentation: AuthorRecord,
 ): Readonly<Record<string, unknown>> {
   const className = expanded
     ? { add: 'elce-viewport-content--expanded' }
@@ -309,7 +330,13 @@ function createContentMoveAction(
     },
     className,
     attr,
+    ...presentation,
   }
+}
+
+/** Restores the author's source values for the properties changed by viewport expansion. */
+function restoreStyle(expanded: AuthorRecord, source: AuthorRecord): AuthorRecord {
+  return Object.fromEntries(Object.keys(expanded).map((property) => [property, source[property] ?? null]))
 }
 
 /** Returns the initial accessibility attributes for one expandable content kind. */
@@ -334,12 +361,6 @@ function viewportExpansionContentKind(perso: PersoDoc<string>): ViewportExpansio
   return undefined
 }
 
-/** Keeps existing keydown emit rules when a scene persona gains viewport commands. */
-function asEventRules(value: unknown): readonly unknown[] {
-  if (value === undefined) return []
-  return Array.isArray(value) ? value : [value]
-}
-
 /** Builds a pointer capture that measures the movement from one pointer gesture. */
 function createPointerGestureRule(sourceId: string, endEventName: string) {
   return {
@@ -347,7 +368,7 @@ function createPointerGestureRule(sourceId: string, endEventName: string) {
     capture: {
       stateScope: 'story' as const,
       trackOn: ['pointermove'],
-      endOn: ['pointerup'],
+      endOn: ['pointerup', 'pointercancel'],
       initCaptureState: initializeViewportGestureCapture,
       trackCommand: trackViewportGesture,
       endEmit: { name: endEventName, data: { sourceId }, visibility: 'story' as const },
@@ -360,17 +381,16 @@ function createCarouselNavigationPersos(
   storyId: string,
   hostId: string,
   carousel: ViewportExpansionCarousel,
-  gestureEndEvent: string,
-  escapeEvent: string,
 ): readonly PersoDoc<string>[] {
   return (['previous', 'next'] as const).map((direction) => {
     const previousDirection = direction === 'previous'
     const buttonId = `${hostId}-${direction}`
+    const attributes = { type: 'button', 'aria-label': previousDirection ? 'Vue précédente' : 'Vue suivante' }
     const currentActions = Object.fromEntries(carousel.views.map((view, index) => [
       carouselViewportCurrentEvent(storyId, view.bdcId),
       {
         attr: {
-          type: 'button',
+          ...attributes,
           disabled: previousDirection ? index === 0 : index === carousel.views.length - 1,
         },
       },
@@ -382,24 +402,15 @@ function createCarouselNavigationPersos(
         tag: 'button',
         content: previousDirection ? '‹' : '›',
         className: `elce-viewport-expansion__arrow elce-viewport-expansion__arrow--${direction}`,
-        attr: {
-          type: 'button',
-          'aria-label': previousDirection ? 'Vue précédente' : 'Vue suivante',
-          disabled: true,
-        },
+        attr: { ...attributes, disabled: true },
         move: { target: `${hostId}:${direction}` },
       },
       emit: {
-        pointerdown: createPointerGestureRule(buttonId, gestureEndEvent),
-        keydown: [
-          { keyCode: 'Enter', preventDefault: true, event: { name: carousel.selectionEvent, data: { direction }, visibility: 'story' } },
-          { keyCode: 'Space', preventDefault: true, event: { name: carousel.selectionEvent, data: { direction }, visibility: 'story' } },
-          { keyCode: 'Escape', preventDefault: true, event: { name: escapeEvent, visibility: 'story' } },
-        ],
+        click: { event: { name: carousel.selectionEvent, data: { direction }, visibility: 'story' } },
       },
       actions: {
         ...currentActions,
-        [`${storyId}:viewport:carousel:close`]: { attr: { type: 'button', disabled: true } },
+        [`${storyId}:viewport:carousel:close`]: { attr: { ...attributes, disabled: true } },
       },
     } satisfies PersoDoc<string>
   })

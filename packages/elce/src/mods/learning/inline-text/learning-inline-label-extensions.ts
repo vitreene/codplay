@@ -1,6 +1,7 @@
 import { mergeAttributes, Node } from '@tiptap/core'
 import type { LearningPage } from '../document/learning-document-types'
 import type { RichTextAttributeValue } from '../../../resources/document/rich-text-types'
+import { EVALUATION_RESULT_VARIABLE_LABELS, isEvaluationResultVariable } from '../evaluation/learning-evaluation-config'
 import type { PageLinkPresentation } from './learning-inline-text-value'
 import { plainTextFromValue } from './learning-inline-text-value'
 
@@ -73,6 +74,41 @@ export function createLocalDateLabelExtension() {
       return ['span', mergeAttributes(HTMLAttributes, {
         class: 'elce-inline-label elce-inline-label--date',
       }), label]
+    },
+  })
+}
+
+/** Creates the inline atom that stores an Evaluation result variable. */
+export function createEvaluationResultLabelExtension() {
+  return Node.create({
+    name: 'evaluationResultLabel',
+    group: 'inline',
+    inline: true,
+    atom: true,
+    selectable: true,
+    draggable: true,
+
+    addAttributes() {
+      return {
+        variable: {
+          default: 'score',
+          parseHTML: (element: HTMLElement) => element.getAttribute('data-elce-evaluation-result-variable'),
+          renderHTML: (attributes: Record<string, unknown>) => ({
+            'data-elce-evaluation-result-variable': String(attributes.variable ?? 'score'),
+          }),
+        },
+      }
+    },
+
+    parseHTML() {
+      return [{ tag: 'span[data-elce-evaluation-result-variable]' }]
+    },
+
+    renderHTML({ node, HTMLAttributes }) {
+      const variable = isEvaluationResultVariable(node.attrs.variable) ? node.attrs.variable : 'score'
+      return ['span', mergeAttributes(HTMLAttributes, {
+        class: 'elce-inline-label elce-inline-label--evaluation-result',
+      }), EVALUATION_RESULT_VARIABLE_LABELS[variable]]
     },
   })
 }

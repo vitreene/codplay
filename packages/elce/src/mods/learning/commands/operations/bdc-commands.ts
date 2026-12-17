@@ -3,6 +3,8 @@ import { AVATAR_PRESET_ID } from '../../../../resources/bdcs/avatar/avatar-confi
 import { createDefaultAvatar } from '../../../../resources/bdcs/avatar/domain/avatar-service'
 import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../../learning-definition'
 import { CARD_LAYOUT_IDS, CARD_PRESET_ID } from '../../../../resources/bdcs/card/card-config'
+import { EVALUATION_RESULT_BRANCH, EVALUATION_RESULT_CONFIG } from '../../evaluation/learning-evaluation-config'
+import type { EvaluationResultBranch } from '../../evaluation/learning-evaluation-config'
 import { CAROUSEL_CONFIG } from '../../../../resources/bdcs/carousel/carousel-config'
 import { STATISTICAL_GRAPH_LAYOUT_IDS } from '../../../../resources/bdcs/statistical-graph/statistical-graph-config'
 import { BDC_LOCATION } from '../../../../core/document/content-location'
@@ -50,10 +52,15 @@ export function questionForBdc(type: BdcType, resources: LearningCommandResource
 }
 
 /** Creates the two empty outcome branches for a new result BDC. */
-function evaluationResultForBdc(type: BdcType, resources: LearningCommandResourceServices): NonNullable<LearningBdc['evaluationResult']> | null {
+function evaluationResultForBdc(
+  type: BdcType,
+  resources: LearningCommandResourceServices,
+  resultCardBdcIds?: Readonly<{ success: BdcId; failure: BdcId }>,
+): NonNullable<LearningBdc['evaluationResult']> | null {
   switch (type) {
     case BDC_TYPE.EVALUATION_RESULT:
-      return resources.evaluationResultService.createDefault()
+      if (resultCardBdcIds === undefined) fail('Les identifiants des Cartes du BDC Résultat sont requis.')
+      return resources.evaluationResultService.createDefault(resultCardBdcIds.success, resultCardBdcIds.failure)
     default:
       return null
   }
@@ -80,6 +87,11 @@ export function deleteBdc(document: LearningDocument, bdcId: BdcId): LearningDoc
   let documentWithoutChildren = document
   if (bdc.type === BDC_TYPE.CAROUSEL && bdc.carousel != null) {
     for (const entry of bdc.carousel.cards) documentWithoutChildren = deleteBdc(documentWithoutChildren, entry.bdcId)
+  }
+  if (bdc.type === BDC_TYPE.EVALUATION_RESULT && bdc.evaluationResult != null) {
+    for (const branch of [bdc.evaluationResult.success, bdc.evaluationResult.failure]) {
+      documentWithoutChildren = deleteBdc(documentWithoutChildren, branch.cardBdcId)
+    }
   }
   if (bdc.type === BDC_TYPE.SECTION) {
     for (const child of document.bdcs.filter((candidate) => candidate.parentBdcId === bdc.id)) {
@@ -122,6 +134,17 @@ export function createBdc(
   resources: LearningCommandResourceServices,
 ): LearningDocument {
   if (document.bdcs.some((bdc) => bdc.id === command.bdcId)) fail(`Bdc déjà présent : ${command.bdcId}`)
+  const resultCardBdcIds = command.bdcType === BDC_TYPE.EVALUATION_RESULT
+    ? command.initialResultCardBdcIds ?? {
+      success: `${command.bdcId}-result-success-card`,
+      failure: `${command.bdcId}-result-failure-card`,
+    }
+    : undefined
+  if (resultCardBdcIds !== undefined && (resultCardBdcIds.success === resultCardBdcIds.failure
+    || resultCardBdcIds.success === command.bdcId || resultCardBdcIds.failure === command.bdcId
+    || document.bdcs.some((bdc) => bdc.id === resultCardBdcIds.success || bdc.id === resultCardBdcIds.failure))) {
+    fail(`Identifiant de Carte déjà présent pour le BDC Résultat ${command.bdcId}.`)
+  }
   if ('initialCardOptions' in command && command.initialCardOptions !== undefined && command.bdcType !== BDC_TYPE.CARD) {
     fail('Les options initiales ne concernent que la création d’un BDC Carte.')
   }
@@ -255,7 +278,7 @@ export function createBdc(
     ...(command.bdcType === BDC_TYPE.AVATAR ? { avatar: createDefaultAvatar() } : {}),
     section: sectionForBdc(command.bdcType, command.bdcId),
     question: questionForBdc(command.bdcType, resources),
-    evaluationResult: evaluationResultForBdc(command.bdcType, resources),
+    evaluationResult: evaluationResultForBdc(command.bdcType, resources, resultCardBdcIds),
     carousel: command.bdcType === BDC_TYPE.CAROUSEL && command.initialCardBdcId !== undefined
       ? { ...resources.carouselService.createDefault(command.initialCardBdcId), cards: [] }
       : null,
@@ -273,6 +296,28 @@ export function createBdc(
     ...(statisticalGraph === null ? {} : { statisticalGraph }),
   }
   const withParent = placeBdc(new LearningDocument({ ...document.data, bdcs: [...document.bdcs, bdc] }), bdc, command.placement)
+  if (command.bdcType === BDC_TYPE.EVALUATION_RESULT && resultCardBdcIds !== undefined) {
+    const cards = [
+      { branch: EVALUATION_RESULT_BRANCH.SUCCESS, id: resultCardBdcIds.success },
+      { branch: EVALUATION_RESULT_BRANCH.FAILURE, id: resultCardBdcIds.failure },
+    ] satisfies readonly Readonly<{ branch: EvaluationResultBranch; id: BdcId }>[]
+    const resultCards: LearningBdc[] = cards.map(({ branch, id }) => ({
+      id,
+      type: BDC_TYPE.CARD,
+      presetId: CARD_PRESET_ID.TEXT_SHORT,
+      pageId: null,
+      parentBdcId: command.bdcId,
+      section: null,
+      question: null,
+      evaluationResult: null,
+      carousel: null,
+      card: {
+        ...resources.cardService.createDefault(),
+        overline: EVALUATION_RESULT_CONFIG[branch].label,
+      },
+    }))
+    return new LearningDocument({ ...withParent.data, bdcs: [...withParent.bdcs, ...resultCards] })
+  }
   if (command.bdcType !== BDC_TYPE.CAROUSEL) return withParent
   const initialCardBdcId = command.initialCardBdcId
   const initialCard: LearningBdc = {

@@ -1,3 +1,6 @@
+import type { EvaluationResultVariable } from '../../evaluation/learning-evaluation-config'
+import { isEvaluationResultVariable } from '../../evaluation/learning-evaluation-config'
+
 export const PROFILE_TOKEN_INSERT_EVENT = 'elce:profile-token-insert'
 export const INLINE_TEXT_LABEL_SELECTION_EVENT = 'elce:inline-text-label-selection'
 export const INLINE_TEXT_LABEL_UPDATE_EVENT = 'elce:inline-text-label-update'
@@ -7,6 +10,7 @@ export type InlineTextInsertDetail =
   | Readonly<{ kind: 'profile'; propertyId: string }>
   | Readonly<{ kind: 'page-link'; pageId: string; label: string | null; fallbackLabel: string; presentation: 'text' | 'button' }>
   | Readonly<{ kind: 'local-date'; dateKind: 'today' | 'time' | 'relative'; offsetDays: number }>
+  | Readonly<{ kind: 'evaluation-result'; variable: EvaluationResultVariable }>
 
 export interface InlineTextLabelSelection {
   readonly targetId: string
@@ -39,6 +43,8 @@ export function inlineTextLabelNodeAttributes(label: InlineTextInsertDetail): Re
       }
     case 'local-date':
       return { kind: label.dateKind, offsetDays: label.offsetDays }
+    case 'evaluation-result':
+      return { variable: label.variable }
   }
 }
 
@@ -71,6 +77,10 @@ export function inlineTextLabelFromNode(node: Readonly<{
       offsetDays: typeof offsetDays === 'number' && Number.isSafeInteger(offsetDays) ? offsetDays : 0,
     }
   }
+  if (node.type.name === 'evaluationResultLabel') {
+    const variable = node.attrs.variable
+    return isEvaluationResultVariable(variable) ? { kind: 'evaluation-result', variable } : null
+  }
   return null
 }
 
@@ -91,6 +101,8 @@ export function sameInlineTextLabel(left: InlineTextInsertDetail, right: InlineT
         && left.dateKind === right.dateKind
         && left.offsetDays === right.offsetDays
     }
+    case 'evaluation-result':
+      return right.kind === 'evaluation-result' && left.variable === right.variable
   }
 }
 

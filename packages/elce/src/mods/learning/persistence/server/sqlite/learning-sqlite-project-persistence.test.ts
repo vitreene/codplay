@@ -37,6 +37,9 @@ import { createSqliteDatabase } from 'remix/data-table/sqlite'
 import type { SqliteDatabase } from 'remix/data-table/sqlite'
 import type { RichTextDocument } from '../../../../../resources/document/rich-text-types'
 import { createAvatarDocumentFixture } from '../../../integration/fixtures/avatar-document-fixture'
+import { createStandaloneCardBdcCommand } from '../../../../../resources/bdcs/card/authoring/card-command-factory'
+import { CARD_PRESET_ID } from '../../../../../resources/bdcs/card/card-config'
+import { ListService } from '../../../../../resources/list/domain/list-service'
 import { QuizHuntDocumentService } from '../../../../quiz-hunt/document/quiz-hunt-document-service'
 import { writeQuizHuntDocument } from '../../../../quiz-hunt/persistence/quiz-hunt-document-codec'
 
@@ -797,6 +800,7 @@ describe('SQLite project persistence through the Remix API', () => {
           resolve()
         })
       })
+
       const address = server.address() as AddressInfo
       const origin = `http://127.0.0.1:${address.port}`
 
@@ -952,6 +956,77 @@ describe('SQLite project persistence through the Remix API', () => {
     expect(remainingFiles.files).toEqual([])
   })
 
+  it('reads and writes version 16 documents with standalone List BDC details', async () => {
+    database = await openProjectDatabase(':memory:')
+    const persistence = new LearningSqliteProjectPersistence(database)
+    const router = createLearningApiRouter(persistence)
+    const ownerBdcId = 'card-list-owner'
+    const listBdcId = 'list-bdc-test'
+    const content = {
+      type: 'doc',
+      content: [{
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'Avant ' },
+          { type: 'listBdc', attrs: { bdcId: listBdcId } },
+          { type: 'text', text: ' après' },
+        ],
+      }],
+    } as const
+    let document = applyDocumentCommand(
+      learningDocumentService.createInitialDocument(),
+      createStandaloneCardBdcCommand(ownerBdcId, 'page-a', DEFAULT_PRESET_ID.TEXT_SHORT),
+    )
+    document = applyDocumentCommand(document, {
+      type: 'bdc.list.insert',
+      bdcId: listBdcId,
+      ownerBdcId,
+      content,
+      list: new ListService().createDefault('list-row-test'),
+    })
+
+    expect(document.data.version).toBe(16)
+    expect((await router.fetch(jsonRequest('POST', '/api/projects', document.toJSON()))).status).toBe(201)
+    const opened = await router.fetch(new Request(`http://elce.test/api/projects/${document.id}`))
+    expect(opened.status).toBe(200)
+    const body = await opened.json() as { document: ReturnType<LearningDocument['toJSON']> }
+    const restored = LearningDocument.fromJSON(body.document)
+
+    expect(restored.data.version).toBe(ELCE_DOCUMENT_VERSION)
+    expect(restored.bdcs.toSorted(compareById)).toEqual(document.bdcs.toSorted(compareById))
+    expect(restored.bdcs.find((bdc) => bdc.id === listBdcId)?.list).toEqual(document.bdcs.find((bdc) => bdc.id === listBdcId)?.list)
+  })
+
+  it('reads a legacy Card List without a transition as fade without rewriting its stored payload', async () => {
+    database = await openProjectDatabase(':memory:')
+    const router = createLearningApiRouter(new LearningSqliteProjectPersistence(database))
+    const list = new ListService().createDefault('legacy-list-row')
+    const document = applyDocumentCommand(
+      learningDocumentService.createInitialDocument(),
+      createStandaloneCardBdcCommand('legacy-list-card', 'page-a', CARD_PRESET_ID.LIST, undefined, list),
+    )
+    expect((await router.fetch(jsonRequest('POST', '/api/projects', document.toJSON()))).status).toBe(201)
+
+    await database.exec(rawSql(
+      "UPDATE cards SET list_json = json_remove(list_json, '$.transition') WHERE project_id = ? AND content_block_id = ?",
+      [document.id, 'legacy-list-card'],
+    ))
+
+    const opened = await router.fetch(new Request(`http://elce.test/api/projects/${document.id}`))
+    expect(opened.status).toBe(200)
+    const body = await opened.json() as { document: ReturnType<LearningDocument['toJSON']> }
+    expect(body.document.bdcs.find((bdc) => bdc.id === 'legacy-list-card')?.card?.list).toEqual({
+      ...list,
+      transition: 'fade',
+    })
+
+    const stored = await database.exec(rawSql(
+      'SELECT list_json FROM cards WHERE project_id = ? AND content_block_id = ?',
+      [document.id, 'legacy-list-card'],
+    ))
+    expect(JSON.parse(String(stored.rows?.[0]?.list_json))).not.toHaveProperty('transition')
+  })
+
   it('rejects an upload whose bytes would duplicate a different media resource', async () => {
     temporaryDirectory = await mkdtemp(join(tmpdir(), 'elce-media-duplicate-'))
     database = await openProjectDatabase(':memory:')
@@ -1016,6 +1091,48 @@ describe('SQLite project persistence through the Remix API', () => {
     expect(deleted.status).toBe(204)
     const missing = await router.fetch(new Request('http://elce.test/api/projects/project-second'))
     expect(missing.status).toBe(404)
+  })
+
+  it('streams committed project revisions and deletion through the project API', async () => {
+    database = await openProjectDatabase(':memory:')
+    const router = createLearningApiRouter(new LearningSqliteProjectPersistence(database))
+    const document = createDocumentWithId('project-revision-events')
+    const projectPath = `/api/projects/${document.id}`
+    await router.fetch(jsonRequest('POST', '/api/projects', document.toJSON()))
+    const grant = await reserve(router, document.id)
+    const url = `http://elce.test${projectPath}/events`
+    const response = await router.fetch(new Request(url))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toContain('text/event-stream')
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    try {
+      expect(decoder.decode((await reader.read()).value)).toBe(': connected\n\n')
+
+      const saved = await router.fetch(jsonRequest('PUT', `${projectPath}/document`, document.toJSON(), {
+        ...grant, 'If-Match': '"0"',
+      }))
+      expect(saved.headers.get('ETag')).toBe('"1"')
+      expect(decoder.decode((await reader.read()).value)).toBe('data: 1\n\n')
+
+      const stale = await router.fetch(jsonRequest('PUT', `${projectPath}/document`, document.toJSON(), {
+        ...grant, 'If-Match': '"0"',
+      }))
+      expect(stale.status).toBe(412)
+      const renamed = await router.fetch(jsonRequest('PATCH', projectPath, { name: 'Révision confirmée' }, grant))
+      expect(renamed.headers.get('ETag')).toBe('"2"')
+      expect(decoder.decode((await reader.read()).value)).toBe('data: 2\n\n')
+
+      const deleted = await router.fetch(new Request(`http://elce.test${projectPath}`, { method: 'DELETE', headers: grant }))
+      expect(deleted.status).toBe(204)
+      expect(decoder.decode((await reader.read()).value)).toBe('data: null\n\n')
+      expect((await router.fetch(new Request(url))).status).toBe(404)
+
+      router.closeProjectEvents()
+      expect((await reader.read()).done).toBe(true)
+    } finally {
+      await reader.cancel()
+    }
   })
 
   it('keeps a project readable after closing and reopening the migrated SQLite file', async () => {
@@ -1101,12 +1218,19 @@ function createRelationalFixture(): LearningDocument {
     presetId: DEFAULT_PRESET_ID.EVALUATION_RESULT,
     placement: { kind: BDC_LOCATION.PAGE, pageId: 'page-quiz' },
   })
+  const resultContent = document.bdcs.find((bdc) => bdc.id === 'bdc-result')!.evaluationResult!
   document = applyDocumentCommand(document, {
     type: 'bdc.evaluation-result.update',
     bdcId: 'bdc-result',
     evaluationResult: {
-      success: { message: 'Bravo', action: EVALUATION_RESULT_ACTION.REPLAY },
-      failure: { message: 'À reprendre', action: EVALUATION_RESULT_ACTION.RETRY },
+      success: {
+        ...resultContent.success,
+        action: { type: EVALUATION_RESULT_ACTION.REPLAY, label: 'Relire les réponses' },
+      },
+      failure: {
+        ...resultContent.failure,
+        action: { type: EVALUATION_RESULT_ACTION.RETRY, label: 'Recommencer l’évaluation' },
+      },
     },
   })
   document = applyDocumentCommand(document, {

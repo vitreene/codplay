@@ -1,101 +1,105 @@
-import { createViewIndex, getStartEntry } from '../navigation/graph-index'
-import { createSelection, resolveInitialAnchor, resolveSceneEntry } from '../navigation/composition'
+import { createSelection, resolveSceneEntry } from '../navigation/composition'
 import type { ActiveSelection } from '../navigation/types'
 import type {
   SightyMutationReloadPolicy,
   SightyScenarioMutation,
 } from '../types'
 import type { SightyScenarioMutationResult } from '../scenario'
-import { collectSceneKeys, reportWarning } from './helpers'
+import { assertRuntimeAlive, reportWarning } from './helpers'
 import { RuntimeBindingManager } from './binding-manager'
 import { RuntimeCompositionManager } from './composition-manager'
+import { RuntimeNavigationGuards } from './navigation-guards'
 import { RuntimeNavigationManager } from './navigation-manager'
-import { RuntimeSceneManager } from './scene-manager'
+import { RuntimeSceneOccurrences } from './scene-occurrences'
+import { RuntimeSceneReplacement } from './scene-replacement'
+import { RuntimeScenePreparation } from './scene-preparation'
+import { RuntimeSceneResources } from './scene-resources'
+import { RuntimeRollback } from './rollback'
+import type { SceneEntry } from './scene-registry'
 import { RuntimeTransitionManager } from './transition-manager'
+import type { RuntimeUndoLog } from './undo-log'
 import type { SightyRuntimeState } from './state'
-import type { MountedState, RuntimeMutationSnapshot } from './types'
 
-/** Owns versioned scenario mutations, reset and physical rollback. */
+/**
+ * Owns versioned scenario mutations, reset and rollback. A mutation request is
+ * validated once, as a whole, before anything is touched; what the attempt then
+ * introduces in the registry, in preload and in the stylesheet slots is
+ * recorded in the undo log, and a failure undoes exactly that.
+ */
 export class RuntimeMutationManager<SceneKey extends string, SlotName extends string> {
+  /** Shared state of the runtime this class belongs to. */
   private readonly state: SightyRuntimeState<SceneKey, SlotName>
-  private readonly scenes: RuntimeSceneManager<SceneKey, SlotName>
+  /** Prepares scene entries: compilation, libraries and stylesheets. */
+  private readonly preparation: RuntimeScenePreparation<SceneKey, SlotName>
+  /** Preloads the resources of the scene entries and releases those they leave behind. */
+  private readonly resources: RuntimeSceneResources<SceneKey, SlotName>
+  /** Creates, finds and destroys the CodPlay occurrences of scenes. */
+  private readonly occurrences: RuntimeSceneOccurrences<SceneKey, SlotName>
+  /** Replaces the scene of occurrences that are already running. */
+  private readonly replacement: RuntimeSceneReplacement<SceneKey, SlotName>
+  /** Undo log that records what the request being applied introduces, to undo it on failure. */
+  private readonly log: RuntimeUndoLog
+  /** Calculates and publishes the logical composition. */
   private readonly composition: RuntimeCompositionManager<SceneKey, SlotName>
+  /** Opens and closes the event bindings between the runtime and the occurrences of the active selections. */
   private readonly bindings: RuntimeBindingManager<SceneKey, SlotName>
+  /** Resolves access to the composition a request produces and delivers its entry events. */
   private readonly navigation: RuntimeNavigationManager<SceneKey, SlotName>
+  /** Decides whether a view may be entered or left, from the conditions the scenario declares. */
+  private readonly guards: RuntimeNavigationGuards<SceneKey, SlotName>
+  /** Runs the move from one composition to the next. */
   private readonly transitions: RuntimeTransitionManager<SceneKey, SlotName>
+  /** Gives the runtime back what a failed initialization or mutation changed. */
+  private readonly rollback: RuntimeRollback<SceneKey, SlotName>
+  /** Gives every scene the views designate its CodPlay instance identifier. */
   private readonly ensureInstanceIds: () => void
-  private readonly validateScenarioDefinitions: () => void
 
   /** Creates a mutation manager over all runtime coordination boundaries. */
   constructor(
     state: SightyRuntimeState<SceneKey, SlotName>,
-    scenes: RuntimeSceneManager<SceneKey, SlotName>,
+    preparation: RuntimeScenePreparation<SceneKey, SlotName>,
+    resources: RuntimeSceneResources<SceneKey, SlotName>,
+    occurrences: RuntimeSceneOccurrences<SceneKey, SlotName>,
+    replacement: RuntimeSceneReplacement<SceneKey, SlotName>,
+    log: RuntimeUndoLog,
     composition: RuntimeCompositionManager<SceneKey, SlotName>,
     bindings: RuntimeBindingManager<SceneKey, SlotName>,
     navigation: RuntimeNavigationManager<SceneKey, SlotName>,
+    guards: RuntimeNavigationGuards<SceneKey, SlotName>,
     transitions: RuntimeTransitionManager<SceneKey, SlotName>,
+    rollback: RuntimeRollback<SceneKey, SlotName>,
     ensureInstanceIds: () => void,
-    validateScenarioDefinitions: () => void,
   ) {
     this.state = state
-    this.scenes = scenes
+    this.preparation = preparation
+    this.resources = resources
+    this.occurrences = occurrences
+    this.replacement = replacement
+    this.log = log
     this.composition = composition
     this.bindings = bindings
     this.navigation = navigation
+    this.guards = guards
     this.transitions = transitions
+    this.rollback = rollback
     this.ensureInstanceIds = ensureInstanceIds
-    this.validateScenarioDefinitions = validateScenarioDefinitions
-  }
-
-  /** Restores the pristine runtime state after an incomplete initialization. */
-  rollbackInitialization(): void {
-    this.bindings.closeAllBindings()
-    for (const cleanup of this.state.cleanups.splice(0)) cleanup()
-    this.composition.detachAllMounts()
-    this.scenes.destroyInstances()
-    this.state.owner.preload.cancel()
-    this.state.owner.preload.release(this.state.resourceUrls)
-    this.scenes.clearInstalledStyles()
-    this.state.resourceUrls = []
-    this.state.resourceUrlsByScene.clear()
-    this.state.compiledBuilds.clear()
-    this.state.sceneDocuments.clear()
-    this.state.sceneStyleSheets.clear()
-    this.state.context = { ...this.state.initialContext }
-    this.state.composition = {
-      revision: this.state.composition.revision + 1,
-      layoutPath: this.state.layoutEntry?.path ?? '',
-      selections: new Map(),
-    }
-    this.state.layoutGeneration = 0
-    this.state.initialAnchor = undefined
-    this.state.generationCounters.clear()
-    this.state.initialized = false
-    this.state.transitioning = false
   }
 
   /** Resets initialized occurrences in place while retaining prepared resources. */
   async resetNow(): Promise<void> {
-    this.state.transitioning = true
     this.bindings.closeAllBindings()
     this.composition.detachAllMounts()
-    await this.scenes.resetInstances()
-    this.state.generationCounters.clear()
-    this.state.context = { ...this.state.initialContext }
-    this.state.composition = {
-      revision: this.state.composition.revision + 1,
-      layoutPath: this.state.layoutEntry?.path ?? '',
-      selections: new Map(),
-    }
-    this.state.layoutGeneration = 0
+    await this.occurrences.resetInstances()
+    this.composition.forgetGenerations()
+    this.state.machine.resetContext()
+    this.state.machine.clearComposition(this.state.views.layoutEntry?.path ?? '')
 
     try {
       const resolved = await this.navigation.resolveAccessibleComposition(undefined, {
         name: 'runtime:reset',
       })
       if (resolved === undefined) throw new Error('La composition initiale Sighty est refusée après reset.')
-      this.state.layoutGeneration = 1
-      this.state.initialized = true
+      this.state.machine.markInitialized()
       await this.transitions.execute(resolved.selections, {
         entryBehavior: 'none',
         notify: true,
@@ -104,37 +108,56 @@ export class RuntimeMutationManager<SceneKey extends string, SlotName extends st
       })
       this.navigation.setActiveSelection(resolved.target, resolved.selections)
     } catch (error: unknown) {
-      this.rollbackInitialization()
+      this.rollback.rollbackInitialization()
       throw error
     }
   }
 
-  /** Applies a scenario mutation and keeps its public operation atomic. */
+  /**
+   * Applies one mutation request, an ordered list of operations, and keeps it
+   * atomic: the scenario is validated once, as a whole, and a failure at any
+   * later point restores the previous version without leaving anything the
+   * attempt introduced.
+   *
+   * The scenes a request adds are compiled before anything physical changes, so
+   * an invalid scene is refused without disturbing the running composition. A
+   * request that touches no view leaves the view index and the composition as
+   * they are: a scene is an authored edit, not a moment of the playback.
+   */
   async mutateNow(
-    mutation: SightyScenarioMutation<SceneKey, SlotName>,
+    mutations: readonly SightyScenarioMutation<SceneKey, SlotName>[],
     policy: SightyMutationReloadPolicy,
   ): Promise<boolean> {
-    const snapshot = this.captureMutationSnapshot()
-    const result: SightyScenarioMutationResult<SceneKey, SlotName> = this.state.scenario.applyMutation(mutation)
+    const snapshot = this.rollback.capture()
+    const result: SightyScenarioMutationResult<SceneKey, SlotName> = this.state.scenario.applyMutations(mutations)
+    let compiledScenes: ReadonlyMap<SceneKey, SceneEntry<SceneKey>>
+    try {
+      compiledScenes = this.preparation.compileCatalogScenes(result.sceneChanges)
+    } catch (error: unknown) {
+      this.state.scenario.restoreMutation(result)
+      throw error
+    }
+    this.log.begin()
 
     try {
-      const nextIndex = createViewIndex(this.state.scenario.views)
-      const nextLayoutEntry = getStartEntry(nextIndex, '')
-      if (nextLayoutEntry?.view.view.scene === undefined) {
-        throw new Error('La mutation Sighty doit conserver une scène sur la vue de départ.')
+      await this.applySceneChanges(result, compiledScenes, policy)
+      assertRuntimeAlive(this.state)
+      if (result.viewsChanged) {
+        this.rebuildViewIndex()
+        this.ensureInstanceIds()
       }
-      this.state.viewIndex = nextIndex
-      this.state.authoredSceneKeys = collectSceneKeys(nextIndex)
-      this.state.layoutEntry = nextLayoutEntry
-      this.state.initialAnchor = resolveInitialAnchor(nextIndex, nextLayoutEntry)
-      this.ensureInstanceIds()
-      this.validateScenarioDefinitions()
 
       if (policy === 'reset' || policy === 'reload') {
         if (policy === 'reload') await this.reloadResources()
+        assertRuntimeAlive(this.state)
         await this.resetNow()
-        this.composition.detachUnavailableMounts()
-        this.scenes.pruneUnusedScenes()
+        assertRuntimeAlive(this.state)
+        this.pruneUnusedScenes(snapshot.views.sceneKeys)
+        this.log.commit()
+        return true
+      }
+      if (!result.viewsChanged) {
+        this.log.commit()
         return true
       }
 
@@ -142,205 +165,95 @@ export class RuntimeMutationManager<SceneKey extends string, SlotName extends st
       const resolved = await this.navigation.resolveAccessibleComposition(target, {
         name: 'runtime:mutation',
       })
+      assertRuntimeAlive(this.state)
       if (resolved === undefined) throw new Error('La composition Sighty est refusée après mutation.')
-      if (!await this.navigation.allowsExit(this.state.composition, resolved.selections, { name: 'runtime:mutation' })) {
-        this.restoreMutationAuthoringState(result, snapshot)
+      if (!await this.guards.allowsExit(this.state.machine.composition, resolved.selections, { name: 'runtime:mutation' })) {
+        this.rollback.restoreAuthoring(result, snapshot)
+        await this.log.rollback()
         return false
       }
+      assertRuntimeAlive(this.state)
       await this.transitions.execute(resolved.selections, {
         entryBehavior: policy === 'rewind' ? 'rewind' : 'none',
         notify: true,
         deliverEnteredEvents: (selections) => this.navigation.deliverEnteredEvents(selections),
       })
-      this.composition.detachUnavailableMounts()
-      this.scenes.pruneUnusedScenes()
+      assertRuntimeAlive(this.state)
+      this.pruneUnusedScenes(snapshot.views.sceneKeys)
       this.navigation.setActiveSelection(resolved.target, resolved.selections)
+      this.log.commit()
       return true
     } catch (error: unknown) {
-      this.restoreMutationAuthoringState(result, snapshot)
+      this.rollback.restoreAuthoring(result, snapshot)
+      if (this.state.machine.destroyed) {
+        this.log.abandon()
+        throw error
+      }
       try {
-        await this.restoreMutationPhysicalState(snapshot)
+        await this.rollback.restorePhysical(snapshot)
       } catch (restoreError: unknown) {
-        this.state.initialized = false
-        this.state.transitioning = false
+        this.state.machine.markCreated()
         reportWarning('SIGHTY_MUTATION_RESTORE_FAILED', restoreError)
       }
       throw error
     }
   }
 
+  /**
+   * Applies the scene operations of the request to the registry and to the
+   * running occurrences: registers the scenes it added, retires those it
+   * removed and replaces those it replaced, in the order it touched them.
+   */
+  private async applySceneChanges(
+    result: SightyScenarioMutationResult<SceneKey, SlotName>,
+    compiledScenes: ReadonlyMap<SceneKey, SceneEntry<SceneKey>>,
+    policy: SightyMutationReloadPolicy,
+  ): Promise<void> {
+    for (const [sceneKey, change] of result.sceneChanges) {
+      if (change === 'added') this.preparation.addScene(sceneKey, compiledScenes.get(sceneKey))
+      else if (change === 'removed') this.preparation.removeScene(sceneKey)
+      else await this.replacement.replace(sceneKey, compiledScenes.get(sceneKey), policy)
+    }
+  }
+
+  /** Rebuilds the view index and what is derived from it after a request that changed the views. */
+  private rebuildViewIndex(): void {
+    this.state.views.rebuild(this.state.scenario.views)
+  }
+
   /** Resolves the deepest still-declared selection for preserve mode. */
   private resolvePreservedTarget(): ActiveSelection<SceneKey, SlotName> | undefined {
-    const previousSelections = [...this.state.composition.selections.values()]
+    const previousSelections = [...this.state.machine.composition.selections.values()]
       .sort((left, right) => right.entry.path.length - left.entry.path.length)
     for (const previous of previousSelections) {
-      const entry = this.state.viewIndex.entriesByPath.get(previous.entry.path)
-      const slot = this.state.viewIndex.slotsByAddress.get(previous.slotAddress)
+      const entry = this.state.views.index.entriesByPath.get(previous.entry.path)
+      const slot = this.state.views.index.slotsByAddress.get(previous.slotAddress)
       if (entry === undefined || slot === undefined || entry.view.hidden === true) continue
-      const sceneEntry = resolveSceneEntry(this.state.viewIndex, entry)
+      const sceneEntry = resolveSceneEntry(this.state.views.index, entry)
       if (sceneEntry?.view.view.scene !== previous.sceneKey) continue
-      return createSelection(this.state.viewIndex, slot, entry, previous.generation)
+      return createSelection(this.state.views.index, slot, entry, previous.generation)
     }
     return undefined
-  }
-
-  /** Captures logical, physical and resource ownership before a mutation. */
-  captureMutationSnapshot(): RuntimeMutationSnapshot<SceneKey, SlotName> {
-    return {
-      viewIndex: this.state.viewIndex,
-      authoredSceneKeys: this.state.authoredSceneKeys,
-      layoutEntry: this.state.layoutEntry,
-      initialAnchor: this.state.initialAnchor,
-      composition: this.state.composition,
-      context: this.state.context,
-      layoutGeneration: this.state.layoutGeneration,
-      generationCounters: new Map(this.state.generationCounters),
-      compiledBuilds: new Map(this.state.compiledBuilds),
-      sceneDocuments: new Map(this.state.sceneDocuments),
-      sceneStyleSheets: new Map(this.state.sceneStyleSheets),
-      resourceUrlsByScene: new Map(this.state.resourceUrlsByScene),
-      resourceUrls: [...this.state.resourceUrls],
-      instances: new Map(this.state.instances),
-      instanceSceneKeys: new Map(this.state.instanceSceneKeys),
-      presentation: this.composition.capturePresentation(),
-      playback: this.capturePlaybackStates(this.state.instances),
-    }
-  }
-
-  /** Captures the playback position and active state of every occurrence. */
-  private capturePlaybackStates(
-    instances: ReadonlyMap<string, import('codplay').CodPlayInstance>,
-  ): ReadonlyMap<string, MountedState> {
-    const states = new Map<string, MountedState>()
-    for (const [occurrenceKey, instance] of instances) {
-      const state = instance.telco.getState()
-      states.set(occurrenceKey, {
-        timelineMs: state.timelineMs,
-        rate: state.rate,
-        wasPlaying: state.status === 'playing' && !state.sequenceEnded,
-      })
-    }
-    return states
-  }
-
-  /** Restores the scenario and index before rebuilding a failed mutation. */
-  private restoreMutationAuthoringState(
-    result: SightyScenarioMutationResult<SceneKey, SlotName>,
-    snapshot: RuntimeMutationSnapshot<SceneKey, SlotName>,
-  ): void {
-    this.state.scenario.restoreMutation(result)
-    this.state.viewIndex = snapshot.viewIndex
-    this.state.authoredSceneKeys = snapshot.authoredSceneKeys
-    this.state.layoutEntry = snapshot.layoutEntry
-    this.state.initialAnchor = snapshot.initialAnchor
-    this.state.composition = snapshot.composition
-    this.state.context = snapshot.context
-    this.state.layoutGeneration = snapshot.layoutGeneration
-    this.restoreMap(this.state.generationCounters, snapshot.generationCounters)
-  }
-
-  /** Restores instances, mounts, bindings, resources and playback state. */
-  private async restoreMutationPhysicalState(
-    snapshot: RuntimeMutationSnapshot<SceneKey, SlotName>,
-  ): Promise<void> {
-    const canReuseInstances = [...snapshot.instances].every(([occurrenceKey, instance]) =>
-      this.state.instances.get(occurrenceKey) === instance,
-    )
-    const currentResourceUrls = [...this.state.resourceUrls]
-
-    this.state.transitioning = true
-    this.bindings.closeAllBindings()
-    this.composition.detachAllMounts()
-
-    if (canReuseInstances) {
-      for (const [occurrenceKey, instance] of [...this.state.instances]) {
-        if (snapshot.instances.get(occurrenceKey) === instance) continue
-        this.state.owner.instances.destroy(instance.instanceId)
-        this.state.instances.delete(occurrenceKey)
-        this.state.instanceSceneKeys.delete(occurrenceKey)
-      }
-      for (const cleanup of this.state.cleanups.splice(0)) cleanup()
-      const previousUrls = new Set(snapshot.resourceUrls)
-      const introducedUrls = currentResourceUrls.filter((url) => !previousUrls.has(url))
-      this.state.owner.preload.cancel()
-      if (introducedUrls.length > 0) this.state.owner.preload.release(introducedUrls)
-      this.restoreMap(this.state.compiledBuilds, snapshot.compiledBuilds)
-      this.restoreMap(this.state.sceneDocuments, snapshot.sceneDocuments)
-      this.restoreMap(this.state.sceneStyleSheets, snapshot.sceneStyleSheets)
-      this.restoreMap(this.state.resourceUrlsByScene, snapshot.resourceUrlsByScene)
-      this.state.resourceUrls = [...snapshot.resourceUrls]
-      this.restoreMap(this.state.instanceSceneKeys, snapshot.instanceSceneKeys)
-      for (const [occurrenceKey, instance] of snapshot.instances) {
-        const sceneKey = snapshot.instanceSceneKeys.get(occurrenceKey)
-        if (sceneKey !== undefined) this.scenes.observeInstance(instance, sceneKey)
-      }
-    } else {
-      for (const cleanup of this.state.cleanups.splice(0)) cleanup()
-      this.scenes.destroyInstances()
-      this.state.owner.preload.cancel()
-      if (currentResourceUrls.length > 0) this.state.owner.preload.release(currentResourceUrls)
-      this.state.compiledBuilds.clear()
-      this.state.sceneDocuments.clear()
-      this.state.sceneStyleSheets.clear()
-      this.state.resourceUrlsByScene.clear()
-      this.state.resourceUrls = []
-      for (const [sceneKey, build] of snapshot.compiledBuilds) this.state.compiledBuilds.set(sceneKey, build)
-      for (const [sceneKey, scene] of snapshot.sceneDocuments) this.state.sceneDocuments.set(sceneKey, scene)
-      for (const [sceneKey, styleSheet] of snapshot.sceneStyleSheets) this.state.sceneStyleSheets.set(sceneKey, styleSheet)
-      await this.scenes.preloadScenes(snapshot.compiledBuilds)
-      this.state.resourceUrls = [...snapshot.resourceUrls]
-      this.createSnapshotInstances(snapshot)
-    }
-
-    this.scenes.installStyles()
-    this.composition.restorePresentation(snapshot.presentation)
-    this.state.composition = snapshot.composition
-    this.bindings.openLayoutBinding()
-    this.bindings.openBindings([...snapshot.composition.selections.values()])
-    this.state.initialized = true
-    await this.restorePlaybackStates(snapshot.playback)
-    this.state.transitioning = false
-  }
-
-  /** Recreates exactly the occurrences that existed before a destructive reload. */
-  private createSnapshotInstances(
-    snapshot: RuntimeMutationSnapshot<SceneKey, SlotName>,
-  ): void {
-    for (const occurrenceKey of snapshot.instances.keys()) {
-      const sceneKey = snapshot.instanceSceneKeys.get(occurrenceKey)
-      if (sceneKey === undefined) throw new Error(`La scène de l’occurrence Sighty ${occurrenceKey} manque pendant la restauration.`)
-      const build = snapshot.compiledBuilds.get(sceneKey)
-      if (build === undefined) throw new Error(`Le build Sighty ${sceneKey} manque pendant la restauration.`)
-      this.scenes.createInstance(occurrenceKey, sceneKey, build)
-    }
-  }
-
-  /** Restores one mutable map from an immutable transaction snapshot. */
-  private restoreMap<Key, Value>(target: Map<Key, Value>, source: ReadonlyMap<Key, Value>): void {
-    target.clear()
-    for (const [key, value] of source) target.set(key, value)
-  }
-
-  /** Restores every occurrence position, rate and active playback state. */
-  private async restorePlaybackStates(states: ReadonlyMap<string, MountedState>): Promise<void> {
-    for (const [occurrenceKey, playback] of states) {
-      const instance = this.state.instances.get(occurrenceKey)
-      if (instance === undefined) continue
-      if (instance.telco.rate !== playback.rate) instance.telco.setRate(playback.rate)
-      await instance.telco.seek(playback.timelineMs)
-      if (playback.wasPlaying) await instance.telco.play()
-    }
   }
 
   /** Reacquires known scene resources before a reload reset. */
   private async reloadResources(): Promise<void> {
     this.bindings.closeAllBindings()
     this.composition.detachAllMounts()
-    this.scenes.destroyInstances()
-    for (const cleanup of this.state.cleanups.splice(0)) cleanup()
-    this.scenes.releasePreparedResources()
-    const builds = this.scenes.compileDirectScenes()
-    for (const [sceneKey, build] of builds) this.state.compiledBuilds.set(sceneKey, build)
-    await this.scenes.preloadScenes(builds)
+    this.occurrences.destroyInstances()
+    this.occurrences.stopObserving()
+    this.resources.releaseAll()
+    await this.resources.preloadEntries(this.preparation.compileDirectScenes())
+  }
+
+  /**
+   * Drops the occurrences of scenes no view designates any more, and the
+   * builds, stylesheets and addresses of those the request left without a view:
+   * the scenes designated before it, given by `previousSceneKeys`, and not now.
+   */
+  private pruneUnusedScenes(previousSceneKeys: readonly SceneKey[]): void {
+    const used = new Set(this.state.views.sceneKeys)
+    this.occurrences.destroyUnusedInstances(used)
+    this.preparation.pruneOrphanedScenes(previousSceneKeys.filter((sceneKey) => !used.has(sceneKey)))
   }
 }

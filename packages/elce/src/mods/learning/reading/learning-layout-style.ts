@@ -12,6 +12,9 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   [1, `
 .elce-player-layout {
   display: grid;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -299,7 +302,9 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   [33, `
 
 .elce-player-navigation {
+  box-sizing: border-box;
   display: grid;
+  min-width: 0;
   min-height: 4rem;
   grid-template-columns: auto minmax(4rem, 1fr) auto;
   grid-template-areas: 'previous status next';
@@ -390,7 +395,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   [123, `
 
 @media (max-width: 800px) {
-  .elce-player-layout {
+  .elce-player-layout[data-menu-visible='true'] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-areas: 'title' 'content' 'navigation';
@@ -414,7 +419,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
     font-size: 0.875rem;
   }
 
-  .elce-player-menu-toggle {
+  .elce-player-layout[data-menu-visible='true'] .elce-player-menu-toggle {
     display: inline-grid;
     flex: 0 0 auto;
   }
@@ -427,7 +432,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
     display: contents;
   }
 
-  .elce-player-menu-drawer {
+  .elce-player-layout[data-menu-visible='true'] .elce-player-menu-drawer {
     position: fixed;
     z-index: 1000;
     inset: 0;
@@ -439,7 +444,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
     pointer-events: none;
   }
 
-  .elce-player-menu-drawer[data-open='true'] {
+  .elce-player-layout[data-menu-visible='true'] .elce-player-menu-drawer[data-open='true'] {
     pointer-events: auto;
   }
 
@@ -478,7 +483,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
     flex: 1;
   }
 
-  .elce-player-menu-close {
+  .elce-player-layout[data-menu-visible='true'] .elce-player-menu-close {
     position: absolute;
     z-index: 1;
     inset-block-start: 0.5rem;

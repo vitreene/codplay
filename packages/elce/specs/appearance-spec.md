@@ -143,8 +143,9 @@ Demo5 ; le modèle ne convertit pas automatiquement les autres versions.
 ## Panneau auteur
 
 Le panneau Style réutilise les mêmes propriétés sur le projet, les pages et
-les BDC Section, Carte, Carousel, Question, Résultat et Graphe. Le preset
-général n’est affiché qu’au projet. Palette, Fond et Couleur du texte sont
+les BDC Section, Carte, Carousel, Question, Résultat et Graphe. Le Résultat
+utilise le rôle de surface Carte « Texte court », comme une Carte ordinaire.
+Le preset général n’est affiché qu’au projet. Palette, Fond et Couleur du texte sont
 présentés dans le même groupe « Couleurs » ; le contraste est une seule case
 « Contraste auto ». Les libellés d’héritage et de provenance ne sont pas
 affichés. La typographie se choisit par duo ; l’interface n’expose pas de
@@ -177,8 +178,10 @@ documentaires.
 
 ## Projection sur les scènes
 
-Chaque cible document, page ou BDC reçoit une classe de portée propre. Le nom
-est construit par
+Chaque cible document, page ou BDC de surface reçoit une classe de portée
+propre. Une Liste inline reste dans le flux texte de sa Carte ou Section et
+hérite de sa typographie et de sa couleur de texte ; elle n’est pas une surface
+d’apparence indépendante et ne reçoit pas de portée CSS propre. Le nom est construit par
 [`appearanceScopeClassName`](../src/builders/scene-style/appearance-class-names.ts)
 à partir des identifiants encodés ; il permet de poser les variables générées
 sur la racine du rendu concerné sans ajouter d’attribut `style`.

@@ -109,6 +109,7 @@ export async function startElceLocalServer(): Promise<ElceLocalServer> {
   const preferredWebPort = Number(process.env.ELCE_WEB_PORT ?? 5175)
   const preferredApiPort = Number(process.env.ELCE_API_PORT ?? ELCE_API_PORT)
   const networkPreviewEnabled = process.env.ELCE_NETWORK_PREVIEW === '1'
+  const adminEnabled = process.env.ELCE_ADMIN_ENABLED === '1'
   const networkPreviewOrigin = networkPreviewEnabled ? process.env.ELCE_PREVIEW_ORIGIN : undefined
   if (networkPreviewEnabled && networkPreviewOrigin === undefined) {
     throw new Error('La preview réseau Elcé doit recevoir une origine LAN configurée.')
@@ -210,7 +211,7 @@ export async function startElceLocalServer(): Promise<ElceLocalServer> {
           if (href === undefined) throw new Error(`La feuille de style Elcé « ${styleFile} » n’a pas été compilée.`)
           return href
         })
-        const documentHtml = renderDocumentHtml(entry, styles, apiOrigin, networkPreviewOrigin ?? null, isDevelopment)
+        const documentHtml = renderDocumentHtml(entry, styles, apiOrigin, networkPreviewOrigin ?? null, isDevelopment, adminEnabled)
         return new Response(request.method === 'HEAD' ? null : documentHtml, {
           headers: {
             'Content-Type': 'text/html; charset=utf-8',
@@ -301,6 +302,8 @@ async function startOrReuseApi(
   const server = await createElceHttpServer({
     databaseFile: resolve(dataDirectory, 'elce.sqlite'),
     mediaDirectory: resolve(dataDirectory, 'media'),
+    themeDirectory: resolve(dataDirectory, 'themes'),
+    adminEnabled: process.env.ELCE_ADMIN_ENABLED === '1',
     networkPreviewOrigin,
   })
   try {
@@ -432,6 +435,7 @@ export function renderDocumentHtml(
   apiOrigin: string,
   previewOrigin: string | null,
   isDevelopment: boolean,
+  adminEnabled = false,
 ): string {
   const styleLinks = styles.map((href, index) =>
     `<link id="elce-style-${index + 1}" rel="stylesheet" href="${escapeHtmlAttribute(href)}">`,
@@ -439,6 +443,7 @@ export function renderDocumentHtml(
   const importMap = escapeInlineScript(JSON.stringify(entry.importMap))
   const browserApiOrigin = escapeInlineScript(JSON.stringify(apiOrigin))
   const browserPreviewOrigin = escapeInlineScript(JSON.stringify(previewOrigin))
+  const browserAdminEnabled = adminEnabled ? 'true' : 'false'
   const preloads = isDevelopment
     ? ''
     : entry.preloads.map((href, index) =>
@@ -453,7 +458,7 @@ export function renderDocumentHtml(
     <title id="elce-document-title">Elcé — éditeur</title>
     ${styleLinks}
     <script id="elce-import-map" type="importmap">${importMap}</script>
-    <script id="elce-api-configuration">window.__ELCE_API_ORIGIN__ = ${browserApiOrigin}; window.__ELCE_PREVIEW_ORIGIN__ = ${browserPreviewOrigin};</script>
+    <script id="elce-api-configuration">window.__ELCE_API_ORIGIN__ = ${browserApiOrigin}; window.__ELCE_PREVIEW_ORIGIN__ = ${browserPreviewOrigin}; window.__ELCE_ADMIN_ENABLED__ = ${browserAdminEnabled};</script>
     ${preloads}
   </head>
   <body id="elce-document-body">

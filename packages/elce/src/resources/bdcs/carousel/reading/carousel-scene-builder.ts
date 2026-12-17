@@ -1,16 +1,22 @@
 import { AutoCapsule, CAPSULE_TYPE, EVENT_ACTION } from '@codplay/capsule-automation'
 import { CapsuleDistribution, CapsulePreset } from '@codplay/capsule-automation'
 import type { AuthorStrapCollection, PersoDoc, SceneListenRule, StoryDoc } from 'codplay/scene/types'
-import { TRACK_EVENT_DEACTIVATE } from 'codplay/runtime/player'
+import { TRACK_EVENT_ACTIVATE, TRACK_EVENT_DEACTIVATE } from 'codplay/runtime/player'
+import {
+  MEDIA_ENDED_EVENT,
+  MEDIA_ERROR_EVENT,
+  MEDIA_PLAY_ERROR_EVENT,
+} from 'codplay/runtime/components/media'
 import { CARD_BDC_TYPE, CARD_PRESET_ID } from '../../card/card-config'
 import { CAROUSEL_PRESET_ID } from '../carousel-config'
+import { CAROUSEL_TRANSITION } from '../../../revelation/revelation-config'
 import { STATISTICAL_GRAPH_BDC_TYPE } from '../../statistical-graph/statistical-graph-config'
 import {
   CAROUSEL_CONFIG,
   CAROUSEL_IMAGE_POSITION,
   CAROUSEL_PLAYBACK_MODE,
 } from '../carousel-config'
-import type { CarouselContent, CarouselBdcEntry } from '../domain/carousel-types'
+import type { CarouselBdcEntry } from '../domain/carousel-types'
 import type { ResourceBdc } from '../../../document/resource-document-types'
 import { ElceCardPresetBuilder } from '../../../../core/presets/card-preset-builder'
 import { ElceCardBdcSceneBuilder } from '../../card/reading/card-bdc-scene-builder'
@@ -25,12 +31,24 @@ import {
   type ViewportExpansionCarouselView,
 } from '../../../viewport-expansion/viewport-expansion-builder'
 import { ELCE_CAROUSEL_RUNTIME_KEY, selectCarouselCardStrap } from '../../../../builders/scene-functions/carousel'
+import {
+  ELCE_CAROUSEL_AUTO_START_EVENT,
+  ELCE_CAROUSEL_MEDIA_ACTION,
+  ELCE_CAROUSEL_MEDIA_ENDED_EVENT,
+  ELCE_CAROUSEL_MEDIA_ERROR_EVENT,
+  ELCE_CAROUSEL_TIMER_EVENT,
+  ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS,
+} from './carousel-runtime-types'
+import { initializeViewportGestureCapture, trackViewportGesture } from '../../../../builders/scene-functions/viewport-expansion'
 import { appendClassToMarkupElement, sceneClassRule, sceneStyleClassName } from '../../../../builders/scene-style/scene-style-classes'
 import { appearanceClassNameForBdc } from '../../../../builders/scene-style/appearance-class-names'
 import type { ResourceInlineTextSceneFeature } from '../../../document/resource-inline-text-feature'
+import { ListReferenceService } from '../../../list/domain/list-reference-service'
 import { resolveCarouselViewStarts } from '../domain/carousel-service'
 
 const statisticalGraphSceneBuilder = new ElceStatisticalGraphSceneBuilder()
+const listReferenceService: ListReferenceService = new ListReferenceService()
+const CAROUSEL_FADE_DURATION_MS = 800
 
 type CarouselViewBuild = Readonly<{
   readonly markup: string
@@ -84,6 +102,7 @@ export class ElceCarouselSceneBuilder {
     const rootId = `${pageId}-${bdcId}`
     const capsulePartId = `${prefix}:carousel:capsule`
     const navigationPartId = `${prefix}:carousel:navigation`
+    const selectionEvent = `${prefix}:select-card`
     const diapoRootId = displayMode === 'scene' ? input.completionEventRootId ?? rootId : undefined
     const schedule = resolveCardSchedule({ ...input, content })
     const parentIntroRef = input.revelationSettings.defaults.intro
@@ -92,7 +111,13 @@ export class ElceCarouselSceneBuilder {
       capsule: {
         id: `${rootId}-capsule`,
         type: CAPSULE_TYPE.carousel,
-        className: displayMode === 'scene' ? 'elce-carousel-capsule elce-carousel-capsule--scene' : 'elce-carousel-capsule',
+        className: [
+          'elce-carousel-capsule',
+          ...(displayMode === 'scene' ? ['elce-carousel-capsule--scene'] : []),
+          ...(content.playbackMode === CAROUSEL_PLAYBACK_MODE.AUTOMATIC
+            ? [ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS]
+            : []),
+        ].join(' '),
         grid: { className: 'elce-carousel-capsule__grid' },
         defaults: {
           introTransitionRef: parentIntroRef,
@@ -113,11 +138,17 @@ export class ElceCarouselSceneBuilder {
               name: `${prefix}:card:${entry.bdc.id}:intro`,
               action: EVENT_ACTION.intro,
               ref: revelation.intro,
+              ...(revelation.intro === CAROUSEL_TRANSITION.FADE
+                ? { durationMs: CAROUSEL_FADE_DURATION_MS }
+                : {}),
             },
             outro: {
               name: `${prefix}:card:${entry.bdc.id}:outro`,
               action: EVENT_ACTION.outro,
               ref: revelation.outro,
+              ...(revelation.outro === CAROUSEL_TRANSITION.FADE
+                ? { durationMs: CAROUSEL_FADE_DURATION_MS }
+                : {}),
             },
           },
         }
@@ -155,8 +186,21 @@ export class ElceCarouselSceneBuilder {
     }))
     const lastCardBdcId = capsuleResult.children.at(-1)?.id
     const cardMountTarget = diapoRootId ?? capsulePartId
-    const mediaPersos = [...viewBuilds.values()].flatMap((build) => build.mediaPersos)
-    const contentPersos = [...viewBuilds.values()].flatMap((build) => build.contentPersos)
+    const mediaStoryId = input.storyId ?? [pageId, bdcId].join('-')
+    const commandEvent = prefix + ':command'
+    const mediaPersos = schedule.flatMap(({ bdc: viewBdc }) => {
+      const build = viewBuilds.get(viewBdc.id)
+      return build?.mediaPersos.map((perso) => configureCarouselMediaPerso(
+        perso,
+        viewBdc.id,
+        prefix,
+        mediaStoryId,
+        commandEvent,
+      )) ?? []
+    })
+    const contentPersos = [...viewBuilds.values()].flatMap((build) => build.contentPersos.map((perso) =>
+      addCarouselSwipeCapture(perso, selectionEvent),
+    ))
     const expandableViews: readonly ViewportExpansionCarouselView[] = schedule.flatMap((entry) => {
       const viewBuild = viewBuilds.get(entry.bdc.id)
       return viewBuild?.mediaPersos
@@ -168,7 +212,7 @@ export class ElceCarouselSceneBuilder {
       const viewBuild = viewBuilds.get(child.id)
       if (entry === undefined || viewBuild === undefined) throw new Error(`La vue Carousel ${child.id} est introuvable.`)
       return [
-        ...createCarouselCardPersos(prefix, cardMountTarget, child, entry.bdc, viewBuild, firstCardBdcId, displayMode === 'scene'),
+        ...createCarouselCardPersos(prefix, cardMountTarget, child, entry.bdc, viewBuild, firstCardBdcId, displayMode === 'scene', selectionEvent),
         ...(diapoRootId !== undefined && child.id === lastCardBdcId && pageCompletion === 'last-card'
           ? [createCarouselCompletionMarker(
             input.pageId,
@@ -180,7 +224,6 @@ export class ElceCarouselSceneBuilder {
           : []),
       ]
     })
-    const selectionEvent = `${prefix}:select-card`
     const storyId = input.storyId ?? `${pageId}-${bdcId}`
     const viewStraps = Object.assign({}, ...Array.from(viewBuilds.values(), (view) => view.straps))
     const viewListen = Array.from(viewBuilds.values()).flatMap((view) => view.listen)
@@ -213,15 +256,37 @@ export class ElceCarouselSceneBuilder {
       state: {
         activeCardBdcId: firstCardBdcId,
         manualCarouselSelection: false,
+        carouselSession: {
+          automatic: false,
+          paused: false,
+          mediaPaused: false,
+          mediaEnded: false,
+          deadlineMs: null,
+          remainingMs: null,
+          viewStartedAtMs: 0,
+          generation: 0,
+          repetition: 0,
+        },
         [ELCE_CAROUSEL_RUNTIME_KEY]: {
           prefix,
           storyId,
           cardIds: content.cards.map((entry) => entry.bdcId),
+          expandableViewIds: expandableViews.map((view) => view.bdcId),
           selectionEvent,
+          commandEvent,
+          timerEvent: ELCE_CAROUSEL_TIMER_EVENT,
           automatic: content.playbackMode === CAROUSEL_PLAYBACK_MODE.AUTOMATIC,
+          repeatCount: content.repeatCount ?? CAROUSEL_CONFIG.defaultRepeatCount,
           trackId: storyId,
+          trackActivateEvent: TRACK_EVENT_ACTIVATE,
           trackDeactivateEvent: TRACK_EVENT_DEACTIVATE,
-          views: expandableViews,
+          views: schedule.map((entry) => ({
+            bdcId: entry.bdc.id,
+            persoId: expandableViews.find((view) => view.bdcId === entry.bdc.id)?.persoId ?? '',
+            durationMs: entry.endMs - entry.startMs,
+            media: viewBuilds.get(entry.bdc.id)?.mediaPersos.some((perso) => perso.type === 'media') ?? false,
+            reveals: viewBuilds.get(entry.bdc.id)?.revealEventimes ?? [],
+          })),
         },
       },
       persos: [
@@ -242,13 +307,23 @@ export class ElceCarouselSceneBuilder {
         ...navigationPersos,
       ],
       eventimes: content.playbackMode === CAROUSEL_PLAYBACK_MODE.AUTOMATIC
-        ? createAutomaticEventimes(content, capsuleResult.children, schedule[schedule.length - 1]?.endMs ?? 0, viewBuilds)
+        ? [{
+            name: ELCE_CAROUSEL_AUTO_START_EVENT,
+            startAt: 0,
+            visibility: 'public',
+            data: { storyId, commandEvent },
+          }]
         : [],
-      straps: { [selectionEvent]: selectCarouselCardStrap, ...viewStraps },
-      listen: [{ on: selectionEvent, straps: [selectionEvent] }, ...viewListen],
+      straps: { [selectionEvent]: selectCarouselCardStrap, [commandEvent]: selectCarouselCardStrap, ...viewStraps },
+      listen: [
+        { on: selectionEvent, straps: [selectionEvent] },
+        { on: commandEvent, straps: [commandEvent] },
+        ...viewListen,
+      ],
     }
     const expandedStory = addViewportExpansionToStory(story, input.playerSettings.interactions.viewportExpansion, {
       selectionEvent,
+      commandEvent,
       views: expandableViews,
       automatic: content.playbackMode === CAROUSEL_PLAYBACK_MODE.AUTOMATIC,
       trackId: storyId,
@@ -314,7 +389,8 @@ function buildView(
   entryTriggerMode: NonNullable<CardBdcSceneBuildInput['entryTriggerMode']>,
 ): CarouselViewBuild {
   switch (bdc.type) {
-    case CARD_BDC_TYPE:
+    case CARD_BDC_TYPE: {
+      const hasEmbeddedList = listReferenceService.referencesIn([bdc]).length > 0
       return cardBdcSceneBuilder.build({
         pageId: input.pageId,
         containerBdcId: input.bdcId,
@@ -322,9 +398,10 @@ function buildView(
         mediaSources: input.mediaSources,
         mediaTypes: input.mediaTypes,
         photoMediaRoot,
-        ...(bdc.presetId === CARD_PRESET_ID.LIST ? { entryEventName, entryTriggerMode, exitEventName, initiallyVisible } : {}),
+        ...(bdc.presetId === CARD_PRESET_ID.LIST || hasEmbeddedList ? { entryEventName, entryTriggerMode, exitEventName, initiallyVisible } : {}),
         appearanceClassNamesByTarget: input.appearanceClassNamesByTarget,
       })
+    }
     case STATISTICAL_GRAPH_BDC_TYPE:
       return {
         ...statisticalGraphSceneBuilder.build(
@@ -407,42 +484,6 @@ function createDiapoNavigationHost(containerRootId: string, navigationId: string
   }
 }
 
-/** Expands Capsule Automation's finite Card schedule into the configured repeat count. */
-function createAutomaticEventimes(
-  content: CarouselContent,
-  children: ReturnType<AutoCapsule['resolve']>['children'],
-  cycleDurationMs: number,
-  viewBuilds: ReadonlyMap<string, CarouselViewBuild>,
-): NonNullable<StoryDoc<string>['eventimes']> {
-  const repeatCount = content.repeatCount ?? CAROUSEL_CONFIG.defaultRepeatCount
-  return Array.from({ length: repeatCount + 1 }, (_, repetitionIndex) =>
-    children.flatMap((child, cardIndex) => {
-      const transitionEventimes = Object.values(child.events)
-        .filter((event) => repetitionIndex < repeatCount
-          || cardIndex < children.length - 1
-          || event.action !== EVENT_ACTION.outro)
-        .filter((event) => repetitionIndex !== 0 || cardIndex !== 0 || event.action !== EVENT_ACTION.intro)
-        .map((event) => ({
-          name: event.name,
-          startAt: event.triggerMs + cycleDurationMs * repetitionIndex,
-        }))
-      const introEvent = child.events.intro
-      if (introEvent === undefined || (repetitionIndex === 0 && cardIndex === 0)) return transitionEventimes
-      const outroEvent = child.events.outro
-      const revealEventimes = viewBuilds.get(child.id)?.revealEventimes ?? []
-      return [
-        ...transitionEventimes,
-        ...revealEventimes
-          .filter((event) => outroEvent === undefined || event.startAt < outroEvent.triggerMs - introEvent.triggerMs)
-          .map((event) => ({
-            name: event.name,
-            startAt: introEvent.triggerMs + cycleDurationMs * repetitionIndex + event.startAt,
-          })),
-      ]
-    })
-  ).flat()
-}
-
 /** Creates the fixed AutoCapsule host with its generated layout classes. */
 function createCapsuleMarkup(
   rootId: string,
@@ -463,6 +504,7 @@ function createCarouselCardPersos(
   cardBuild: CarouselViewBuild,
   firstCardBdcId: string | null,
   photoMediaRoot: boolean,
+  selectionEvent: string,
 ): readonly PersoDoc<string>[] {
   const selectedEvent = `${prefix}:card:${bdc.id}:selected`
   const unselectedEvent = `${prefix}:card:${bdc.id}:unselected`
@@ -524,9 +566,74 @@ function createCarouselCardPersos(
       },
       markup: cardBuild.markup,
     },
+    emit: createCarouselSwipeCapture(`${prefix}:card:${bdc.id}`, selectionEvent),
     actions,
   }
   return [cardRoot]
+}
+
+/** Connects one native Card video to its Carousel transport and completion events. */
+function configureCarouselMediaPerso(
+  perso: PersoDoc<string>,
+  cardBdcId: string,
+  prefix: string,
+  storyId: string,
+  commandEvent: string,
+): PersoDoc<string> {
+  if (perso.type !== 'media') return perso
+  const mediaActions = Object.fromEntries(
+    Object.keys(ELCE_CAROUSEL_MEDIA_ACTION).map((action) => [
+      prefix + ':media:' + cardBdcId + ':' + action.toLowerCase(),
+      { broadcast: { type: action } },
+    ]),
+  )
+  const eventData = { storyId, commandEvent, cardBdcId }
+  const publicEvent = (name: string) => ({
+    event: { name, data: eventData, visibility: 'public' as const },
+  })
+  return {
+    ...perso,
+    actions: { ...perso.actions, ...mediaActions },
+    emit: {
+      ...perso.emit,
+      [MEDIA_ENDED_EVENT]: publicEvent(ELCE_CAROUSEL_MEDIA_ENDED_EVENT),
+      [MEDIA_ERROR_EVENT]: publicEvent(ELCE_CAROUSEL_MEDIA_ERROR_EVENT),
+      [MEDIA_PLAY_ERROR_EVENT]: publicEvent(ELCE_CAROUSEL_MEDIA_ERROR_EVENT),
+    },
+  }
+}
+
+/** Adds the existing pointer-capture route that turns a horizontal swipe into Carousel selection. */
+function addCarouselSwipeCapture(perso: PersoDoc<string>, selectionEvent: string): PersoDoc<string> {
+  const pointerdown = perso.emit?.pointerdown
+  const swipeCapture = createCarouselSwipeCapture(perso.id, selectionEvent).pointerdown
+  return {
+    ...perso,
+    emit: {
+      ...perso.emit,
+      pointerdown: [
+        ...(pointerdown === undefined ? [] : Array.isArray(pointerdown) ? pointerdown : [pointerdown]),
+        swipeCapture,
+      ],
+    },
+  }
+}
+
+/** Builds one captured pointer gesture for a Carousel view root or text target. */
+function createCarouselSwipeCapture(persoId: string, selectionEvent: string): NonNullable<PersoDoc<string>['emit']> {
+  return {
+    pointerdown: {
+      event: { name: `${selectionEvent}:swipe-start:${persoId}`, visibility: 'story' },
+      capture: {
+        stateScope: 'story',
+        trackOn: ['pointermove'],
+        endOn: ['pointerup', 'pointercancel'],
+        initCaptureState: initializeViewportGestureCapture,
+        trackCommand: trackViewportGesture,
+        endEmit: { name: selectionEvent, data: { sourcePersoId: persoId }, visibility: 'story' },
+      },
+    },
+  }
 }
 
 /** Creates the CodPlay button that selects one Card BDC in either playback mode. */

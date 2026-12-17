@@ -29,7 +29,7 @@ function assertSupportedAnchorMediaType(mediaType: ReturnType<typeof mediaTypeFr
   }
 }
 
-/** Applies the one-command file/catalogue drop that creates and anchors a Card. */
+/** Creates a Photo Card and its Section anchor atomically, with an optional media. */
 export function createAnchoredBdc(
   document: LearningDocument,
   command: Extract<LearningDocumentCommand, { type: 'bdc.anchor.create' }>,
@@ -40,16 +40,16 @@ export function createAnchoredBdc(
   if (document.bdcs.some((bdc) => bdc.id === command.bdcId)) fail(`Bdc déjà présent : ${command.bdcId}`)
   if (!resources.anchorReferenceService.bdcIdsIn(command.content).includes(command.bdcId)) fail(`L’ancre du bdc ${command.bdcId} manque dans la Section.`)
 
-  const existingMedia = document.medias.find((media) => media.id === command.media.id)
+  const existingMedia = document.medias.find((media) => media.id === command.media?.id)
   const media = existingMedia ?? command.media
-  assertSupportedAnchorMediaType(mediaTypeFromMimeType(media.mimeType))
+  if (media !== null) assertSupportedAnchorMediaType(mediaTypeFromMimeType(media.mimeType))
   switch (command.presetId) {
     case DEFAULT_PRESET_ID.PHOTO:
       break
     default:
-      fail('Un dépôt média crée une Carte Photo ou vidéo plein cadre.')
+      fail('La création d’une Carte ancrée utilise Photo ou vidéo plein cadre.')
   }
-  const withMedia = existingMedia === undefined
+  const withMedia = media !== null && existingMedia === undefined
     ? new LearningDocument({ ...document.data, medias: [...document.medias, media] })
     : document
   const bdc: LearningBdc = {
@@ -62,7 +62,7 @@ export function createAnchoredBdc(
     question: null,
     evaluationResult: null,
     carousel: null,
-    card: { ...resources.cardService.createDefault(CAROUSEL_CONFIG.defaultImagePosition), mediaId: media.id },
+    card: { ...resources.cardService.createDefault(CAROUSEL_CONFIG.defaultImagePosition), mediaId: media?.id ?? null },
   }
   const withEntities = new LearningDocument({ ...withMedia.data, bdcs: [...withMedia.bdcs, bdc] })
   const withPlacement = placeIllustrationInSection(withEntities, bdc, command.sectionBdcId)

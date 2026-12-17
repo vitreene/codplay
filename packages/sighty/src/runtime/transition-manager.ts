@@ -5,7 +5,8 @@ import type { CodPlayInstance } from 'codplay'
 import { occurrenceKeyForSelection } from './helpers'
 import type { SightyRuntimeState } from './state'
 import { RuntimeCompositionManager } from './composition-manager'
-import { RuntimeSceneManager } from './scene-manager'
+import { capturePlaybackState } from './playback'
+import { RuntimeSceneOccurrences } from './scene-occurrences'
 import type { MountedState, SynchronizationResult } from './types'
 import type { SightyShowMode } from '../types'
 
@@ -24,14 +25,17 @@ export type RuntimeTransitionOptions<SceneKey extends string, SlotName extends s
 
 /** Runs the one Sighty path from a desired composition to mounted playback. */
 export class RuntimeTransitionManager<SceneKey extends string, SlotName extends string> {
+  /** Shared state of the runtime this class belongs to. */
   private readonly state: SightyRuntimeState<SceneKey, SlotName>
-  private readonly scenes: RuntimeSceneManager<SceneKey, SlotName>
+  /** Creates and finds the occurrences of the scenes a composition selects. */
+  private readonly scenes: RuntimeSceneOccurrences<SceneKey, SlotName>
+  /** Calculates and publishes the logical composition. */
   private readonly composition: RuntimeCompositionManager<SceneKey, SlotName>
 
   /** Creates a transition coordinator over the shared logical and physical services. */
   constructor(
     state: SightyRuntimeState<SceneKey, SlotName>,
-    scenes: RuntimeSceneManager<SceneKey, SlotName>,
+    scenes: RuntimeSceneOccurrences<SceneKey, SlotName>,
     composition: RuntimeCompositionManager<SceneKey, SlotName>,
   ) {
     this.state = state
@@ -44,7 +48,7 @@ export class RuntimeTransitionManager<SceneKey extends string, SlotName extends 
     desired: ReadonlyMap<string, ActiveSelection<SceneKey, SlotName>>,
     options: RuntimeTransitionOptions<SceneKey, SlotName>,
   ): Promise<SynchronizationResult<SceneKey, SlotName>> {
-    const previous = this.state.composition
+    const previous = this.state.machine.composition
     const transition = planCompositionTransition(previous.selections, desired)
     if (transition.entered.length === 0 && transition.exited.length === 0) {
       return this.composition.synchronizeComposition(desired, transition, false)
@@ -52,31 +56,24 @@ export class RuntimeTransitionManager<SceneKey extends string, SlotName extends 
 
     const entryStates = this.captureEntryStates(transition.entered)
     const exitedStates = this.composition.captureExitedStates(transition.exited)
-    this.state.transitioning = true
-
-    try {
-      await this.composition.pauseExitedScenes(transition.exited)
-      const showModes = options.entryBehavior === 'show'
-        ? this.resolveEntryModes(transition.entered)
-        : new Map<string, SightyShowMode>()
-      await this.scenes.ensureScenesForComposition(desired)
-      options.onPrepared?.()
-      const synchronization = this.composition.synchronizeComposition(desired, transition, false, { exitedStates })
-      if (options.entryBehavior === 'show') {
-        await this.resetShowModeEntries(synchronization.entered, showModes, entryStates)
-      }
-      await options.deliverEnteredEvents(synchronization.entered)
-      if (options.entryBehavior === 'show') {
-        await this.applyShowModes(synchronization.entered, showModes, entryStates)
-      } else if (options.entryBehavior === 'rewind') {
-        await this.rewindComposition(desired)
-      }
-      if (options.notify) this.composition.notifyCompositionChanges(synchronization.previous, synchronization.next)
-      return synchronization
-    } catch (error: unknown) {
-      this.state.transitioning = false
-      throw error
+    await this.composition.pauseExitedScenes(transition.exited)
+    const showModes = options.entryBehavior === 'show'
+      ? this.resolveEntryModes(transition.entered)
+      : new Map<string, SightyShowMode>()
+    await this.scenes.ensureScenesForComposition(desired)
+    options.onPrepared?.()
+    const synchronization = this.composition.synchronizeComposition(desired, transition, false, { exitedStates })
+    if (options.entryBehavior === 'show') {
+      await this.resetShowModeEntries(synchronization.entered, showModes, entryStates)
     }
+    await options.deliverEnteredEvents(synchronization.entered)
+    if (options.entryBehavior === 'show') {
+      await this.applyShowModes(synchronization.entered, showModes, entryStates)
+    } else if (options.entryBehavior === 'rewind') {
+      await this.rewindComposition(desired)
+    }
+    if (options.notify) this.composition.notifyCompositionChanges(synchronization.previous, synchronization.next)
+    return synchronization
   }
 
   /** Clears a retained CodPlay session before new entry data is delivered. */
@@ -106,12 +103,7 @@ export class RuntimeTransitionManager<SceneKey extends string, SlotName extends 
         states.set(occurrenceKey, undefined)
         continue
       }
-      const state = instance.telco.getState()
-      states.set(occurrenceKey, {
-        timelineMs: state.timelineMs,
-        rate: state.rate,
-        wasPlaying: state.status === 'playing' && !state.sequenceEnded,
-      })
+      states.set(occurrenceKey, capturePlaybackState(instance))
     }
     return states
   }

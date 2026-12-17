@@ -11,11 +11,13 @@
 - In Editor, authored lengths, palette controls, and persisted data use cqw.
   Keep physical pixel measurements confined to transient DOM projection;
   never convert or save authoring values in pixels.
-- Never measure an element's geometry with `getBoundingClientRect`: it ignores
-  the transform a parent applies to its child. Compose geometry with the affine
-  capture (`captureHtmlPose`) and local box sizes. Exactly two cases are
-  authorized: measuring the root frame, and the parent-matrix computation
-  function itself.
+- For elements in CodPlay `sceneDoc`, never measure geometry with
+  `getBoundingClientRect`: it ignores transforms applied by parents. Compose
+  geometry with the affine capture (`captureHtmlPose`) and local box sizes.
+  The only authorized sceneDoc cases are measuring the root frame and the
+  parent-matrix computation function itself. This restriction does not apply
+  to application UI outside `sceneDoc`, such as Elcé editor controls or drag
+  targets, where `getBoundingClientRect` may be used for interaction geometry.
 - Apply KISS and DRY: prefer the simplest implementation that satisfies the established contract, reuse existing logic, and avoid speculative abstractions, wrappers, and duplicated circuits.
 - Use English for function names and variable names.
 - Use kebab-case for file names.
@@ -24,11 +26,6 @@
 - JavaScript classes are allowed when useful.
 - Every parent element in authored `markup` must have an explicit `id`; never
   leave an authored parent element anonymous.
-  - Never measure an element's geometry with `getBoundingClientRect`: it ignores
-    the transform a parent applies to its child. Compose geometry with the affine
-    capture (`captureHtmlPose`) and local box sizes. Exactly two cases are
-    authorized: measuring the root frame, and the parent-matrix computation
-    function itself.
 
 ## Project vocabulary
 
@@ -98,6 +95,14 @@
   convenience for an integration is not sufficient justification. The existing
   explicit-authorization and agreed-plan gates still apply; identifying such
   a bug does not itself authorize a core change.
+- Before proposing or requesting a CodPlay core change for a problem observed
+  in any consuming package or integration, including Elcé and Editor, first
+  inspect that consumer's owning specification, active plan, and existing
+  adapter/runtime circuit. Provide concrete evidence that the correction cannot
+  be made correctly at that consumer boundary without violating its verified
+  contract or duplicating an established circuit. Name the consumer boundary
+  examined and explain why it cannot own the correction. If the consumer can
+  correctly fix the issue, fix it there; do not ask for a core change.
 - Additional instructions may be added later and should be followed.
 
 ## Hard implementation gates

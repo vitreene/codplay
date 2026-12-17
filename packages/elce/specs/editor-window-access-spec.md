@@ -73,10 +73,13 @@ Des fenêtres sur des projets différents gardent des caches indépendantes.
   locaux non confirmés ne sont pas récupérés automatiquement par ce chemin.
 - Une page sans droit affiche la révision confirmée, avec la surface auteur
   `inert`. Elle conserve séparément sa copie IndexedDB `pending` ou `conflict`
-  et relève les révisions du catalogue quand elle est visible, toutes les deux
-  secondes, ainsi qu’au retour du focus. Après acquisition, la page restaure
-  sa copie locale, achève sa publication en attente, puis relit et installe la
-  révision confirmée dans le même acteur XState avant d’autoriser les commandes.
+  et suit les notifications de révision de son projet quand elle est visible.
+  Elle relit le projet à la connexion, à la reconnexion, au retour visible ou
+  du focus. Les tentatives d’acquisition continuent toutes les deux secondes
+  lorsque la fenêtre visible a le focus et attend le droit. Après acquisition,
+  la page restaure sa copie locale, achève sa publication en attente, puis
+  relit et installe la révision confirmée dans le même acteur XState avant
+  d’autoriser les commandes.
   Le contrôleur conserve la page sélectionnée si elle existe encore.
 - Tant que le projet reste ouvert, le cadre auteur conserve les mêmes règles
   de hauteur et de défilement lorsque l’accès passe entre `active` et

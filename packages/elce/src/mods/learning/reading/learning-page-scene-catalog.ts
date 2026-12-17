@@ -24,7 +24,7 @@ export class LearningPageSceneCatalog {
     mediaSources: LearningPlayerOptions['mediaSources'],
     cache?: PageSceneCache,
   ): Readonly<{ scenes: Readonly<Record<string, SightySceneSourceValue>> }> {
-  const sceneBuilders = createLearningSceneBuilders()
+  const sceneBuilders = createLearningSceneBuilders(document.bdcs)
   const pageIds = scenarioPageIds(document)
   const activePageIds = new Set(pageIds)
   for (const cachedPageId of cache?.keys() ?? []) {
@@ -97,7 +97,7 @@ export class LearningPageSceneCatalog {
       page,
       sceneBdcs,
       (bdc) => {
-        if (bdc.type === BDC_TYPE.EVALUATION_RESULT) return 'evaluation-result'
+        if (bdc.type === BDC_TYPE.EVALUATION_RESULT) return 'card-text-short'
         return undefined
       },
     )
@@ -106,10 +106,11 @@ export class LearningPageSceneCatalog {
       mediaTypes: pageMediaTypes,
       editorSettings,
       appearanceClassNamesByTarget,
+      evaluationQuestionMode: sceneChapterType === CHAPTER_TYPE.EVALUATION,
       ...sceneBuilders,
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         document,
-        sceneBuilders.presetBuilder,
+        sceneBuilders.cardBdcSceneBuilder,
         appearanceClassNamesByTarget,
         sceneBuilders.inlineTextSceneFeature,
       ),
@@ -117,7 +118,10 @@ export class LearningPageSceneCatalog {
     const questionReset = scene.questionReset
     const sceneDoc = withPageMediaStop(scene.sceneDoc)
     const styleSheets = [...scene.styleSheets]
-    const styleSheet = styleSheets.join('\n')
+    const styleSheet = styleSheets.length === 0 ? '' : [
+      '@layer elce.base, elce.defaults, elce.admin, elce.author;',
+      `@layer elce.base {\n${styleSheets.join('\n')}\n}`,
+    ].join('\n')
     const source: SightySceneSourceValue = questionReset === undefined && styleSheet.length === 0 ? sceneDoc : {
       sceneDoc,
       ...(styleSheet.length === 0 ? {} : { styleSheet }),

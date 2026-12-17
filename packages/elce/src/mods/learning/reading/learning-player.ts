@@ -20,14 +20,16 @@ import { bindLearningMenuDrawer } from './learning-menu-drawer'
 import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
 import { learningTestStateService } from './learning-test-state-service'
 import { ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY } from '../../../scorm/scorm-types'
-import { ELCE_ENGINE_CAPABILITIES } from '../../../player/elce-player-engine'
+import { codplayOptions, ELCE_ENGINE_CAPABILITIES } from '../../../player/elce-player-engine'
 import { ElceEditorSettingsResolver } from '../../../domain/editor-settings/editor-settings-resolver'
 import { learningProfileService } from '../profile/domain/learning-profile-service'
 import { learningReaderProjectionService } from '../profile/reading/learning-reader-projection-service'
 import { bindLearningNavigationRemote, type LearningPagePlayback } from './navigation-remote/learning-navigation-remote'
 import { CAROUSEL_BDC_TYPE, CAROUSEL_PLAYBACK_MODE } from '../../../resources/bdcs/carousel/carousel-config'
+import { bindCarouselRuntimeEvents } from '../../../resources/bdcs/carousel/reading/carousel-runtime-events'
 
 const editorSettingsResolver = new ElceEditorSettingsResolver()
+const ADMIN_STYLESHEET_SLOT = 'elce-admin-document'
 
 /** Owns the real Sighty/CodPlay player used to preview the current document. */
 export class LearningPlayer {
@@ -36,6 +38,7 @@ export class LearningPlayer {
   private destroyed = false
   private removeMenuDrawerListeners: (() => void) | undefined
   private removePageMediaPlayback: (() => void) | undefined
+  private removeCarouselRuntimeEvents: (() => void) | undefined
   private removePageChangeSubscription: (() => void) | undefined
   private removeNavigationRemote: (() => void) | undefined
   private readonly playbackBySceneKey: LearningPagePlayback
@@ -65,9 +68,6 @@ export class LearningPlayer {
       options.stage.ownerDocument,
       appearanceThemeCssAssetPathsForDocument(prepared.document),
     )
-    void this.appearanceThemeCssLinks.loaded.catch((error: unknown) => {
-      options.onLog?.(`Feuilles CSS d’apparence indisponibles : ${String(error)}`, 'error')
-    })
     const scenario = prepared.scenario
     for (const warning of validateHtmlElementMethodActions(scenario.scenes ?? {})) {
       options.onLog?.(warning, 'warn')
@@ -82,7 +82,9 @@ export class LearningPlayer {
             : { [ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY]: options.scormSession }),
         },
         instanceIds,
+        styles: options.adminStylesheet === undefined ? [] : [{ slot: ADMIN_STYLESHEET_SLOT, cssText: options.adminStylesheet }],
         codplay: {
+          ...codplayOptions,
           engine: {
             ...ELCE_ENGINE_CAPABILITIES,
             idle: false,
@@ -99,6 +101,9 @@ export class LearningPlayer {
 
   /** Initializes Sighty and starts the persistent layout and current page. */
   public async initialize(): Promise<void> {
+    await this.appearanceThemeCssLinks.loaded.catch((error: unknown) => {
+      this.options.onLog?.(`Feuilles CSS d’apparence indisponibles : ${String(error)}`, 'error')
+    })
     await this.runtime.initialize()
     this.removePageChangeSubscription = this.runtime.api.onSlotChange(ELCE_SCENARIO.CONTENT_SLOT, (sceneKey) => {
       const page = this.document.pages.find((candidate) => `scene-${candidate.id}` === sceneKey)
@@ -108,6 +113,15 @@ export class LearningPlayer {
       this.runtime.api,
       ELCE_SCENARIO.CONTENT_SLOT,
       (error) => this.options.onLog?.(`Arrêt des médias de la page impossible : ${String(error)}`, 'error'),
+    )
+    this.removeCarouselRuntimeEvents = bindCarouselRuntimeEvents(
+      this.runtime.api,
+      this.options.stage,
+      (error) => this.options.onLog?.('Événement Carousel impossible à traiter : ' + String(error), 'error'),
+      (sourceSceneKey, cardBdcId) => this.options.onLog?.(
+        'Lecture vidéo impossible pour la Carte ' + cardBdcId + ' (' + sourceSceneKey + ').',
+        'error',
+      ),
     )
     const hasNarration = Object.keys(this.playbackBySceneKey).length > 0
     if (hasNarration) {
@@ -136,6 +150,11 @@ export class LearningPlayer {
     return this.document.pages.find((page) => `scene-${page.id}` === sceneKey)?.id
   }
 
+  /** Replaces the active document's admin CSS without rebuilding its scenes. */
+  public setAdminStylesheet(cssText: string | null): void {
+    this.runtime.api.setStyle(ADMIN_STYLESHEET_SLOT, cssText)
+  }
+
   /** Destroys all player resources owned by this composition. */
   public destroy(): void {
     if (this.destroyed) return
@@ -146,6 +165,8 @@ export class LearningPlayer {
     this.removeMenuDrawerListeners = undefined
     this.removePageMediaPlayback?.()
     this.removePageMediaPlayback = undefined
+    this.removeCarouselRuntimeEvents?.()
+    this.removeCarouselRuntimeEvents = undefined
     this.removePageChangeSubscription?.()
     this.removePageChangeSubscription = undefined
     this.runtime.destroy()
@@ -201,6 +222,8 @@ function createLearningPlayerScenarioModel(
     testState,
     mediaSources: options.mediaSources,
     onTestStateChange: options.onTestStateChange,
+    previewAccessMode: options.previewAccessMode,
+    previewEvaluationResultBranch: options.previewEvaluationResultBranch,
   })
   const layoutSource = scenario.scenes?.[ELCE_SCENARIO.LAYOUT_SCENE]
   if (layoutSource === undefined || typeof layoutSource === 'function') {
@@ -208,10 +231,11 @@ function createLearningPlayerScenarioModel(
   }
   const layoutSceneDoc = 'sceneDoc' in layoutSource ? layoutSource.sceneDoc : layoutSource
   const playerSettings = editorSettingsResolver.resolvePlayer()
+  const appearanceStyleSheet = createDocumentAppearanceStyleSheet(document, fontSourcePrefix)
   const layoutStyleSheet = [
-    createDocumentAppearanceStyleSheet(document, fontSourcePrefix),
-    createLearningPlayerStyleSheet(),
-    createViewportExpansionStyleSheet(playerSettings.interactions.viewportExpansion),
+    appearanceStyleSheet,
+    '@layer elce.base, elce.defaults, elce.admin, elce.author;',
+    `@layer elce.base {\n${createLearningPlayerStyleSheet()}\n${createViewportExpansionStyleSheet(playerSettings.interactions.viewportExpansion)}\n}`,
   ].join('\n')
   return {
     document,

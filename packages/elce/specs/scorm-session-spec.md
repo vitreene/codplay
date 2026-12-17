@@ -143,6 +143,25 @@ cette restauration. Après `runtime.initialize()`, le runtime Sighty reçoit
 l’événement de sélection de la page restaurée ; le player ne devient visible
 qu’après cette transition et une sauvegarde de l’état restauré.
 
+Après `runtime.initialize()`, le runtime du package installe les mêmes
+adaptateurs de lecture Elcé que la preview : `bindPageMediaPlayback` pour arrêter
+les médias de la page sortante lors d’un changement du slot de contenu et
+`bindCarouselRuntimeEvents` pour relayer les événements publics du Carousel vers
+sa story. Ils sont liés avant la sélection et la lecture de la page restaurée.
+Le runtime conserve les fonctions de retrait et les appelle à la fermeture ou
+si son démarrage échoue. Preview et package réutilisent ainsi les mêmes relais
+Elcé ; l’export ne recrée pas la progression du Carousel.
+
+Le runtime SCORM porte aussi un pont **temporaire de POC** pour les Carousels
+automatiques. Il écoute en phase de capture l’événement natif `play` d’une vidéo
+visible lorsque `navigator.userActivation.isActive` est vrai, appelle `play()`
+sur les vidéos du même Carousel, puis met immédiatement en pause celles des vues
+cachées. Il ignore l’`AbortError` causé par cette pause immédiate et signale les
+autres refus de lecture. Ce pont utilise directement l’API média hors CodPlay ;
+il sert uniquement à valider l’amorçage dans un package exporté et ne définit pas
+un contrat réutilisable. Il devra être retiré lorsque CodPlay prendra en charge
+l’amorçage média déclenché par un geste utilisateur.
+
 Pour un package multi-SCO, le lanceur transmet à
 `startElceScormPackageRuntime()` la table des identifiants `ITEM-*` du
 manifeste. Les actions Sighty « Suivant » et « Précédent » au dernier et au
@@ -265,7 +284,8 @@ résultats dans un LMS réel qui persiste les valeurs CMI.
   la conservation des réponses et pages terminées, la page restaurée, la
   sauvegarde et la fermeture.
   Il couvre également le conteneur masqué au lancement, visible après succès et
-  toujours masqué après échec, ainsi que la sélection du chapitre du SCO et le
+  toujours masqué après échec, le raccord et le retrait des mêmes adaptateurs
+  média/Carousel qu’en preview, ainsi que la sélection du chapitre du SCO et le
   filtrage des données restaurées à cette portée. Il vérifie aussi que la
   complétion est calculée dans ce seul chapitre et écrite par le runtime
   multi-SCO vers le faux LMS. Dans le player Sighty réel, il clique « Suivant »
@@ -274,6 +294,11 @@ résultats dans un LMS réel qui persiste les valeurs CMI.
   `ITEM-*` dans `adl.nav.request`. Il relance enfin un SCO déjà complété,
   vérifie le retour à sa page suspendue et s’assure que le warning
   `SIGHTY_ACCESS_REDIRECT_LOOP` ne réapparaît pas.
+- [`temporary-carousel-video-gesture-prime.test.ts`](../src/scorm/temporary-carousel-video-gesture-prime.test.ts)
+  vérifie la garde d’activation, l’amorçage unique d’un Carousel automatique,
+  la pause des vidéos cachées, l’ignorance de leur `AbortError` attendu et le
+  signalement des autres refus de lecture. La validation du parcours complet
+  reste décrite par le plan SCORM.
 - [`learning-scenario-exporter.test.ts`](../src/mods/learning/persistence/server/learning-scenario-exporter.test.ts)
   exporte un scénario à plusieurs chapitres par le CLI Sighty et vérifie que
   `scenario.mjs` contient le handler de navigation inter-SCO dans

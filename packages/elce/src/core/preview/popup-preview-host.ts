@@ -12,6 +12,7 @@ export interface PopupPreviewHostSnapshot<Document> {
   readonly projectId: string
   readonly document: Document
   readonly selectedPageId: PageId | null
+  readonly stylesheet?: string
 }
 
 /** Connects one preview window to a document owner through encoded snapshots. */
@@ -104,6 +105,7 @@ export class PopupPreviewHost<Document, DocumentPayload = unknown> {
         requestId: event.data.requestId,
         document: this.codec.encode(snapshot.document),
         selectedPageId: snapshot.selectedPageId,
+        ...(snapshot.stylesheet === undefined ? {} : { stylesheet: snapshot.stylesheet }),
       }, window.location.origin)
       const currentSnapshot = this.readSnapshot()
       if (currentSnapshot !== null && this.snapshotChanged(snapshot, currentSnapshot)) {
@@ -122,6 +124,7 @@ export class PopupPreviewHost<Document, DocumentPayload = unknown> {
       requestId: event.data.requestId,
       document: this.codec.encode(snapshot.document),
       selectedPageId: snapshot.selectedPageId,
+      ...(snapshot.stylesheet === undefined ? {} : { stylesheet: snapshot.stylesheet }),
     }, window.location.origin)
   }
 
@@ -138,11 +141,21 @@ export class PopupPreviewHost<Document, DocumentPayload = unknown> {
     popup.postMessage({ type: 'editor-changed', sessionId }, window.location.origin)
   }
 
+  /** Sends one valid compiled stylesheet to the active same-origin preview session. */
+  public notifyThemeStylesheet(projectId: string, cssText: string): void {
+    const popup = this.popup
+    const sessionId = this.sessionId
+    if (popup === null || sessionId === null || popup.closed || this.lastSnapshot?.projectId !== projectId) return
+    this.lastSnapshot = this.lastSnapshot === null ? null : { ...this.lastSnapshot, stylesheet: cssText }
+    popup.postMessage({ type: 'theme-stylesheet', sessionId, cssText }, window.location.origin)
+  }
+
   /** Compares only the document and selected page observed by the preview. */
   private snapshotChanged(
     previous: PopupPreviewHostSnapshot<Document>,
     next: PopupPreviewHostSnapshot<Document>,
   ): boolean {
     return previous.document !== next.document || previous.selectedPageId !== next.selectedPageId
+      || previous.stylesheet !== next.stylesheet
   }
 }

@@ -1132,34 +1132,60 @@ describe('Elcé document commands', () => {
       'bdc-result-1', evaluationPage.pageId, 1,
     ))
     const resultBdc = resultDocument.bdcs.find((bdc) => bdc.id === 'bdc-result-1')!
-    const updated = applyDocumentCommand(resultDocument, {
+    const defaultResult = resultBdc.evaluationResult!
+    const updatedResult = applyDocumentCommand(resultDocument, {
       type: 'bdc.evaluation-result.update',
       bdcId: resultBdc.id,
       evaluationResult: {
-        success: { message: 'Bravo !', action: EVALUATION_RESULT_ACTION.REPLAY },
-        failure: { message: 'À reprendre.', action: EVALUATION_RESULT_ACTION.RETRY },
+        success: {
+          ...defaultResult.success,
+          action: { type: EVALUATION_RESULT_ACTION.REPLAY, label: 'Relire les réponses' },
+        },
+        failure: {
+          ...defaultResult.failure,
+          action: { type: EVALUATION_RESULT_ACTION.RETRY, label: 'Recommencer l’évaluation' },
+        },
       },
     })
+    const updated = [
+      { cardBdcId: defaultResult.success.cardBdcId, message: 'Bravo !' },
+      { cardBdcId: defaultResult.failure.cardBdcId, message: 'À reprendre.' },
+    ].reduce((document, { cardBdcId, message }) => {
+      const cardBdc = document.bdcs.find((bdc) => bdc.id === cardBdcId)!
+      return applyDocumentCommand(document, {
+        type: 'bdc.card.update',
+        bdcId: cardBdcId,
+        card: { ...cardBdc.card!, message },
+      })
+    }, updatedResult)
 
     expect(resultDocument.pages.find((page) => page.id === evaluationPage.pageId)?.bdcIds).toEqual([
       evaluationPage.defaultBdcId,
       'bdc-result-1',
     ])
     expect(resultDocument.data.catalogBdcIds).toEqual([])
-    expect(resultBdc.evaluationResult).toEqual({
-      success: { message: '', action: null },
-      failure: { message: '', action: null },
-    })
+    expect(resultBdc.evaluationResult).toEqual(defaultResult)
     expect(updated.bdcs.find((bdc) => bdc.id === resultBdc.id)?.evaluationResult).toEqual({
-      success: { message: 'Bravo !', action: EVALUATION_RESULT_ACTION.REPLAY },
-      failure: { message: 'À reprendre.', action: EVALUATION_RESULT_ACTION.RETRY },
+      success: {
+        ...defaultResult.success,
+        action: { type: EVALUATION_RESULT_ACTION.REPLAY, label: 'Relire les réponses' },
+      },
+      failure: {
+        ...defaultResult.failure,
+        action: { type: EVALUATION_RESULT_ACTION.RETRY, label: 'Recommencer l’évaluation' },
+      },
     })
+    expect(updated.bdcs.find((bdc) => bdc.id === defaultResult.success.cardBdcId)?.card?.message).toBe('Bravo !')
+    expect(updated.bdcs.find((bdc) => bdc.id === defaultResult.failure.cardBdcId)?.card?.message).toBe('À reprendre.')
     expect(() => applyDocumentCommand(updated, {
       type: 'bdc.evaluation-result.update',
       bdcId: resultBdc.id,
       evaluationResult: {
-        success: { message: '', action: EVALUATION_RESULT_ACTION.RETRY },
-        failure: { message: '', action: null },
+        success: {
+          ...defaultResult.success,
+          action: { type: EVALUATION_RESULT_ACTION.RETRY, label: 'Recommencer' },
+        },
+        failure: { ...defaultResult.failure, action: null },
       },
     })).toThrow('La reprise est réservée à l’échec de l’évaluation.')
     const deleted = applyDocumentCommand(updated, {

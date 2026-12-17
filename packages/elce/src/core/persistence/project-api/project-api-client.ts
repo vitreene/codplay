@@ -119,6 +119,22 @@ export class ProjectApiClient<TDocument, TSerialized> {
     return (await this.transport.readResponseJson<ProjectListResponse>(response)).projects
   }
 
+  /** Observes committed revisions and reconciles on connection or deletion. */
+  public watchProjectRevisions(projectId: string, onRevision: (revision: number | null) => void): (() => void) | null {
+    if (typeof window === 'undefined' || typeof window.EventSource !== 'function') return null
+    const source = new window.EventSource(this.transport.url(`/api/projects/${encodeURIComponent(projectId)}/events`))
+    source.onopen = () => onRevision(null)
+    source.onmessage = ({ data }: MessageEvent<string>) => {
+      if (data === 'null') return onRevision(null)
+      const revision = Number(data)
+      if (/^(0|[1-9]\d*)$/.test(data) && Number.isSafeInteger(revision)) onRevision(revision)
+    }
+    source.onerror = () => {
+      if (source.readyState === window.EventSource.CLOSED) onRevision(null)
+    }
+    return () => source.close()
+  }
+
   /** Renames one server project and returns its updated summary. */
   public async renameProject(projectId: string, name: string): Promise<ElceProjectSummary> {
     const response = await this.transport.request(`/api/projects/${encodeURIComponent(projectId)}`, {

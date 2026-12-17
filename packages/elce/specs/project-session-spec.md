@@ -63,8 +63,11 @@ propriétaire du document, de la sélection et de l’accès d’édition.
   affiche son contenu en lecture seule jusqu’à l’acquisition de l’édition.
 - Chaque onglet mémorise son projet actif séparément. Le verrou local exclut
   l’édition concurrente entre fenêtres du profil ; le droit serveur exclut une
-  seconde édition entre navigateurs. Le coordinateur récupère la révision
-  confirmée au retour du focus, selon la
+  seconde édition entre navigateurs. Le coordinateur ouvre un abonnement SSE
+  pour le projet serveur actif. Il regroupe les notifications reçues pendant
+  une lecture et installe la révision confirmée via `ExclusiveSyncSession`.
+  Il ferme l’abonnement à la libération de la session et récupère la révision
+  confirmée à la connexion, à la reconnexion et au retour du focus, selon la
   [spécification d’accès par fenêtre](./editor-window-access-spec.md).
 - Une page lectrice permet de réessayer l’accès ou de le forcer selon le
   mécanisme prévu. Le forçage remplace le droit serveur puis installe la révision

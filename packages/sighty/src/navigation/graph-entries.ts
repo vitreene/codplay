@@ -22,6 +22,11 @@ export function isAuthoredViewMap<
   return !Array.isArray(graph)
 }
 
+/** Builds the path of an entry from the path of its graph, which is empty at the root. */
+export function joinGraphPath(graphPath: string, key: string): string {
+  return graphPath.length === 0 ? key : `${graphPath}/${key}`
+}
+
 /** Enumerates one graph's authored entries in map or list order. */
 export function getAuthoredGraphEntries<
   SceneKey extends string = string,

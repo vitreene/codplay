@@ -8,6 +8,7 @@ import type { InlineTextLabelSelection } from '../profile/authoring/profile-toke
 import type { ClipboardTab } from './learning-authoring-config'
 import type { DraggedScenarioEntry } from './learning-workspace-types'
 import type { ScenarioPanelProps } from './scenario-panel-types'
+import type { LearningAdminThemePanelProps } from './learning-admin-theme-panel'
 
 export interface LearningContentCatalogPanelProps {
   readonly view: EditorViewModel
@@ -17,6 +18,8 @@ export interface LearningContentCatalogPanelProps {
   readonly onSetPanelVisibility?: (panel: WorkspacePanelName, open: boolean) => void
   readonly onSetResponsivePanel: (panel: ResponsivePanel, triggerId?: string) => void
   readonly sidePanelTab: SidePanelTab
+  readonly adminEnabled: boolean
+  readonly adminThemePanel: LearningAdminThemePanelProps
   readonly appearanceTarget: AppearanceTarget
   readonly onSetSidePanelTab: (tab: SidePanelTab) => void
   readonly profileTokenTargetId: string | null

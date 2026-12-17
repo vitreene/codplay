@@ -1,5 +1,6 @@
 import type { Handle } from 'remix/component'
 import { PopupPreviewWindow } from '../../../core/preview/popup-preview-window'
+import { BDC_TYPE } from '../learning-definition'
 import type { LearningPreviewSession } from './learning-preview-session'
 import { learningPreviewService } from './learning-preview-service'
 
@@ -35,9 +36,14 @@ export function LearningPreviewView(handle: Handle<LearningPreviewViewProps>) {
       testStateNotice={view.testStateNotice}
       testControlsOpen={view.testControlsOpen}
       profileEnabled={snapshot?.testState.profileEnabled ?? true}
+      previewAccessMode={view.previewAccessMode}
+      hasEvaluationResultBdc={snapshot?.documentModel.bdcs.some((bdc) => bdc.type === BDC_TYPE.EVALUATION_RESULT) ?? false}
+      previewEvaluationResultBranch={view.previewEvaluationResultBranch}
       onReturnToEditedPage={() => session.returnToEditedPage()}
       onToggleAutomaticSync={() => session.toggleAutomaticSync()}
       onToggleTestControls={() => session.toggleTestControls()}
+      onPreviewEvaluationResultBranchChange={(branch) => session.setPreviewEvaluationResultBranch(branch)}
+      onPreviewAccessModeChange={(mode) => session.setPreviewAccessMode(mode)}
       onResetTestProfile={() => session.resetTestProfile()}
       onResetTestProgress={() => session.resetTestProgress()}
       onToggleProfileMode={(enabled) => session.toggleProfileMode(enabled)}

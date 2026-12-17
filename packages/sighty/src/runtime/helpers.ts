@@ -15,6 +15,15 @@ export function reportWarning(
   console.warn(`${code}: ${message}`)
 }
 
+/**
+ * Stops an operation that was still running when the runtime was destroyed.
+ * Called after each asynchronous step of an operation, so that it does not go
+ * on creating occurrences or mounts on a destroyed owner.
+ */
+export function assertRuntimeAlive(state: Readonly<{ machine: Readonly<{ destroyed: boolean }> }>): void {
+  if (state.machine.destroyed) throw new Error('Le runtime Sighty est déjà détruit.')
+}
+
 /** Joins diagnostic messages into one readable error detail. */
 export function diagnosticDetails(diagnostics: readonly { message: string }[]): string {
   return diagnostics.map((diagnostic) => diagnostic.message).join(' ')

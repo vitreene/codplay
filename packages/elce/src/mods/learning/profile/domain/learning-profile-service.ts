@@ -424,10 +424,6 @@ export class LearningProfileService {
       for (const category of graph.categories) addText(category.label, `catégorie ${category.id} du Graphe ${bdc.id}`)
       for (const series of graph.series) addText(series.label, `série ${series.id} du Graphe ${bdc.id}`)
     }
-    if (bdc.evaluationResult != null) {
-      addText(bdc.evaluationResult.success.message, `message de réussite du BDC ${bdc.id}`)
-      addText(bdc.evaluationResult.failure.message, `message d’échec du BDC ${bdc.id}`)
-    }
   }
 
   /** Produces the usage list that blocks deletion of a referenced profile property. */

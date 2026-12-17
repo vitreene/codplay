@@ -63,13 +63,21 @@ dans `title` et dans le nom accessible du bouton. Au-dessus de 800 px, l’icôn
 et le libellé sont visibles ensemble.
 Le bouton « Test auteur » suit la même adaptation : son libellé est masqué sur
 petit écran, tandis que son nom accessible descriptif reste disponible.
+À 800 px et en dessous, la grille du player passe sur une seule colonne ; le
+titre de page et le bouton d’accès au sommaire restent visibles. Le bouton
+ouvre le menu dans un tiroir superposé et le contenu Flux occupe toute la
+largeur, sans colonne latérale réservée. Au-dessus de 800 px, le menu et le
+contenu reprennent leurs colonnes latérales et le bouton mobile est masqué.
 
 Le document de preview reste à la taille du viewport et ne défile pas lui-même.
+La racine flex `.elce-popup-reader` porte `height: 100vh` et `min-height: 0` :
+elle peut se contracter lorsque la fenêtre devient moins haute que 20 rem,
+sans imposer une hauteur minimale au lecteur.
 Le contenu Flux défile dans son scrollport vertical ; la barre de navigation
 reste au bord inférieur de la fenêtre. Le scrollport masque le débordement
-horizontal et conserve le défilement vertical. Brave a vérifié le scroll interne
-et la position de la navigation aux formats 855 × 783 et 1762 × 712 ; les
-mesures sont consignées dans le [plan de construction](../plan/2026-10-01-elce-construction-plan.md).
+horizontal et conserve le défilement vertical. Les changements successifs de
+largeur et de hauteur gardent ces mêmes limites ; le passage sous 800 px
+change la disposition du menu sans agrandir le document hôte.
 Les icônes d’interface du lecteur, y compris l’ouverture et la fermeture du
 sommaire Sighty/CodPlay, suivent la hauteur de capitale de la police courante
 avec `block-size: 1cap` et une largeur automatique, sans taille fixe dans les
@@ -79,6 +87,25 @@ cibles de 40 px sur mobile et le menu garde ses cibles tactiles de 44 px.
 La popup auteur propose « Test auteur » pour ouvrir les réglages du profil et
 de la progression. Son icône Lucide List est la même que celle du bouton
 « Sommaire » dans l’éditeur.
+
+Ce panneau permet de choisir le parcours « Visiteur » ou « Auteur ». Visiteur
+conserve les gardes habituelles de lecture. Auteur donne accès directement aux
+pages, sans validation des Questions ni achèvement de page ; les contraintes de
+visibilité du profil restent appliquées lorsque « Appliquer le profil et ses
+filtres » est coché. En Auteur, si le document contient un BDC Résultat, le
+panneau propose aussi Automatique, Réussite et Échec. Le choix forcé ne crée ni
+réponse, ni score, ni tentative ; il ne sert qu’à afficher la branche du BDC
+Résultat dans cette session de preview. Le parcours Automatique garde le
+résultat réel. La diffusion et les exports ne reçoivent pas ces réglages de
+preview et conservent leurs gardes normales.
+
+Les choix Visiteur/Auteur et Automatique/Réussite/Échec s’ouvrent sous leur
+champ dans le panneau, afin que chaque menu reste attaché au réglage concerné.
+Le panneau et ses choix sont portés par
+[`popup-preview-window.tsx`](../src/core/preview/popup-preview-window.tsx) et
+[`popup-player.css`](../src/core/preview/popup-player.css) ; l’état de parcours
+et de branche est propre à la session dans
+[`learning-preview-session.ts`](../src/mods/learning/preview/learning-preview-session.ts).
 
 Chaque instantané appliqué monte une nouvelle composition sur la page
 transmise par l’éditeur. La navigation et l’historique restent
@@ -169,10 +196,22 @@ servi par le routeur Elcé via le service d’assets Remix, qui le résout depui
 `/assets/elce/assets/fonts/`. Dans le package Sighty, l’exporteur copie les
 fichiers utilisés et leurs licences ; la feuille emploie `./fonts/` pour rester
 autonome après extraction.
+Le CSS de présentation d’une ressource peut être partagé avec son interface
+auteur ; sa source canonique est aussi jointe à la feuille de scène du lecteur.
+Le rendu de lecture et son export ne dépendent pas des feuilles globales de
+l’application d’édition.
 Les classes d’apparence sont lisibles, réutilisables et indépendantes des
 identifiants de cibles. Elles restent distinctes des classes de layout et de
 transition des builders. Les identifiants DOM et les cibles `data-part` ne
 changent pas.
+
+La racine du layout lecteur déclare la pile typographique de base
+`Inter, ui-sans-serif, system-ui, sans-serif`, avec
+`font-synthesis: none` et `text-rendering: optimizeLegibility`. Cette règle
+reprend la typographie de base de la preview dans la feuille partagée du
+lecteur. Les classes d’apparence du contenu gardent priorité pour les familles
+auteur choisies ; le player exporté ne dépend donc pas de la feuille globale de
+l’application pour le titre, le menu et la navigation.
 
 Les réglages d’apparence du document s’appliquent par classes et feuilles CSS
 de scène. Le fond projet cible la racine layout, tandis que sa typographie et

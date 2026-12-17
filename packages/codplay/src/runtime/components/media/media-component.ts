@@ -9,6 +9,7 @@ import { BaseHTMLComponent } from '../base-html-component'
 import type { ComponentInput, ComponentUpdateInput } from '../component-types'
 import type { MediaTransition } from '../component-surface-types'
 import type { MediaInitial, MediaPartState, MediaState, MediaTag } from './media-types'
+import { MEDIA_ENDED_EVENT, MEDIA_ERROR_EVENT, MEDIA_PLAY_ERROR_EVENT } from './media-types'
 
 const MEDIA_TIME_SYNC_TOLERANCE_MS = 40
 
@@ -98,6 +99,10 @@ export class MediaComponent extends BaseHTMLComponent<MediaInitial> {
     if (this.perso.initial.controls === true) setMediaControls(node)
     this.applyMediaPartState(node, this.perso.initial.video)
     setNativePlaybackRate(node, this.playbackRate)
+    if (isMediaElementLike(node) && typeof node.addEventListener === 'function') {
+      node.addEventListener('ended', () => dispatchMediaComponentEvent(node, MEDIA_ENDED_EVENT))
+      node.addEventListener('error', () => dispatchMediaComponentEvent(node, MEDIA_ERROR_EVENT))
+    }
     this.mediaBySrc.set(src, node)
     return node
   }
@@ -116,8 +121,14 @@ export class MediaComponent extends BaseHTMLComponent<MediaInitial> {
   play(): void {
     const node = this.activeMediaNode()
     if (!isMediaElementLike(node) || typeof node.play !== 'function') return
-    const result = node.play()
-    if (result !== undefined && typeof result.then === 'function') void result.catch(() => undefined)
+    try {
+      const result = node.play()
+      if (result !== undefined && typeof result.then === 'function') {
+        void result.catch(() => dispatchMediaPlayError(node))
+      }
+    } catch {
+      dispatchMediaPlayError(node)
+    }
   }
 
   /** Pauses the active persistent source without releasing its node. */
@@ -318,4 +329,21 @@ function isMediaElementLike(value: unknown): value is {
     && typeof (value as { duration?: unknown }).duration === 'number'
     && 'paused' in value
     && typeof (value as { paused?: unknown }).paused === 'boolean'
+}
+
+/** Emits a component-owned DOM signal when the browser rejects native playback. */
+function dispatchMediaPlayError(node: unknown): void {
+  dispatchMediaComponentEvent(node, MEDIA_PLAY_ERROR_EVENT)
+}
+
+/** Emits one component-owned DOM signal from its native media node. */
+function dispatchMediaComponentEvent(node: unknown, eventName: string): void {
+  if (typeof node !== 'object' || node === null) return
+  const mediaNode = node as {
+    ownerDocument?: { defaultView?: { CustomEvent?: new (type: string, init?: EventInit) => Event } | null } | null
+    dispatchEvent?: (event: Event) => boolean
+  }
+  const EventConstructor = mediaNode.ownerDocument?.defaultView?.CustomEvent
+  if (typeof EventConstructor !== 'function' || typeof mediaNode.dispatchEvent !== 'function') return
+  mediaNode.dispatchEvent(new EventConstructor(eventName, { bubbles: true }))
 }

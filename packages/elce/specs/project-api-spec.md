@@ -32,8 +32,9 @@ Remix quand cette étape sera appliquée. Pour lancer l’API seule :
 
 `ELCE_DATA_DIRECTORY` désigne le répertoire qui contient `elce.sqlite` et
 `media/`. La commande racine `npm run dev:elce` conserve une valeur explicite ;
-sinon, elle sélectionne `~/Projets/Elce/Elce-donnees` si la base et le dossier
-`media/` y existent. Sans ce répertoire complet, le serveur utilise
+sinon, elle sélectionne le premier répertoire qui contient la base et le dossier
+`media/`, dans cet ordre : `~/Projets/Elce/Elce-donnees`, puis
+`~/Elce-donnees`. Si aucun des deux ne convient, le serveur utilise
 `.elce-data` dans le paquet Elcé.
 
 Pour essayer le lecteur sur un téléphone du même réseau local, la commande
@@ -69,6 +70,7 @@ lorsqu’une copie indépendante récupère les médias du projet source.
 | `GET /api/projects` | — | `200 { "projects": [{ "id", "name", "revision" }] }` |
 | `POST /api/projects` | `ElceDocumentData` v14 en JSON | `201 { "project": { "id", "name", "revision": 0 } }` et `ETag: "0"` |
 | `GET /api/projects/:projectId` | — | `200 { "project", "document" }` et l’ETag de la révision courante |
+| `GET /api/projects/:projectId/events` | Abonnement SSE de l’éditeur au projet du mod courant | `200 text/event-stream` ; révision confirmée ou `null` après suppression |
 | `POST /api/projects/:projectId/edit-access` | `{ "pageId": string, "force"?: true }` | `200 { "grantId": string, "recovered": boolean }` ; une répétition normale par la page détentrice retrouve son droit ; `force: true` le remplace |
 | `GET /api/projects/:projectId/edit-access` | En-têtes de droit | `200 { "held": boolean }` |
 | `PUT /api/projects/:projectId/edit-access` | En-têtes du droit courant | `204` si le bail est renouvelé ; `409 edit_access_lost` sinon |
@@ -178,6 +180,13 @@ complet du Graphe dans `content_json` ; les tables `graph_categories`,
 les tables `questions` et `question_answers`. Les colonnes `summary_json` et
 `profile_json` enregistrent les réglages du Sommaire et du profil. La table
 `project_test_states` conserve séparément le JSON de test auteur et sa révision.
+Les détails des BDC Liste sont stockés dans `list_bdcs`. La migration
+`20261117120000_backfill_list_bdc_payloads` récupère le payload des anciennes
+Listes référencées qui n’ont pas encore de détail dédié, depuis le
+`cards.list_json` de leur Carte parente, sans supprimer ni modifier cette valeur
+historique. Les Cartes `list-basic` historiques lisent aussi leur propre
+`cards.list_json` ; si ce payload n’a pas encore de transition, le décodeur
+retourne `fade` dans le document reconstruit sans réécrire la valeur persistée.
 Les colonnes `appearance_json` de `projects`, `pages` et `content_blocks`
 enregistrent les réglages d’apparence facultatifs correspondants. La migration
 `20261024190000_flatten_demo5_local_appearance_presets` convertit les presets
@@ -230,6 +239,11 @@ relationnelles. Les lignes Question/Réponses ne sont pas touchées.
 
 ### Base commune aux mods Learning et Quiz Hunt
 
+Le [répertoire de données](#accès-direct-depuis-léditeur) est commun aux deux
+mods. Un chemin absolu hors du dépôt rend ces données indépendantes des
+changements de branche. Si le serveur web réutilise une API déjà en écoute,
+cette API conserve son répertoire ouvert au démarrage.
+
 [`openElceProjectDatabase()`](../src/server/elce-project-database.ts) charge
 l’historique SQL partagé conservé sous
 [`src/server/sqlite/migrations/legacy-learning/`](../src/server/sqlite/migrations/legacy-learning/)
@@ -272,6 +286,22 @@ le projet ni les médias de l’autre mod. Les listes de chaque adaptateur ne
 retournent que les projets de leur mod. Les allers-retours relationnels Learning restent
 couverts par
 [`learning-sqlite-project-persistence.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts).
+Ce fichier vérifie aussi qu’une Carte `list-basic` historique sans transition
+se relit avec `fade` sans réécrire son `cards.list_json`.
+
+## Notifications de révision
+
+Le routeur projet ouvre un abonnement par projet depuis l’éditeur local.
+Un projet absent du catalogue du mod retourne `404 project_not_found`.
+Un message SSE contient l’entier de la révision après confirmation SQLite
+d’une sauvegarde ou d’un renommage, ou `null` après suppression. SQLite reste
+la source du document, que l’éditeur lit via sa route existante après
+connexion ou reconnexion. L’API termine les flux en cours à son arrêt.
+La politique de preview réseau réserve cet abonnement à l’éditeur local.
+Le test « streams committed project revisions and deletion » couvre aussi
+l’absence de notification d’une écriture périmée.
+[Routeur projet](../src/core/server/http/project-api-router.ts) ·
+[Test SQLite](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts)
 
 ## Fichiers média
 

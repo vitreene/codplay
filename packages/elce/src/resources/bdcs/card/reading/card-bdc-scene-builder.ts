@@ -13,7 +13,14 @@ import type { ElceTextValue } from '../../../document/rich-text-types'
 import { authoredTextToPlainText } from '../../../../core/document/rich-text-utils'
 import { wrapResourceInlineTextSceneParts, type ResourceInlineTextSceneFeature } from '../../../document/resource-inline-text-feature'
 import { ListSceneBuilder } from '../../../list/reading/list-scene-builder'
+import { ListReferenceService } from '../../../list/domain/list-reference-service'
 import type { ListEntryTriggerMode } from '../../../list/reading/list-scene-builder'
+
+export interface CardBdcSceneActionButton {
+  readonly label: string
+  readonly eventName: string
+  readonly eventData: Readonly<Record<string, unknown>>
+}
 
 export interface CardBdcSceneBuildInput {
   readonly pageId: PageId
@@ -27,6 +34,8 @@ export interface CardBdcSceneBuildInput {
   readonly exitEventName?: string
   readonly initiallyVisible?: boolean
   readonly appearanceClassNamesByTarget?: AppearanceClassNamesByTarget
+  readonly inlineTextSceneFeature?: ResourceInlineTextSceneFeature
+  readonly actionButton?: CardBdcSceneActionButton
 }
 
 export interface CardBdcSceneBuild {
@@ -60,6 +69,7 @@ export class ElceCardBdcSceneBuilder {
     const rootId = `${pageId}-${containerBdcId}-card-${bdc.id}`
     const partId = `${pageId}:${containerBdcId}:card:${bdc.id}`
     const layout = this.presetBuilder.build(bdc.presetId, rootId, partId)
+    const inlineTextSceneFeature = input.inlineTextSceneFeature ?? this.inlineTextSceneFeature
     const photoMediaRoot = input.photoMediaRoot === true && bdc.presetId === CARD_PRESET_ID.PHOTO
     const contentProjection = photoMediaRoot
       ? { markup: layout.markup, persos: [] as readonly PersoDoc<string>[], straps: {}, listen: [], revealEventimes: [] }
@@ -67,7 +77,7 @@ export class ElceCardBdcSceneBuilder {
         bdc,
         layout,
         `${pageId}:${bdc.id}`,
-        this.inlineTextSceneFeature,
+        inlineTextSceneFeature,
         this.listSceneBuilder,
         input.entryEventName,
         input.entryTriggerMode,
@@ -80,11 +90,21 @@ export class ElceCardBdcSceneBuilder {
       ? `elce-card--image-position-${bdc.card.imagePosition}`
       : ''
     const generatedClassNames = [appearanceClassName, imagePositionClassName].filter(Boolean).join(' ')
+    if (input.actionButton !== undefined && bdc.presetId !== CARD_PRESET_ID.TEXT_SHORT) {
+      throw new Error(`Le bouton d’action de la Carte ${bdc.id} exige le layout Texte court.`)
+    }
+    const actionPartId = `${partId}:action`
+    const contentMarkup = input.actionButton === undefined
+      ? markup
+      : markup.replace('</article>', `<!-- data-part="${actionPartId}" --></article>`)
     return {
-      markup: appendClassToMarkupElement(markup, rootId, generatedClassNames),
+      markup: appendClassToMarkupElement(contentMarkup, rootId, generatedClassNames),
       rootClassName: [layout.rootClassName, generatedClassNames].filter(Boolean).join(' '),
       zonePartIds: layout.zonePartIds,
-      contentPersos: contentProjection.persos,
+      contentPersos: [
+        ...contentProjection.persos,
+        ...(input.actionButton === undefined ? [] : [createCardActionButtonPerso(input, actionPartId)]),
+      ],
       mediaPersos: createCardMediaPersos(input, partId, bdc.card.imageFit),
       straps: contentProjection.straps,
       listen: contentProjection.listen,
@@ -93,6 +113,34 @@ export class ElceCardBdcSceneBuilder {
     }
   }
 }
+
+/** Renders an optional caller-owned action inside the shared Card layout. */
+function createCardActionButtonPerso(input: CardBdcSceneBuildInput, target: string): PersoDoc<string> {
+  const action = input.actionButton
+  if (action === undefined) throw new Error('Une action de Carte doit être configurée.')
+  return {
+    id: `${input.pageId}-${input.containerBdcId}-card-${input.bdc.id}-action`,
+    type: 'tag',
+    initial: {
+      tag: 'button',
+      content: action.label,
+      attr: { type: 'button' },
+      className: 'elce-inline-link elce-inline-link--button',
+      move: { target },
+    },
+    emit: {
+      click: {
+        event: {
+          name: action.eventName,
+          data: action.eventData,
+          visibility: 'public',
+        },
+      },
+    },
+  }
+}
+
+const listReferenceService: ListReferenceService = new ListReferenceService()
 
 /** Uses the existing Photo media wrapper as the Capsule view's visual root. */
 function createPhotoMediaRootMarkup(rootId: string, partId: string): string {
@@ -124,18 +172,32 @@ function createCardContentProjection(
   if (card == null) throw new Error(`Le bdc Carte ${bdc.id} ne contient pas ses champs.`)
   let markup = layout.markup
   const persos: PersoDoc<string>[] = []
+  const straps: AuthorStrapCollection = {}
+  const listen: SceneListenRule[] = []
+  const revealEventimes: { name: string; startAt: number }[] = []
   const addField = (zone: CardTextZone, tag: string, value: ElceTextValue): void => {
     const target = layout.zonePartIds[zone]
     const className = layout.zoneClassNames[zone]
-    if (target === undefined || authoredTextToPlainText(value).trim().length === 0) return
+    const hasListReference = zone === 'message' && listReferenceService.referencesIn([bdc]).length > 0
+    if (target === undefined || (authoredTextToPlainText(value).trim().length === 0 && !hasListReference)) return
     if (typeof value === 'string') {
       persos.push(...createCardTextPersos(prefix, bdc.id, zone, tag, value, target, className))
       return
     }
     if (inlineTextSceneFeature === undefined) throw new Error(`Le rendu Tiptap de la Carte ${bdc.id} exige une contribution de texte inline.`)
-    const parts = inlineTextSceneFeature.build(value, `${prefix}:card:${bdc.id}:${zone}`)
-    markup = markup.replace(`<!-- data-part="${target}" -->`, wrapResourceInlineTextSceneParts(parts, `${prefix}-card-${bdc.id}-${zone}`, tag, className))
+    const parts = inlineTextSceneFeature.build(
+      value,
+      `${prefix}:card:${bdc.id}:${zone}`,
+      zone === 'message' ? { entryEventName, entryTriggerMode, exitEventName, initiallyVisible } : undefined,
+    )
+    markup = markup.replace(
+      `<!-- data-part="${target}" -->`,
+      wrapResourceInlineTextSceneParts(parts, `${prefix}-card-${bdc.id}-${zone}`, parts.hasBlockContent ? 'div' : tag, className),
+    )
     persos.push(...parts.persos)
+    Object.assign(straps, parts.straps ?? {})
+    listen.push(...parts.listen ?? [])
+    revealEventimes.push(...parts.revealEventimes ?? [])
   }
   switch (bdc.presetId) {
     case CARD_PRESET_ID.TEXT_SHORT:
@@ -145,12 +207,12 @@ function createCardContentProjection(
       addField('description', 'p', card.description)
       addField('message', 'p', card.message)
       addField('note', 'footer', card.note)
-      return { markup, persos, straps: {}, listen: [], revealEventimes: [] }
+      return { markup, persos, straps, listen, revealEventimes }
     case CARD_PRESET_ID.IMAGE_TITLE:
       addField('title', 'h2', card.title)
-      return { markup, persos, straps: {}, listen: [], revealEventimes: [] }
+      return { markup, persos, straps, listen, revealEventimes }
     case CARD_PRESET_ID.PHOTO:
-      return { markup, persos, straps: {}, listen: [], revealEventimes: [] }
+      return { markup, persos, straps, listen, revealEventimes }
     case CARD_PRESET_ID.IMAGE_CAPTION:
       addField('caption', 'p', card.caption)
       return { markup, persos, straps: {}, listen: [], revealEventimes: [] }
@@ -175,12 +237,15 @@ function createCardContentProjection(
       })
       markup = markup.replace(`<!-- data-part="${listPartId}" -->`, listBuild.markup)
       persos.push(...listBuild.persos)
+      Object.assign(straps, listBuild.straps)
+      listen.push(...listBuild.listen)
+      revealEventimes.push(...listBuild.revealEventimes)
       return {
         markup,
         persos,
-        straps: listBuild.straps,
-        listen: listBuild.listen,
-        revealEventimes: listBuild.revealEventimes,
+        straps,
+        listen,
+        revealEventimes,
       }
     }
     default:
@@ -265,6 +330,7 @@ function createCardImagePerso(
     initial: {
       src: source,
       alt: '',
+      attr: { draggable: false },
       className: imageFit === CARD_IMAGE_FIT.CONTAIN
         ? 'elce-carousel-media elce-carousel-media--contain'
         : 'elce-carousel-media',

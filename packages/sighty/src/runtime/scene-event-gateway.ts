@@ -7,19 +7,26 @@ import type { ActiveSelection } from '../navigation/types'
 import { occurrenceKeyForSelection } from './helpers'
 import type { SightyRuntimeState } from './state'
 import type { RuntimeBindingManager } from './binding-manager'
+import type { SceneRegistry } from './scene-registry'
 
 /** Owns the single outbound event path from Sighty to CodPlay scenes. */
 export class RuntimeSceneEventGateway<SceneKey extends string, SlotName extends string> {
+  /** Shared state of the runtime this class belongs to. */
   private readonly state: SightyRuntimeState<SceneKey, SlotName>
+  /** Opens and closes the event bindings between the runtime and the occurrences of the active selections. */
   private readonly bindings: RuntimeBindingManager<SceneKey, SlotName>
+  /** Registry of the scene entries, by scene key. */
+  private readonly registry: SceneRegistry<SceneKey>
 
-  /** Creates an event gateway over active bindings and CodPlay instances. */
+  /** Creates an event gateway over active bindings, CodPlay instances and scene entries. */
   constructor(
     state: SightyRuntimeState<SceneKey, SlotName>,
     bindings: RuntimeBindingManager<SceneKey, SlotName>,
+    registry: SceneRegistry<SceneKey>,
   ) {
     this.state = state
     this.bindings = bindings
+    this.registry = registry
   }
 
   /** Sends one scene event to a currently bound selection. */
@@ -55,8 +62,7 @@ export class RuntimeSceneEventGateway<SceneKey extends string, SlotName extends 
 
   /** Sends one reset event to every retained occurrence of a scene key. */
   async sendToExistingSceneOccurrences(sceneKey: SceneKey, eventime: CodPlayEventime): Promise<void> {
-    const stories = this.state.compiledBuilds.get(sceneKey)?.compiledScene.scene.stories
-      ?? this.state.sceneDocuments.get(sceneKey)?.stories
+    const stories = this.registry.get(sceneKey)?.build.compiledScene.scene.stories
     const storyIds = Object.keys(stories ?? {})
     const occurrenceKeys = [...this.state.instanceSceneKeys]
       .filter(([, currentSceneKey]) => currentSceneKey === sceneKey)

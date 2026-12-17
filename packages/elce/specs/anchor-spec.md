@@ -108,6 +108,27 @@ quel que soit son nom ou son MIME ; le dépôt garde son nouvel identifiant de B
 Le contrôleur sérialise les imports afin qu’un second dépôt attende le commit
 du premier avant la comparaison.
 
+Le bouton « Insérer une carte image » demande sa cible à
+`LearningEditorFacade`, puis `ElceAnchorDropFacade` et `ElceAnchorDropService`.
+La cible sans média et celle d’un fichier utilisent la même factory. Le bouton
+et le dépôt d’image appellent `insertMediaAnchor` : cette fonction insère
+l’ancre à la position Tiptap donnée, la sélectionne avec `NodeSelection` et
+marque la transaction pour `sectionChangeFromTransaction`. L’adaptateur ne
+construit pas une seconde version du contenu riche ou du HTML pour ce bouton.
+Les deux gestes suivent ensuite `section.change`, la façade d’ancrage et
+`bdc.anchor.create`. La création sans fichier accepte `media: null` : elle ajoute
+une Carte `photo-basic` dont `card.mediaId` vaut `null` et sa référence dans la
+Section dans un seul geste, sans métadonnées ni blob média. La vue sélectionne
+immédiatement cette ancre pour l’édition via le circuit existant de sélection
+du BDC ancré. Ce mode reste local à l’interface et n’ajoute pas de commande
+documentaire. L’ancre conserve
+le ratio provisoire d’image existant jusqu’au chargement d’un fichier. Le
+sélecteur de l’éditeur Carte et le dépôt sur son aperçu utilisent ensuite le
+circuit d’import partagé en gardant les identifiants de Carte et d’ancre.
+Les cas `creates a Photo in Section` de
+[`remix-section-production.test.tsx`](../src/mods/learning/integration/remix-section-production.test.tsx)
+couvrent cette création et son remplissage.
+
 Le dépôt d’une référence de BDC disponible suit aussi la façade et la machine
 XState : `ElceAnchorDropService` prépare une cible de source BDC et la commande
 `bdc.anchor.attach` insère dans la page ce même BDC, qui était disponible dans
@@ -176,14 +197,23 @@ de la Section, l’image ou la vidéo apparaît dans le même DOM ProseMirror, s
 remonter l’éditeur.
 
 Dans l’éditeur Remix, l’action « Modifier le bloc illustratif ancré » ouvre
-l’éditeur partagé du même BDC. Un conteneur de positionnement couvre la largeur
-de la ligne et laisse passer les pointeurs ; seul le bouton de `2.5rem` est
-interactif. Le SVG décoratif ne capte pas lui-même le pointeur, qui arrive donc
-sur le bouton. Le panneau est ancré au cadre média par CSS Anchor Positioning et
+l’éditeur partagé du même BDC. Le conteneur du bouton d’édition suit le cadre
+média par CSS Anchor Positioning et `anchor-size(width)` ; il couvre ainsi la
+largeur du cadre (égale à celle de la ligne en placement pleine largeur) et
+laisse passer les pointeurs. Seul le bouton de `2.5rem` est interactif. Le SVG
+décoratif ne capte pas lui-même le pointeur, qui arrive donc sur le bouton. Le
+panneau d’édition partagé suit aussi le cadre média avec
 `anchor-size(width/height)` : il occupe exactement le rectangle réservé à
 l’image ou à la vidéo, au même emplacement que le BDC sélectionné, au lieu de
 s’ajouter après tout le texte de la Section. Le clic fait défiler ce cadre dans
 la zone visible avec `scrollIntoView({ block: 'nearest' })`.
+
+Les choix de largeur et de côté du placement appartiennent à la Carte ancrée et
+sont présentés dans l’éditeur partagé de cette Carte. La NodeView de l’ancre ne
+présente aucun contrôle de placement sur le cadre média. L’éditeur expose
+« Pleine largeur », « Moitié » et « Tiers », ainsi que « Gauche » et « Droite » ;
+le côté est désactivé en pleine largeur. Les valeurs éditables sont propres à
+chaque ancre.
 
 Le gestionnaire DOM du plugin intercepte les dépôts de fichiers dans la Section
 avant le traitement de position par ProseMirror, puis empêche l’ouverture du

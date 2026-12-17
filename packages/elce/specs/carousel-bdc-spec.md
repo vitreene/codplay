@@ -103,6 +103,10 @@ Le rendu est fourni par le champ texte partagé dans
 [`learning-inline-text-field.tsx`](../src/mods/learning/inline-text/learning-inline-text-field.tsx)
 et ses styles d’éditeur dans
 [`app-layout.css`](../src/app/layout/app-layout.css).
+Pour les layouts Texte court et Texte avec image, le compteur de 250 caractères
+du Message est rendu dans son champ, immédiatement après le textarea ou
+l’éditeur de texte. Les Cartes enfants du BDC Résultat réutilisent ce même
+éditeur et ce même placement.
 
 L’auteur peut ajouter, supprimer et réordonner les vues Carte et Graphe
 statistique dans la même séquence. Les cinq layouts et leurs champs restent
@@ -152,6 +156,103 @@ pendant la lecture automatique sélectionne cette vue et interrompt la
 progression temporisée de l’instance courante : la lecture se poursuit en mode
 manuel et les clics suivants peuvent sélectionner d’autres vues. Cette
 bascule de lecture n’écrit pas dans le `playbackMode` enregistré du Carousel.
+Sur un écran tactile, un glissement horizontal d’au moins 48 px CSS, plus ample
+que son déplacement vertical, sélectionne la vue suivante vers la gauche ou la
+précédente vers la droite. Il utilise la même sélection que les points : les
+limites ne bouclent pas et une sélection acceptée arrête la progression
+automatique de l’instance courante. Le défilement vertical et le pincement
+restent disponibles ; un geste vertical ou trop court ne sélectionne pas de
+vue. Les vues média transmettent le geste via la capture existante de
+l’agrandissement de viewport, même lorsque le média n’est pas agrandi. La
+capsule déclare `touch-action: pan-y pinch-zoom`. Le seuil et l’interprétation
+du geste résident dans [`carousel.ts`](../src/builders/scene-functions/carousel.ts)
+et [`viewport-expansion.ts`](../src/builders/scene-functions/viewport-expansion.ts) ;
+la capture des vues est composée dans
+[`carousel-scene-builder.ts`](../src/resources/bdcs/carousel/reading/carousel-scene-builder.ts).
+
+### Agrandissement des images
+
+Le clic sur l’image et les touches Espace ou Entrée sur l’image focalisée
+déplacent la vue courante vers le cadre d’agrandissement. Une fois le
+déplacement terminé, le cadre contient une image entière à son ratio
+d’origine, y compris après un redimensionnement de la fenêtre. Les actions
+`img.style` appliquent le cadrage `contain` durant l’agrandissement et
+rétablissent le cadrage de la vue à son retour.
+
+La [source clavier Elcé](../src/resources/viewport-expansion/viewport-expansion-keyboard-source.ts)
+envoie la demande de bascule au strap de la story du média focalisé via le port
+HTML de CodPlay. Le clic et le swipe restent portés par la capture du média.
+Espace ou Entrée sur une flèche focalisée active le bouton natif de cette
+flèche, qui émet la commande de sélection de vue. Échap ferme le cadre, libère
+le défilement et rend le focus au média de la vue sélectionnée.
+
+Le [test du lecteur](../src/mods/learning/reading/learning-player.test.ts)
+exerce la sélection au clavier, le cadrage et sa restauration, le changement de
+vue, le swipe et la réactivation après Pause, Seek et Play. Le même circuit
+alimente la Preview et la [diffusion Sighty](./sighty-export-spec.md).
+
+### Enchaînement automatique et commandes de session
+
+La story Carousel conserve la séquence de vues et traite les commandes
+next, previous, first, goTo avec un viewId stable, pause et play. Les
+producteurs émettent `{ command, viewId? }` sur l’événement story de contrôle
+du Carousel ; `viewId` désigne l’identifiant BDC de la vue. Ils ne changent pas
+directement la visibilité des vues. Le mode documentaire initialise la session
+sans interdire une commande utilisateur : play démarre ou reprend
+l’automatique, y compris si le mode auteur était manuel. Une navigation
+utilisateur met fin à l’automatique pour cette session et ne modifie pas le
+document. Les limites ne bouclent pas.
+
+Les vues non vidéo gardent leur durée fixe. La story planifie leurs échéances
+avec les helpers CodPlay et invalide celles d’une ancienne activation par une
+génération de session. Une pause conserve le temps restant ; la reprise
+reprogramme ce temps. Les commandes de l’agrandissement réutilisent cette même
+pause et cette même reprise.
+
+En mode automatique, une Carte vidéo démarre par une commande START au perso
+media. La story attend le signal ended relayé par le composant média, puis
+attend une seconde avant la vue suivante. Elle ne mesure pas la durée et
+n’ajoute pas de minuteur au lecteur Elcé. La pause/reprise utilise les
+commandes PAUSE et RESUME de la synchronisation média CodPlay pour préserver la
+position native ; pendant l’intervalle après ended, elle conserve le temps
+restant sans relancer la vidéo. Une erreur média est signalée au lecteur sans
+progression automatique. Si une vidéo est lancée par ses contrôles natifs avant
+que l’état automatique de session soit établi, son événement ended conserve la
+progression en mode auteur automatique tant qu’aucune sélection manuelle de vue
+n’a interrompu cette session.
+
+À l’épuisement du nombre configuré de répétitions, le Carousel garde sa dernière
+vue. Il ne réémet pas la sélection de cette même vue et ne remet pas sa vidéo
+à zéro. Il n’ajoute pas d’intervalle après cette vue terminale. Les répétitions
+auteur restent appliquées avant cette fin.
+
+Les échéances de timer sont filtrées par génération et identifiant de vue ; les
+signaux média sont filtrés par vue active et par leur temps source comparé au
+début de cette activation. Une Carte action future pourra émettre le même
+événement de commande sans devenir propriétaire de la séquence.
+
+[`scene-functions.test.ts`](../src/mods/learning/integration/scene-functions.test.ts)
+vérifie les six commandes, les limites sans bouclage, la priorité de `play` sur
+le mode manuel, l’invalidation d’un `ended` tardif, l’intervalle d’une seconde,
+la pause/reprise pendant cet intervalle, l’acceptation d’une fin vidéo lancée
+manuellement avant l’état automatique de session, son rejet après une sélection
+manuelle et la fin sans nouvelle sélection.
+[`learning-player.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
+vérifie dans le player réel les durées fixes, la sélection par point, l’attente
+de la vidéo jusqu’à son `ended`, l’absence d’avance sur erreur, ainsi que la
+pause et la reprise de l’automatique lors de l’agrandissement. Les tests du
+composant média dans
+[`media-auto-sync-playback.spec.ts`](../../../codplay/tests/runtime/runner-html/media-auto-sync-playback.spec.ts)
+et [`media-sync-module.spec.ts`](../../../codplay/tests/runtime/capabilities/media-sync-module.spec.ts)
+vérifient le relais des signaux natifs et `RESUME` sans seek.
+
+Les circuits sont composés dans
+[carousel-scene-builder.ts](../src/resources/bdcs/carousel/reading/carousel-scene-builder.ts),
+[carousel.ts](../src/builders/scene-functions/carousel.ts) et
+[learning-player.ts](../src/mods/learning/reading/learning-player.ts).
+CodPlay documente RESUME et les signaux média dans sa
+[spécification de synchronisation média](../../../codplay/specs/media-sync-v2-spec.md).
+
 Dans l’éditeur, les réglages du Carousel restent sur une rangée unique.
 Les libellés sont espacés de `0.35rem` de leurs champs. La rangée des
 réglages garde `0.35rem` avant les onglets des vues ; les onglets ont
@@ -166,6 +267,8 @@ chaque entrée peut remplacer ses propres champs. Une valeur `null` hérite. Le
 builder Carousel ne recalcule pas ces priorités ; il reçoit les références
 effectives avec les réglages de projection centralisés dans
 [`editor-settings.ts`](../src/config/editor-settings.ts).
+Le fondu des vues Carousel dure 800 ms ; les autres transitions gardent la durée
+de leur définition Capsule.
 
 ## Projection et lecture
 
@@ -215,6 +318,17 @@ déformer l’image. Cette projection est commune au builder Carte ; le rendu
 player vérifié dans Brave le 27 octobre couvre actuellement la Carte directe
 en Flux sur écran large et mobile. Diapo, Carousel et aperçu d’ancre restent
 à valider dans le plan actif.
+
+Dans un Carousel, « Texte court » et « Texte avec image » partagent les mêmes
+règles de taille pour le titre et le message. Les tailles `cqi` sont référées à
+la largeur commune du BDC Carte, même quand le contenu Texte avec image occupe
+une piste plus étroite. Les placements latéraux utilisent Grid avec une piste
+de média de 40 %, une piste de séparation de `2rem` et la piste de texte ; la
+position Droite inverse les côtés. Le dimensionnement responsive et ce gap
+sont décrits par les règles player dans
+[`card-player-style.ts`](../src/resources/bdcs/card/reading/card-player-style.ts),
+[`carousel-player-style.ts`](../src/resources/bdcs/carousel/reading/carousel-player-style.ts)
+et [`reading.css`](../src/config/appearance/css/typography/reading.css).
 
 Dans « Titre sur image », la Carte conserve le ratio 16:9 et place le titre au
 centre des deux axes. Le titre est gras (`700`) et ses lignes utilisent

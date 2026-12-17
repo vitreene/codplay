@@ -58,7 +58,7 @@ function readBroadcastAction(action: CompiledRecord): BroadcastAction | null {
   if (!isPlainRecord(value)) return null
   const broadcast = value as CompiledRecord
   const type = broadcast.type
-  if (type !== 'START' && type !== 'PAUSE' && type !== 'STOP') return null
+  if (type !== 'START' && type !== 'RESUME' && type !== 'PAUSE' && type !== 'STOP') return null
   return {
     type,
     startAt: typeof broadcast.startAt === 'number' ? broadcast.startAt : undefined,

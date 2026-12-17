@@ -1,13 +1,7 @@
 # Elcé — édition d’une Section
 
-## Statut
-
-**Contrat de la ressource vérifié le 28 octobre 2026.** L’éditeur WYSIWYG,
-les ancres et la suppression passent par la ressource Section et l’acteur
-Learning existant. Le cadre auteur Learning reste suivi dans le plan Mods.
-
-Cette tranche couvre l’édition et la suppression d’une Section Flux. Les
-parcours d’ancrage sont décrits dans la [spécification des ancres](./anchor-spec.md).
+Cette spécification décrit l’édition d’une Section Flux. Les parcours
+d’ancrage sont décrits dans la [spécification des ancres](./anchor-spec.md).
 
 ## Contrat
 
@@ -21,11 +15,67 @@ mutation documentaire.
 
 La surface Tiptap propose dans le POC :
 
-- les paragraphes et les niveaux de titre `h1` à `h6` ;
+- les paragraphes et les commandes de titre `h1` à `h3` dans la barre ; le
+  schéma Tiptap garde la lecture des niveaux `h1` à `h6` pour préserver les
+  contenus existants ;
 - gras, italique, souligné, indice et exposant ;
 - alignements gauche, centré, droite et justifié ;
 - [points de suite](./section-dot-leader-spec.md) : commande « … » appliquée
   au paragraphe entier, avec deux zones de texte et un filet extensible ;
+- insertion du BDC Liste à points par un bouton placé près de cette commande ;
+  le NodeView du bloc reste au point d’insertion et présente par défaut le rendu
+  de la Liste. Le bouton circulaire Settings2 ouvre l’éditeur Liste partagé au
+  même emplacement ; son bouton « Mode vue » revient au rendu. Un contour
+  tireté gris clair `#9da9a5` de `2px` identifie le BDC dans les deux modes ;
+  la bascule reste locale à l’éditeur et ne modifie pas le document. Le bouton
+  de mode garde une zone de `2.5rem`, un cercle de `1.4rem` et une icône de
+  `0.7rem`. La poignée de déplacement mesure également `1.4rem`. Les deux
+  cercles reprennent les positions symétriques des contrôles du cadre image :
+  ils occupent les angles supérieurs gauche et droit, avec un retrait de
+  `0.5rem` au bord extérieur du cadre. Le placement est relatif au cadre et
+  indépendant du padding du contenu ; les coordonnées corrigent l’épaisseur de
+  bordure de `2px` de la Liste.
+  La poignée `↕` déplace le bloc dans le même éditeur Tiptap. Un dépôt dans un
+  paragraphe le place après le paragraphe entier, sans scinder son texte ni
+  dupliquer le BDC.
+  Le conteneur de flux du NodeView garde une marge basse de `0.35rem`, comme
+  les paragraphes de Section, pour séparer la Liste du contenu suivant.
+  L’en-tête conserve sa place dans le flux. En mode vue, l’espace sous le bouton
+  d’édition est réduit de `0.5rem`
+  et les items successifs sont séparés par `0.5rem`. Le cadre suit la largeur disponible du
+  flux et ne passe pas sous une Carte ancrée qui
+  flotte à côté du texte. En mode édition, le cadre réserve `1rem` de padding ;
+  Préfixe, Départ pour les préfixes ordonnés, Transition et Délai
+  restent sur une seule rangée flex, qui défile horizontalement si nécessaire.
+  Le champ Départ utilise une base flex dimensionnée pour afficher trois
+  chiffres.
+  Préfixe montre les marqueurs
+  directement (`•`, `▪`, `–`, `a.`, `1.`, `i.`) ; le choix sans marqueur
+  s’intitule « Aucun » et un marqueur personnalisé est suivi de
+  « Personnalisé ». Transition choisit l’apparition des items du BDC Liste et
+  Fondu est la valeur initiale. Le délai commun, libellé « Délai », reste
+  toujours visible ; seuls les délais propres aux lignes sont repliés derrière
+  Clock. Après validation avec Entrée ou dès que le champ numérique perd le
+  focus, la saisie de ligne se replie, y compris si le focus passe à l’icône
+  Clock. Son titre affiche la durée en secondes au format français ; pour une
+  ligne qui hérite du délai commun, le titre indique aussi cette valeur héritée.
+  Les commandes Clock partagent le même bouton `1.7rem` et la même icône SVG
+  `0.75rem`, quelle que soit la taille de police héritée du libellé.
+  Le glisser-déposer affiche un filet de `2px` au-dessus ou au-dessous de la
+  ligne visée selon la position du pointeur ; avant la première et après la
+  dernière ligne, ce filet marque les extrémités de la Liste. Ajouter une ligne
+  utilise le même bouton carré que la poignée de réordonnancement ;
+- insertion d’une Carte Photo vide par « Insérer une carte image » (ImagePlus),
+  à côté de la commande Liste. L’ancre est insérée au curseur, y compris dans
+  une Section vide, sans supprimer le texte sélectionné. La Carte enfant n’a
+  initialement aucun média. Dès l’insertion, son éditeur Carte partagé s’ouvre
+  en mode édition avec le sélecteur de fichier accessible. « Mode vue » ferme
+  ce panneau ; le bouton d’édition permet de le rouvrir. L’import complète
+  cette même Carte. Ces bascules sont des états d’interface sans geste
+  documentaire supplémentaire. Le bouton
+  reprend la taille, le style et la préservation du focus des commandes voisines ;
+  sa cible vient de la façade d’ancrage et son insertion réutilise exactement
+  la transaction du dépôt d’image, qui sélectionne la nouvelle ancre au curseur ;
 - une barre de commandes compacte en icônes Lucide, avec `aria-label` et
   infobulle pour chaque commande. Les boutons exposent l’état actif de la
   sélection courante via Tiptap (`aria-pressed` et `data-active`) ; un titre H3
@@ -46,6 +96,7 @@ L’adaptateur fonctionne sans cette contribution ; Learning fournit
 champ. La ressource Section ne lit donc pas la définition du profil. Les
 projections auteur et lecteur injectées par chaque composition suivent le
 [contrat de projection du texte riche](./resource-text-projection-spec.md).
+La lecture de la page suit la [spécification du lecteur](./player-preview-spec.md).
 `SectionEditorSession` possède les adaptateurs et barres d’outils montés ; la
 vue lui délègue leur actualisation, la restauration du caret et leur destruction.
 
@@ -54,6 +105,11 @@ XState, avec le JSON éditable et le HTML statique correspondant.
 L’[historique documentaire](./document-history-spec.md) reçoit aussi la
 sélection Tiptap avant et après chaque transaction ; l’Undo local de Tiptap
 reste désactivé pour préserver une chronologie commune aux pages et aux blocs.
+Quand Undo/Redo fournit un snapshot de Section différent, `SectionTiptapAdapter`
+le restaure avec `setContent` et `preventClearDocument`. Cette transaction de
+remplacement ne déclenche pas la normalisation Tiptap des suppressions auteur ;
+un paragraphe vide retrouvé après l’annulation d’une ancre reste donc vide, sans
+événement auteur supplémentaire.
 La corbeille du titre envoie `bdc.section.delete` au même contrôleur. Cette
 commande retire la Section de sa page, supprime les Cartes ancrées qui lui
 appartiennent et conserve leurs ressources média réutilisables.
@@ -79,11 +135,19 @@ phase de propagation : elle laisse ProseMirror et les sélecteurs média traiter
 leurs événements, puis annule le défaut navigateur si aucune cible n’a accepté
 le fichier.
 
-## Preuves
+## Tests de référence
 
+- [`remix-section-production.test.tsx`](../src/mods/learning/integration/remix-section-production.test.tsx),
+  cas `creates a Photo in Section`, vérifie le bouton dans l’éditeur réel,
+  l’insertion au milieu du texte et dans une Section vide, l’ouverture directe
+  du mode édition et son retour en mode vue, l’absence de média
+  fictif, Undo/Redo, la sérialisation, la lecture Flux sans média et l’import
+  dans la même Carte.
 - [`section-editor-tiptap-adapter.test.ts`](../src/resources/bdcs/section/authoring/section-editor-tiptap-adapter.test.ts)
-  vérifie l’adaptateur sans contribution de texte, puis l’attachement et le
-  détachement d’une contribution optionnelle.
+  vérifie la restauration exacte d’un paragraphe vide depuis une ancre seule
+  sélectionnée, sans modification auteur, ainsi que l’adaptateur sans
+  contribution de texte et l’attachement/détachement d’une contribution
+  optionnelle.
 - [`section-editor-session.test.ts`](../src/resources/bdcs/section/authoring/section-editor-session.test.ts)
   vérifie la propriété et le cycle de vie des éditeurs montés.
 - [`remix-section-production.test.tsx`](../src/mods/learning/integration/remix-section-production.test.tsx)
@@ -99,28 +163,6 @@ le fichier.
   vérifie les gestes auteur de placement et de suppression des BDC.
 - [`flux-scene-builder.test.ts`](../src/mods/learning/integration/flux-scene-builder.test.ts)
   vérifie que le builder porte le markup statique dans la scène Flux.
-- Le 8 octobre, Brave DevTools dépose un fichier PNG synthétique sur la Section
-  Tiptap de la page Remix de production. La commande XState crée une Carte
-  ancrée et son image s’affiche dans le même éditeur depuis l’URL média serveur
-  après confirmation du transfert. Le parcours de preview est décrit dans la
-  [spécification du lecteur](./player-preview-spec.md).
-- Le 28 octobre, Safari MCP sur `http://localhost:5175/` modifie le contenu
-  d’une Section et constate `PUT /document` `200` (révision 15). Le dépôt des
-  références catalogue de Carte et Graphe dans cette même Section enregistre
-  les révisions 16 et 18 ; le serveur conserve les mêmes BDC sous
-  `parentBdcId: bdc-section-1` et vide le catalogue. Dans le même projet
-  temporaire, un PNG de 169 octets déposé par `DataTransfer` synthétique sur le
-  vrai éditeur ProseMirror crée une ancre persistée (révision 27), puis son
-  média est chargé (`PUT` `201`, `GET` `200`). La preview réelle Sighty/CodPlay
-  affiche l’image API décodée en `2 × 2 px` sans ancre d’édition. Le MCP valide
-  le gestionnaire réel du navigateur, pas un glisser physique depuis Finder.
-  Le test Remix/XState ci-dessus couvre l’import et la conservation de
-  l’Editor pendant l’actualisation de sa source média.
-- Le 28 octobre, Safari MCP (`5175`) exerce la cible image de la Carte ancrée
-  sur Page D MCP : le même identifiant Card est conservé et l’état revient à
-  l’image originale après le contrôle Undo/Redo. Un dépôt sans position
-  ProseMirror ou sur le fond de la page est consommé sans navigation ni
-  sauvegarde documentaire.
 
 ## Limites de la tranche
 

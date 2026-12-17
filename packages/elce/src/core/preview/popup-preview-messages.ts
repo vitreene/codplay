@@ -13,6 +13,11 @@ export type PopupPreviewRequest = Readonly<{
 
 export type PopupPreviewResponse<DocumentPayload = unknown> =
   | Readonly<{
+      type: 'theme-stylesheet'
+      sessionId: string
+      cssText: string
+    }>
+  | Readonly<{
       type: 'editor-changed'
       sessionId: string
     }>
@@ -22,6 +27,7 @@ export type PopupPreviewResponse<DocumentPayload = unknown> =
       requestId: number
       document: DocumentPayload
       selectedPageId: PageId | null
+      stylesheet?: string
     }>
 
 /** Encodes snapshots at the owner boundary and decodes them in the receiving mod. */
@@ -43,9 +49,13 @@ export function isPopupPreviewRequest(value: unknown): value is PopupPreviewRequ
 export function isPopupPreviewResponse(value: unknown): value is PopupPreviewResponse<unknown> {
   if (typeof value !== 'object' || value === null) return false
   const candidate = value as Partial<PopupPreviewResponse<unknown>>
+  if (candidate.type === 'theme-stylesheet') {
+    return typeof candidate.sessionId === 'string' && typeof candidate.cssText === 'string'
+  }
   if (candidate.type === 'editor-changed') return typeof candidate.sessionId === 'string'
   return candidate.type === 'snapshot'
     && typeof candidate.sessionId === 'string'
     && Number.isSafeInteger(candidate.requestId)
+    && (candidate.stylesheet === undefined || typeof candidate.stylesheet === 'string')
     && 'document' in candidate
 }

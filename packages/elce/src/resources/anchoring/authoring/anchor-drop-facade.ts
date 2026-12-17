@@ -34,6 +34,11 @@ export class ElceAnchorDropFacade {
     return this.targetService.createFileDropTarget(file, pageId)
   }
 
+  /** Prepares an empty Photo using the same service as file insertion. */
+  public createImageCardTarget(pageId: PageId) {
+    return this.targetService.createImageCardTarget(pageId)
+  }
+
   /** Lists draggable media references and unused media bdcs from the document. */
   public catalogContents(document: ResourceDocumentData): ElceCatalogContents {
     return this.targetService.catalogContents(document)

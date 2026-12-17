@@ -9,6 +9,8 @@ import { ElceProjectApiError, LearningTestStateApiClient } from '../persistence/
 import { ProjectHttpTransport } from '../../../core/persistence/project-api/project-http-transport'
 import type { LearningDocument } from '../document/learning-document'
 import type { ProjectTestState } from '../reading/learning-test-state-types'
+import type { EvaluationResultBranch } from '../evaluation/learning-evaluation-config'
+import type { PreviewAccessMode } from '../reading/learning-scenario-types'
 import { learningTestStateService } from '../reading/learning-test-state-service'
 import { LearningTestStateSession } from './learning-test-state-session'
 import { learningPreviewService } from './learning-preview-service'
@@ -19,6 +21,7 @@ export interface LearningPreviewSnapshot {
   readonly selectedPageId: PageId | null
   readonly mediaSources: Readonly<Record<string, string>>
   readonly testState: ProjectTestState
+  readonly adminStylesheet?: string
 }
 
 export interface LearningPreviewSessionView {
@@ -29,6 +32,8 @@ export interface LearningPreviewSessionView {
   readonly testStateNotice: string | null
   readonly testControlsOpen: boolean
   readonly isNetworkPreview: boolean
+  readonly previewAccessMode: PreviewAccessMode
+  readonly previewEvaluationResultBranch: EvaluationResultBranch | null
 }
 
 export interface LearningPreviewSessionOptions {
@@ -63,6 +68,8 @@ export class LearningPreviewSession {
   private synchronizeAgain = false
   private testStateNotice: string | null = null
   private testControlsOpen = false
+  private previewAccessMode: PreviewAccessMode = 'visitor'
+  private previewEvaluationResultBranch: EvaluationResultBranch | null = null
   private testStateRevision: number | null = null
   private requestId = 0
   private pendingRequest: PendingRequest | null
@@ -70,6 +77,7 @@ export class LearningPreviewSession {
   private started = false
   private destroyed = false
   private receivedEditorSnapshot = false
+  private stopWatchingStylesheet: (() => void) | null = null
 
   /** Receives the Learning adapters and the host stage for this preview window. */
   public constructor(options: LearningPreviewSessionOptions) {
@@ -95,6 +103,8 @@ export class LearningPreviewSession {
       testStateNotice: this.testStateNotice,
       testControlsOpen: this.testControlsOpen,
       isNetworkPreview: this.projectId !== null,
+      previewAccessMode: this.previewAccessMode,
+      previewEvaluationResultBranch: this.previewEvaluationResultBranch,
     }
   }
 
@@ -111,6 +121,10 @@ export class LearningPreviewSession {
     document.title = 'Elcé — lecture'
 
     if (this.projectId !== null) {
+      this.stopWatchingStylesheet = this.projectApi.watchProjectStylesheet(
+        this.projectId,
+        (cssText) => this.updateAdminStylesheet(cssText),
+      )
       void this.loadServerProject(this.projectId)
       return
     }
@@ -204,7 +218,10 @@ export class LearningPreviewSession {
       documentModel: snapshot.documentModel,
       selectedPageId,
       mediaSources: snapshot.mediaSources,
+      adminStylesheet: snapshot.adminStylesheet ?? '',
       testState: snapshot.testState,
+      previewAccessMode: this.previewAccessMode,
+      ...(this.previewEvaluationResultBranch === null ? {} : { previewEvaluationResultBranch: this.previewEvaluationResultBranch }),
       onTestStateChange: (state) => { void this.updateConsultationState(state) },
       onPageChange: (pageId) => this.handlePageChange(pageId),
       sceneCache: this.sceneCache,
@@ -239,6 +256,15 @@ export class LearningPreviewSession {
     if (rebuild) await this.presentSnapshot(this.snapshot, selectedPageId)
   }
 
+  /** Applies a compiled theme update while retaining the current reader instance. */
+  public updateAdminStylesheet(cssText: string): void {
+    if (this.destroyed || this.projectId === null && !this.automaticSync) return
+    const snapshot = this.snapshot
+    if (snapshot === null) return
+    this.snapshot = { ...snapshot, adminStylesheet: cssText }
+    this.composition?.setAdminStylesheet(cssText)
+  }
+
   /** Clears profile answers while preserving independent page and question progress. */
   public resetTestProfile(): void {
     if (this.snapshot === null) return
@@ -250,6 +276,7 @@ export class LearningPreviewSession {
   /** Clears page completion, Question answers, and Evaluation attempts only. */
   public resetTestProgress(): void {
     if (this.snapshot === null) return
+    this.previewEvaluationResultBranch = null
     const state = {
       ...this.snapshot.testState,
       finishedPageIds: [],
@@ -274,12 +301,42 @@ export class LearningPreviewSession {
     this.notify()
   }
 
+  /** Switches between visitor navigation rules and direct access for author review. */
+  public setPreviewAccessMode(mode: PreviewAccessMode): void {
+    if (this.previewAccessMode === mode) return
+    this.previewAccessMode = mode
+    if (mode === 'visitor') this.previewEvaluationResultBranch = null
+    const current = this.snapshot
+    if (current === null) {
+      this.notify()
+      return
+    }
+    const selectedPageId = this.composition?.getCurrentPageId?.() ?? current.selectedPageId
+    void this.presentSnapshot(current, selectedPageId)
+  }
+
+  /** Selects a temporary Result branch for the author preview without changing test progress. */
+  public setPreviewEvaluationResultBranch(branch: EvaluationResultBranch | null): void {
+    if (this.previewAccessMode !== 'author' && branch !== null) return
+    if (this.previewEvaluationResultBranch === branch) return
+    this.previewEvaluationResultBranch = branch
+    const current = this.snapshot
+    if (current === null) {
+      this.notify()
+      return
+    }
+    const selectedPageId = this.composition?.getCurrentPageId?.() ?? current.selectedPageId
+    void this.presentSnapshot(current, selectedPageId)
+  }
+
   /** Closes the message bridge and releases the player, Blob URLs, and scene cache. */
   public destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
     if (this.responseTimer !== null) window.clearTimeout(this.responseTimer)
     window.removeEventListener('message', this.receiveMessage)
+    this.stopWatchingStylesheet?.()
+    this.stopWatchingStylesheet = null
     this.composition?.destroy()
     this.composition = null
     for (const source of this.sourceUrls.values()) {
@@ -295,12 +352,13 @@ export class LearningPreviewSession {
     try {
       const { document: documentModel } = await this.projectApi.readProject(projectId)
       if (this.destroyed) return
+      const adminStylesheet = await this.projectApi.readProjectStylesheet(projectId)
       const mediaSources = loadServerPreviewMediaSources({
         documentId: documentModel.id,
         media: documentModel.medias,
         urlProvider: this.projectApi,
       })
-      await this.presentDocument(documentModel, this.startPageId, true, mediaSources)
+      await this.presentDocument(documentModel, this.startPageId, true, mediaSources, false, adminStylesheet)
     } catch (cause: unknown) {
       if (this.destroyed) return
       this.error = cause instanceof Error ? cause.message : 'La lecture du document a échoué.'
@@ -315,6 +373,7 @@ export class LearningPreviewSession {
     fromServer: boolean,
     serverMediaSources?: Readonly<Record<string, string>>,
     automatic = false,
+    adminStylesheet = '',
   ): Promise<void> {
     try {
       const mediaSources = serverMediaSources ?? await loadPreviewMediaSources({
@@ -348,6 +407,7 @@ export class LearningPreviewSession {
           : null,
         mediaSources,
         testState,
+        adminStylesheet,
       }
       await this.presentSnapshot(snapshot)
       if (this.destroyed) return
@@ -367,13 +427,24 @@ export class LearningPreviewSession {
       if (this.automaticSync) this.requestEditor('synchronize', true)
       return
     }
+    if (event.data.type === 'theme-stylesheet') {
+      this.updateAdminStylesheet(event.data.cssText)
+      return
+    }
     if (event.data.requestId !== this.pendingRequest?.id) return
     if (event.data.type === 'snapshot') {
       if (event.data.requestId === 0) this.receivedEditorSnapshot = true
       try {
         const documentModel = learningPreviewService.decodeDocument(event.data.document)
         const automatic = this.pendingRequest?.automatic === true
-        void this.presentDocument(documentModel, event.data.selectedPageId, false, undefined, automatic)
+        void this.presentDocument(
+          documentModel,
+          event.data.selectedPageId,
+          false,
+          undefined,
+          automatic,
+          event.data.stylesheet ?? '',
+        )
       } catch (cause: unknown) {
         this.pendingRequest = null
         this.pending = false

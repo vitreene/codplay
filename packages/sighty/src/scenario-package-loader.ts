@@ -7,7 +7,7 @@ import type {
   SightySceneResetHandler,
   SightySceneSourceValue,
 } from './types'
-import type { SightyRuntimeBuild } from './runtime/types'
+import type { SightyPackagedScene, SightyRuntimeBuild } from './runtime/types'
 
 type SightyScenarioPackageManifest = Readonly<{
   format: 'sighty.scenario-package.v1' | 'sighty.scenario-package.v2'
@@ -19,16 +19,28 @@ type SightyPackagedSceneMetadata = Readonly<{
   onReset?: SightySceneResetHandler
 }>
 
-/** Returns one loaded scenario and the CodPlay builds prepared from its child packages. */
+/** Returns one loaded scenario and the scenes prepared from its child packages. */
 export type LoadedSightyScenario<SceneKey extends string> = Readonly<{
   scenario: SightyScenarioDefinition<SceneKey>
-  preparedBuilds: ReadonlyMap<SceneKey, SightyRuntimeBuild>
+  /** Each packaged scene with its build, reset handler and package-owned style slot and addresses. */
+  packagedScenes: ReadonlyMap<SceneKey, SightyPackagedScene>
   root: HTMLElement
-  packagedSceneKeys: ReadonlySet<SceneKey>
-  sceneResetHandlers: ReadonlyMap<SceneKey, SightySceneResetHandler>
 }>
 
-let packageLoadCounter = 0
+/** Hands out the identifiers that tell package loads apart, for the lifetime of the module. */
+class PackageLoadCounter {
+  /** Identifier given to the latest load, zero before the first. */
+  private last = 0
+
+  /** Returns the identifier of a new load. */
+  next(): number {
+    this.last += 1
+    return this.last
+  }
+}
+
+/** Counter shared by every package load of this module. */
+const packageLoadCounter = new PackageLoadCounter()
 
 /** Loads the Sighty envelope and prepares its intact CodPlay scene packages. */
 export async function loadSightyScenarioPackage<SceneKey extends string>(
@@ -42,7 +54,7 @@ export async function loadSightyScenarioPackage<SceneKey extends string>(
     throw new Error(`Sighty scenario package manifest request failed (${manifestResponse.status}).`)
   }
   const manifest = parsePackageManifest(await manifestResponse.json())
-  const loadId = ++packageLoadCounter
+  const loadId = packageLoadCounter.next()
   const scenarioUrl = resolvePackageFile(baseUrl, manifest.scenario)
   const scenarioModule = await import(/* @vite-ignore */ withLoadIdentity(scenarioUrl, loadId).href) as Record<string, unknown>
   const packageScenario = resolveScenarioDefinition<SceneKey>(scenarioModule)
@@ -55,7 +67,7 @@ export async function loadSightyScenarioPackage<SceneKey extends string>(
   if (manifestSceneKeys.length !== sceneKeys.length || sceneKeys.some((sceneKey) => !Object.hasOwn(manifest.scenes, sceneKey))) {
     throw new Error('Sighty scenario package scene references do not match its scenario definition.')
   }
-  const preparedBuilds = new Map<SceneKey, SightyRuntimeBuild>()
+  const packagedScenes = new Map<SceneKey, SightyPackagedScene>()
   const preparedScenes: CodPlayPreparedScene[] = []
   try {
     for (const [sceneKey] of sceneEntries) {
@@ -69,7 +81,12 @@ export async function loadSightyScenarioPackage<SceneKey extends string>(
         cssSlot: `sighty-package:${loadId}:${encodeURIComponent(sceneKey)}`,
       })
       preparedScenes.push(prepared)
-      preparedBuilds.set(sceneKey as SceneKey, asCompileSuccess(prepared))
+      packagedScenes.set(sceneKey as SceneKey, {
+        build: asCompileSuccess(prepared),
+        onReset: sceneResetHandlers.get(sceneKey as SceneKey),
+        styleSlot: prepared.cssSlot,
+        resourceAddresses: prepared.resourceUrls,
+      })
     }
   } catch (error) {
     for (const prepared of preparedScenes) {
@@ -83,10 +100,8 @@ export async function loadSightyScenarioPackage<SceneKey extends string>(
   if (firstPreparedScene === undefined) throw new Error('Sighty scenario package did not prepare any direct scene.')
   return {
     scenario,
-    preparedBuilds,
+    packagedScenes,
     root: firstPreparedScene.root,
-    packagedSceneKeys: new Set(sceneKeys as SceneKey[]),
-    sceneResetHandlers,
   }
 }
 

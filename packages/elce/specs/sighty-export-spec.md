@@ -48,12 +48,16 @@ Elcé est nommé `runtime/elce-engine.js`, avec son manifeste
 player et l’intégration Elcé ne sont pas recopiés dans les paquets enfants ;
 chaque paquet scène reste intégral et remplaçable.
 Les styles communs du lecteur restent sur la scène layout et les styles
-produits par un builder restent sur la scène de page qui les utilise.
+produits par un builder restent sur la scène de page qui les utilise. Les règles
+partagées du Graphe sont fournies à la feuille layout depuis leur CSS canonique
+de lecture ; elles sont transportées comme texte CSS de scène et compilées dans
+le paquet. L’export ne dépend pas des feuilles globales de l’application auteur.
 
-`elce-engine.js` ne contient que les capacités Elcé nécessaires au catalogue
-CodPlay, ici celles de Rive. `scroll-container`, sa progression et ses
-observations font partie du cœur embarqué par `codplay.js` : ni définition ni
-adaptateur HTML ne sont fournis par Elcé.
+`elce-engine.js` fournit les capacités Rive du catalogue et les options HTML
+partagées avec la Preview. Le loader transmet `codplayOptions.htmlHost` au
+lecteur pour raccorder la [source clavier Elcé](../src/resources/viewport-expansion/viewport-expansion-keyboard-source.ts)
+de l’agrandissement. `scroll-container`, sa progression et ses observations
+font partie du cœur embarqué par `codplay.js`.
 
 La diffusion Elcé utilise le format compact Sighty V2. `scenario.mjs` contient
 le graphe et les données nécessaires à l’exécution ainsi que les seuls
@@ -70,6 +74,16 @@ fonction par identité avant de générer le module compact de chaque paquet.
 Pour les straps Elcé, les paramètres propres à la scène sont placés dans
 l’état compilé et lus par des fonctions top-level regroupées dans
 `builders/scene-functions/scene-functions.ts`.
+
+Les actions et gardes conservés par le scénario compact utilisent les fonctions
+top-level nommées exportées par
+[`scenario-functions.ts`](../src/builders/scenario/scenario-functions.ts).
+Les gardes `PAGE_ACCESS` et `PAGE_EXIT` utilisent ces mêmes fonctions en
+lecture normale et dans le scénario compact. Le mode Auteur lie ces gardes
+à son instance de preview pour appliquer ses dérogations de navigation.
+Les closures propres à ce mode restent dans la preview. Les
+[tests du builder](../src/mods/learning/reading/learning-scenario-builder.test.ts)
+vérifient cette différence d’accès et de sortie.
 
 L’export fournit des ressources. Il n’appelle ni le loader ni
 `runtime.initialize()`, ne démarre pas la lecture et ne sérialise pas la

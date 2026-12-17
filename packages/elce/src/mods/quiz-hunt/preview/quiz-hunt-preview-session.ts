@@ -250,6 +250,7 @@ export class QuizHuntPreviewSession {
       if (this.automaticSync) this.requestEditor('synchronize', true)
       return
     }
+    if (event.data.type === 'theme-stylesheet') return
     const pending = this.pendingRequest
     if (pending === null || pending.id !== event.data.requestId) return
     if (this.responseTimer !== null) window.clearTimeout(this.responseTimer)

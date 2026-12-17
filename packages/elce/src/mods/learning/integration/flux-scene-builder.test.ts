@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CodPlay } from 'codplay'
 import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../learning-definition'
 import { CAROUSEL_PLAYBACK_MODE } from '../../../resources/bdcs/carousel/carousel-config'
+import { CAROUSEL_TRANSITION } from '../../../resources/revelation/revelation-config'
 import { CHAPTER_TYPE } from '../organization/learning-organization-config'
 import { ELCE_EVENTS } from '../reading/learning-reading-events'
 import {
@@ -16,6 +17,7 @@ import { applyDocumentCommand, createCardBdcCommand, createChapterCommand, creat
 import { learningDocumentService } from '../document/learning-document-service'
 import { ElceQuestionService } from '../../../resources/bdcs/question/domain/question-service'
 import { ElceCarouselService } from '../../../resources/bdcs/carousel/domain/carousel-service'
+import { ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS } from '../../../resources/bdcs/carousel/reading/carousel-runtime-types'
 import { ELCE_EDITOR_SETTINGS } from '../../../config/editor-settings'
 import { ElceEditorSettingsResolver } from '../../../domain/editor-settings/editor-settings-resolver'
 import type { RevelationTransitionDefaults } from '../../../resources/revelation/revelation-types'
@@ -384,6 +386,7 @@ describe('Elcé Flux scene builder', () => {
     expect(articleMarkup.indexOf('elce-card--section')).toBeLessThan(articleMarkup.indexOf('elce-card--carousel'))
     expect(articleMarkup).not.toContain('page-a-bdc-carousel-1-frame')
     expect(articleMarkup).toMatch(/<section id="page-a-bdc-carousel-1"[^>]*>\s*<!-- data-part="page-a:bdc-carousel-1:carousel:frame" --><div id="page-a-bdc-carousel-1-capsule"/)
+    expect(articleMarkup).toContain(ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS)
     expect(carouselStory?.eventimes).toEqual([
       { name: `page-a:bdc-carousel-1:card:${firstCardBdcId}:outro`, startAt: 1000 },
       { name: 'page-a:bdc-carousel-1:card:bdc-card-2:intro', startAt: 1000 },
@@ -411,6 +414,35 @@ describe('Elcé Flux scene builder', () => {
     expect(build.styleSheets[0]).toContain('ac-grid-carousel')
     expect(codplay.build({ scene: build.sceneDoc }).ok).toBe(true)
     codplay.destroy()
+  })
+
+  it('uses an 800 ms fade for Carousel Card entry and exit actions', () => {
+    const carouselService = new ElceCarouselService()
+    let documentModel = applyDocumentCommand(
+      learningDocumentService.createInitialDocument(),
+      createCarouselBdcCommand('bdc-carousel-fade', 'page-a', 1),
+    )
+    documentModel = applyDocumentCommand(documentModel, createCardBdcCommand(
+      'bdc-carousel-fade-card-2', 'bdc-carousel-fade', 1, DEFAULT_PRESET_ID.TEXT_SHORT,
+    ))
+    const carousel = documentModel.bdcs.find((bdc) => bdc.id === 'bdc-carousel-fade')!.carousel!
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.carousel.update',
+      bdcId: 'bdc-carousel-fade',
+      carousel: carouselService.setTransition(carousel, CAROUSEL_TRANSITION.FADE),
+    })
+    const build = buildFluxSceneForTest(documentModel.pages[0]!, documentModel.bdcs)
+    const cardPerso = build.sceneDoc.stories['page-a-bdc-carousel-fade']?.persos
+      .find((perso) => perso.id.endsWith('-card-bdc-carousel-fade-card-2'))
+
+    expect(cardPerso?.actions).toMatchObject({
+      'page-a:bdc-carousel-fade:card:bdc-carousel-fade-card-2:selected': {
+        style: { opacity: { from: 0, to: 1, duration: 800 } },
+      },
+      'page-a:bdc-carousel-fade:card:bdc-carousel-fade-card-2:unselected': {
+        style: { opacity: { to: 0, duration: 800 } },
+      },
+    })
   })
 
   it('keeps hidden Card media and content when a layout changes', () => {
@@ -518,26 +550,40 @@ describe('Elcé Flux scene builder', () => {
     const emptyBuild = buildFluxSceneForTest(emptyPage, withResult.bdcs, {
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         withResult,
-        createLearningSceneBuilders().presetBuilder,
+        createLearningSceneBuilders().cardBdcSceneBuilder,
       ),
     })
     const emptySuccessStory = emptyBuild.sceneDoc.stories[`${pageCommand.pageId}-bdc-result-1-success`]
     const emptyFailureStory = emptyBuild.sceneDoc.stories[`${pageCommand.pageId}-bdc-result-1-failure`]
     expect(emptySuccessStory?.persos.some((perso) => perso.id.endsWith('-message'))).toBe(false)
     expect(emptyFailureStory?.persos.some((perso) => perso.id.endsWith('-message'))).toBe(false)
-    const configured = applyDocumentCommand(withResult, {
+    const defaultResult = withResult.bdcs.find((bdc) => bdc.id === 'bdc-result-1')!.evaluationResult!
+    const configuredResult = applyDocumentCommand(withResult, {
       type: 'bdc.evaluation-result.update',
       bdcId: 'bdc-result-1',
       evaluationResult: {
-        success: { message: 'Bravo !', action: EVALUATION_RESULT_ACTION.REPLAY },
-        failure: { message: 'À reprendre.', action: EVALUATION_RESULT_ACTION.RETRY },
+        success: {
+          ...defaultResult.success,
+          action: { type: EVALUATION_RESULT_ACTION.REPLAY, label: 'Relire les réponses' },
+        },
+        failure: {
+          ...defaultResult.failure,
+          action: { type: EVALUATION_RESULT_ACTION.RETRY, label: 'Recommencer l’évaluation' },
+        },
       },
     })
+    const configured = [
+      { cardBdcId: defaultResult.success.cardBdcId, message: 'Bravo !' },
+      { cardBdcId: defaultResult.failure.cardBdcId, message: 'À reprendre.' },
+    ].reduce((document, { cardBdcId, message }) => {
+      const card = document.bdcs.find((bdc) => bdc.id === cardBdcId)!.card!
+      return applyDocumentCommand(document, { type: 'bdc.card.update', bdcId: cardBdcId, card: { ...card, message } })
+    }, configuredResult)
     const page = configured.pages.find((candidate) => candidate.id === pageCommand.pageId)!
     const build = buildFluxSceneForTest(page, configured.bdcs, {
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         configured,
-        createLearningSceneBuilders().presetBuilder,
+        createLearningSceneBuilders().cardBdcSceneBuilder,
       ),
     })
     const successStory = build.sceneDoc.stories[`${page.id}-bdc-result-1-success`]
@@ -551,8 +597,10 @@ describe('Elcé Flux scene builder', () => {
     const articleMarkup = articleInitial !== undefined && 'markup' in articleInitial ? String(articleInitial.markup) : ''
     const mountPartId = `${page.id}:bdc-result-1:evaluation-result`
     const mountMarker = `<!-- data-part="${mountPartId}" -->`
-    const successAction = successPersos.find((perso) => perso.id === 'bdc-result-1-success-action')
-    const failureAction = failurePersos.find((perso) => perso.id === 'bdc-result-1-failure-action')
+    const successCardId = defaultResult.success.cardBdcId
+    const failureCardId = defaultResult.failure.cardBdcId
+    const successAction = successPersos.find((perso) => perso.id.endsWith('-action'))
+    const failureAction = failurePersos.find((perso) => perso.id.endsWith('-action'))
     const codplay = new CodPlay({
       pauseOnDocumentHidden: false,
       engine: {
@@ -562,39 +610,43 @@ describe('Elcé Flux scene builder', () => {
 
     expect(successPersos.map((perso) => perso.id)).toEqual([
       'bdc-result-1-success-result-card',
-      'bdc-result-1-success-message',
-      'bdc-result-1-success-action',
+      `${page.id}:${successCardId}-card-${successCardId}-overline`,
+      `${page.id}:${successCardId}-card-${successCardId}-message`,
+      `${page.id}-bdc-result-1-card-${successCardId}-action`,
     ])
     expect(failurePersos.map((perso) => perso.id)).toEqual([
       'bdc-result-1-failure-result-card',
-      'bdc-result-1-failure-message',
-      'bdc-result-1-failure-action',
+      `${page.id}:${failureCardId}-card-${failureCardId}-overline`,
+      `${page.id}:${failureCardId}-card-${failureCardId}-message`,
+      `${page.id}-bdc-result-1-card-${failureCardId}-action`,
     ])
     expect(successLayout?.initial).toMatchObject({
       move: '@off',
-      markup: expect.stringContaining('elce-evaluation-result__branch--success'),
+      markup: expect.stringContaining('elce-evaluation-result--success'),
     })
     expect(successLayout?.actions).toEqual({
       [ELCE_EVENTS.EVALUATION_RESULT_SUCCESS]: { move: { target: mountPartId } },
+      [ELCE_EVENTS.EVALUATION_RESULT_FAILURE]: { move: '@off' },
     })
     expect(failureLayout?.initial).toMatchObject({
       move: '@off',
-      markup: expect.stringContaining('elce-evaluation-result__branch--failure'),
+      markup: expect.stringContaining('elce-evaluation-result--failure'),
     })
     expect(failureLayout?.actions).toEqual({
+      [ELCE_EVENTS.EVALUATION_RESULT_SUCCESS]: { move: '@off' },
       [ELCE_EVENTS.EVALUATION_RESULT_FAILURE]: { move: { target: mountPartId } },
     })
     expect(articleMarkup.split(mountMarker)).toHaveLength(2)
     expect(articleMarkup).not.toContain('elce-card--evaluation-result')
     expect(successAction?.emit?.click).toMatchObject({
       event: {
-        name: ELCE_EVENTS.EVALUATION_RESULT_ACTION,
+        name: ELCE_EVENTS.EVALUATION_RESULT_REPLAY,
         data: { branch: EVALUATION_RESULT_BRANCH.SUCCESS, action: EVALUATION_RESULT_ACTION.REPLAY },
       },
     })
     expect(failureAction?.emit?.click).toMatchObject({
       event: {
-        name: ELCE_EVENTS.EVALUATION_RESULT_ACTION,
+        name: ELCE_EVENTS.EVALUATION_RESULT_RETRY,
         data: { branch: EVALUATION_RESULT_BRANCH.FAILURE, action: EVALUATION_RESULT_ACTION.RETRY },
       },
     })

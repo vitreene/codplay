@@ -1,32 +1,30 @@
-import type { CodPlayEventime } from 'codplay'
 import { validateAuthoringResources } from './authoring-validation'
-import {
-  findGraphViewByPath,
-  getDirectGraphEntries,
-  getGraphEntries,
-} from './view-graph'
-import { isAuthoredViewMap } from './navigation/graph-entries'
+import { applySceneMutations, type SightySceneChange } from './scene-mutations'
+import { getGraphEntries } from './view-graph'
+import { applyViewMutations, isViewMutation } from './view-mutations'
 import type {
   SightyAuthoringDiagnostic,
   SightyScenarioApi,
   SightyScenarioMutation,
   SightyScenarioDefinition,
   SightySceneCatalog,
-  SightyGraphView,
-  SightyViewMap,
-  SightyViewListEntry,
-  SightyViewReference,
   SightyView,
   SightyViewGraph,
   SightySceneResetHandler,
 } from './types'
 
-/** Result retained internally so a runtime can restore a failed mutation. */
+/** Result retained internally so a runtime can restore a failed mutation and know what it changed. */
 export type SightyScenarioMutationResult<
   SceneKey extends string = string,
   SlotName extends string = string,
 > = Readonly<{
   previousScenario: SightyScenarioDefinition<SceneKey, SlotName>
+  /** Scene keys that came from a package before the request, which a failed request gives back. */
+  previousPackagedSceneKeys: ReadonlySet<SceneKey>
+  /** Net effect of the request on each scene it touched; empty for a request about views only. */
+  sceneChanges: ReadonlyMap<SceneKey, SightySceneChange>
+  /** Whether the request changed the view graph, so that the view index must be rebuilt. */
+  viewsChanged: boolean
 }>
 
 /** Runtime-only extension used to publish validated scenario versions atomically. */
@@ -34,8 +32,8 @@ export type SightyMutableScenarioApi<
   SceneKey extends string = string,
   SlotName extends string = string,
 > = SightyScenarioApi<SceneKey, SlotName> & Readonly<{
-  applyMutation: (
-    mutation: SightyScenarioMutation<SceneKey, SlotName>,
+  applyMutations: (
+    mutations: readonly SightyScenarioMutation<SceneKey, SlotName>[],
   ) => SightyScenarioMutationResult<SceneKey, SlotName>
   restoreMutation: (result: SightyScenarioMutationResult<SceneKey, SlotName>) => void
 }>
@@ -51,10 +49,14 @@ export class SightyScenarioImpl<
   SceneKey extends string = string,
   SlotName extends string = string,
 > implements SightyScenarioApi<SceneKey, SlotName> {
+  /** Current version of the scenario definition. */
   private currentScenario: SightyScenarioDefinition<SceneKey, SlotName>
+  /** Scene sources already resolved, by scene key. */
   private readonly resolvedScenes = new Map<SceneKey, SightySceneCatalog<SceneKey>[SceneKey]>()
+  /** Resolutions in progress, so that concurrent requests share one. */
   private readonly resolvingScenes = new Map<SceneKey, Promise<SightySceneCatalog<SceneKey>[SceneKey] | undefined>>()
-  private readonly packagedSceneKeys: ReadonlySet<SceneKey>
+  /** Scenes loaded from a package; a replacement or a removal takes a scene out of this set. */
+  private packagedSceneKeys: ReadonlySet<SceneKey>
 
   /** Creates one scenario surface without rendering or running its scenes. */
   constructor(
@@ -126,7 +128,12 @@ export class SightyScenarioImpl<
     return this.scenes[sceneKey]
   }
 
-  /** Resolves one direct or deferred scene source once and caches its document. */
+  /**
+   * Resolves one direct or deferred scene source once and caches its document.
+   * A resolution that finishes after a mutation replaced or removed the source
+   * is dropped and started again on the current source, so a stale document is
+   * never cached nor returned.
+   */
   resolveScene(sceneKey: SceneKey): Promise<SightySceneCatalog<SceneKey>[SceneKey] | undefined> {
     const direct = this.getScene(sceneKey)
     if (direct !== undefined) return Promise.resolve(direct)
@@ -141,12 +148,13 @@ export class SightyScenarioImpl<
       (typeof source === 'function' ? source() : source) as SightySceneCatalog<SceneKey>[SceneKey],
     )
       .then((scene) => {
+        if (this.currentScenario.sceneSources?.[sceneKey] !== source) return this.resolveScene(sceneKey)
         if (scene === undefined) return undefined
         this.resolvedScenes.set(sceneKey, scene)
         return scene
       })
       .finally(() => {
-        this.resolvingScenes.delete(sceneKey)
+        if (this.resolvingScenes.get(sceneKey) === promise) this.resolvingScenes.delete(sceneKey)
       })
     this.resolvingScenes.set(sceneKey, promise)
     return promise
@@ -168,259 +176,52 @@ export class SightyScenarioImpl<
     return validateAuthoringResources(this.currentScenario, this.packagedSceneKeys)
   }
 
-  /** Applies one integration mutation only after validating its complete result. */
-  applyMutation(
-    mutation: SightyScenarioMutation<SceneKey, SlotName>,
+  /**
+   * Applies an ordered list of integration mutations to one copy of the
+   * scenario and publishes the result only after validating it once. If any
+   * operation or the validation fails, the current scenario is left untouched.
+   * Only what the list touches is copied: a request about scenes leaves the view
+   * graph as it is, and a request about views leaves the scene catalog as it is.
+   */
+  applyMutations(
+    mutations: readonly SightyScenarioMutation<SceneKey, SlotName>[],
   ): SightyScenarioMutationResult<SceneKey, SlotName> {
     const previousScenario = this.currentScenario
-    const nextViewGraph = applyViewMutation(previousScenario.views, mutation)
+    const previousPackagedSceneKeys = this.packagedSceneKeys
+    const catalog = applySceneMutations({
+      scenes: previousScenario.scenes ?? {},
+      sceneSources: previousScenario.sceneSources ?? {},
+      packagedSceneKeys: previousPackagedSceneKeys,
+    }, mutations)
+    const viewsChanged = mutations.some(isViewMutation)
     const nextScenario: SightyScenarioDefinition<SceneKey, SlotName> = {
       ...previousScenario,
       version: (previousScenario.version ?? 1) + 1,
-      views: nextViewGraph,
+      views: viewsChanged ? applyViewMutations(previousScenario.views, mutations) : previousScenario.views,
+      ...(catalog === undefined ? {} : { scenes: catalog.scenes, sceneSources: catalog.sceneSources }),
     }
-    const diagnostics = validateAuthoringResources(nextScenario, this.packagedSceneKeys)
+    const packagedSceneKeys = catalog?.packagedSceneKeys ?? previousPackagedSceneKeys
+    const diagnostics = validateAuthoringResources(nextScenario, packagedSceneKeys)
     if (diagnostics.length > 0) {
       throw new Error(`La mutation Sighty est invalide. ${diagnostics.map((diagnostic) => diagnostic.message).join(' ')}`)
     }
     this.currentScenario = nextScenario
-    return { previousScenario }
+    this.packagedSceneKeys = packagedSceneKeys
+    const sceneChanges = catalog?.changes ?? new Map<SceneKey, SightySceneChange>()
+    for (const sceneKey of sceneChanges.keys()) this.forgetResolution(sceneKey)
+    return { previousScenario, previousPackagedSceneKeys, sceneChanges, viewsChanged }
   }
 
   /** Restores a scenario version when its runtime reconfiguration cannot commit. */
   restoreMutation(result: SightyScenarioMutationResult<SceneKey, SlotName>): void {
     this.currentScenario = result.previousScenario
-  }
-}
-
-/** Applies one author-facing mutation to a structural copy of the view graph. */
-function applyViewMutation<SceneKey extends string, SlotName extends string>(
-  graph: SightyViewGraph<SceneKey, SlotName>,
-  mutation: SightyScenarioMutation<SceneKey, SlotName>,
-): SightyViewGraph<SceneKey, SlotName> {
-  const next = cloneGraph(graph)
-  if (mutation.kind === 'add-view') {
-    const parent = resolveMutationEntry(next, mutation.parent)
-    if (parent === undefined) throw new Error('La vue parent de la mutation Sighty est introuvable ou ambiguë.')
-    const childGraph = mutation.slot === undefined
-      ? parent.view.view.views
-      : parent.view.view.slots?.[mutation.slot]
-    const addedView = { id: mutation.id, ...cloneView(mutation.view) }
-    if (childGraph === undefined) {
-      const created = [addedView] as unknown as SightyViewGraph<SceneKey, SlotName>
-      replaceEntryViewGraph(next, parent.path, created, mutation.slot)
-    } else if (isAuthoredViewMap(childGraph)) {
-      if (childGraph.views[mutation.id] !== undefined) {
-        throw new Error(`La vue Sighty « ${mutation.id} » existe déjà dans son graphe.`)
-      }
-      const updated = {
-        ...childGraph,
-        views: { ...childGraph.views, [mutation.id]: cloneView(mutation.view) },
-      }
-      replaceEntryViewGraph(next, parent.path, updated, mutation.slot)
-    } else {
-      if (childGraph.some((entry) => entry.id === mutation.id)) {
-        throw new Error(`La vue Sighty « ${mutation.id} » existe déjà dans sa liste.`)
-      }
-      replaceEntryViewGraph(
-        next,
-        parent.path,
-        [
-          ...(childGraph as readonly SightyViewListEntry<SceneKey, SlotName>[]),
-          addedView as SightyViewListEntry<SceneKey, SlotName>,
-        ] as unknown as SightyViewGraph<SceneKey, SlotName>,
-        mutation.slot,
-      )
-    }
-    return next
+    this.packagedSceneKeys = result.previousPackagedSceneKeys
+    for (const sceneKey of result.sceneChanges.keys()) this.forgetResolution(sceneKey)
   }
 
-  const target = resolveMutationEntry(next, mutation.target)
-  if (target === undefined) throw new Error('La vue ciblée par la mutation Sighty est introuvable ou ambiguë.')
-  if (mutation.kind === 'remove-view') {
-    removeEntry(next, target.path)
-    return next
+  /** Drops the cached or pending resolution of a scene whose source changed. */
+  private forgetResolution(sceneKey: SceneKey): void {
+    this.resolvedScenes.delete(sceneKey)
+    this.resolvingScenes.delete(sceneKey)
   }
-  if (mutation.kind === 'hide-view' || mutation.kind === 'show-view') {
-    replaceEntry(next, target.path, { ...target.view, hidden: mutation.kind === 'hide-view' })
-    return next
-  }
-  if (mutation.kind === 'update-view') {
-    replaceEntry(next, target.path, {
-      ...target.view,
-      ...mutation.patch,
-      ...(mutation.patch.entry === undefined ? {} : { entry: cloneEntry(mutation.patch.entry) }),
-    })
-  }
-  return next
-}
-
-/** Resolves a mutation reference without exposing an internal address publicly. */
-function resolveMutationEntry<SceneKey extends string, SlotName extends string>(
-  graph: SightyViewGraph<SceneKey, SlotName>,
-  reference: SightyViewReference,
-): { path: string; view: SightyGraphView<SceneKey, SlotName> } | undefined {
-  if ('path' in reference) return findGraphViewByPath(graph, reference.path)
-  const matches = getGraphEntries(graph).filter((entry) => entry.key === reference.label)
-  return matches.length === 1 ? matches[0] : undefined
-}
-
-/** Clones graph containers while retaining executable author functions by reference. */
-function cloneGraph<SceneKey extends string, SlotName extends string>(
-  graph: SightyViewGraph<SceneKey, SlotName>,
-): SightyViewGraph<SceneKey, SlotName> {
-  if (Array.isArray(graph)) {
-    return graph.map((view) => cloneView(view)) as unknown as SightyViewGraph<SceneKey, SlotName>
-  }
-  return {
-    ...graph,
-    views: Object.fromEntries(
-      Object.entries((graph as SightyViewMap<SceneKey, SlotName>).views)
-        .map(([key, view]) => [key, cloneView(view as SightyGraphView<SceneKey, SlotName>)]),
-    ),
-  } as SightyViewGraph<SceneKey, SlotName>
-}
-
-/** Clones one view and all child graph containers without executing it. */
-function cloneView<SceneKey extends string, SlotName extends string>(
-  view: SightyGraphView<SceneKey, SlotName>,
-): SightyGraphView<SceneKey, SlotName> {
-  return {
-    ...view,
-    ...(view.entry === undefined ? {} : { entry: cloneEntry(view.entry) }),
-    ...(view.actions === undefined ? {} : { actions: { ...view.actions } }),
-    ...(view.data === undefined ? {} : { data: { ...view.data } }),
-    ...(view.coupling === undefined ? {} : {
-      coupling: {
-        ...view.coupling,
-        commands: Object.fromEntries(
-          Object.entries(view.coupling.commands).map(([eventName, command]) => [
-            eventName,
-            Array.isArray(command) ? [...command] : command,
-          ]),
-        ),
-      },
-    }),
-    view: {
-      ...view.view,
-      ...(view.view.views === undefined ? {} : { views: cloneGraph(view.view.views) }),
-      ...(view.view.slots === undefined ? {} : {
-        slots: Object.fromEntries(
-          Object.entries(view.view.slots)
-            .map(([slot, child]) => [slot, cloneGraph(child as SightyViewGraph<SceneKey, SlotName>)]),
-        ),
-      }),
-    },
-  } as unknown as SightyGraphView<SceneKey, SlotName>
-}
-
-/** Copies entry declarations so mutations cannot share their event lists. */
-function cloneEntry(
-  entry: CodPlayEventime | readonly CodPlayEventime[],
-): CodPlayEventime | readonly CodPlayEventime[] {
-  if (Array.isArray(entry)) return entry.map(cloneEventime)
-  return cloneEventime(entry as CodPlayEventime)
-}
-
-/** Copies one eventime and its nested declarations for a scenario snapshot. */
-function cloneEventime(eventime: CodPlayEventime): CodPlayEventime {
-  return {
-    ...eventime,
-    ...(eventime.data === undefined ? {} : { data: { ...eventime.data } }),
-    ...(eventime.events === undefined ? {} : { events: eventime.events.map(cloneEventime) }),
-  }
-}
-
-/** Replaces a view's direct child graph in a cloned graph tree. */
-function replaceEntryViewGraph<SceneKey extends string, SlotName extends string>(
-  graph: SightyViewGraph<SceneKey, SlotName>,
-  path: string,
-  childGraph: SightyViewGraph<SceneKey, SlotName>,
-  slot: SlotName | undefined,
-): void {
-  const target = findGraphViewByPath(graph, path)
-  if (target === undefined) throw new Error(`La vue parent Sighty « ${path} » est introuvable.`)
-  const nextView = slot === undefined
-    ? { ...target.view, view: { ...target.view.view, views: childGraph } }
-    : {
-        ...target.view,
-        view: {
-          ...target.view.view,
-          slots: { ...(target.view.view.slots ?? {}), [slot]: childGraph },
-        },
-      }
-  replaceEntry(graph, path, nextView as unknown as SightyGraphView<SceneKey, SlotName>)
-}
-
-type MutationEntryLocation<SceneKey extends string, SlotName extends string> = Readonly<{
-  graph: SightyViewGraph<SceneKey, SlotName>
-  key: string
-  view: SightyGraphView<SceneKey, SlotName>
-}>
-
-/** Locates one mutable entry by walking the declared slot and child graph boundaries. */
-function locateMutationEntry<SceneKey extends string, SlotName extends string>(
-  graph: SightyViewGraph<SceneKey, SlotName>,
-  path: string,
-): MutationEntryLocation<SceneKey, SlotName> | undefined {
-  const segments = path.split('/').filter(Boolean)
-  if (segments.length === 0) return undefined
-  const key = segments.shift()!
-  const direct = getDirectGraphEntries(graph).find((entry) => entry.key === key)
-  if (direct === undefined) return undefined
-  if (segments.length === 0) return { graph, key, view: direct.view }
-
-  const childPath = segments.join('/')
-  for (const [slotName, child] of Object.entries(direct.view.view.slots ?? {}) as [SlotName, SightyViewGraph<SceneKey, SlotName>][]) {
-    if (childPath === slotName || childPath.startsWith(`${slotName}/`)) {
-      return locateMutationEntry(child, childPath.slice(slotName.length + 1))
-    }
-  }
-  if (direct.view.view.views !== undefined) {
-    return locateMutationEntry(direct.view.view.views, childPath)
-  }
-  return undefined
-}
-
-/** Replaces one view in a mutable structural clone at its stable graph path. */
-function replaceEntry<SceneKey extends string, SlotName extends string>(
-  graph: SightyViewGraph<SceneKey, SlotName>,
-  path: string,
-  replacement: SightyGraphView<SceneKey, SlotName>,
-): void {
-  const segments = path.split('/').filter(Boolean)
-  if (segments.length === 0) throw new Error('Une mutation ne peut pas remplacer la racine du graphe Sighty.')
-  const location = locateMutationEntry(graph, path)
-  if (location === undefined) throw new Error(`La vue Sighty « ${path} » est introuvable.`)
-  if (Array.isArray(location.graph)) {
-    const index = location.graph.findIndex((entry) => entry.id === location.key)
-    if (index >= 0) {
-      const current = location.graph[index]
-      ;(location.graph as SightyGraphView<SceneKey, SlotName>[])[index] = {
-        ...replacement,
-        id: current.id,
-      } as SightyGraphView<SceneKey, SlotName>
-    }
-    return
-  }
-  ;(location.graph as { views: Record<string, SightyGraphView<SceneKey, SlotName>> }).views[location.key] = replacement
-}
-
-/** Removes one view from a cloned graph and leaves its parent graph valid. */
-function removeEntry<SceneKey extends string, SlotName extends string>(
-  graph: SightyViewGraph<SceneKey, SlotName>,
-  path: string,
-): void {
-  const segments = path.split('/').filter(Boolean)
-  if (segments.length === 0) throw new Error('Une mutation ne peut pas supprimer la racine du graphe Sighty.')
-  const location = locateMutationEntry(graph, path)
-  if (location === undefined) throw new Error(`La vue Sighty « ${path} » est introuvable.`)
-  if (Array.isArray(location.graph)) {
-    const index = location.graph.findIndex((entry) => entry.id === location.key)
-    if (index >= 0) (location.graph as SightyGraphView<SceneKey, SlotName>[]).splice(index, 1)
-    return
-  }
-  const map = location.graph as { start: string; views: Record<string, SightyGraphView<SceneKey, SlotName>> }
-  if (map.start === location.key) throw new Error(`La vue de départ Sighty « ${location.key} » ne peut pas être supprimée.`)
-  delete map.views[location.key]
 }

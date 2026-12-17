@@ -22,7 +22,7 @@ local ; l’éditeur auteur reste local à la machine.
 
 | Commande | Usage |
 | --- | --- |
-| `npm run check:architecture` | Vérifie que le code partagé ne dépend pas des mods et qu’un mod ne dépend pas d’un autre. Affiche les fichiers et les imports responsables si une règle est enfreinte. |
+| `npm run check:architecture` | Contrôle d’architecture du dépôt (`scripts/architecture/`) appliqué à Elcé : frontières entre le noyau, les ressources et les mods, composants limités au rendu, état hors des fermetures, commentaires JSDoc. Échoue si un fichier dépasse le nombre d’écarts de `architecture.baseline.json`. |
 | `npm test` | Lance les tests du package, y compris les tests des scripts. |
 | `npm run generate:appearance` | Régénère les couleurs utilisées par le sélecteur d’apparence à partir des feuilles CSS des palettes. |
 | `npm run package-scorm -- /chemin/formation.sighty.zip` | Ajoute le lecteur SCORM à un paquet Sighty existant. Les résultats sont placés à côté du fichier source dans `-=scorm_packages=-`. |
@@ -34,18 +34,15 @@ La génération d’apparence est aussi lancée automatiquement avant `dev`, `bu
 sortie générée : pour changer une couleur, modifier la palette CSS puis lancer
 `npm run generate:appearance`.
 
-## À quoi servent les fixtures de frontières ?
+## Où est défini le contrôle d’architecture ?
 
-`check-mod-boundaries-fixtures/` contient de petits exemples de code réservés
-aux tests. Ils représentent quatre dépendances interdites : un import direct du
-core vers un mod, un réexport d’une ressource vers un mod, un import de type
-entre deux mods, et un chemin indirect du core vers un mod en passant par une
-ressource. Le test `check-mod-boundaries.test.mjs` vérifie que le contrôle les
-repère et montre le chemin complet.
-
-Ces exemples ne sont pas utilisés par l’application. Ils rendent le contrôle
-vérifiable : si sa détection cesse de repérer l’un de ces cas, le test échoue.
-Pour vérifier les vrais fichiers d’Elcé, lancer `npm run check:architecture`.
+L’outil est commun au dépôt : `../../scripts/architecture/`. Elcé n’y déclare
+que sa configuration, `architecture.config.mjs` (quels dossiers sont le noyau,
+les ressources et les mods, quels modules un composant peut importer), et sa
+référence des écarts connus, `architecture.baseline.json`. Cette référence ne
+peut que diminuer : un fichier qui dépasse son nombre d’écarts fait échouer
+`npm run check:architecture`. Les tests des règles sont lancés à la racine par
+`npm run test:architecture`.
 
 `scorm-manifest-identities.mjs` est un utilitaire appelé par les deux scripts
 SCORM. Il garde les identifiants de manifeste stables entre deux exports ; il

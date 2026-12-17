@@ -2,7 +2,7 @@ import type {
   SightyGraphView,
   SightyViewGraph,
 } from './types'
-import { getAuthoredGraphEntries } from './navigation/graph-entries'
+import { getAuthoredGraphEntries, joinGraphPath } from './navigation/graph-entries'
 
 /** Identifies one graph node together with its authored path and container. */
 export type SightyGraphEntry<
@@ -25,7 +25,7 @@ export function getDirectGraphEntries<
 ): readonly SightyGraphEntry<SceneKey, SlotName>[] {
   return getAuthoredGraphEntries(graph).map(({ key, view }) => ({
     key,
-    path: basePath.length === 0 ? key : `${basePath}/${key}`,
+    path: joinGraphPath(basePath, key),
     graph,
     view,
   }))

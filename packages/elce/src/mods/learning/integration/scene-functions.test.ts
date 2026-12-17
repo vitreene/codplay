@@ -1,5 +1,5 @@
 import type { StrapExecutionInput } from 'codplay/runtime/player'
-import { TRACK_EVENT_DEACTIVATE } from 'codplay/runtime/player'
+import { createPlannedStrapHelpers, TRACK_EVENT_DEACTIVATE } from 'codplay/runtime/player'
 import { describe, expect, it } from 'vitest'
 import { ELCE_EVENTS } from '../reading/learning-reading-events'
 import type { ProfileProperty } from '../profile/domain/learning-profile-types'
@@ -110,27 +110,325 @@ describe('Elcé grouped scene callbacks', () => {
   })
 
   it('selects a Carousel view and deactivates its automatic track through passed parameters', () => {
-    expect(selectCarouselCardStrap(makeInput('select', 'select-card', { cardBdcId: 'card-b' }, {
+    expect(selectCarouselCardStrap(makeInput('select', 'page:carousel:select-card', { cardBdcId: 'card-b' }, {
       activeCardBdcId: 'card-a',
       manualCarouselSelection: false,
+      carouselSession: { automatic: true, paused: false, deadlineMs: 2000, remainingMs: null, generation: 1, repetition: 0 },
       [ELCE_CAROUSEL_RUNTIME_KEY]: {
         prefix: 'page:carousel',
         storyId: 'page-carousel',
         cardIds: ['card-a', 'card-b'],
+        expandableViewIds: ['card-a', 'card-b'],
         selectionEvent: 'page:carousel:select-card',
+        commandEvent: 'page:carousel:command',
+        timerEvent: 'elce:carousel:auto-timer',
         automatic: true,
+        repeatCount: 0,
         trackId: 'page-carousel',
+        trackActivateEvent: 'track:activate',
         trackDeactivateEvent: TRACK_EVENT_DEACTIVATE,
-        views: [],
+        views: [
+          { bdcId: 'card-a', persoId: '', durationMs: 1000, media: false, reveals: [] },
+          { bdcId: 'card-b', persoId: '', durationMs: 1000, media: false, reveals: [] },
+        ],
       },
-    }))).toMatchObject({
-      update: { activeCardBdcId: 'card-b', manualCarouselSelection: true },
+    }))).toMatchObject([{
+      update: {
+        activeCardBdcId: 'card-b',
+        manualCarouselSelection: true,
+        carouselSession: { automatic: false, generation: 2 },
+      },
       events: expect.arrayContaining([
         { name: 'page:carousel:card:card-a:unselected' },
         { name: 'page:carousel:card:card-b:selected' },
         { name: TRACK_EVENT_DEACTIVATE, data: { trackIds: ['page-carousel'] }, visibility: 'scene' },
       ]),
+    }])
+  })
+
+  it('pauses fixed view time, resumes the remainder, and ignores an expired timer', () => {
+    const carouselState = {
+      activeCardBdcId: 'card-a',
+      carouselSession: {
+        activeIndex: 0,
+        automatic: true,
+        paused: false,
+        deadlineMs: 1000,
+        remainingMs: null,
+        generation: 2,
+        repetition: 0,
+      },
+      [ELCE_CAROUSEL_RUNTIME_KEY]: {
+        prefix: 'page:carousel',
+        storyId: 'page-carousel',
+        cardIds: ['card-a', 'card-b'],
+        expandableViewIds: ['card-a', 'card-b'],
+        selectionEvent: 'page:carousel:select-card',
+        commandEvent: 'page:carousel:command',
+        timerEvent: 'elce:carousel:auto-timer',
+        automatic: true,
+        repeatCount: 0,
+        trackId: 'page-carousel',
+        trackActivateEvent: 'track:activate',
+        trackDeactivateEvent: TRACK_EVENT_DEACTIVATE,
+        views: [
+          { bdcId: 'card-a', persoId: '', durationMs: 1000, media: false, reveals: [] },
+          { bdcId: 'card-b', persoId: '', durationMs: 500, media: false, reveals: [] },
+        ],
+      },
+    }
+    const paused = selectCarouselCardStrap(makeCarouselCommand('pause', 400, carouselState))
+    expect(paused).toMatchObject([{
+      update: { carouselSession: { paused: true, remainingMs: 600, generation: 3 } },
+    }])
+    expect(selectCarouselCardStrap(makeCarouselCommand('timer', 1000, carouselState))).toBeUndefined()
+    const resumedState = {
+      ...carouselState,
+      carouselSession: { ...carouselState.carouselSession, paused: true, remainingMs: 600, deadlineMs: null, generation: 3 },
+    }
+    const resumed = selectCarouselCardStrap(makeCarouselCommand('play', 800, resumedState))
+    expect(resumed).toMatchObject([
+      { update: { carouselSession: { automatic: true, paused: false, generation: 4, deadlineMs: 1400 } } },
+      [{ offsetMs: 600, step: { event: { name: 'elce:carousel:auto-timer', visibility: 'public' } } }],
+    ])
+  })
+
+  it('accepts explicit playback and navigation commands without wrapping or persisting mode changes', () => {
+    const carouselState = {
+      activeCardBdcId: 'card-a',
+      manualCarouselSelection: false,
+      carouselSession: { activeIndex: 0, automatic: false, paused: false, generation: 0, repetition: 0 },
+      [ELCE_CAROUSEL_RUNTIME_KEY]: {
+        prefix: 'page:carousel',
+        storyId: 'page-carousel',
+        cardIds: ['card-a', 'card-b'],
+        expandableViewIds: ['card-a', 'card-b'],
+        selectionEvent: 'page:carousel:select-card',
+        commandEvent: 'page:carousel:command',
+        timerEvent: 'elce:carousel:auto-timer',
+        automatic: false,
+        repeatCount: 0,
+        trackId: 'page-carousel',
+        trackActivateEvent: 'track:activate',
+        trackDeactivateEvent: TRACK_EVENT_DEACTIVATE,
+        views: [
+          { bdcId: 'card-a', persoId: '', durationMs: 1000, media: false, reveals: [] },
+          { bdcId: 'card-b', persoId: '', durationMs: 1000, media: false, reveals: [] },
+        ],
+      },
+    }
+    const played = selectCarouselCardStrap(makeCarouselCommand('play', 100, carouselState))
+    expect(Array.isArray(played) ? played[0] : undefined).toMatchObject({
+      update: {
+        carouselSession: { automatic: true, paused: false, deadlineMs: 1100 },
+        manualCarouselSelection: false,
+      },
+      events: expect.arrayContaining([{
+        name: 'track:activate',
+        data: { trackIds: ['page-carousel'] },
+        visibility: 'scene',
+      }]),
     })
+
+    const navigated = selectCarouselCardStrap(makeCarouselCommand('next', 200, carouselState))
+    expect(navigated).toMatchObject([{ update: { activeCardBdcId: 'card-b', manualCarouselSelection: true } }])
+    const atEnd = {
+      ...carouselState,
+      activeCardBdcId: 'card-b',
+      carouselSession: { ...carouselState.carouselSession, activeIndex: 1 },
+    }
+    expect(selectCarouselCardStrap(makeCarouselCommand('next', 300, atEnd))).toMatchObject([{
+      update: { activeCardBdcId: 'card-b', carouselSession: { activeIndex: 1, automatic: false } },
+    }])
+    const previous = selectCarouselCardStrap(makeCarouselCommand('previous', 350, atEnd))
+    expect(Array.isArray(previous) ? previous[0] : undefined).toMatchObject({ update: { activeCardBdcId: 'card-a' } })
+    const first = selectCarouselCardStrap(makeCarouselCommand('first', 375, atEnd))
+    expect(Array.isArray(first) ? first[0] : undefined).toMatchObject({ update: { activeCardBdcId: 'card-a' } })
+    expect(selectCarouselCardStrap(makeCarouselCommand('goTo', 400, carouselState))).toBeUndefined()
+    expect(selectCarouselCardStrap(makeInput('command', 'page:carousel:command', { command: 'goTo', viewId: 'card-b' }, carouselState)))
+      .toMatchObject([{ update: { activeCardBdcId: 'card-b' } }])
+    expect(carouselState[ELCE_CAROUSEL_RUNTIME_KEY].automatic).toBe(false)
+  })
+
+  it('ignores an earlier media end and waits one second before advancing the active video', () => {
+    const carouselState = {
+      activeCardBdcId: 'video-card',
+      carouselSession: {
+        activeIndex: 0,
+        automatic: true,
+        paused: false,
+        mediaEnded: false,
+        deadlineMs: null,
+        remainingMs: null,
+        viewStartedAtMs: 500,
+        generation: 4,
+        repetition: 1,
+      },
+      [ELCE_CAROUSEL_RUNTIME_KEY]: {
+        prefix: 'page:carousel',
+        storyId: 'page-carousel',
+        cardIds: ['video-card', 'next-card'],
+        expandableViewIds: ['video-card', 'next-card'],
+        selectionEvent: 'page:carousel:select-card',
+        commandEvent: 'page:carousel:command',
+        timerEvent: 'elce:carousel:auto-timer',
+        automatic: true,
+        repeatCount: 2,
+        trackId: 'page-carousel',
+        trackActivateEvent: 'track:activate',
+        trackDeactivateEvent: TRACK_EVENT_DEACTIVATE,
+        views: [
+          { bdcId: 'video-card', persoId: '', durationMs: 1000, media: true, reveals: [] },
+          { bdcId: 'next-card', persoId: '', durationMs: 1000, media: false, reveals: [] },
+        ],
+      },
+    }
+    expect(selectCarouselCardStrap(makeInput('command', 'page:carousel:command', {
+      command: 'ended', cardBdcId: 'video-card', sourceTimeMs: 400,
+    }, carouselState))).toBeUndefined()
+    const advanced = selectCarouselCardStrap(makeInput('command', 'page:carousel:command', {
+      command: 'ended', cardBdcId: 'video-card', sourceTimeMs: 600,
+    }, carouselState))
+    expect(advanced).toMatchObject([
+      { update: { carouselSession: { mediaEnded: true, deadlineMs: 1600, generation: 5 } } },
+      [{ offsetMs: 1000, step: { event: { name: 'elce:carousel:auto-timer', visibility: 'public' } } }],
+    ])
+    const gapState = {
+      ...carouselState,
+      carouselSession: { ...carouselState.carouselSession, mediaEnded: true, deadlineMs: 1600, generation: 5 },
+    }
+    const timerAdvance = selectCarouselCardStrap(makeInput('command', 'page:carousel:command', {
+      command: 'timer', cardBdcId: 'video-card', generation: 5, kind: 'advance', sourceTimeMs: 1600,
+    }, gapState))
+    expect(Array.isArray(timerAdvance) ? timerAdvance[0] : undefined).toMatchObject({
+      update: { activeCardBdcId: 'next-card' },
+    })
+
+    const manuallyStartedState = {
+      ...carouselState,
+      manualCarouselSelection: false,
+      carouselSession: { ...carouselState.carouselSession, automatic: false },
+    }
+    const manuallyStartedEnd = selectCarouselCardStrap(makeInput('command', 'page:carousel:command', {
+      command: 'ended', cardBdcId: 'video-card', sourceTimeMs: 600,
+    }, manuallyStartedState))
+    expect(manuallyStartedEnd).toMatchObject([
+      { update: { carouselSession: { mediaEnded: true, deadlineMs: 1600 } } },
+      [{ offsetMs: 1000, step: { event: { name: 'elce:carousel:auto-timer', visibility: 'public' } } }],
+    ])
+
+    const manuallyNavigatedState = { ...manuallyStartedState, manualCarouselSelection: true }
+    expect(selectCarouselCardStrap(makeInput('command', 'page:carousel:command', {
+      command: 'ended', cardBdcId: 'video-card', sourceTimeMs: 600,
+    }, manuallyNavigatedState))).toBeUndefined()
+  })
+
+  it('holds the final ended video without selecting or restarting it when repeats are exhausted', () => {
+    const carouselState = {
+      activeCardBdcId: 'last-video',
+      carouselSession: {
+        activeIndex: 1,
+        automatic: true,
+        paused: false,
+        mediaPaused: false,
+        mediaEnded: false,
+        deadlineMs: null,
+        remainingMs: null,
+        viewStartedAtMs: 500,
+        generation: 2,
+        repetition: 0,
+      },
+      [ELCE_CAROUSEL_RUNTIME_KEY]: {
+        prefix: 'page:carousel',
+        storyId: 'page-carousel',
+        cardIds: ['first-video', 'last-video'],
+        expandableViewIds: ['first-video', 'last-video'],
+        selectionEvent: 'page:carousel:select-card',
+        commandEvent: 'page:carousel:command',
+        timerEvent: 'elce:carousel:auto-timer',
+        automatic: true,
+        repeatCount: 0,
+        trackId: 'page-carousel',
+        trackActivateEvent: 'track:activate',
+        trackDeactivateEvent: TRACK_EVENT_DEACTIVATE,
+        views: [
+          { bdcId: 'first-video', persoId: '', durationMs: 1000, media: true, reveals: [] },
+          { bdcId: 'last-video', persoId: '', durationMs: 1000, media: true, reveals: [] },
+        ],
+      },
+    }
+    const finished = selectCarouselCardStrap(makeInput('command', 'page:carousel:command', {
+      command: 'ended', cardBdcId: 'last-video', sourceTimeMs: 1200,
+    }, carouselState))
+    expect(finished).toMatchObject([{
+      update: {
+        carouselSession: { automatic: false, mediaEnded: true, generation: 3 },
+      },
+      events: [{
+        name: TRACK_EVENT_DEACTIVATE,
+        data: { trackIds: ['page-carousel'] },
+        visibility: 'scene',
+      }],
+    }])
+    expect(JSON.stringify(finished)).not.toMatch(/last-video:(?:selected|unselected|stop)/)
+    expect(JSON.stringify(finished)).not.toMatch(/first-video:selected/)
+  })
+
+  it('pauses and resumes the remainder of a video gap without replaying the ended video', () => {
+    const carouselState = {
+      activeCardBdcId: 'video-card',
+      carouselSession: {
+        activeIndex: 0,
+        automatic: true,
+        paused: false,
+        mediaPaused: false,
+        mediaEnded: true,
+        deadlineMs: 1600,
+        remainingMs: null,
+        viewStartedAtMs: 500,
+        generation: 5,
+        repetition: 0,
+      },
+      [ELCE_CAROUSEL_RUNTIME_KEY]: {
+        prefix: 'page:carousel',
+        storyId: 'page-carousel',
+        cardIds: ['video-card', 'next-card'],
+        expandableViewIds: ['video-card', 'next-card'],
+        selectionEvent: 'page:carousel:select-card',
+        commandEvent: 'page:carousel:command',
+        timerEvent: 'elce:carousel:auto-timer',
+        automatic: true,
+        repeatCount: 0,
+        trackId: 'page-carousel',
+        trackActivateEvent: 'track:activate',
+        trackDeactivateEvent: TRACK_EVENT_DEACTIVATE,
+        views: [
+          { bdcId: 'video-card', persoId: '', durationMs: 1000, media: true, reveals: [] },
+          { bdcId: 'next-card', persoId: '', durationMs: 1000, media: false, reveals: [] },
+        ],
+      },
+    }
+    const paused = selectCarouselCardStrap(makeCarouselCommand('pause', 900, carouselState))
+    expect(Array.isArray(paused) ? paused[0] : undefined).toMatchObject({
+      update: { carouselSession: { paused: true, mediaPaused: false, remainingMs: 700, generation: 6 } },
+      events: [],
+    })
+    const pausedState = {
+      ...carouselState,
+      carouselSession: { ...carouselState.carouselSession, paused: true, deadlineMs: null, remainingMs: 700, generation: 6 },
+    }
+    const resumed = selectCarouselCardStrap(makeCarouselCommand('play', 1000, pausedState))
+    expect(resumed).toMatchObject([
+      {
+        update: { carouselSession: { automatic: true, mediaEnded: true, deadlineMs: 1700 } },
+        events: [{
+          name: 'track:activate',
+          data: { trackIds: ['page-carousel'] },
+          visibility: 'scene',
+        }],
+      },
+      [{ offsetMs: 700, step: { event: { name: 'elce:carousel:auto-timer', visibility: 'public' } } }],
+    ])
   })
 
   it('opens viewport content and accumulates pointer movement with top-level capture callbacks', () => {
@@ -141,6 +439,7 @@ describe('Elcé grouped scene callbacks', () => {
       views: [{ bdcId: 'card-fixture', persoId: 'image-fixture' }],
       carousel: {
         selectionEvent: 'story-fixture:carousel:select',
+        commandEvent: 'story-fixture:carousel:command',
         automatic: false,
         trackId: 'story-fixture',
         trackActivateEvent: 'track:activate',
@@ -188,6 +487,21 @@ function makeInput(
     event: { name: eventName, ...(eventData === undefined ? {} : { data: eventData }) },
     state,
     meta: {},
-    context: { planned: {} },
+    context: { planned: createPlannedStrapHelpers() },
+  } as unknown as StrapExecutionInput
+}
+
+/** Builds one Carousel command input with the actual planned event helpers. */
+function makeCarouselCommand(
+  command: string,
+  applyAtMs: number,
+  state: Readonly<Record<string, unknown>>,
+): StrapExecutionInput {
+  return {
+    strapName: 'carousel',
+    event: { name: 'page:carousel:command', data: { command }, applyAtMs },
+    state,
+    meta: {},
+    context: { planned: createPlannedStrapHelpers() },
   } as unknown as StrapExecutionInput
 }

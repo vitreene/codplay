@@ -19,6 +19,21 @@ import { editorPanelVisibilityFromResponsiveState } from '../../../core/authorin
 import { createLearningTextFieldFeature } from '../inline-text/learning-inline-text-field'
 import type { ProfileDefinition } from '../profile/domain/learning-profile-types'
 
+const EMPTY_ADMIN_THEME_PANEL = {
+  projectId: '',
+  themes: [],
+  settings: { assignedThemeIds: [], activeThemeIds: [] },
+  name: '',
+  loading: false,
+  saving: false,
+  error: null,
+  onNameChange: () => undefined,
+  onCreate: () => undefined,
+  onDelete: () => undefined,
+  onAssign: () => undefined,
+  onActivate: () => undefined,
+} as const
+
 /** Holds Learning-only workspace state that the shared project view does not own. */
 export class LearningWorkspaceState {
   public summarySettingsOpen = false
@@ -96,6 +111,8 @@ export function renderEditorWorkspace(props: EditorWorkspaceViewProps): RemixNod
       onSetPanelVisibility: props.onSetPanelVisibility,
       onSetResponsivePanel: props.onSetResponsivePanel,
       sidePanelTab: props.sidePanelTab,
+      adminEnabled: props.adminEnabled ?? false,
+      adminThemePanel: props.adminThemePanel ?? EMPTY_ADMIN_THEME_PANEL,
       appearanceTarget: props.appearanceTarget,
       onSetSidePanelTab: props.onSetSidePanelTab,
       profileTokenTargetId: props.profileTokenTargetId,

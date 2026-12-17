@@ -736,6 +736,17 @@ describe('Elcé scenario builder', () => {
       sceneKey: 'scene-page-a',
       context: { finishedPages: document.scenarioPageIds },
     })).toBe(false)
+    const authorScenario = learningScenarioBuilder.build(document, {}, undefined, { previewAccessMode: 'author' })
+    const authorInput = { ...summaryInput, data: authorScenario.data ?? {}, context: {}, state: {} }
+    expect(scenario.guards?.[ELCE_SCENARIO_HANDLERS.PAGE_ACCESS]({
+      ...authorInput,
+      data: scenario.data ?? {},
+    })).toBe(false)
+    expect(authorScenario.guards?.[ELCE_SCENARIO_HANDLERS.PAGE_ACCESS](authorInput)).toBe(true)
+    expect(authorScenario.guards?.[ELCE_SCENARIO_HANDLERS.PAGE_EXIT]({
+      ...authorInput,
+      sceneKey: 'scene-page-a',
+    })).toBe(true)
     expect(pageExitGuard({
       ...summaryInput,
       sceneKey: 'scene-page-a',

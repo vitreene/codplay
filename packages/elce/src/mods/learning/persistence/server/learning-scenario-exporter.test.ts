@@ -139,6 +139,7 @@ describe('Elcé Sighty package export', () => {
     })
     expect(strFromU8(files['runtime/sighty.js']!)).toMatch(/from\s*["']\.\/codplay\.js["']/)
     expect(strFromU8(files['runtime/elce-engine.js']!)).toMatch(/from\s*["']\.\/codplay\.js["']/)
+    expect(readText('runtime/elce-engine.js')).toContain('sourceAdapterFactories')
     expect(readText('loader.mjs')).toMatch(/from\s*["']\.\/runtime\/elce-engine\.js["']/)
     expect(readText('loader.mjs')).toContain('owner.load(packagePath, { root })')
     expect(readText('README.md')).toContain("loadSightyPackage({ root: '#player' })")
@@ -212,6 +213,7 @@ describe('Elcé Sighty package export', () => {
       .toMatch(/\.elce-carousel-media > img,\s*\.elce-carousel-media > video\s*\{[^}]*width: 100%;[^}]*height: 100%;[^}]*object-fit: cover;/)
     const layoutStyleSheet = readText(`${layoutPackageRoot}${layoutPackageManifest.styleSheet!.file}`)
     expect(layoutStyleSheet).toContain('--elce-appearance-background: #fffdf8;')
+    expect(layoutStyleSheet).toMatch(/\.elce-player-layout\s*\{[^}]*font-family:\s*Inter,\s*ui-sans-serif,\s*system-ui,\s*sans-serif;/s)
     expect(layoutStyleSheet).toContain('.headings-crimson-text')
     expect(layoutStyleSheet).toContain('.body-dm-sans')
     expect(layoutStyleSheet).toContain('.density-normal')
@@ -234,9 +236,15 @@ describe('Elcé Sighty package export', () => {
     expect(mediaResource).toBeDefined()
     expect(strFromU8(files[`${pagePackageRoot}${mediaResource!.file}`]!)).toBe(strFromU8(imageBytes))
 
-    const scorm = await runElceScormPackage(zipBytes, { version: '1.2', monoSco: false })
+    const scorm = await runElceScormPackage(zipBytes, {
+      title: document.data.name,
+      version: '1.2',
+      monoSco: false,
+    })
     const scormFiles = unzipSync(scorm.archive)
     const scormManifest = strFromU8(scormFiles['imsmanifest.xml'] ?? new Uint8Array())
+    expect(strFromU8(scormFiles[`${layoutPackageRoot}${layoutPackageManifest.styleSheet!.file}`]!))
+      .toMatch(/\.elce-player-layout\s*\{[^}]*font-family:\s*Inter,\s*ui-sans-serif,\s*system-ui,\s*sans-serif;/s)
     expect(scorm.packageCount).toBe(1)
     expect(scormManifest).toContain('Chapitre 1')
     expect(scormManifest).toContain('Chapitre suivant')

@@ -78,6 +78,78 @@ référence statique. Le tree-shaking continue à exclure les exports de
   des médias continue de passer par `createElcePlayerScenario` et le CLI
   Sighty existants.
 
+### Modules d’intégration tierce — plan A relire
+
+Décision utilisateur du 30 novembre 2026 : le Sommaire Elcé sera exporté comme
+module additionnel Sighty ; d’autres modules suivront. Le contrat générique
+reste à relire avant toute implémentation.
+
+#### Contrat existant
+
+Le paquet autonome Sighty contient le scénario, ses scènes CodPlay, le loader,
+le runtime et l’engine configuré. Son loader prépare le scénario mais ne lance
+pas `runtime.initialize()`. Sighty expose à l’hôte `runtime.dispatch()` et
+`runtime.events.onEvent()`. Les formats et limites sont décrits dans la
+[spécification de diffusion](../specs/authoring-library-spec.md#paquet-de-diffusion).
+
+#### Proposition de contrat module
+
+- L’entrée d’export déclare un espace de noms `runtimeModules`. Chaque export
+  est un descripteur de module avec un identifiant stable et une fonction
+  `mount({ root, scenario, runtime })`.
+- L’hôte monte les modules après `runtime.initialize()`. Le montage retourne un
+  destructeur ; l’hôte détruit les modules avant le runtime. Le loader ne
+  monte rien implicitement et les paquets sans module gardent le même usage.
+- Le CLI bundle les modules et leurs dépendances locales sous `modules/`. Le
+  manifeste Sighty les référence et `loadSightyPackage()` les expose sous
+  `course.modules`, sans ajouter les modules au graphe de scènes ni modifier
+  les paquets CodPlay enfants.
+- Le module Sommaire consomme les événements publics et routes Sighty ; le DOM,
+  le focus, le responsive et l’animation restent dans le module Elcé.
+- Le packageur Sighty reste le propriétaire du format générique. Elcé fournit
+  seulement ses modules d’intégration et leur usage dans ses hôtes preview et
+  SCORM. Aucun changement du core CodPlay n’est prévu.
+
+#### Décisions à relire
+
+1. Identifiants : proposer des IDs namespacés pour éviter les collisions entre
+   modules de fournisseurs distincts.
+2. Cycle de vie multi-module : proposer un montage dans l’ordre du manifeste et
+   une destruction dans l’ordre inverse ; préciser le comportement si un
+   montage échoue après que d’autres ont démarré.
+3. Dépendances : proposer des modules bundle autonomes, sans téléchargement
+   runtime de code tiers ; préciser si une dépendance partagée externe doit
+   pouvoir être déclarée.
+4. Portée de la première version : proposer les distributions autonomes Sighty
+   utilisées par Elcé ; le paquet scénario sans loader reste inchangé.
+
+#### Exécution après relecture
+
+1. Valider le format du descripteur, les IDs, les dépendances et l’ordre de
+   cycle de vie, puis inscrire le contrat dans cette section.
+2. Ajouter le contrat de module aux types publics Sighty et au manifeste de
+   distribution ; étendre `tools/scenario-export/cli.mjs` et son loader pour
+   bundler, exposer, monter et détruire les modules.
+3. Ajouter le module DOM Elcé du Sommaire à l’entrée temporaire d’export ; le
+   monter dans les lecteurs Elcé et retirer du graphe le tiroir rendu par
+   CodPlay.
+4. Vérifier un paquet autonome sans module, un paquet avec plusieurs modules,
+   leur ordre de cycle de vie, l’absence de copie de CodPlay/Sighty dans les
+   modules, puis les comportements du Sommaire en preview et dans le lecteur
+   SCORM exporté.
+5. Après validation, mettre à jour cette spécification, la spécification
+   d’export Elcé et les contrats de lecteur Sommaire ; garder les plans `En
+   cours` tant que les parcours d’acceptation restent ouverts.
+
+#### Fichiers propriétaires
+
+- Sighty : `src/runtime/modules/`, `src/index.ts`,
+  `tools/scenario-export/cli.mjs`, ses tests CLI et loader, et
+  `specs/authoring-library-spec.md`.
+- Elcé : le module dans `src/mods/learning/reading/`, les builders/actions du
+  lecteur, `src/scorm/scorm-package-runtime.ts`, l’entrée temporaire du
+  packageur et `specs/sighty-export-spec.md`.
+
 ### Décision acceptée — nom du module d’intégration Elcé
 
 Le fichier qui fournit les capacités et options d’intégration Elcé ne doit pas

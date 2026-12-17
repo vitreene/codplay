@@ -1,17 +1,18 @@
 import type { StrapExecutionInput, StrapRuntimeOutput } from 'codplay/runtime/player'
 
 export const ELCE_VIEWPORT_EXPANSION_RUNTIME_KEY = 'elceViewportExpansionRuntime'
+export const CAROUSEL_SWIPE_THRESHOLD_PX = 48
 export const VIEWPORT_EXPANSION_SCROLL_LOCK_EVENT = 'elce:viewport-expansion:scroll-lock'
 export const VIEWPORT_EXPANSION_SCROLL_UNLOCK_EVENT = 'elce:viewport-expansion:scroll-unlock'
 export const VIEWPORT_EXPANSION_CONTENT_ATTR = 'data-elce-viewport-content'
 export const VIEWPORT_EXPANSION_SCROLL_LOCK_REQUEST_EVENT = 'elce:viewport-expansion:request-scroll-lock'
 export const VIEWPORT_EXPANSION_SCROLL_UNLOCK_REQUEST_EVENT = 'elce:viewport-expansion:request-scroll-unlock'
 
-const SWIPE_THRESHOLD_PX = 48
 const TAP_TOLERANCE_PX = 8
 
 type CarouselRuntimeConfiguration = Readonly<{
   selectionEvent: string
+  commandEvent: string
   automatic: boolean
   trackId: string
   trackActivateEvent: string
@@ -21,8 +22,6 @@ type CarouselRuntimeConfiguration = Readonly<{
 type ViewportExpansionRuntimeConfiguration = Readonly<{
   storyId: string
   hostId: string
-  previousControlId?: string
-  nextControlId?: string
   contentIds: readonly string[]
   views: readonly Readonly<{ bdcId: string; persoId: string }>[]
   carousel?: CarouselRuntimeConfiguration
@@ -73,7 +72,7 @@ export function viewportExpansionStrap(input: StrapExecutionInput): StrapRuntime
         { name: viewportFocusEvent(configuration.storyId, closingContentId), visibility: 'story' },
         ...(configuration.carousel?.automatic !== true || input.state.manualCarouselSelection === true
           ? []
-          : [{ name: configuration.carousel.trackActivateEvent, data: { trackIds: [configuration.carousel.trackId] }, visibility: 'scene' as const }]),
+          : [{ name: configuration.carousel.commandEvent, data: { command: 'play' }, visibility: 'story' as const }]),
       ],
     }
   }
@@ -97,27 +96,15 @@ export function viewportExpansionStrap(input: StrapExecutionInput): StrapRuntime
   const captureState = asRecord(input.event.data?.captureState)
   const deltaX = readNumber(captureState.deltaX)
   const deltaY = readNumber(captureState.deltaY)
-  const horizontalSwipe = Math.abs(deltaX) >= SWIPE_THRESHOLD_PX && Math.abs(deltaX) > Math.abs(deltaY)
+  const horizontalSwipe = Math.abs(deltaX) >= CAROUSEL_SWIPE_THRESHOLD_PX && Math.abs(deltaX) > Math.abs(deltaY)
   if (horizontalSwipe) {
-    if (expandedContentId === undefined || configuration.carousel === undefined) return undefined
+    if (configuration.carousel === undefined) return undefined
     return {
       events: [{ name: configuration.carousel.selectionEvent, data: { direction: deltaX < 0 ? 'next' : 'previous' }, visibility: 'story' }],
     }
   }
 
   if (Math.abs(deltaX) >= TAP_TOLERANCE_PX || Math.abs(deltaY) >= TAP_TOLERANCE_PX) return undefined
-  const controlDirection = sourceId === configuration.previousControlId
-    ? 'previous'
-    : sourceId === configuration.nextControlId ? 'next' : undefined
-  if (controlDirection !== undefined) {
-    if (expandedContentId === undefined) {
-      return closingContentId === undefined ? undefined : openExpansion(closingContentId, configuration)
-    }
-    return configuration.carousel === undefined
-      ? undefined
-      : { events: [{ name: configuration.carousel.selectionEvent, data: { direction: controlDirection }, visibility: 'story' }] }
-  }
-
   if (expandedContentId !== undefined) {
     return sourceId === configuration.hostId || sourceId === expandedContentId
       ? closeExpansion(expandedContentId, expandedCardId(expandedContentId, configuration), configuration)
@@ -147,15 +134,13 @@ export function carouselViewportCurrentEvent(storyId: string, bdcId: string): st
 }
 
 /** Reads and validates the compact viewport parameters carried by story state. */
-function readViewportExpansionConfiguration(
+export function readViewportExpansionConfiguration(
   state: Readonly<Record<string, unknown>>,
 ): ViewportExpansionRuntimeConfiguration | undefined {
   const value = state[ELCE_VIEWPORT_EXPANSION_RUNTIME_KEY]
   if (!isRecord(value)
     || typeof value.storyId !== 'string'
     || typeof value.hostId !== 'string'
-    || (value.previousControlId !== undefined && typeof value.previousControlId !== 'string')
-    || (value.nextControlId !== undefined && typeof value.nextControlId !== 'string')
     || !isStringArray(value.contentIds)
     || !Array.isArray(value.views)
     || value.views.some((view) => !isRecord(view) || typeof view.bdcId !== 'string' || typeof view.persoId !== 'string')
@@ -178,6 +163,7 @@ function readViewportExpansionConfiguration(
 function isCarouselConfiguration(value: unknown): value is CarouselRuntimeConfiguration {
   return isRecord(value)
     && typeof value.selectionEvent === 'string'
+    && typeof value.commandEvent === 'string'
     && typeof value.automatic === 'boolean'
     && typeof value.trackId === 'string'
     && typeof value.trackActivateEvent === 'string'
@@ -203,7 +189,7 @@ function openExpansion(
       ...(view === undefined ? [] : [{ name: carouselViewportCurrentEvent(configuration.storyId, view.bdcId), visibility: 'story' as const }]),
       ...(configuration.carousel?.automatic !== true
         ? []
-        : [{ name: configuration.carousel.trackDeactivateEvent, data: { trackIds: [configuration.carousel.trackId] }, visibility: 'scene' as const }]),
+        : [{ name: configuration.carousel.commandEvent, data: { command: 'pause' }, visibility: 'story' as const }]),
     ],
   }
 }

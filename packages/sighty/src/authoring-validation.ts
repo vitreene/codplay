@@ -237,10 +237,21 @@ export function validateAuthoringResources<
     })
   }
 
-  /** Validates one action reference while preserving inline action functions. */
+  /**
+   * Validates one action reference while preserving inline action functions: a
+   * named reference must follow the key convention and exist in `scenario.actions`.
+   */
   function validateActionReference(path: string, action: unknown): void {
     if (action === undefined || typeof action === 'function') return
-    if (typeof action === 'string' && isActionKey(action)) return
+    if (typeof action === 'string' && isActionKey(action)) {
+      if (scenario.actions?.[action as keyof typeof scenario.actions] !== undefined) return
+      diagnostics.push({
+        code: 'AUTHOR_ACTION_UNDEFINED',
+        path,
+        message: `L'action Sighty « ${action} » n'est pas définie dans scenario.actions.`,
+      })
+      return
+    }
     diagnostics.push({
       code: 'AUTHOR_ACTION_REFERENCE_INVALID',
       path,
@@ -248,10 +259,21 @@ export function validateAuthoringResources<
     })
   }
 
-  /** Validates a named guard reference while preserving inline guard functions. */
+  /**
+   * Validates a named guard reference while preserving inline guard functions: a
+   * named reference must follow the key convention and exist in `scenario.guards`.
+   */
   function validateConditionReference(path: string, condition: unknown): void {
     if (condition === undefined || typeof condition === 'function') return
-    if (typeof condition === 'string' && isGuardKey(condition)) return
+    if (typeof condition === 'string' && isGuardKey(condition)) {
+      if (scenario.guards?.[condition as keyof typeof scenario.guards] !== undefined) return
+      diagnostics.push({
+        code: 'AUTHOR_GUARD_UNDEFINED',
+        path,
+        message: `Le guard Sighty « ${condition} » n'est pas défini dans scenario.guards.`,
+      })
+      return
+    }
     diagnostics.push({
       code: 'AUTHOR_GUARD_REFERENCE_INVALID',
       path,

@@ -7,11 +7,14 @@ import { CHAPTER_TYPE, SCENARIO_ENTRY_KIND } from '../../../organization/learnin
 import {
   DEFAULT_EVALUATION_SETTINGS,
   EVALUATION_RESULT_BRANCH,
+  EVALUATION_RESULT_CONFIG,
 } from '../../../evaluation/learning-evaluation-config'
+import type { EvaluationResultAction, EvaluationResultBranch } from '../../../evaluation/learning-evaluation-config'
 import type { LearningBdc, LearningChapter, LearningDocumentData, LearningPage } from '../../../document/learning-document-types'
 import type { MediaMetadata } from '../../../../../core/document/content-document-types'
+import type { ListContent } from '../../../../../resources/list/domain/list-types'
 import { CONTENT_BLOCKS_SQLITE_SELECT, CONTENT_BLOCK_PLACEMENTS_SQLITE_SELECT, contentBlockFromSqliteRows, prepareContentBlockInsert, prepareContentBlockPlacementInsert } from '../../../../../resources/document/persistence/sqlite/content-block-queries'
-import { decodeSqliteText as decodeSqlText, encodeNullableSqliteText as nullableSerializedText } from '../../../../../resources/document/persistence/sqlite/sqlite-text-values'
+import { decodeSqliteText as decodeSqlText, encodeNullableSqliteText as nullableSerializedText, encodeSqliteText as serializedText } from '../../../../../resources/document/persistence/sqlite/sqlite-text-values'
 import type { SqliteQuery, SqliteRow } from '../../../../../core/persistence/sqlite/sqlite-query-types'
 import {
   sqliteNullableNumber as nullableNumber,
@@ -28,7 +31,7 @@ import { INITIAL_PROJECT_TEST_STATE, type ProjectTestState, type VersionedProjec
 import type { AppearanceSettings } from '../../../../../config/appearance/appearance-types'
 import type { ScenarioEntry } from '../../../organization/learning-scenario-entry-types'
 import { learningDocumentCommandService } from '../../../commands/learning-command-composition'
-import { LearningDocument } from '../../../document/learning-document'
+import { ELCE_DOCUMENT_VERSION, LearningDocument } from '../../../document/learning-document'
 import type { AcquireProjectEditResult, DeleteProjectResult, EditProjectResult, ProjectEditGrant, ProjectPersistence, ProjectSummary, StoredProject } from '../../../../../core/server/projects/project-persistence'
 import type {
   CreateProjectResult,
@@ -314,7 +317,7 @@ async function readStoredProject(database: ProjectDatabase, projectId: string): 
 
   const projectRow = projectRows[0]!
   const version = numberValue(projectRow, 'format_version')
-  if (version !== 7 && version !== 8 && version !== 9 && version !== 10 && version !== 11 && version !== 12 && version !== 13 && version !== 14 && version !== 15) {
+  if (version < 7 || version > ELCE_DOCUMENT_VERSION) {
     throw new Error(`Version documentaire SQLite non prise en charge : ${String(projectRow.format_version)}`)
   }
   const document = await readDocument(database, projectRow)
@@ -328,7 +331,7 @@ async function readStoredProject(database: ProjectDatabase, projectId: string): 
 async function readDocument(database: ProjectDatabase, projectRow: SqlRow): Promise<LearningDocument> {
   const projectId = stringValue(projectRow, 'project_id')
   const [chapterRows, pageRows, scenarioRows, catalogPageRows, mediaRows, blockRows, placementRows,
-    avatarRows, sectionRows, questionRows, answerRows, resultRows, carouselRows, cardRows,
+    avatarRows, listRows, sectionRows, questionRows, answerRows, resultRows, carouselRows, cardRows,
     statisticalGraphRows] = await Promise.all([
     queryRows(database, 'SELECT * FROM chapters WHERE project_id = ?', [projectId]),
     queryRows(database, 'SELECT * FROM pages WHERE project_id = ?', [projectId]),
@@ -338,6 +341,7 @@ async function readDocument(database: ProjectDatabase, projectRow: SqlRow): Prom
     queryRows(database, CONTENT_BLOCKS_SQLITE_SELECT, [projectId]),
     queryRows(database, CONTENT_BLOCK_PLACEMENTS_SQLITE_SELECT, [projectId]),
     queryRows(database, 'SELECT content_block_id, content_json FROM avatars WHERE project_id = ?', [projectId]),
+    queryRows(database, 'SELECT content_block_id, content_json FROM list_bdcs WHERE project_id = ?', [projectId]),
     queryRows(database, SECTION_SQLITE_SELECT, [projectId]),
     queryRows(database, QUESTION_SQLITE_SELECT, [projectId]),
     queryRows(database, QUESTION_ANSWERS_SQLITE_SELECT, [projectId]),
@@ -349,6 +353,7 @@ async function readDocument(database: ProjectDatabase, projectRow: SqlRow): Prom
 
   const placementsByBlock = new Map(placementRows.map((row) => [stringValue(row, 'content_block_id'), row]))
   const avatarsByBlock = new Map(avatarRows.map((row) => [stringValue(row, 'content_block_id'), row]))
+  const listsByBlock = new Map(listRows.map((row) => [stringValue(row, 'content_block_id'), row]))
   const sectionsByBlock = new Map(sectionRows.map((row) => [stringValue(row, 'content_block_id'), row]))
   const questionsByBlock = new Map(questionRows.map((row) => [stringValue(row, 'content_block_id'), row]))
   const carouselsByBlock = new Map(carouselRows.map((row) => [stringValue(row, 'content_block_id'), row]))
@@ -361,6 +366,7 @@ async function readDocument(database: ProjectDatabase, projectRow: SqlRow): Prom
     row,
     placementsByBlock,
     avatarsByBlock,
+    listsByBlock,
     sectionsByBlock,
     questionsByBlock,
     answerRows,
@@ -459,6 +465,7 @@ function bdcFromRows(
   row: SqlRow,
   placementsByBlock: ReadonlyMap<string, SqlRow>,
   avatarsByBlock: ReadonlyMap<string, SqlRow>,
+  listsByBlock: ReadonlyMap<string, SqlRow>,
   sectionsByBlock: ReadonlyMap<string, SqlRow>,
   questionsByBlock: ReadonlyMap<string, SqlRow>,
   answerRows: readonly SqlRow[],
@@ -471,6 +478,7 @@ function bdcFromRows(
   const id = stringValue(row, 'content_block_id')
   const placement = placementsByBlock.get(id) ?? {}
   const avatar = avatarsByBlock.get(id)
+  const list = listsByBlock.get(id)
   const section = sectionsByBlock.get(id)
   const question = questionsByBlock.get(id)
   const carousel = carouselsByBlock.get(id)
@@ -481,12 +489,15 @@ function bdcFromRows(
     ...contentBlockFromSqliteRows(row, placement),
     type: stringValue(row, 'content_block_type') as LearningBdc['type'],
     ...(avatar === undefined ? {} : { avatar: JSON.parse(stringValue(avatar, 'content_json')) as NonNullable<LearningBdc['avatar']> }),
+    ...(list === undefined ? {} : { list: JSON.parse(stringValue(list, 'content_json')) as ListContent }),
     section: section === undefined ? null : sectionContentFromSqliteRow(section),
     question: question === undefined ? null : questionContentFromSqliteRows(question, answerRows),
     evaluationResult: resultContentFromRows(id, resultRows),
     carousel: carousel === undefined ? null : carouselContentFromSqliteRows(carousel, allPlacementRows),
     card: card === undefined ? null : cardContentFromSqliteRow(card),
-    ...(statisticalGraph === undefined ? {} : { statisticalGraph: statisticalGraphContentFromSqliteRow(statisticalGraph) }),
+    ...(statisticalGraph === undefined
+      ? stringValue(row, 'content_block_type') === BDC_TYPE.LIST ? { statisticalGraph: null } : {}
+      : { statisticalGraph: statisticalGraphContentFromSqliteRow(statisticalGraph) }),
   }
 }
 
@@ -498,13 +509,25 @@ function resultContentFromRows(id: string, rows: readonly SqlRow[]): LearningBdc
   if (success === undefined || failure === undefined) return null
 
   return {
-    success: {
-      message: decodeSqlText(nullableText(success, 'message') ?? ''),
-      action: nullableText(success, 'action') as NonNullable<LearningBdc['evaluationResult']>['success']['action'],
-    },
-    failure: {
-      message: decodeSqlText(nullableText(failure, 'message') ?? ''),
-      action: nullableText(failure, 'action') as NonNullable<LearningBdc['evaluationResult']>['failure']['action'],
+    success: resultBranchFromRow(success, EVALUATION_RESULT_BRANCH.SUCCESS),
+    failure: resultBranchFromRow(failure, EVALUATION_RESULT_BRANCH.FAILURE),
+  }
+}
+
+/** Reconstructs one branch's Card reference and optional configured action. */
+function resultBranchFromRow(row: SqlRow, branch: EvaluationResultBranch): NonNullable<LearningBdc['evaluationResult']>[EvaluationResultBranch] {
+  const action = nullableText(row, 'action') as EvaluationResultAction | null
+  const actionLabel = nullableText(row, 'action_label')
+  const defaultActionLabel = action === null
+    ? ''
+    : EVALUATION_RESULT_CONFIG[branch].actions.find((option) => option.value === action)?.label ?? action
+  const decodedActionLabel = decodeSqlText(actionLabel ?? defaultActionLabel)
+  if (typeof decodedActionLabel !== 'string') throw new Error(`Le libellé de l’action ${branch} doit être du texte.`)
+  return {
+    cardBdcId: stringValue(row, 'card_content_block_id'),
+    action: action === null ? null : {
+      type: action,
+      label: decodedActionLabel,
     },
   }
 }
@@ -711,6 +734,9 @@ function normalizePlacement(document: LearningDocument, bdc: LearningBdc): Norma
 /** Inserts the detail row matching one BDC type. */
 async function insertBdcDetail(database: ProjectDatabase, projectId: string, bdc: LearningBdc): Promise<void> {
   switch (bdc.type) {
+    case BDC_TYPE.LIST:
+      await queryRows(database, 'INSERT INTO list_bdcs (project_id, content_block_id, content_json) VALUES (?, ?, ?)', [projectId, bdc.id, JSON.stringify(requireValue(bdc.list, `Liste manquante : ${bdc.id}`))])
+      return
     case BDC_TYPE.AVATAR:
       await queryRows(database, 'INSERT INTO avatars (project_id, content_block_id, content_json) VALUES (?, ?, ?)', [projectId, bdc.id, JSON.stringify(requireValue(bdc.avatar, `Avatar manquant : ${bdc.id}`))])
       return
@@ -733,9 +759,10 @@ async function insertBdcDetail(database: ProjectDatabase, projectId: string, bdc
       for (const { branch, content } of branches) {
         await queryRows(database, `
           INSERT INTO evaluation_result_branches (
-            project_id, result_content_block_id, branch, message, action
-          ) VALUES (?, ?, ?, ?, ?)
-        `, [projectId, bdc.id, branch, nullableSerializedText(content.message), content.action])
+            project_id, result_content_block_id, branch, message, action, card_content_block_id, action_label
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `, [projectId, bdc.id, branch, null, content.action?.type ?? null, content.cardBdcId,
+          content.action === null ? null : serializedText(content.action.label)])
       }
       return
     }

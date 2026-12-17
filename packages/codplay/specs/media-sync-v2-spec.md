@@ -54,7 +54,7 @@ Ces comportements ne spécifient pas de correction de dérive ni de fenêtre
 
 ## Commandes et lecture indépendante
 
-Les commandes explicites restent `START`, `PAUSE` et `STOP`. Aucun alias
+Les commandes explicites sont `START`, `RESUME`, `PAUSE` et `STOP`. Aucun alias
 `PLAY` n’est introduit. `START` démarre à `startAt`, ou zéro par défaut.
 `STOP` arrête et remet à zéro dans les trois modes ; il efface la fenêtre de
 lecture précédente, même si son début était différent de zéro. La fin native
@@ -64,6 +64,17 @@ Pour `independent`, une nouvelle occurrence de commande s’applique une seule
 fois lors de sa présentation normale. `PAUSE` suspend à la position native
 courante. Les présentations suivantes ne relancent pas le média et ne
 contrarient pas ses contrôles natifs.
+
+`RESUME` ne fait effet que depuis l’état logique `paused`. Il poursuit depuis la
+position native mémorisée : le mode `independent` appelle `play()` sans seek ;
+les modes pilotés par la timeline reprennent leur relation depuis la position
+gelée et l’occurrence de reprise. Hors pause, `RESUME` ne change pas l’état.
+
+Le composant média relaie la fin native et l’erreur native par les signaux DOM
+remontants `codplay:media-ended` et `codplay:media-error`. Un rejet synchrone ou
+asynchrone de `play()` émet `codplay:media-play-error`. Ces signaux restent des
+événements DOM du composant ; un consommateur les déclare sur le circuit
+existant `Perso.emit`.
 
 La pause, le rate, la fin et la reconstruction du temps CodPlay par Seek ou
 reset ne pilotent pas sa lecture native. La reconstruction ne rejoue pas les
@@ -112,4 +123,8 @@ persistants et préparent chacun leurs sources statiques avant un changement.
 - [`media-auto-sync-playback.spec.ts`](../tests/runtime/runner-html/media-auto-sync-playback.spec.ts)
   couvre une vidéo `sync: 'auto'` lancée par un broadcast d'auteur : un seul
   `play()` natif, aucun `pause()` ni écriture de `currentTime` pendant sa
-  présentation, et un nœud qui garde son parent.
+  présentation, et un nœud qui garde son parent. Il vérifie aussi le relais des
+  événements natifs `ended`, `error` et des rejets de `play()`.
+- [`media-sync-module.spec.ts`](../tests/runtime/capabilities/media-sync-module.spec.ts)
+  vérifie que `RESUME` relance un média indépendant à sa position native sans
+  seek.

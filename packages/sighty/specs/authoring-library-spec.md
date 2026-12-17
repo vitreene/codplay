@@ -321,6 +321,13 @@ entrée possède un `id` stable. Une `ViewMap` utilise ses clés et son `start`.
 Les graphes de `views` et de `slots` peuvent être imbriqués sans devenir une
 liste plate de placements.
 
+Un slot déclaré peut ne contenir aucune vue visible : liste vide, ou vues
+toutes retirées ou masquées. Il reste déclaré dans le layout et n'a alors
+aucune sélection : rien n'y est monté, `getMountedSceneKey` renvoie `undefined`
+et `onSlotChange` reçoit `undefined`. Une `ViewMap` garde sa vue `start`, que
+`remove-view` refuse de retirer. Une vue ajoutée ou affichée dans un slot vide
+le remplit à la publication de cette demande, par la vue de départ du slot.
+
 `replace` est porté par la vue entrante. Sur une entrée de liste, l'auteur le
 déclare à côté de `id` et `view` pour choisir l'effet de son passage :
 
@@ -347,6 +354,10 @@ scène sans devenir un champ de `SceneDoc`. `onReset(keys)` peut traduire les cl
 de reprise en un `CodPlayEventime`, ou retourner `undefined` si la scène ne
 prend pas en charge cette demande. Une source différée peut retourner l’une ou
 l’autre forme ; son callback n’est disponible qu’une fois la source résolue.
+
+Le catalogue de scènes n’est pas figé à la création : l’application hôte ajoute,
+remplace et retire une scène pendant la lecture par `runtime.mutate` (§ 7.5),
+sans recharger les autres scènes.
 
 Le scénario décrit ces références. Il ne décrit pas l’instance physique qui
 sera créée pour les exécuter. Les formes `ViewAddress`, `SlotAddress`,
@@ -469,7 +480,10 @@ La surface `scenario` expose :
 - `validate()`.
 
 Elle réalise la normalisation et la validation auteur, mais aucun travail de
-rendu ou d’exécution.
+rendu ou d’exécution. La validation vérifie les références du scénario : la
+scène que désigne chaque vue, les routes, et l’existence de l’implémentation
+(`actions`, `guards`) de chaque action ou garde qu’une vue nomme. Ses lectures suivent la version courante du scénario, y
+compris après l’ajout, le remplacement ou le retrait d’une scène (§ 7.5).
 
 ### 4.2. Entrée vers Sighty
 
@@ -647,8 +661,15 @@ par une action Sighty. `runtime.reset()`
 demande le reset logique CodPlay sur les occurrences existantes, restaure le
 contexte initial et réconcilie la composition ; il ne recrée pas les
 occurrences et ne déclenche pas le preload. `runtime.mutate` publie une
-nouvelle version validée du graphe selon la politique `preserve`, `rewind`,
-`reset` ou `reload`.
+nouvelle version validée du scénario, graphe de vues et catalogue de scènes,
+selon la politique `preserve`, `rewind`, `reset` ou `reload`.
+
+L’identifiant CodPlay d’une occurrence est interne à Sighty. `instanceIds`
+fournit l’identifiant de base des scènes déclarées à la création ; une scène
+ajoutée en reçoit un dérivé de l’identité du scénario et de sa clé. L’application
+n’en suppose pas la stabilité : elle lit les occurrences par
+`runtime.getInstance` ou `runtime.getInstanceAt`, y compris après un
+remplacement.
 
 Avant `owner.instances.create`, le runtime prépare les bibliothèques CodPlay
 déclarées par une scène directe au moyen de
@@ -829,8 +850,8 @@ contrat de preload CodPlay.
 
 Les demandes concurrentes empruntent une seule chaîne de navigation. Une
 intention qui peut modifier la composition obtient un verrou d’admission
-interne avant d’entrer dans cette chaîne ; tant que la machine est dans la
-phase `changing`, une nouvelle intention de transition est rejetée avec la
+interne avant d’entrer dans cette chaîne ; tant que la machine (§ 6.4) est dans
+la phase `changing`, une nouvelle intention de transition est rejetée avec la
 valeur `false` et n’est pas mise en attente. Cela empêche un contrôle rapide
 de programmer une seconde transition contre une composition déjà en cours de
 réconciliation. Les commandes discrètes qui ne changent pas de vue peuvent
@@ -894,6 +915,65 @@ Les commandes `setRate` et `seek` lisent respectivement `{ rate }` et
 accepte également la valeur native `{ value }`, numérique ou textuelle. Sighty
 vérifie les liaisons actives avant chaque commande et ferme le couplage avec la
 liaison sortante.
+
+### 6.4. Machine à états du runtime
+
+Le runtime est une machine à états : le scénario déclare ses états et ses
+transitions, et la machine en tient seule la position. Un état est ce qui est
+monté à un instant donné. Un événement déclenche une transition. Une garde est
+la condition qui l’autorise ou la refuse (§ 3.4, 7.3). Le contexte porte les
+données de la machine. Les scènes sont des acteurs invoqués : l’entrée dans un
+état les invoque, la sortie les arrête, les conserve ou les remplace (§ 6.2).
+Ces termes sont ceux des machines à états de type XState.
+
+La machine est l’unique propriétaire de ses phases, de la composition active et
+du contexte. Les autres parties du runtime les lisent et lui demandent des
+commandes ; aucune ne les assigne.
+
+**Phases.** Deux régions évoluent indépendamment l’une de l’autre.
+
+- Le cycle de vie : `created`, `initialized`, `destroyed`. Une initialisation,
+  un reset ou une restauration réussis mènent à `initialized`. L’échec d’une
+  initialisation ou d’une restauration ramène à `created`. La destruction mène à
+  `destroyed`, état final qu’aucune commande ne quitte.
+- L’admission : `ready`, `changing`. Une intention qui peut modifier la
+  composition obtient le verrou d’admission, et la région passe à `changing` ;
+  seul son détenteur le libère, et la région revient à `ready`. Une intention
+  qui trouve la région à `changing` est rejetée avec `false` (§ 6.2).
+
+**Composition active.** Elle porte une révision, le chemin de la vue de départ et
+les sélections actives. Une réconciliation la publie entière ou pas du tout :
+tant qu’elle monte les sélections entrantes, la composition publiée reste la
+précédente, et aucune lecture n’observe une composition vide ou partielle. La
+révision ne décroît pas d’une publication à l’autre. Seul le retour arrière
+d’un échec remet une composition antérieure. Seuls le reset, la destruction et
+le retour arrière d’une initialisation échouée publient une composition vide.
+
+**Contexte.** Il est fourni à la construction, fusionné par les mises à jour de
+l’hôte et des actions, remis à sa valeur initiale par un reset (§ 6.3, 7.4) et
+remis à sa valeur antérieure par le retour arrière d’un échec (§ 7.5).
+
+**Acteurs invoqués.** Deux règles lient les acteurs à la composition.
+
+- Une relation de montage ne survit pas à l’instance qu’elle désigne : détruire
+  une instance abandonne, dans le même geste, les relations de montage qui la
+  désignent.
+- Un slot sans vue visible n’a pas de sélection et ne monte rien (§ 3.1), même
+  lorsque l’instance de sa scène reste vivante parce qu’une autre vue l’emploie.
+
+**Événements de scène.** Une liaison est obsolète lorsque sa génération, sa
+sélection ou son occurrence ne sont plus celles de la composition publiée. Un
+événement reçu par une liaison obsolète est abandonné avant sa publication et
+avant tout effet (§ 4.3). Une transition en cours n’est pas, par elle-même, un
+motif d’abandon : l’événement d’une scène qui reste dans la composition, reçu
+pendant qu’une transition prépare sa cible, est publié puis mis dans la file ;
+la vérification de l’exécution décide de son effet.
+
+Les tests vérifient ces règles : la publication de la composition et son retour
+arrière ([`composition-publication.spec.ts`](../tests/composition-publication.spec.ts)),
+l’événement reçu pendant une transition
+([`events-during-transition.spec.ts`](../tests/events-during-transition.spec.ts))
+et le slot sans vue visible ([`empty-slot.spec.ts`](../tests/empty-slot.spec.ts)).
 
 ## 7. Données, conditions et fonctionnalités différées
 
@@ -964,10 +1044,57 @@ ou invalide fait échouer l’opération sans publier de composition incohérent
 
 ### 7.5. Mutations du scénario
 
-`runtime.mutate()` construit et valide une nouvelle version avant de remplacer
-le scénario et l’index publiés. Les opérations disponibles sont l’ajout, la
-modification, le retrait, le masquage et l’affichage d’une vue, ciblés par
-`path` ou `label` auteur.
+`runtime.mutate(mutations, policy)` construit et valide une nouvelle version du
+scénario avant de remplacer le scénario et l’index publiés. `mutations` est une
+opération ou une liste ordonnée d’opérations. Une liste est appliquée dans
+l’ordre à une copie du scénario, validée une seule fois, puis publiée entière
+ou pas du tout : une demande qui ajoute une scène et la vue qui la montre ne
+publie jamais l’une sans l’autre. La version du scénario augmente d’une unité
+par demande, quel que soit le nombre d’opérations. Une liste vide est refusée.
+Les demandes passent par le coordinateur d’opérations unique.
+
+Une demande ne traite que ce qu’elle touche : celle qui ne contient aucune
+opération sur les vues ne reconstruit pas l’index des vues et ne recalcule pas
+la composition ; celle qui ne contient aucune opération sur les scènes ne
+copie pas le catalogue.
+
+#### Opérations sur les vues
+
+L’ajout, la modification, le retrait, le masquage et l’affichage d’une vue
+(`add-view`, `update-view`, `remove-view`, `hide-view`, `show-view`) sont
+ciblés par `path` ou `label` auteur.
+
+#### Opérations sur les scènes
+
+```ts
+type SightySceneMutation<SceneKey extends string> =
+  | { kind: 'add-scene'; sceneKey: SceneKey; source: SightySceneSource }
+  | { kind: 'replace-scene'; sceneKey: SceneKey; source: SightySceneSource }
+  | { kind: 'remove-scene'; sceneKey: SceneKey }
+```
+
+`source` prend l’une des formes d’une ressource de scène (§ 3.2) : un
+`SceneDoc`, un descripteur `{ sceneDoc, styleSheet?, onReset? }` ou une source
+différée.
+
+- `add-scene` est refusée si la clé désigne déjà une scène. Une source directe
+  est compilée à la demande : une scène invalide est refusée à ce moment, pas à
+  son entrée à l’écran. Une source différée est résolue à l’entrée de la scène
+  (§ 7.4). Une scène ajoutée n’a aucune occurrence tant qu’aucune vue ne la
+  sélectionne ; ses ressources sont préchargées à son entrée, comme pour une
+  source différée.
+- `replace-scene` est refusée si la clé ne désigne aucune scène. Elle remplace la
+  source de la scène, sa feuille de style et son traitement de reset ; la
+  résolution différée précédente est invalidée. La nouvelle source directe est
+  compilée à la demande. Une source différée est résolue à l’entrée de la
+  scène ; si la scène a des occurrences actives, elle l’est avant leur
+  remplacement.
+- `remove-scene` est refusée si la clé ne désigne aucune scène, ou si une vue du
+  scénario résultant désigne encore la scène : elle ne retire aucune vue, la
+  liste d’opérations le fait avant elle. Elle efface la feuille de style de la
+  scène et oublie son traitement de reset.
+
+#### Politiques
 
 - `preserve` conserve la sélection active encore déclarée et les occurrences
   compatibles ;
@@ -977,9 +1104,81 @@ modification, le retrait, le masquage et l’affichage d’une vue, ciblés par
 - `reload` réacquiert explicitement les ressources connues avant cette
   réconciliation ; il ne doit pas être déduit d’un reset.
 
+#### Effet d’un remplacement sur l’exécution
+
+Une scène sans occurrence active prend sa nouvelle version ; ses anciens build,
+feuille et ressources sont libérés.
+
+Une scène qui a des occurrences actives est remplacée occurrence par
+occurrence. Pour chacune, Sighty prépare la nouvelle version (compilation,
+bibliothèques, ressources, feuille de style) avant tout échange, met en pause
+l’ancienne si elle jouait, crée la nouvelle occurrence CodPlay, puis, dans un
+même pas synchrone, détache l’ancienne de son hôte et monte la nouvelle à sa
+place : CodPlay n’accepte pas de monter dans un hôte occupé sauf avec un profil
+`replace`, qui est une transition, et aucune transition n’est jouée. L’ancienne
+occurrence n’est détruite qu’une fois la demande réussie. La liaison d’événements de l’ancienne occurrence est
+fermée avant son détachement et celle de la nouvelle est ouverte après son
+montage : un événement d’une occurrence remplacée est abandonné comme celui
+d’une scène sortie (§ 4.3).
+
+Seul l’état de lecture de l’occurrence remplacée (temps local, vitesse,
+lecture en cours ou non) est repris. Une occurrence que la scène garde sans la
+monter n’est pas échangée : elle est détruite et recréée depuis la nouvelle
+version quand une vue sélectionne de nouveau la scène. Pour un remplacement, les politiques
+`preserve` et `rewind` portent sur les seules occurrences remplacées : les
+autres occurrences, montées ou non, ne sont pas touchées par lui.
+
+- `preserve` place chaque nouvelle occurrence au temps local de l’ancienne,
+  borné à la durée de la nouvelle version, avec la même vitesse, et reprend la
+  lecture si elle était en cours. Si la nouvelle version change les durées, ce
+  temps ne désigne plus le même moment : la reprise est une approximation.
+- `rewind` fait repartir les nouvelles occurrences de zéro, à la même vitesse et
+  dans le même état, en lecture ou non.
+- `reset` et `reload` gardent leur définition : elles portent sur toute la
+  composition, à la demande explicite de l’hôte.
+
+#### Remplacement de la scène de la vue de départ
+
+La scène de la vue de départ porte les slots où sont montées les autres
+occurrences. Quand elle est remplacée, ces occurrences ne sont pas recréées :
+elles sont détachées de l’ancienne occurrence puis montées dans les slots de
+même nom de la nouvelle, avec leurs racines et leur état de lecture. La nouvelle
+occurrence de la scène de départ prend la racine d’exécution de l’ancienne. Un
+slot absent de la nouvelle version détache son occurrence, comme une vue
+retirée.
+
+#### Ressources et styles
+
+Sighty compte, pour chaque adresse de ressource préchargée, les scènes qui
+l’emploient. Une adresse est libérée quand plus aucune scène ne l’emploie, que
+ce soit par un remplacement ou par un retrait. La feuille de style d’une scène
+occupe le slot `sighty-scene:<SceneKey>` : un remplacement y installe la
+nouvelle feuille, un retrait l’efface. Pour une scène issue d’un paquet, le
+remplacement et le retrait libèrent aussi la feuille de style et les ressources
+que le paquet fournissait à cette scène. Une scène ajoutée ou remplacée dont la
+source est directe est compilée à la demande mais ne retient aucune adresse
+tant qu’aucune vue ne l’a sélectionnée. Quand une demande laisse sans vue une
+scène que l’une d’elles désignait, Sighty libère son build, sa feuille de style
+et ses adresses ; une scène qu’aucune vue n’a désignée, comme une scène ajoutée,
+est conservée jusqu’à son retrait.
+
+#### Échec et restauration
+
 Une mutation refusée ou échouée restaure la version précédente et ne laisse ni
-instance, ni montage, ni ressource introduite par la tentative. La persistance
+instance, ni montage, ni ressource, ni feuille de style introduits par la
+tentative. Les occurrences d’une scène dont le remplacement échoue gardent leur
+ancienne version, leur montage et leur état de lecture. La persistance
 sérialisée d’un `RuntimeState` reste hors de cette verticale.
+
+Les tests vérifient ce comportement : la demande en liste et le retour arrière
+([`mutation-request.spec.ts`](../tests/mutation-request.spec.ts),
+[`undo-log.spec.ts`](../tests/undo-log.spec.ts)), l’ajout et le retrait
+([`scene-mutation.spec.ts`](../tests/scene-mutation.spec.ts)), le remplacement
+([`scene-replacement.spec.ts`](../tests/scene-replacement.spec.ts)), le registre
+et le compte des ressources
+([`scene-registry.spec.ts`](../tests/scene-registry.spec.ts)) et le coût de
+chaque demande sur un scénario de 1500 scènes, par des compteurs qui ne
+dépendent pas de la machine ([`benchmark.spec.ts`](../tests/benchmark.spec.ts)).
 
 ### 7.6. Progression et état vivant
 
@@ -1007,6 +1206,9 @@ La tranche actuelle est considérée comme en cours, avec les preuves suivantes 
   remplacement et détachement réels via la façade publique CodPlay ;
 - remplacement de contenu dans un même slot physique, y compris lorsque les
   adresses logiques des vues diffèrent ;
+- slot sans vue visible : vidé par `remove-view` ou `hide-view`, déclaré vide au
+  départ, rempli par `add-view` ou `show-view`, avec les observateurs de slot
+  ([tests](../tests/empty-slot.spec.ts)) ;
 - sérialisation des transitions et invalidation des scènes sorties ;
 - conditions d’accès et de sortie par portée, repli `onDenied` et diagnostic
   des refus ;
