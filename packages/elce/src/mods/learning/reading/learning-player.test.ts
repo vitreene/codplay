@@ -78,6 +78,11 @@ async function waitForPlayerActions(): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, 35))
 }
 
+/** Waits past the enlargement `move` (320 ms by default): inputs given before then are ignored. */
+async function waitForViewportTransition(): Promise<void> {
+  await new Promise<void>((resolve) => setTimeout(resolve, 360))
+}
+
 describe('Elcé player composition', () => {
   let composition: LearningPlayer | undefined
 
@@ -2395,30 +2400,38 @@ describe('Elcé player composition', () => {
     expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
     expect(viewportHost?.getAttribute('aria-hidden')).toBe('false')
 
+    // Escape during the opening transition is ignored.
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await waitForPlayerActions()
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    await waitForViewportTransition()
 
+    viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
+    await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closing')).toBe(true)
     expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
+
+    // A click during the closing transition is ignored.
     dispatchPointerEvent(viewportHost!, 'pointerdown')
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
-    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
-    expect(viewportHost?.style.opacity).toBe('1')
-    expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
-    viewportHost?.dispatchEvent(new Event('transitionend', { bubbles: true }))
-    await waitForPlayerActions()
-    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
-    expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
-
-    viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
-    await new Promise<void>((resolve) => setTimeout(resolve, 360))
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closing')).toBe(true)
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(false)
+    await waitForViewportTransition()
     viewportHost?.dispatchEvent(new Event('transitionend', { bubbles: true }))
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closed')).toBe(true)
     expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(false)
     expect(focusImage).toHaveBeenCalledTimes(1)
     expect(document.activeElement).toBe(imageRoot)
+
+    // Reopening after the closing transition restores the backdrop.
+    dispatchPointerEvent(imageRoot!, 'pointerdown')
+    dispatchPointerEvent(window, 'pointerup')
+    await waitForPlayerActions()
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    expect(viewportHost?.style.opacity).toBe('1')
+    expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
   })
 
   it('moves only a direct Graph visualization and leaves its title and commentary in place', async () => {
@@ -2478,6 +2491,7 @@ describe('Elcé player composition', () => {
     expect(graphRoot?.querySelectorAll('svg .elce-statistical-graph__axis-label')).toHaveLength(2)
     expect(figure?.textContent).toContain('Ventes par région')
     expect(figure?.textContent).toContain('Les ventes progressent au nord.')
+    await waitForViewportTransition()
 
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
@@ -2552,6 +2566,7 @@ describe('Elcé player composition', () => {
     expect(graphRoot?.querySelector('svg')).not.toBeNull()
     expect(figure?.textContent).toContain('Ventes par région')
     expect(figure?.textContent).toContain('Les ventes progressent au nord.')
+    await waitForViewportTransition()
 
     nextButton!.click()
     await waitForPlayerActions()
@@ -2635,6 +2650,7 @@ describe('Elcé player composition', () => {
     expect(figure?.textContent).toContain('Commentaire ancré.')
     expect(sectionText?.textContent).toContain('Avant')
     expect(sectionText?.textContent).toContain('après')
+    await waitForViewportTransition()
 
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
@@ -2706,6 +2722,7 @@ describe('Elcé player composition', () => {
     await waitForPlayerActions()
     expect(nextButton?.disabled).toBe(false)
     expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
+    await waitForViewportTransition()
 
     nextButton!.focus()
     const arrowSpace = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Space', key: ' ' })
@@ -2807,7 +2824,7 @@ describe('Elcé player composition', () => {
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
 
-    await new Promise<void>((resolve) => setTimeout(resolve, 240))
+    await waitForViewportTransition()
     expect(firstView?.classList.contains('elce-carousel-view--visible')).toBe(true)
     expect(secondView?.classList.contains('elce-carousel-view--hidden')).toBe(true)
 
@@ -2825,12 +2842,14 @@ describe('Elcé player composition', () => {
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    await waitForViewportTransition()
 
     dispatchPointerEvent(viewportHost!, 'pointerdown')
     dispatchPointerEvent(window, 'pointermove', { movementX: 64 })
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
     expect(firstView?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    await waitForViewportTransition()
 
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
@@ -2951,6 +2970,7 @@ describe('Elcé player composition', () => {
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    await waitForViewportTransition()
 
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
@@ -3001,6 +3021,7 @@ describe('Elcé player composition', () => {
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    await waitForViewportTransition()
 
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
@@ -3050,6 +3071,8 @@ describe('Elcé player composition', () => {
     })
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
+    // The player loads the appearance sheets by URL; this test owns an empty sheet so that only media errors are logged.
+    vi.stubGlobal('fetch', async () => new Response(''))
     let documentModel = applyDocumentCommand(learningDocumentService.createInitialDocument(), {
       type: 'media.add',
       media: { id: 'owned-video', name: 'owned.mp4', mimeType: 'video/mp4', size: 10, caption: '' },

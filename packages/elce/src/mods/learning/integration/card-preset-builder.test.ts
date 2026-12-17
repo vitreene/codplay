@@ -16,7 +16,6 @@ describe('ElceCardPresetBuilder', () => {
     expect(Object.keys(LEARNING_PRESETS).sort()).toEqual([
       ...CARD_LAYOUT_IDS,
       DEFAULT_PRESET_ID.CAROUSEL,
-      DEFAULT_PRESET_ID.EVALUATION_RESULT,
       DEFAULT_PRESET_ID.QUESTION,
       DEFAULT_PRESET_ID.SECTION,
     ].sort())

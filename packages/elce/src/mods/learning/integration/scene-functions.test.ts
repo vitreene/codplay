@@ -22,6 +22,7 @@ import {
   ELCE_VIEWPORT_EXPANSION_RUNTIME_KEY,
   initializeViewportGestureCapture,
   trackViewportGesture,
+  VIEWPORT_TRANSITION_PENDING_KEY,
   viewportExpansionStrap,
 } from '../../../builders/scene-functions/viewport-expansion'
 
@@ -452,6 +453,7 @@ describe('Elcé grouped scene callbacks', () => {
       closeHostEvent: 'story-fixture:viewport-expansion:close-host',
       finishCloseHostEvent: 'story-fixture:viewport-expansion:finish-close-host',
       focusReadyEvent: 'story-fixture:viewport-expansion:focus-ready',
+      transitionMs: 320,
     }
     const result = viewportExpansionStrap(makeInput(
       'viewport',
@@ -463,17 +465,108 @@ describe('Elcé grouped scene callbacks', () => {
     expect(initializeViewportGestureCapture()).toEqual({ deltaX: 0, deltaY: 0 })
     expect(trackViewportGesture({ sample: { movementX: -10, movementY: 2 }, captureState: { deltaX: 4, deltaY: 1 } }))
       .toEqual({ captureState: { deltaX: -6, deltaY: 3 } })
-    expect(result).toMatchObject({
-      update: { expandedContentId: 'image-fixture', closingContentId: null, activeCardBdcId: 'card-fixture' },
-      events: expect.arrayContaining([
-        { name: 'story-fixture:viewport:content:image-fixture:open', visibility: 'story' },
-        { name: 'story-fixture:viewport-expansion:open-host', visibility: 'story' },
-        { name: 'elce:viewport-expansion:request-scroll-lock', visibility: 'scene' },
-        { name: 'story-fixture:viewport:carousel:card-fixture:current', visibility: 'story' },
-      ]),
-    })
+    expect(result).toMatchObject([
+      {
+        update: {
+          expandedContentId: 'image-fixture',
+          closingContentId: null,
+          activeCardBdcId: 'card-fixture',
+          [VIEWPORT_TRANSITION_PENDING_KEY]: true,
+        },
+        events: expect.arrayContaining([
+          { name: 'story-fixture:viewport:content:image-fixture:open', visibility: 'story' },
+          { name: 'story-fixture:viewport-expansion:open-host', visibility: 'story' },
+          { name: 'elce:viewport-expansion:request-scroll-lock', visibility: 'scene' },
+          { name: 'story-fixture:viewport:carousel:card-fixture:current', visibility: 'story' },
+        ]),
+      },
+      [{ offsetMs: 320, step: { update: { [VIEWPORT_TRANSITION_PENDING_KEY]: false } } }],
+    ])
+  })
+
+  it('ignores every enlargement input while the enlargement transition runs', () => {
+    const config = makeViewportConfiguration()
+    const opening = {
+      [ELCE_VIEWPORT_EXPANSION_RUNTIME_KEY]: config,
+      expandedContentId: 'image-fixture',
+      [VIEWPORT_TRANSITION_PENDING_KEY]: true,
+    }
+    const tap = { sourceId: 'image-fixture', captureState: { deltaX: 0, deltaY: 0 } }
+    const swipe = { sourceId: 'image-fixture', captureState: { deltaX: -60, deltaY: 0 } }
+
+    expect(viewportExpansionStrap(makeInput('viewport', config.gestureEndEvent, tap, opening))).toBeUndefined()
+    expect(viewportExpansionStrap(makeInput('viewport', config.gestureEndEvent, swipe, opening))).toBeUndefined()
+    expect(viewportExpansionStrap(makeInput('viewport', config.escapeEvent, undefined, opening))).toBeUndefined()
+    expect(viewportExpansionStrap(makeInput('viewport', config.keyboardToggleEvent, { contentPersoId: 'image-fixture' }, opening)))
+      .toBeUndefined()
+    const opened = { ...opening, [VIEWPORT_TRANSITION_PENDING_KEY]: false }
+    expect(viewportExpansionStrap(makeInput('viewport', config.escapeEvent, undefined, opened))).toMatchObject([
+      {
+        update: { expandedContentId: null, closingContentId: 'image-fixture', [VIEWPORT_TRANSITION_PENDING_KEY]: true },
+        events: expect.arrayContaining([{ name: 'story-fixture:viewport:content:image-fixture:close', visibility: 'story' }]),
+      },
+      [{ offsetMs: 320, step: { update: { [VIEWPORT_TRANSITION_PENDING_KEY]: false } } }],
+    ])
+  })
+
+  it('changes an enlarged Carousel view only after the enlargement transition', () => {
+    const carouselState = {
+      activeCardBdcId: 'card-a',
+      carouselSession: { activeIndex: 0, automatic: false, paused: false, generation: 0, repetition: 0 },
+      expandedContentId: 'image-a',
+      [ELCE_VIEWPORT_EXPANSION_RUNTIME_KEY]: makeViewportConfiguration(),
+      [ELCE_CAROUSEL_RUNTIME_KEY]: {
+        prefix: 'page:carousel',
+        storyId: 'story-fixture',
+        cardIds: ['card-a', 'card-b'],
+        expandableViewIds: ['card-a', 'card-b'],
+        selectionEvent: 'page:carousel:select-card',
+        commandEvent: 'page:carousel:command',
+        timerEvent: 'elce:carousel:auto-timer',
+        automatic: false,
+        repeatCount: 0,
+        trackId: 'page-carousel',
+        trackActivateEvent: 'track:activate',
+        trackDeactivateEvent: TRACK_EVENT_DEACTIVATE,
+        views: [
+          { bdcId: 'card-a', persoId: 'image-a', durationMs: 1000, media: false, reveals: [] },
+          { bdcId: 'card-b', persoId: 'image-b', durationMs: 1000, media: false, reveals: [] },
+        ],
+      },
+    }
+
+    expect(selectCarouselCardStrap(makeCarouselCommand('next', 100, { ...carouselState, [VIEWPORT_TRANSITION_PENDING_KEY]: true })))
+      .toBeUndefined()
+    expect(selectCarouselCardStrap(makeCarouselCommand('next', 500, carouselState))).toMatchObject([[
+      {
+        update: { activeCardBdcId: 'card-b', expandedContentId: 'image-b', [VIEWPORT_TRANSITION_PENDING_KEY]: true },
+        events: expect.arrayContaining([
+          { name: 'story-fixture:viewport:carousel:card-a:collapsed' },
+          { name: 'story-fixture:viewport:carousel:card-b:expanded' },
+        ]),
+      },
+      [{ offsetMs: 320, step: { update: { [VIEWPORT_TRANSITION_PENDING_KEY]: false } } }],
+    ]])
   })
 })
+
+/** Builds the viewport enlargement runtime configuration of one fixture story. */
+function makeViewportConfiguration() {
+  return {
+    storyId: 'story-fixture',
+    hostId: 'story-fixture-viewport-expansion-host',
+    contentIds: ['image-fixture', 'image-a', 'image-b'],
+    views: [{ bdcId: 'card-a', persoId: 'image-a' }, { bdcId: 'card-b', persoId: 'image-b' }],
+    gestureEndEvent: 'story-fixture:viewport-expansion:gesture-ended',
+    keyboardToggleEvent: 'story-fixture:viewport-expansion:keyboard-toggle',
+    escapeEvent: 'story-fixture:viewport-expansion:escape',
+    openHostEvent: 'story-fixture:viewport-expansion:open-host',
+    closeHostEvent: 'story-fixture:viewport-expansion:close-host',
+    finishCloseHostEvent: 'story-fixture:viewport-expansion:finish-close-host',
+    focusReadyEvent: 'story-fixture:viewport-expansion:focus-ready',
+    transitionMs: 320,
+  }
+}
 
 /** Builds the immutable runtime values supplied to one grouped scene callback. */
 function makeInput(

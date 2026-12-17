@@ -97,7 +97,8 @@ function createEvaluationResultBranchStory(
     ...(actionButton === undefined ? {} : { actionButton }),
   })
   const cardRootId = `${page.id}-${resultBdc.id}-card-${cardBdc.id}`
-  const branchClassName = `elce-evaluation-result--${branch}`
+  // The mount classes join the Card root classes in the markup: a perso `className` string would replace them.
+  const branchClassName = `elce-evaluation-result-branch-root elce-evaluation-result-branch-root--${branch} elce-evaluation-result--${branch}`
   const eventMoves = Object.fromEntries(Object.values(EVALUATION_RESULT_BRANCH).map((eventBranch) => [
     branchEventName(eventBranch),
     { move: eventBranch === branch ? { target: mountPartId } : '@off' },
@@ -111,7 +112,6 @@ function createEvaluationResultBranchStory(
         type: 'layout',
         initial: {
           move: '@off',
-          className: `elce-evaluation-result-branch-root elce-evaluation-result-branch-root--${branch}`,
           markup: appendClassToMarkupElement(cardBuild.markup, cardRootId, branchClassName),
         },
         actions: eventMoves,

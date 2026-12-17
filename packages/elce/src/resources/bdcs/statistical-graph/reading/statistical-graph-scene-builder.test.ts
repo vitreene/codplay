@@ -47,7 +47,7 @@ describe('Statistical Graph scene builder', () => {
       values: [{ categoryId: 'c1', seriesId: 's1', value: 265 }, { categoryId: 'c1', seriesId: 's2', value: 1115 }],
     }), 'statistical-graph-above-text', 'integer-scale')
 
-    const labels = [...build.markup.matchAll(/class="elce-statistical-graph__value-label"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1])
+    const labels = [...build.markup.matchAll(/class="elce-statistical-graph__value-label(?: elce-statistical-graph__value-label--narrow-skip)?"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1])
     expect(labels).toEqual(['0', '250', '500', '750', '1 000'])
     expect(build.markup).toContain('title="1 115">1 115</td>')
     expect(build.markup).toMatch(rendering === STATISTICAL_GRAPH_RENDERING.LINE ? /cy="28"/ : /y="28"/)
@@ -59,7 +59,7 @@ describe('Statistical Graph scene builder', () => {
       values: [{ categoryId: 'c1', seriesId: 's1', value: -12 }, { categoryId: 'c1', seriesId: 's2', value: 28 }],
     }), 'statistical-graph-above-text', 'vertical-scale')
 
-    const labels = [...build.markup.matchAll(/class="elce-statistical-graph__value-label"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1])
+    const labels = [...build.markup.matchAll(/class="elce-statistical-graph__value-label(?: elce-statistical-graph__value-label--narrow-skip)?"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1])
     expect(labels).toEqual(['-10', '0', '10', '20'])
   })
 
@@ -69,7 +69,7 @@ describe('Statistical Graph scene builder', () => {
       values: [{ categoryId: 'c1', seriesId: 's1', value: 0.1 }, { categoryId: 'c1', seriesId: 's2', value: 0.9 }],
     }), 'statistical-graph-above-text', 'fractional-scale')
 
-    const labels = [...build.markup.matchAll(/class="elce-statistical-graph__value-label"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1])
+    const labels = [...build.markup.matchAll(/class="elce-statistical-graph__value-label(?: elce-statistical-graph__value-label--narrow-skip)?"[^>]*>([^<]+)<\/text>/g)].map((match) => match[1])
     expect(labels).toEqual(['0', '0,2', '0,4', '0,6', '0,8'])
   })
 

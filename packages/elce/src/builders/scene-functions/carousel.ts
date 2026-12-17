@@ -4,6 +4,9 @@ import {
   carouselViewExpandedEvent,
   carouselViewportCurrentEvent,
   CAROUSEL_SWIPE_THRESHOLD_PX,
+  isViewportTransitionPending,
+  readViewportExpansionConfiguration,
+  startViewportTransition,
 } from './viewport-expansion'
 
 export const ELCE_CAROUSEL_RUNTIME_KEY = 'elceCarouselRuntime'
@@ -201,6 +204,8 @@ export function selectCarouselCardStrap(input: StrapExecutionInput): StrapReturn
   if (nextView === undefined) return undefined
   const expandedContentId = typeof input.state.expandedContentId === 'string' ? input.state.expandedContentId : undefined
   if (expandedContentId !== undefined && !configuration.views.some((view) => view.persoId === expandedContentId)) return undefined
+  // An enlarged view only changes once its enlargement transition has ended.
+  if (expandedContentId !== undefined && isViewportTransitionPending(input.state)) return undefined
   const previousView = expandedContentId === undefined
     ? undefined
     : configuration.views.find((view) => view.persoId === expandedContentId)
@@ -229,7 +234,7 @@ export function selectCarouselCardStrap(input: StrapExecutionInput): StrapReturn
         }]
       : []),
   ]
-  return [{
+  const selection = {
     update: {
       activeCardBdcId: nextView.bdcId,
       manualCarouselSelection: true,
@@ -248,7 +253,11 @@ export function selectCarouselCardStrap(input: StrapExecutionInput): StrapReturn
       },
     },
     events,
-  }]
+  }
+  // Changing the enlarged view moves the previous and next views: it starts an enlargement transition.
+  const movesEnlargedView = expandedContentId !== undefined && previousView?.bdcId !== nextView.bdcId
+  const viewportConfiguration = movesEnlargedView ? readViewportExpansionConfiguration(input.state) : undefined
+  return [viewportConfiguration === undefined ? selection : startViewportTransition(input, viewportConfiguration, selection)]
 }
 
 /** Moves to the next view or the next configured finite repetition. */

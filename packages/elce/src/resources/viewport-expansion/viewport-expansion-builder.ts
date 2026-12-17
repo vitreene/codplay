@@ -227,6 +227,7 @@ export function addViewportExpansionToStory(
         closeHostEvent,
         finishCloseHostEvent,
         focusReadyEvent,
+        transitionMs: settings.durationMs,
       },
     },
     persos: [

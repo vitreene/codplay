@@ -194,7 +194,9 @@ describe('appearance panel targets', () => {
       .toBe(true)
     pageReadingPanel.cleanup()
 
-    const textCard = documentModel.bdcs.find((bdc) => bdc.type === BDC_TYPE.CARD)
+    // A Result branch must keep its Texte court Card: the layout change targets a Carousel Card.
+    const textCard = documentModel.bdcs.find((bdc) => bdc.type === BDC_TYPE.CARD
+      && documentModel.bdcs.find((owner) => owner.id === bdc.parentBdcId)?.type === BDC_TYPE.CAROUSEL)
     const textCardParent = textCard?.parentBdcId === null || textCard?.parentBdcId === undefined
       ? undefined
       : documentModel.bdcs.find((bdc) => bdc.id === textCard.parentBdcId)

@@ -186,6 +186,16 @@ Espace ou Entrée sur une flèche focalisée active le bouton natif de cette
 flèche, qui émet la commande de sélection de vue. Échap ferme le cadre, libère
 le défilement et rend le focus au média de la vue sélectionnée.
 
+Pendant une transition d’agrandissement (ouverture, fermeture, changement de
+vue agrandie), clic, Espace, Entrée, Échap, flèche et swipe sont ignorés. Les
+straps d’agrandissement et du Carousel posent l’état de story
+`viewportTransitionPending` en démarrant le `move` et planifient sa levée
+(`context.planned.wait`) après sa durée, `durationMs` des réglages
+d’agrandissement. Aucun `move` d’un média ne démarre ainsi pendant celui d’un
+autre. [`scene-functions.test.ts`](../src/mods/learning/integration/scene-functions.test.ts)
+vérifie le refus pendant la transition et la levée planifiée ; le test du
+lecteur vérifie qu’Échap à l’ouverture et un clic à la fermeture sont ignorés.
+
 Le [test du lecteur](../src/mods/learning/reading/learning-player.test.ts)
 exerce la sélection au clavier, le cadrage et sa restauration, le changement de
 vue, le swipe et la réactivation après Pause, Seek et Play. Le même circuit
@@ -381,15 +391,18 @@ sont : la région `section`, la racine Carousel `section`, la racine Photo
 
 `AutoCapsule` fournit le type Carousel et les transitions ;
 `CapsuleDistribution` résout les plages construites depuis la durée commune et
-les durées particulières. Le mode automatique ajoute les occurrences finies
-dans `eventimes` sur la track de la story Carousel. Les points émettent un
-événement CodPlay ; le strap et les actions des persos changent l’état visible
-et la navigation. En mode automatique, le strap émet au clic le contrôle
-CodPlay `track:deactivate` pour la track effective de cette story : les
-eventimes suivants ne sont plus matérialisés, tandis que les sélections émises
-sur la track de strap restent disponibles. Un builder qui incorpore la story
-dans une autre scène transmet à Carousel son identité finale afin que le
-contrôle cible la même track que les eventimes. Le réglage métier
+les durées particulières. Le mode automatique ajoute à la story Carousel un
+seul eventime public à `0`, `elce:carousel:auto-start`, qui porte l’identité de
+la story et son événement de commande. Les durées de vue, le nombre de
+répétitions et les identifiants de vue sont transmis à la scène d’enchaînement
+par l’état `elceCarouselRuntime` de la story : la story planifie les échéances
+des vues, répétitions comprises, selon la section précédente. Les points
+émettent un événement CodPlay ; le strap et les actions des persos changent
+l’état visible et la navigation. En mode automatique, le strap émet au clic le
+contrôle CodPlay `track:deactivate` pour la track effective de cette story,
+tandis que les sélections émises sur la track de strap restent disponibles. Un
+builder qui incorpore la story dans une autre scène transmet à Carousel son
+identité finale afin que le contrôle cible la même track. Le réglage métier
 `playbackMode` n’est pas modifié. Aucun minuteur ni état de lecture parallèle
 n’est ajouté dans React ou dans Elcé.
 

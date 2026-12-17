@@ -17,7 +17,8 @@ import { applyDocumentCommand, createCardBdcCommand, createChapterCommand, creat
 import { learningDocumentService } from '../document/learning-document-service'
 import { ElceQuestionService } from '../../../resources/bdcs/question/domain/question-service'
 import { ElceCarouselService } from '../../../resources/bdcs/carousel/domain/carousel-service'
-import { ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS } from '../../../resources/bdcs/carousel/reading/carousel-runtime-types'
+import { ELCE_CAROUSEL_AUTO_START_EVENT, ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS } from '../../../resources/bdcs/carousel/reading/carousel-runtime-types'
+import { ELCE_CAROUSEL_RUNTIME_KEY } from '../../../builders/scene-functions/carousel'
 import { ELCE_EDITOR_SETTINGS } from '../../../config/editor-settings'
 import { ElceEditorSettingsResolver } from '../../../domain/editor-settings/editor-settings-resolver'
 import type { RevelationTransitionDefaults } from '../../../resources/revelation/revelation-types'
@@ -387,10 +388,17 @@ describe('Elcé Flux scene builder', () => {
     expect(articleMarkup).not.toContain('page-a-bdc-carousel-1-frame')
     expect(articleMarkup).toMatch(/<section id="page-a-bdc-carousel-1"[^>]*>\s*<!-- data-part="page-a:bdc-carousel-1:carousel:frame" --><div id="page-a-bdc-carousel-1-capsule"/)
     expect(articleMarkup).toContain(ELCE_TEMP_SCORM_CAROUSEL_VIDEO_PRIME_CLASS)
-    expect(carouselStory?.eventimes).toEqual([
-      { name: `page-a:bdc-carousel-1:card:${firstCardBdcId}:outro`, startAt: 1000 },
-      { name: 'page-a:bdc-carousel-1:card:bdc-card-2:intro', startAt: 1000 },
-    ])
+    expect(carouselStory?.eventimes).toEqual([{
+      name: ELCE_CAROUSEL_AUTO_START_EVENT,
+      startAt: 0,
+      visibility: 'public',
+      data: { storyId: 'page-a-bdc-carousel-1', commandEvent: 'page-a:bdc-carousel-1:command' },
+    }])
+    expect(carouselStory?.state?.[ELCE_CAROUSEL_RUNTIME_KEY]).toMatchObject({
+      automatic: true,
+      cardIds: [firstCardBdcId, 'bdc-card-2'],
+      views: [expect.objectContaining({ bdcId: firstCardBdcId, durationMs: 1000 }), expect.objectContaining({ bdcId: 'bdc-card-2' })],
+    })
     expect(carouselStory?.persos.find((perso) => perso.id.endsWith(`-card-${firstCardBdcId}`))?.initial).toMatchObject({
       className: expect.stringContaining('appearance-card-first'),
     })
@@ -498,7 +506,7 @@ describe('Elcé Flux scene builder', () => {
     codplay.destroy()
   })
 
-  it('resolves ten additional automatic passes as finite CodPlay eventimes', () => {
+  it('hands ten additional automatic passes to the Carousel runtime with one start eventime', () => {
     const initial = learningDocumentService.createInitialDocument()
     const withCarousel = applyDocumentCommand(initial, createCarouselBdcCommand('bdc-repeat-10', 'page-a', 1))
     const carousel = withCarousel.bdcs.find((bdc) => bdc.id === 'bdc-repeat-10')!.carousel!
@@ -519,13 +527,16 @@ describe('Elcé Flux scene builder', () => {
       carousel: automaticCarousel,
     })
     const scene = buildFluxSceneForTest(documentModel.pages[0]!, documentModel.bdcs).sceneDoc
-    const eventimes = scene.stories['page-a-bdc-repeat-10']?.eventimes ?? []
-    const firstCardIntro = `page-a:bdc-repeat-10:card:${firstCardBdcId}:intro`
+    const story = scene.stories['page-a-bdc-repeat-10']
 
     expect(automaticCarousel.repeatCount).toBe(10)
-    expect(eventimes.filter((eventime) => eventime.name === firstCardIntro).map((eventime) => eventime.startAt))
-      .toEqual(Array.from({ length: 10 }, (_, index) => (index + 1) * 2000))
-    expect(eventimes).toHaveLength(42)
+    expect(story?.eventimes).toEqual([expect.objectContaining({ name: ELCE_CAROUSEL_AUTO_START_EVENT, startAt: 0 })])
+    expect(story?.state?.[ELCE_CAROUSEL_RUNTIME_KEY]).toMatchObject({
+      automatic: true,
+      repeatCount: 10,
+      cardIds: [firstCardBdcId, 'bdc-repeat-10-card-2'],
+      views: [expect.objectContaining({ durationMs: 1000 }), expect.objectContaining({ durationMs: 1000 })],
+    })
   })
 
   it('projects one Result BDC with success and failure persos through CodPlay', () => {

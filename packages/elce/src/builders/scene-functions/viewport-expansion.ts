@@ -1,10 +1,12 @@
-import type { StrapExecutionInput, StrapRuntimeOutput } from 'codplay/runtime/player'
+import type { StrapExecutionInput, StrapReturnValue, StrapRuntimeOutput } from 'codplay/runtime/player'
 
 export const ELCE_VIEWPORT_EXPANSION_RUNTIME_KEY = 'elceViewportExpansionRuntime'
 export const CAROUSEL_SWIPE_THRESHOLD_PX = 48
 export const VIEWPORT_EXPANSION_SCROLL_LOCK_EVENT = 'elce:viewport-expansion:scroll-lock'
 export const VIEWPORT_EXPANSION_SCROLL_UNLOCK_EVENT = 'elce:viewport-expansion:scroll-unlock'
 export const VIEWPORT_EXPANSION_CONTENT_ATTR = 'data-elce-viewport-content'
+/** Story state flag raised while an enlargement `move` runs: every toggle or navigation input is then ignored. */
+export const VIEWPORT_TRANSITION_PENDING_KEY = 'viewportTransitionPending'
 export const VIEWPORT_EXPANSION_SCROLL_LOCK_REQUEST_EVENT = 'elce:viewport-expansion:request-scroll-lock'
 export const VIEWPORT_EXPANSION_SCROLL_UNLOCK_REQUEST_EVENT = 'elce:viewport-expansion:request-scroll-unlock'
 
@@ -19,7 +21,7 @@ type CarouselRuntimeConfiguration = Readonly<{
   trackDeactivateEvent: string
 }>
 
-type ViewportExpansionRuntimeConfiguration = Readonly<{
+export type ViewportExpansionRuntimeConfiguration = Readonly<{
   storyId: string
   hostId: string
   contentIds: readonly string[]
@@ -32,6 +34,8 @@ type ViewportExpansionRuntimeConfiguration = Readonly<{
   closeHostEvent: string
   finishCloseHostEvent: string
   focusReadyEvent: string
+  /** Duration of the enlargement `move`, after which a planned state update releases the transition lock. */
+  transitionMs: number
 }>
 
 /** Initializes one pointer gesture's movement accumulator. */
@@ -52,8 +56,11 @@ export function trackViewportGesture(input: Readonly<{
   }
 }
 
-/** Resolves viewport gestures and commands from the current story state. */
-export function viewportExpansionStrap(input: StrapExecutionInput): StrapRuntimeOutput | undefined {
+/**
+ * Resolves viewport gestures and commands from the current story state. While an enlargement transition runs,
+ * every toggle or navigation input is ignored until the planned release of the lock.
+ */
+export function viewportExpansionStrap(input: StrapExecutionInput): StrapReturnValue {
   const configuration = readViewportExpansionConfiguration(input.state)
   if (configuration === undefined) return undefined
 
@@ -77,19 +84,21 @@ export function viewportExpansionStrap(input: StrapExecutionInput): StrapRuntime
     }
   }
 
+  if (isViewportTransitionPending(input.state)) return undefined
+
   if (input.event.name === configuration.escapeEvent) {
     return expandedContentId === undefined
       ? undefined
-      : closeExpansion(expandedContentId, expandedCardId(expandedContentId, configuration), configuration)
+      : closeExpansion(input, expandedContentId, expandedCardId(expandedContentId, configuration), configuration)
   }
 
   if (input.event.name === configuration.keyboardToggleEvent) {
     if (keyboardContentId === undefined || !configuration.contentIds.includes(keyboardContentId)) return undefined
     if (expandedContentId === keyboardContentId) {
-      return closeExpansion(keyboardContentId, expandedCardId(keyboardContentId, configuration), configuration)
+      return closeExpansion(input, keyboardContentId, expandedCardId(keyboardContentId, configuration), configuration)
     }
     if (expandedContentId !== undefined || (closingContentId !== undefined && closingContentId !== keyboardContentId)) return undefined
-    return openExpansion(keyboardContentId, configuration)
+    return openExpansion(input, keyboardContentId, configuration)
   }
 
   if (input.event.name !== configuration.gestureEndEvent || sourceId === undefined) return undefined
@@ -107,15 +116,15 @@ export function viewportExpansionStrap(input: StrapExecutionInput): StrapRuntime
   if (Math.abs(deltaX) >= TAP_TOLERANCE_PX || Math.abs(deltaY) >= TAP_TOLERANCE_PX) return undefined
   if (expandedContentId !== undefined) {
     return sourceId === configuration.hostId || sourceId === expandedContentId
-      ? closeExpansion(expandedContentId, expandedCardId(expandedContentId, configuration), configuration)
+      ? closeExpansion(input, expandedContentId, expandedCardId(expandedContentId, configuration), configuration)
       : undefined
   }
   if (closingContentId !== undefined) {
     return sourceId === configuration.hostId || sourceId === closingContentId
-      ? openExpansion(closingContentId, configuration)
+      ? openExpansion(input, closingContentId, configuration)
       : undefined
   }
-  return configuration.contentIds.includes(sourceId) ? openExpansion(sourceId, configuration) : undefined
+  return configuration.contentIds.includes(sourceId) ? openExpansion(input, sourceId, configuration) : undefined
 }
 
 /** Names one Carousel view expansion action. */
@@ -144,6 +153,8 @@ export function readViewportExpansionConfiguration(
     || !isStringArray(value.contentIds)
     || !Array.isArray(value.views)
     || value.views.some((view) => !isRecord(view) || typeof view.bdcId !== 'string' || typeof view.persoId !== 'string')
+    || typeof value.transitionMs !== 'number'
+    || !Number.isFinite(value.transitionMs)
     || !isStringArray([
       value.gestureEndEvent,
       value.keyboardToggleEvent,
@@ -170,13 +181,34 @@ function isCarouselConfiguration(value: unknown): value is CarouselRuntimeConfig
     && typeof value.trackDeactivateEvent === 'string'
 }
 
+/** Reports whether an enlargement transition is still running in the story. */
+export function isViewportTransitionPending(state: Readonly<Record<string, unknown>>): boolean {
+  return state[VIEWPORT_TRANSITION_PENDING_KEY] === true
+}
+
+/**
+ * Starts one enlargement transition: raises the lock with the given immediate output and plans its release
+ * when the `move` ends.
+ */
+export function startViewportTransition(
+  input: StrapExecutionInput,
+  configuration: ViewportExpansionRuntimeConfiguration,
+  output: StrapRuntimeOutput,
+): StrapReturnValue {
+  return [
+    { ...output, update: { ...output.update, [VIEWPORT_TRANSITION_PENDING_KEY]: true } },
+    input.context.planned.wait(configuration.transitionMs, { update: { [VIEWPORT_TRANSITION_PENDING_KEY]: false } }),
+  ]
+}
+
 /** Opens one content perso and records the selected Carousel view when applicable. */
 function openExpansion(
+  input: StrapExecutionInput,
   contentId: string,
   configuration: ViewportExpansionRuntimeConfiguration,
-): StrapRuntimeOutput {
+): StrapReturnValue {
   const view = configuration.views.find((candidate) => candidate.persoId === contentId)
-  return {
+  return startViewportTransition(input, configuration, {
     update: {
       expandedContentId: contentId,
       closingContentId: null,
@@ -191,23 +223,24 @@ function openExpansion(
         ? []
         : [{ name: configuration.carousel.commandEvent, data: { command: 'pause' }, visibility: 'story' as const }]),
     ],
-  }
+  })
 }
 
 /** Closes one content perso and starts the existing transition and focus cycle. */
 function closeExpansion(
+  input: StrapExecutionInput,
   contentId: string,
   cardBdcId: string | undefined,
   configuration: ViewportExpansionRuntimeConfiguration,
-): StrapRuntimeOutput {
-  return {
+): StrapReturnValue {
+  return startViewportTransition(input, configuration, {
     update: { expandedContentId: null, closingContentId: contentId },
     events: [
       { name: contentCloseEvent(configuration.storyId, contentId), visibility: 'story' },
       { name: configuration.closeHostEvent, visibility: 'story' },
       ...(cardBdcId === undefined ? [] : [{ name: `${configuration.storyId}:viewport:carousel:close`, visibility: 'story' as const }]),
     ],
-  }
+  })
 }
 
 /** Resolves one content's owning Carousel card identity. */

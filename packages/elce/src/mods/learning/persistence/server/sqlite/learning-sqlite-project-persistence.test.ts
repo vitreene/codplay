@@ -267,7 +267,7 @@ describe('SQLite project persistence through the Remix API', () => {
     const page = await database.exec(rawSql(
       'SELECT allow_early_exit FROM pages WHERE project_id = ?', ['project-v8-page-setting'],
     ))
-    expect(migrated.rows?.[0]?.format_version).toBe(11)
+    expect(migrated.rows?.[0]?.format_version).toBe(ELCE_DOCUMENT_VERSION)
     expect(page.rows?.[0]?.allow_early_exit).toBeNull()
   })
 
@@ -553,10 +553,10 @@ describe('SQLite project persistence through the Remix API', () => {
       'SELECT project_id, format_version, appearance_json FROM projects ORDER BY project_id',
     ))
     expect(projects.rows).toEqual([
-      { project_id: 'another-project', format_version: 6, appearance_json: null },
+      { project_id: 'another-project', format_version: ELCE_DOCUMENT_VERSION, appearance_json: null },
       {
         project_id: 'demo5-elce-comparison',
-        format_version: 7,
+        format_version: ELCE_DOCUMENT_VERSION,
         appearance_json: JSON.stringify({ presetId: 'plum', headingFontId: 'raleway', bodyFontId: 'merriweather', density: 'none' }),
       },
     ])
@@ -956,7 +956,7 @@ describe('SQLite project persistence through the Remix API', () => {
     expect(remainingFiles.files).toEqual([])
   })
 
-  it('reads and writes version 16 documents with standalone List BDC details', async () => {
+  it('reads and writes current-version documents with standalone List BDC details', async () => {
     database = await openProjectDatabase(':memory:')
     const persistence = new LearningSqliteProjectPersistence(database)
     const router = createLearningApiRouter(persistence)
@@ -985,7 +985,7 @@ describe('SQLite project persistence through the Remix API', () => {
       list: new ListService().createDefault('list-row-test'),
     })
 
-    expect(document.data.version).toBe(16)
+    expect(document.data.version).toBe(ELCE_DOCUMENT_VERSION)
     expect((await router.fetch(jsonRequest('POST', '/api/projects', document.toJSON()))).status).toBe(201)
     const opened = await router.fetch(new Request(`http://elce.test/api/projects/${document.id}`))
     expect(opened.status).toBe(200)

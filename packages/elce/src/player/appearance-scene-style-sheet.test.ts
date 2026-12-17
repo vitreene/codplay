@@ -41,11 +41,10 @@ describe('appearance CSS assets for the document', () => {
 
     expect(previewStyleSheet).not.toContain('@import')
     expect(previewStyleSheet).toContain('--elce-appearance-background: #fffdf8;')
-    expect(packageStyleSheet.startsWith('@import "./appearance/css/typography/crimson-text.css";')).toBe(true)
+    expect(packageStyleSheet.startsWith('@import "./appearance/css/typography/crimson-text.css" layer(elce.defaults);')).toBe(true)
     expect(packageStyleSheet).not.toContain('/palettes/')
-    expect(packageStyleSheet).toContain('@import "./appearance/css/typography/crimson-text.css";')
-    expect(packageStyleSheet).toContain('@import "./appearance/css/typography/dm-sans.css";')
-    expect(packageStyleSheet).toContain('@import "./appearance/css/typography/reading.css";')
+    expect(packageStyleSheet).toContain('@import "./appearance/css/typography/dm-sans.css" layer(elce.defaults);')
+    expect(packageStyleSheet).toContain('@import "./appearance/css/typography/reading.css" layer(elce.defaults);')
     expect(packageStyleSheet).not.toContain('palettes/ocean.css')
   })
 
@@ -68,7 +67,7 @@ describe('appearance CSS assets for the document', () => {
 
     expect(LEARNING_PLAYER_STYLE_SHEET).toMatch(/\.page-flux \.question:not\(\.has-background\),\s*\.page-flux \.carousel\s*\{[^}]*padding: clamp\(1rem, 3vw, 1\.6rem\);/s)
     expect(noneDensity).not.toMatch(/\.density-none\.question\s*\{[^}]*padding:\s*0/)
-    expect(noneDensity).toMatch(/\.density-none\.card-text-short\s*\{\s*padding:\s*0;\s*\}/)
+    expect(noneDensity).toMatch(/\.density-none\.card-text-short(?:,\s*\.density-none\.[\w-]+)*\s*\{\s*padding:\s*0;\s*\}/)
   })
 
   it('keeps heading rhythm distinct from paragraph spacing', async () => {

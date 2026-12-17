@@ -88,7 +88,8 @@ elles ne sont pas recopiées comme réglages locaux dans les builders.
   vérifie que l’action de fermeture fait passer l’opacité du layout de `1` à
   `0` sur une durée plus courte que le `move`, sans changer l’aller-retour du
   média. Le 23 octobre 2026, Brave mesure `0.198` à 50 ms puis `0` à 130 ms ;
-  le test de composition vérifie aussi que la réouverture rétablit `1`.
+  le test de composition vérifie aussi que la réouverture, après la fin de la
+  fermeture, rétablit `1`.
 
 La fusion du 26 octobre 2026 passe la suite Elcé complète (481 tests dans
 73 fichiers), le typecheck et le build. La vérification visuelle après fusion

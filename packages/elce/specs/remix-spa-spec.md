@@ -228,6 +228,9 @@ HMR, la récupération après erreur et le mode production.
   ReactDOM, `@xstate/react`, `@tiptap/react` ou `lucide-react`. Vite reste un
   outil de build, de tests et de chargement SSR du point d’entrée local ; il ne
   sert pas l’interface auteur dans le navigateur.
+- La [configuration Vite](../vite.config.ts) résout le répertoire d’assets et
+  les alias à partir de `import.meta.dirname`. Les chargeurs `bundle` et
+  `native` utilisent les mêmes chemins, indépendamment du répertoire courant.
 
 ## Références de validation
 

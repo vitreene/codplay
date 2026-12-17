@@ -16,6 +16,7 @@ import type { RevelationTransitionDefaults } from '../../../resources/revelation
 import type { DiapoSceneBuildOptions } from '../../../resources/pages/diapo/diapo-scene-builder-types'
 import { buildDiapoScene as projectDiapoScene } from '../../../resources/pages/diapo/diapo-scene-builder'
 import { appearanceScopeClassName, pageAppearanceClassNames } from '../../../builders/scene-style/appearance-class-names'
+import { ELCE_CAROUSEL_RUNTIME_KEY } from '../../../builders/scene-functions/carousel'
 import { createLearningSceneBuilders } from '../reading/learning-scene-builders'
 import { createLearningAdditionalBdcBuilder } from '../evaluation/reading/learning-additional-bdc-builder'
 import { LearningDocument } from '../document/learning-document'
@@ -115,11 +116,13 @@ describe('Elcé Diapo scene builder', () => {
     const page = document.pages.find((candidate) => candidate.id === command.pageId)!
     const build = buildDiapoSceneForTest(page, document.bdcs)
     const carouselStory = build.sceneDoc.stories[`${page.id}-diapo-page`]
-    const finalCardId = automaticContent.cards.at(-1)?.bdcId
-    const finalCardIntro = carouselStory?.eventimes?.filter((eventime) => eventime.name === `${page.id}:${command.bdcId}:card:${finalCardId}:intro`) ?? []
     const completionMarker = carouselStory?.persos.find((perso) => perso.id.endsWith('-completion-marker'))
 
-    expect(finalCardIntro).toHaveLength(2)
+    expect(carouselStory?.state?.[ELCE_CAROUSEL_RUNTIME_KEY]).toMatchObject({
+      automatic: true,
+      repeatCount: 1,
+      cardIds: automaticContent.cards.map((entry) => entry.bdcId),
+    })
     expect(completionMarker?.emit?.observe).toMatchObject({
       root: `${page.id}-${command.bdcId}-diapo-end-scrollport`,
       enter: [{ name: ELCE_EVENTS.PAGE_FINISHED, data: { pageId: page.id }, visibility: 'public' }],
@@ -133,8 +136,9 @@ describe('Elcé Diapo scene builder', () => {
     const story = build.sceneDoc.stories[`${page.id}-diapo-page`]!
     const pageRoot = story.persos.find((perso) => perso.id === `${page.id}-diapo-content`)
     const avatarStage = story.persos.find((perso) => perso.id === 'rive-talking-avatar-avatar-test-stage')
-    const cardIntroTimes = (story.eventimes ?? []).filter((event) => typeof event.name === 'string' && event.name.startsWith('page-avatar:carousel-test:card:') && event.name.endsWith(':intro')).map((event) => event.startAt)
-    expect(cardIntroTimes).toEqual([2400, 6800])
+    const viewDurations = (story.state?.[ELCE_CAROUSEL_RUNTIME_KEY] as { views: readonly { durationMs: number }[] }).views.map((view) => view.durationMs)
+    // The second and third views start on the associated words, at 2400 ms and 6800 ms.
+    expect(viewDurations.slice(0, 2)).toEqual([2400, 4400])
     expect(story.eventimes).toContainEqual({ name: 'sequence:end', startAt: 12_000 })
     expect(pageRoot?.initial).toMatchObject({ className: expect.stringContaining('elce-diapo-content--narrated') })
     expect(pageRoot?.initial).not.toHaveProperty('style.paddingLeft')

@@ -144,8 +144,8 @@ autre circuit d’écriture. `selectEditorViewModel` dérive les données affich
 depuis un snapshot XState sans modifier le document.
 Un nouveau document contient un chapitre, une page Flux `Page A` et un BDC
 Section vide associé au preset `section-basic`. Les registres sont déclarés
-par ressource sous `resources/bdcs/*/*-presets.ts` ; le preset de Résultat
-appartient à `mods/learning/evaluation/learning-presets.ts`.
+par ressource sous `resources/bdcs/*/*-presets.ts`. Le BDC Résultat n'a pas
+d'entrée dans ces registres : ses branches reposent sur des Cartes enfants.
 [`learning-presets.ts`](../src/mods/learning/learning-presets.ts) assemble les
 registres choisis par Learning. Chaque entrée fixe le markup HTML, ses zones,
 leur catégorie de contenu et leur caractère requis.
@@ -155,8 +155,10 @@ Son constructeur reçoit obligatoirement un registre
 La composition de lecture Learning construit les builders avec ce registre.
 Le moteur instancie le markup avec un identifiant racine et des parts CodPlay
 propres à l’instance ; il ne crée ni BDC ni composant CodPlay.
-Le BDC Résultat utilise le preset `evaluation-result-basic` et porte deux
-branches, `success` et `failure`. Le BDC Carousel utilise `carousel-basic` ;
+Le BDC Résultat porte l'identifiant de preset `evaluation-result-basic`,
+exigé par les invariants du document, et deux branches, `success` et
+`failure`, qui référencent chacune une Carte enfant au layout Texte court. Le
+BDC Carousel utilise `carousel-basic` ;
 il est créé atomiquement avec un BDC Carte enfant au layout initial
 `text-short-basic`. Les quatre layouts Carte partagent le même jeu de champs
 métier.

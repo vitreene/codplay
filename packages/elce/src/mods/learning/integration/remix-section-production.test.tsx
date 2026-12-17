@@ -438,9 +438,11 @@ describe('Remix production Section editor', () => {
         document.data.revelationDefaults,
       ),
     })
-    expect(scene.sceneDoc.stories['page-a-page']?.persos.find((perso) => perso.id === 'page-a-article')?.initial).toMatchObject({
-      flowReservations: [{ partId: `page-a:${anchorCard.id}:anchor`, blockSize: 'calc(65.88888889% + 2rem + 2rem)' }],
-    })
+    // An anchored Card is reserved by the published slot class, not by a layout flow reservation.
+    const articleInitial = scene.sceneDoc.stories['page-a-page']?.persos.find((perso) => perso.id === 'page-a-article')?.initial
+    const slotClassName = String(articleInitial?.['markup']).match(/elce-flow-slot-[a-z0-9]+/)?.[0]
+    expect(articleInitial).toMatchObject({ flowReservations: [] })
+    expect(scene.styleSheets.join('\n')).toMatch(new RegExp(`\\.${slotClassName} \\{[^}]*aspect-ratio: 1\\.51770658;`))
     expect(editor.view.dom.querySelector('.elce-anchor-media-preview')?.getAttribute('src')).toMatch(/^blob:/)
     expect(getEditor(rendered.$('.ProseMirror'))).toBe(editor)
     expect(editor.view.dom).toBe(editorDom)
@@ -518,14 +520,14 @@ describe('Remix production Section editor', () => {
     expect(anchorEditor?.getAttribute('data-anchor-part-id')).toBe(`page-a:${anchorCard.id}:anchor`)
     expect((anchorEditor as HTMLElement).style.position).toBe('absolute')
     expect((anchorEditor as HTMLElement).style.positionAnchor).toBe(anchorNameFor(`page-a:${anchorCard.id}:anchor-editor-frame`))
-    expect((anchorEditor as HTMLElement).style.insetInlineStart).toBe('anchor(left)')
+    expect((anchorEditor as HTMLElement).style.insetInlineStart).toBe('0px')
     expect((anchorEditor as HTMLElement).style.insetBlockStart).toBe('anchor(top)')
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
     expect((scrollIntoView.mock.contexts[0] as HTMLElement).id).toBe(`elce-anchor-card-editor-${anchorCard.id}`)
     expect((rendered.$(`#elce-anchor-card-card-layout-${anchorCard.id}`) as HTMLSelectElement).value).toBe('photo-basic')
     expect(rendered.$(`#elce-anchor-card-image-fit-option-${anchorCard.id}-cover`)?.getAttribute('aria-pressed')).toBe('true')
     expect(rendered.$(`#elce-anchor-card-editor-close-icon-${anchorCard.id}`)?.classList.contains('lucide-settings-2')).toBe(true)
-    expect(rendered.$(`#elce-anchor-card-media-clear-icon-${anchorCard.id}`)?.classList.contains('lucide-trash-2')).toBe(true)
+    expect(rendered.$(`#elce-anchor-card-media-clear-icon-${anchorCard.id}`)?.classList.contains('lucide-trash')).toBe(true)
 
     const subscription = subscribeSpy.mock.results[0]?.value
     expect(subscription).toBeDefined()
