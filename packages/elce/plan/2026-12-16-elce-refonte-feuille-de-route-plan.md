@@ -31,9 +31,23 @@ la phase B.
 
 ### A3. Sighty
 
-[Plan des scènes modifiables](../../sighty/plan/2026-12-16-sighty-scenes-modifiables-plan.md),
-réalisé sur la branche `sighty` selon le même enchaînement. La phase C
-d'Elcé commence quand ce travail est fusionné dans la branche `elce`.
+[Scènes modifiables](../../sighty/plan/2026-12-16-sighty-scenes-modifiables-plan.md)
+intégrées à `elce` depuis `develop` (`ab265dd4`). Acceptation Elcé en cours.
+
+- Qualifier les cinq échecs supplémentaires de `learning-player.test.ts`
+  par rapport à `e89ca05d` : agrandissement d'image et retour à la vue,
+  navigation et reprise du Carousel, illustration de Question en Diapo.
+  Examiner la largeur transmise par le circuit d'agrandissement Elcé
+  à la composition des transformations (`RUNTIME_LAYER_UNIT`).
+- Preview, copie de « Nutrition & Santé » vérifiée dans Brave : un changement
+  de titre est synchronisé et enregistré, « Suivant » coupe le suivi et le
+  retour à la page éditée le réactive. L'image de la page Flux s'agrandit et
+  se referme avec Échap. L'édition remonte aussi le layout. Rejouer le test de
+  conservation du layout et de l'état de lecture après le raccordement des
+  mutations dans l'[étape 8 du réalignement](2026-12-16-elce-realignement-domaine-plan.md#8-preview-par-lots).
+- Export SCORM 2004 vérifié dans Brave pour « Nutrition & Santé » et pour
+  « Histoire de l’amiante » avec une Liste neuve après le raccord du BDC au
+  [contrat d’export compact](../specs/sighty-export-spec.md#contrat).
 
 Acceptation de la phase : Elcé fonctionne sur les nouvelles versions, avec la
 version fusionnée de Sighty ; le contrôle d'architecture passe avec sa

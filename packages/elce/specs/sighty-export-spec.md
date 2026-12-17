@@ -71,9 +71,19 @@ référencées, sa CSS et ses médias. L’entrée temporaire fournie au CLI ré
 le builder de scénario de la preview, puis désigne explicitement ses groupes
 `scenarioFunctions` et `sceneFunctions`. CodPlay vérifie les références de
 fonction par identité avant de générer le module compact de chaque paquet.
-Pour les straps Elcé, les paramètres propres à la scène sont placés dans
-l’état compilé et lus par des fonctions top-level regroupées dans
-`builders/scene-functions/scene-functions.ts`.
+Ce contrat s’applique à tout BDC projeté dans le scénario de diffusion.
+Pour un strap, la preview et l’export emploient la même fonction de premier
+niveau, regroupée dans [`scene-functions.ts`](../src/builders/scene-functions/scene-functions.ts).
+Le builder transmet les paramètres propres à la scène dans l’état initial de
+la portée qui déclare le strap.
+
+La Liste à déclenchement live déclare `revealListRowsStrap` dans sa story et
+indexe par le nom exact de ce strap son calendrier sérialisable, ses événements
+d’entrée et de sortie et sa clé d’échéances en cours. Les projections Section,
+Carte et Carousel fournissent cet état à leur story. Une Liste à déclenchement
+compilé fournit son calendrier sous forme d’`eventimes`. Le
+[test d’export Elcé](../src/mods/learning/persistence/server/learning-scenario-exporter.test.ts)
+exerce le paquetage compact avec des Listes en Section, Carte et Carousel.
 
 Les actions et gardes conservés par le scénario compact utilisent les fonctions
 top-level nommées exportées par

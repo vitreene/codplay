@@ -183,6 +183,13 @@ suite ».
     paragraphes de Section (`0.35rem`), sur le conteneur de flux du NodeView.
     Brave confirme `5.6px` pour la marge du NodeView et des paragraphes de
     Section ; onglet visible et au premier plan, sans modification du contenu.
+19. [x] Raccorder le strap de révélation live au
+    [contrat d’export compact commun aux BDC](../specs/sighty-export-spec.md#contrat).
+    Les tests couvrent son calendrier live, la sortie, la réentrée, les
+    `eventimes` compilés et le paquetage des Listes de Section, Carte et
+    Carousel. Dans Brave, la Liste neuve d’« Histoire de l’amiante » apparaît,
+    se masque à la sortie et réapparaît à la réentrée. Les deux exports Sighty
+    et SCORM aboutissent pour ce projet et pour « Nutrition & Santé ».
 
-La tranche reste `En cours` jusqu’à preuve des critères 6 à 8. Une validation
-de type seule ne certifie pas le comportement d’intégration.
+La tranche reste `En cours` jusqu’à preuve des critères d’intégration et
+d’export.

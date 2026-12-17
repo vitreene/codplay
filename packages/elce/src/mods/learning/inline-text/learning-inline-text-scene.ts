@@ -1,4 +1,4 @@
-import type { AuthorStrapCollection, PersoDoc, SceneListenRule } from 'codplay/scene/types'
+import type { AuthorRecord, AuthorStrapCollection, PersoDoc, SceneListenRule } from 'codplay/scene/types'
 import { ELCE_EVENTS, evaluationResultVariableEventName } from '../reading/learning-reading-events'
 import { isEvaluationResultVariable } from '../evaluation/learning-evaluation-config'
 import type { EvaluationResultBranch, EvaluationResultVariable } from '../evaluation/learning-evaluation-config'
@@ -120,6 +120,7 @@ export function createInlineTextSceneParts(
     markup: markers,
     persos: [...persos, ...listBuilds.flatMap((entry) => entry.build.persos)],
     ...(listBuilds.length > 0 ? { hasBlockContent: true } : {}),
+    state: Object.assign({}, ...listBuilds.map((entry) => entry.build.state)),
     straps: Object.assign({}, ...listBuilds.map((entry) => entry.build.straps)),
     listen: listBuilds.flatMap((entry) => entry.build.listen),
     revealEventimes: listBuilds.flatMap((entry) => entry.build.revealEventimes),
@@ -222,6 +223,7 @@ function createSectionPageLinkProjection(
   const links = collectSectionPageLinkNodes(nodes)
   const persos: PersoDoc<string>[] = []
   const listPersos: PersoDoc<string>[] = []
+  const listState: AuthorRecord = {}
   const listStraps: AuthorStrapCollection = {}
   const listListen: SceneListenRule[] = []
   let linkIndex = 0
@@ -278,6 +280,7 @@ function createSectionPageLinkProjection(
         ...(options === undefined ? {} : { entryEventName, exitEventName }),
       })
       listPersos.push(...build.persos)
+      Object.assign(listState, build.state)
       Object.assign(listStraps, build.straps)
       listListen.push(...build.listen)
       if (options === undefined) return build.markup
@@ -305,6 +308,7 @@ function createSectionPageLinkProjection(
     markup: projectedMarkup,
     persos,
     listPersos,
+    listState,
     listStraps,
     listListen,
   }

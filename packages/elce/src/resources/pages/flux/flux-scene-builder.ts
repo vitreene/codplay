@@ -143,6 +143,7 @@ function buildFluxPageScene(page: ContentPage, bdcs: readonly ResourceBdc[], opt
         throw new Error(`Le BDC ${illustration.id} ne peut pas être ancré comme illustration.`)
     }
   })
+  const cardState = Object.assign({}, ...cardBuilds.map((cardBuild) => cardBuild.state))
   const cardStraps = Object.assign({}, ...cardBuilds.map((cardBuild) => cardBuild.straps))
   const cardListen = cardBuilds.flatMap((cardBuild) => cardBuild.listen)
   const sectionListProjections = mounts.flatMap((mount) => mount.sectionLinkProjection === undefined ? [] : [mount.sectionLinkProjection])
@@ -190,6 +191,7 @@ function buildFluxPageScene(page: ContentPage, bdcs: readonly ResourceBdc[], opt
       ...anchoredIllustrationPersos,
       ...sectionListProjections.flatMap((projection) => projection.listPersos),
     ],
+    state: Object.assign(cardState, ...sectionListProjections.map((projection) => projection.listState)),
     straps: Object.assign(cardStraps, sectionListStraps),
     listen: [...cardListen, ...sectionListListen],
   }

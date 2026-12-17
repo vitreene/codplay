@@ -11,7 +11,9 @@ import {
   createCarouselBdcCommand,
   createPageCommand,
   createQuestionBdcCommand,
+  createStandaloneCardBdcCommand,
 } from '../../../../domain/commands/document-commands'
+import { ListService } from '../../../../resources/list/domain/list-service'
 import { learningDocumentService } from '../../document/learning-document-service'
 import { createElcePlayerScenario } from '../../reading/learning-player'
 import { exportLearningSightyPackage } from './learning-scenario-exporter'
@@ -62,6 +64,28 @@ describe('Elcé Sighty package export', () => {
     })
     document = applyDocumentCommand(document, createCarouselBdcCommand('bdc-export-carousel', 'page-a', 2))
     document = applyDocumentCommand(document, createQuestionBdcCommand('bdc-export-question', 'page-a', 3))
+    document = applyDocumentCommand(document, createStandaloneCardBdcCommand('bdc-export-list-card', 'page-a', DEFAULT_PRESET_ID.TEXT_SHORT))
+    const carouselCard = document.bdcs.find((bdc) => bdc.parentBdcId === 'bdc-export-carousel' && bdc.type === BDC_TYPE.CARD)
+    if (carouselCard === undefined) throw new Error('The export Carousel has no Card.')
+    const listService = new ListService()
+    const listFixtures = [
+      { bdcId: 'list-section-export', ownerBdcId: 'bdc-section-1', delayMs: 125 },
+      { bdcId: 'list-card-export', ownerBdcId: 'bdc-export-list-card', delayMs: 250 },
+      { bdcId: 'list-carousel-export', ownerBdcId: carouselCard.id, delayMs: 375 },
+    ]
+    for (const { bdcId, ownerBdcId, delayMs } of listFixtures) {
+      document = applyDocumentCommand(document, {
+        type: 'bdc.list.insert',
+        bdcId,
+        ownerBdcId,
+        content: { type: 'doc', content: [{ type: 'listBdc', attrs: { bdcId } }] },
+        ...(ownerBdcId === 'bdc-section-1' ? { markup: `<div data-elce-list-bdc="" bdcid="${bdcId}"></div>` } : {}),
+        list: {
+          ...listService.createDefault('row'),
+          rows: [{ id: 'row', text: `Ligne ${bdcId}`, delayMs }],
+        },
+      })
+    }
     document = applyDocumentCommand(document, {
       type: 'chapter.create',
       chapterId: 'chapter-export-next',
@@ -174,11 +198,23 @@ describe('Elcé Sighty package export', () => {
     expect(pagePackageManifest.scene).toBe('scene/scene.json')
     expect(files[`${pagePackageRoot}${pagePackageManifest.scene}`]).toBeDefined()
     const compiledPageScene = JSON.parse(readText(`${pagePackageRoot}${pagePackageManifest.scene}`)) as {
-      scene?: { stories?: Record<string, unknown> }
+      scene?: { stories?: Record<string, { state?: Record<string, unknown> }> }
     }
     expect(compiledPageScene.scene?.stories).toBeDefined()
     expect(JSON.stringify(compiledPageScene)).toContain('elce-card--image-title')
     expect(JSON.stringify(compiledPageScene)).toContain('Titre exporté')
+    const pageStoryState = compiledPageScene.scene?.stories?.['page-a-page']?.state ?? {}
+    const carouselStoryState = compiledPageScene.scene?.stories?.['page-a-bdc-export-carousel']?.state ?? {}
+    for (const { bdcId, delayMs } of listFixtures) {
+      const state = bdcId === 'list-carousel-export' ? carouselStoryState : pageStoryState
+      expect(Object.values(state)).toContainEqual(expect.objectContaining({
+        rows: [expect.objectContaining({
+          revealEventName: expect.stringContaining(bdcId),
+          offsetMs: delayMs,
+        })],
+      }))
+      expect(JSON.stringify(compiledPageScene)).toContain(`Ligne ${bdcId}`)
+    }
     expect(pagePackageManifest.styleSheet).toBeDefined()
     const pageStyleSheet = strFromU8(files[`${pagePackageRoot}${pagePackageManifest.styleSheet!.file}`]!)
     expect(pageStyleSheet).toContain('ac-grid-carousel')

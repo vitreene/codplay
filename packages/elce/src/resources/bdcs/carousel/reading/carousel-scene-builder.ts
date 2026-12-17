@@ -1,6 +1,6 @@
 import { AutoCapsule, CAPSULE_TYPE, EVENT_ACTION } from '@codplay/capsule-automation'
 import { CapsuleDistribution, CapsulePreset } from '@codplay/capsule-automation'
-import type { AuthorStrapCollection, PersoDoc, SceneListenRule, StoryDoc } from 'codplay/scene/types'
+import type { AuthorRecord, AuthorStrapCollection, PersoDoc, SceneListenRule, StoryDoc } from 'codplay/scene/types'
 import { TRACK_EVENT_ACTIVATE, TRACK_EVENT_DEACTIVATE } from 'codplay/runtime/player'
 import {
   MEDIA_ENDED_EVENT,
@@ -55,6 +55,8 @@ type CarouselViewBuild = Readonly<{
   readonly rootClassName: string
   readonly contentPersos: readonly PersoDoc<string>[]
   readonly mediaPersos: readonly PersoDoc<string>[]
+  /** Initial story state for the view's live content straps. */
+  readonly state: AuthorRecord
   readonly straps: AuthorStrapCollection
   readonly listen: readonly SceneListenRule[]
   readonly revealEventimes: readonly Readonly<{ name: string; startAt: number }>[]
@@ -254,6 +256,7 @@ export class ElceCarouselSceneBuilder {
     const story: StoryDoc<string> = {
       id: storyId,
       state: {
+        ...Object.assign({}, ...Array.from(viewBuilds.values(), (view) => view.state)),
         activeCardBdcId: firstCardBdcId,
         manualCarouselSelection: false,
         carouselSession: {
@@ -411,6 +414,7 @@ function buildView(
           appearanceClassNameForBdc(bdc.id, input.appearanceClassNamesByTarget),
           inlineTextSceneFeature,
         ),
+        state: {},
         straps: {},
         listen: [],
         revealEventimes: [],

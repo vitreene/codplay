@@ -9,6 +9,7 @@ export {
   restoreQuestionStrap,
 } from '../../resources/bdcs/question/reading/question-runtime'
 export { selectCarouselCardStrap } from './carousel'
+export { revealListRowsStrap } from '../../resources/list/reading/list-reveal-strap'
 export {
   initializeViewportGestureCapture,
   trackViewportGesture,

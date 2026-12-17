@@ -1,4 +1,4 @@
-import type { AuthorStrapCollection, PersoDoc, SceneListenRule } from 'codplay/scene/types'
+import type { AuthorRecord, AuthorStrapCollection, PersoDoc, SceneListenRule } from 'codplay/scene/types'
 import type { RichTextDocument, RichTextNode } from '../../core/document/rich-text-types'
 import type { ListEntryTriggerMode } from '../list/reading/list-scene-builder'
 
@@ -6,6 +6,8 @@ export interface ResourceInlineTextSceneParts {
   readonly markup: string
   readonly persos: readonly PersoDoc<string>[]
   readonly hasBlockContent?: boolean
+  /** Initial story state for the inline content's live straps. */
+  readonly state?: AuthorRecord
   readonly straps?: AuthorStrapCollection
   readonly listen?: readonly SceneListenRule[]
   readonly revealEventimes?: readonly Readonly<{ name: string; startAt: number }>[]
@@ -22,6 +24,8 @@ export interface ResourceSectionInlineLinkProjection {
   readonly markup: string
   readonly persos: readonly PersoDoc<string>[]
   readonly listPersos: readonly PersoDoc<string>[]
+  /** Initial story state for the Section's live List straps. */
+  readonly listState: AuthorRecord
   readonly listStraps: AuthorStrapCollection
   readonly listListen: readonly SceneListenRule[]
 }

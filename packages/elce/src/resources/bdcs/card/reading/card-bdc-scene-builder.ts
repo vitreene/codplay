@@ -1,4 +1,4 @@
-import type { AuthorStrapCollection, PersoDoc, SceneListenRule } from 'codplay/scene/types'
+import type { AuthorRecord, AuthorStrapCollection, PersoDoc, SceneListenRule } from 'codplay/scene/types'
 import { CARD_IMAGE_FIT, CARD_PRESET_ID } from '../card-config'
 import { MEDIA_TYPE } from '../../../../core/media/media-config'
 import type { CardImageFit } from '../card-config'
@@ -44,6 +44,8 @@ export interface CardBdcSceneBuild {
   readonly zonePartIds: Readonly<Record<string, string>>
   readonly contentPersos: readonly PersoDoc<string>[]
   readonly mediaPersos: readonly PersoDoc<string>[]
+  /** Initial story state for the Card's live content straps. */
+  readonly state: AuthorRecord
   readonly straps: AuthorStrapCollection
   readonly listen: readonly SceneListenRule[]
   readonly revealEventimes: readonly Readonly<{ name: string; startAt: number }>[]
@@ -72,7 +74,7 @@ export class ElceCardBdcSceneBuilder {
     const inlineTextSceneFeature = input.inlineTextSceneFeature ?? this.inlineTextSceneFeature
     const photoMediaRoot = input.photoMediaRoot === true && bdc.presetId === CARD_PRESET_ID.PHOTO
     const contentProjection = photoMediaRoot
-      ? { markup: layout.markup, persos: [] as readonly PersoDoc<string>[], straps: {}, listen: [], revealEventimes: [] }
+      ? { markup: layout.markup, persos: [] as readonly PersoDoc<string>[], state: {}, straps: {}, listen: [], revealEventimes: [] }
       : createCardContentProjection(
         bdc,
         layout,
@@ -106,6 +108,7 @@ export class ElceCardBdcSceneBuilder {
         ...(input.actionButton === undefined ? [] : [createCardActionButtonPerso(input, actionPartId)]),
       ],
       mediaPersos: createCardMediaPersos(input, partId, bdc.card.imageFit),
+      state: contentProjection.state,
       straps: contentProjection.straps,
       listen: contentProjection.listen,
       revealEventimes: contentProjection.revealEventimes,
@@ -164,6 +167,7 @@ function createCardContentProjection(
 ): Readonly<{
   markup: string
   persos: readonly PersoDoc<string>[]
+  state: AuthorRecord
   straps: AuthorStrapCollection
   listen: readonly SceneListenRule[]
   revealEventimes: readonly Readonly<{ name: string; startAt: number }>[]
@@ -172,6 +176,7 @@ function createCardContentProjection(
   if (card == null) throw new Error(`Le bdc Carte ${bdc.id} ne contient pas ses champs.`)
   let markup = layout.markup
   const persos: PersoDoc<string>[] = []
+  const state: AuthorRecord = {}
   const straps: AuthorStrapCollection = {}
   const listen: SceneListenRule[] = []
   const revealEventimes: { name: string; startAt: number }[] = []
@@ -195,6 +200,7 @@ function createCardContentProjection(
       wrapResourceInlineTextSceneParts(parts, `${prefix}-card-${bdc.id}-${zone}`, parts.hasBlockContent ? 'div' : tag, className),
     )
     persos.push(...parts.persos)
+    Object.assign(state, parts.state)
     Object.assign(straps, parts.straps ?? {})
     listen.push(...parts.listen ?? [])
     revealEventimes.push(...parts.revealEventimes ?? [])
@@ -207,15 +213,15 @@ function createCardContentProjection(
       addField('description', 'p', card.description)
       addField('message', 'p', card.message)
       addField('note', 'footer', card.note)
-      return { markup, persos, straps, listen, revealEventimes }
+      return { markup, persos, state, straps, listen, revealEventimes }
     case CARD_PRESET_ID.IMAGE_TITLE:
       addField('title', 'h2', card.title)
-      return { markup, persos, straps, listen, revealEventimes }
+      return { markup, persos, state, straps, listen, revealEventimes }
     case CARD_PRESET_ID.PHOTO:
-      return { markup, persos, straps, listen, revealEventimes }
+      return { markup, persos, state, straps, listen, revealEventimes }
     case CARD_PRESET_ID.IMAGE_CAPTION:
       addField('caption', 'p', card.caption)
-      return { markup, persos, straps: {}, listen: [], revealEventimes: [] }
+      return { markup, persos, state, straps: {}, listen: [], revealEventimes: [] }
     case CARD_PRESET_ID.LIST: {
       addField('overline', 'p', card.overline)
       addField('title', 'h2', card.title)
@@ -237,12 +243,14 @@ function createCardContentProjection(
       })
       markup = markup.replace(`<!-- data-part="${listPartId}" -->`, listBuild.markup)
       persos.push(...listBuild.persos)
+      Object.assign(state, listBuild.state)
       Object.assign(straps, listBuild.straps)
       listen.push(...listBuild.listen)
       revealEventimes.push(...listBuild.revealEventimes)
       return {
         markup,
         persos,
+        state,
         straps,
         listen,
         revealEventimes,
