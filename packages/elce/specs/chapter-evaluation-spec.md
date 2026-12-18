@@ -92,6 +92,13 @@ courant avant de router vers la première Question et d’appliquer la transitio
 de la machine. La Question masque ses corrections pendant l’Évaluation ; une
 relecture après réussite restaure les sélections avec les corrections visibles.
 
+L’action Retour au menu, proposée quand le Sommaire s’affiche à la racine, route
+la page Résultat vers le Sommaire racine, que la branche soit Réussite ou Échec.
+Elle est toujours autorisée à quitter la page Résultat, ne remet pas à zéro l’état
+de l’Évaluation et actualise la présentation. Dans un export limité à un chapitre
+SCORM, le Sommaire n’existe pas et l’action est refusée. Elle est vérifiée dans le
+lecteur réel par [`learning-player.test.ts`](../src/mods/learning/reading/learning-player.test.ts).
+
 Un paragraphe de message n’est créé que si l’auteur a saisi un message ; un
 bouton n’est créé que si une action est choisie. Les commentaires de montage
 des messages et actions n’ajoutent pas de balises vides.

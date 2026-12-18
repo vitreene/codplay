@@ -200,6 +200,7 @@ export class LearningScenarioActions {
         case ELCE_EVENTS.NAVIGATION_NEXT:
           return learningProgressionService.canLeavePage(runtime, pageId, context, runtime.earlyExitPageIds.includes(pageId))
         case ELCE_EVENTS.MENU_SUMMARY:
+        case ELCE_EVENTS.EVALUATION_RESULT_ACTION:
           return false
         case ELCE_EVENTS.EVALUATION_RESULT_RETRY:
         case ELCE_EVENTS.EVALUATION_RESULT_REPLAY:
@@ -221,6 +222,8 @@ export class LearningScenarioActions {
         return learningProgressionService.canLeavePage(runtime, pageId, context, runtime.earlyExitPageIds.includes(pageId))
       case ELCE_EVENTS.MENU_SUMMARY:
         return runtime.summary.permanentAccess || learningProgressionService.isPageComplete(pageId, context, runtime.questionBdcByPage)
+      case ELCE_EVENTS.EVALUATION_RESULT_ACTION:
+        return true
       case ELCE_EVENTS.EVALUATION_RESULT_RETRY:
       case ELCE_EVENTS.EVALUATION_RESULT_REPLAY:
         return this.evaluationResultTransition(runtime, context, event) !== undefined

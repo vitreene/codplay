@@ -530,7 +530,7 @@ export class LearningScenarioBuilder {
     }
   }
 
-  /** Routes configured Result actions back through the Evaluation chapter's Question pages. */
+  /** Routes configured Result actions: back through the Evaluation chapter's Question pages, or to the root Summary. */
   private evaluationResultActionRoutes(
     document: LearningDocument,
     pageId: string,
@@ -543,14 +543,25 @@ export class LearningScenarioBuilder {
     const resultBdc = page.bdcIds.flatMap((bdcId) => document.bdcs.find((candidate) => candidate.id === bdcId) ?? [])
       .find((bdc) => bdc.type === BDC_TYPE.EVALUATION_RESULT && bdc.evaluationResult !== null)
     if (resultBdc?.evaluationResult == null) return {}
+    const { failure, success } = resultBdc.evaluationResult
+    const menuRoute: Readonly<Record<string, SightyViewAction<ElceSceneKey, ElceSlotName>>> = document.data.summary.showAtRoot
+      && (failure.action?.type === EVALUATION_RESULT_ACTION.MENU || success.action?.type === EVALUATION_RESULT_ACTION.MENU)
+      ? {
+          [ELCE_EVENTS.EVALUATION_RESULT_ACTION]: {
+            go: { path: contentScenePath(ELCE_SCENARIO.SUMMARY_ENTRY_VIEW) },
+            action: ELCE_SCENARIO_HANDLERS.REFRESH_PRESENTATION,
+          },
+        }
+      : {}
     const firstQuestionPageId = chapter.pageIds.find((chapterPageId) => {
       const questionPage = document.pages.find((candidate) => candidate.id === chapterPageId)
       return questionPage?.bdcIds.some((bdcId) => document.bdcs.some((bdc) => bdc.id === bdcId && bdc.type === BDC_TYPE.QUESTION))
     })
-    if (firstQuestionPageId === undefined) return {}
+    if (firstQuestionPageId === undefined) return menuRoute
     const go = { path: pagePath(document, firstQuestionPageId) }
     const reset = ['quiz']
     return {
+      ...menuRoute,
       ...(resultBdc.evaluationResult.failure.action?.type === EVALUATION_RESULT_ACTION.RETRY ? {
         [ELCE_EVENTS.EVALUATION_RESULT_RETRY]: {
           go,

@@ -2107,6 +2107,68 @@ describe('Elcé player composition', () => {
     expect(stage.querySelector('.input__correction-icon.is-correct')).not.toBeNull()
   })
 
+  it.each([[false, 'failure'], [true, 'success']] as const)('returns to the root Summary from a configured Result action after a %s Evaluation outcome', async (correct, branch) => {
+    const pendingFrames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      pendingFrames.push(callback)
+      return pendingFrames.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
+    const fixture = createEvaluationQuestionPages()
+    const resultContent = fixture.documentModel.bdcs.find((bdc) => bdc.id === 'bdc-result-g')!.evaluationResult!
+    const withSummary = applyDocumentCommand(fixture.documentModel, {
+      type: 'summary.settings.update',
+      summary: { ...fixture.documentModel.data.summary, showAtRoot: true },
+    })
+    const documentModel = applyDocumentCommand(withSummary, {
+      type: 'bdc.evaluation-result.update',
+      bdcId: 'bdc-result-g',
+      evaluationResult: {
+        success: { ...resultContent.success, action: { type: EVALUATION_RESULT_ACTION.MENU, label: 'Retour au menu' } },
+        failure: { ...resultContent.failure, action: { type: EVALUATION_RESULT_ACTION.MENU, label: 'Retour au menu' } },
+      },
+    })
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    composition = new LearningPlayer({ stage, document: documentModel, startPageId: 'page-a' })
+    await composition.initialize()
+    await flushCompositionFrames(pendingFrames)
+
+    const finishCurrentPage = async (pageId: string) => {
+      const marker = stage.querySelector(`#${pageId}-bottom-marker`)
+      const observer = ControlledIntersectionObserver.instances.find((candidate) => candidate.targets.has(marker as Element))
+      observer?.deliver({ target: marker as Element, intersectionRatio: 1, isIntersecting: true })
+      await flushCompositionFrames(pendingFrames)
+    }
+    const moveNext = async () => {
+      stage.querySelector<HTMLButtonElement>('.elce-player-navigation__button--next')?.click()
+      await flushCompositionFrames(pendingFrames)
+    }
+    const answerAndReachResult = async (correct: boolean) => {
+      await finishCurrentPage('page-a')
+      await moveNext()
+      const questionPage = documentModel.pages.find((page) => page.id === fixture.pageFId)
+      const question = documentModel.bdcs.find((bdc) => bdc.type === BDC_TYPE.QUESTION && questionPage?.bdcIds.includes(bdc.id))?.question
+      const answerId = question?.answers.find((answer) => answer.correct === correct)?.id
+      Array.from(stage.querySelectorAll<HTMLInputElement>('.elce-card--question input'))
+        .find((input) => input.value === answerId)?.click()
+      await flushCompositionFrames(pendingFrames)
+      stage.querySelector<HTMLButtonElement>('.elce-question-validate')?.click()
+      await flushCompositionFrames(pendingFrames)
+      await finishCurrentPage(fixture.pageFId)
+      await moveNext()
+    }
+
+    await answerAndReachResult(correct)
+    expect(stage.querySelector(`.elce-evaluation-result--${branch}`)).not.toBeNull()
+    expect(stage.querySelector('.elce-summary--root')).toBeNull()
+    stage.querySelector<HTMLButtonElement>(`.elce-evaluation-result--${branch} button`)?.click()
+    await flushCompositionFrames(pendingFrames)
+    expect(stage.querySelector('.elce-summary--root')).not.toBeNull()
+    expect(stage.querySelector(`.elce-evaluation-result--${branch}`)).toBeNull()
+  })
+
   it('validates a wrong Question answer in CodPlay, then requires scroll-end before Next', async () => {
     const pendingFrames: FrameRequestCallback[] = []
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
