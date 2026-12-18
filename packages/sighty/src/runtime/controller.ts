@@ -304,6 +304,7 @@ class SightyRuntimeController<SceneKey extends string, SlotName extends string>
     this.composition.detachAllMounts()
     this.state.machine.clearComposition(this.state.machine.composition.layoutPath)
     this.occurrences.destroyInstances()
+    this.state.pluginPorts.clear()
     this.state.owner.preload.release(this.registry.addresses())
     this.state.owner.destroy()
     this.state.slotChangeListeners.clear()

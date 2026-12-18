@@ -4,6 +4,8 @@ import type { SightyPublicEvent } from '../public-events'
 import { occurrenceKeyForSelection, reportWarning } from './helpers'
 import type { DispatchRequest, RuntimeBinding } from './types'
 import type { SightyRuntimeState } from './state'
+import type { SceneRegistry } from './scene-registry'
+import { isPluginSerializableValue, pluginInterfaceAllows, type SightyPluginMessage } from '../plugins/plugin-port'
 
 /**
  * Generation of the permanent layout binding. The layout occurrence lives as
@@ -16,15 +18,19 @@ const LAYOUT_GENERATION = 1
 export class RuntimeBindingManager<SceneKey extends string, SlotName extends string> {
   /** Shared state of the runtime this class belongs to. */
   private readonly state: SightyRuntimeState<SceneKey, SlotName>
+  /** Scene metadata that identifies registered plugin components. */
+  private readonly registry: SceneRegistry<SceneKey>
   /** Submits an event of a scene occurrence to the runtime operation queue. */
   private readonly enqueue: (request: DispatchRequest<SceneKey>) => Promise<boolean>
 
   /** Creates a binding manager over one runtime state and event queue. */
   constructor(
     state: SightyRuntimeState<SceneKey, SlotName>,
+    registry: SceneRegistry<SceneKey>,
     enqueue: (request: DispatchRequest<SceneKey>) => Promise<boolean>,
   ) {
     this.state = state
+    this.registry = registry
     this.enqueue = enqueue
   }
 
@@ -105,7 +111,10 @@ export class RuntimeBindingManager<SceneKey extends string, SlotName extends str
     if (current !== undefined) this.closeBinding(binding.slotAddress)
     const instance = this.state.instances.get(binding.occurrenceKey)
     if (instance === undefined) throw new Error(`L’instance Sighty ${binding.sceneKey} est absente.`)
-    const cleanup = instance.events.onEvent((event) => this.receivePublicEvent(binding, event))
+    const plugin = this.registry.getPluginScene(binding.sceneKey)
+    const cleanup = plugin === undefined
+      ? instance.events.onEvent((event) => this.receivePublicEvent(binding, event))
+      : this.state.pluginPorts.subscribe(plugin.persoId, (message) => this.receivePluginMessage(binding, plugin.type, message))
     this.state.activeBindings.set(binding.slotAddress, binding)
     this.state.bindingCleanups.set(binding.slotAddress, cleanup)
   }
@@ -130,5 +139,40 @@ export class RuntimeBindingManager<SceneKey extends string, SlotName extends str
   /** Finds active bindings associated with one authored scene key. */
   findActiveBindings(sceneKey: SceneKey): readonly RuntimeBinding<SceneKey>[] {
     return [...this.state.activeBindings.values()].filter((binding) => binding.sceneKey === sceneKey)
+  }
+
+  /** Publishes and routes a plugin message through the existing Sighty event path. */
+  private receivePluginMessage(
+    binding: RuntimeBinding<SceneKey>,
+    pluginType: string,
+    value: SightyPluginMessage,
+  ): void {
+    if (!this.isCurrentBinding(binding)) return
+    if (typeof value !== 'object' || value === null
+      || typeof value.name !== 'string' || value.name.trim().length === 0
+      || (value.data !== undefined && !isPluginSerializableValue(value.data))) {
+      reportWarning('SIGHTY_PLUGIN_EVENT_INVALID', new Error(`Sighty plugin ${pluginType} emitted an invalid message.`))
+      return
+    }
+    const definition = this.state.pluginDefinitions.get(pluginType)
+    if (definition === undefined || !pluginInterfaceAllows(definition.interface.emits, value.name)) {
+      reportWarning(
+        'SIGHTY_PLUGIN_EVENT_NOT_DECLARED',
+        new Error(`Sighty plugin ${pluginType} emitted undeclared message ${value.name}.`),
+      )
+      return
+    }
+    const event = {
+      name: value.name,
+      sourceSceneKey: binding.sceneKey,
+      ...(value.data === undefined ? {} : { data: value.data }),
+    }
+    const task = this.enqueue({ event, binding })
+    for (const error of this.state.publicEventChannel.publish(event)) {
+      reportWarning('SIGHTY_EVENT_LISTENER_FAILED', error)
+    }
+    void task.catch((error: unknown) => {
+      if (!this.state.machine.destroyed) reportWarning('SIGHTY_NAVIGATION_FAILED', error)
+    })
   }
 }

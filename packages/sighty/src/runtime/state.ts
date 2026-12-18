@@ -11,6 +11,11 @@ import type {
 } from './types'
 import { RuntimeNavigationStateMachine } from './navigation-state-machine'
 import { RuntimeViewIndex } from './view-index'
+import type { SightyPluginDefinition } from '../plugins/plugin-definition'
+import { resolvePluginMessageConfiguration } from '../plugins/plugin-config'
+import type { ResolvedSightyPluginMessageConfiguration } from '../plugins/plugin-config'
+import type { PluginPortRegistry } from '../plugins/plugin-port-registry'
+import { PluginPortRegistry as RuntimePluginPortRegistry } from '../plugins/plugin-port-registry'
 
 /**
  * Keeps what the focused runtime services share. Each part has one writer,
@@ -30,6 +35,12 @@ export type SightyRuntimeState<SceneKey extends string, SlotName extends string>
   /** Owns the phases of the runtime; services ask it for transitions. */
   readonly machine: RuntimeNavigationStateMachine<SceneKey, SlotName>
   readonly publicEventChannel: RuntimeEventChannel<SceneKey>
+  /** Receives plugin ports created by registered external component definitions. */
+  readonly pluginPorts: PluginPortRegistry
+  /** Effective plugin definitions keyed by their registered component type. */
+  readonly pluginDefinitions: ReadonlyMap<string, SightyPluginDefinition>
+  /** Control and optional data names admitted by the plugin ingress boundary. */
+  readonly pluginMessages: ResolvedSightyPluginMessageConfiguration
   /** Keeps one CodPlay occurrence per logical slot/scene pair. */
   readonly instances: Map<string, CodPlayInstance>
   /** Associates each internal occurrence key with its authored scene key. */
@@ -68,6 +79,12 @@ export function createRuntimeState<SceneKey extends string, SlotName extends str
       options.context ?? {},
     ),
     publicEventChannel,
+    pluginPorts: options.pluginPorts ?? new RuntimePluginPortRegistry(),
+    pluginDefinitions: new Map([
+      ...(options.plugins?.register ?? []),
+      ...(options.plugins?.override ?? []),
+    ].map((plugin) => [plugin.type, plugin])),
+    pluginMessages: resolvePluginMessageConfiguration(options.pluginMessages),
     instances: new Map(),
     instanceSceneKeys: new Map(),
     activeBindings: new Map(),
