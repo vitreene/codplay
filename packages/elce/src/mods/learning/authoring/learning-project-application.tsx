@@ -264,7 +264,7 @@ export function LearningProjectApplication(handle: Handle) {
     }, learningPreviewDocumentCodec, (listener) => {
       const subscription = controller.subscribe(() => listener())
       return () => subscription.unsubscribe()
-    })
+    }, PopupPreviewHost.unitChangesOf(controller))
     if (!popupPreviewHost.open()) previewError = 'Le navigateur a bloqué la fenêtre de lecture.'
     void handle.update()
   }
@@ -426,7 +426,10 @@ export function LearningProjectApplication(handle: Handle) {
     handle.signal.addEventListener('abort', dispose, { once: true })
   })
 
+  const unitRegion = { controller, currentView: () => actions.authoring.selectEditorViewModel(controller.getSnapshot()) }
+
   return () => renderApplication(view, actions, {
+    unitRegion,
     responsivePanel: panelController.responsivePanel,
     panelVisibility: panelController.visibility,
     sidePanelTab,
@@ -625,6 +628,7 @@ function renderApplication(
       exportNotice: workspace.exportNotice,
       onMovePage: workspace.movePage,
       onMoveChapter: workspace.moveChapter,
+      unitRegion: workspace.unitRegion,
     }),
     export: {
       onExport: workspace.onExport,

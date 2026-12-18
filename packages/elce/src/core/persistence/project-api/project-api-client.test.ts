@@ -42,4 +42,34 @@ describe('generic project API client', () => {
       body: JSON.stringify({ projectKey: 'lesson-two', heading: 'Created' }),
     })
   })
+
+  it('reports the revision of a revision event and of a published patch', () => {
+    const sources: FakeEventSource[] = []
+    class FakeEventSource extends EventTarget {
+      public static readonly CLOSED = 2
+      public readyState = 1
+      public onopen: (() => void) | null = null
+      public onmessage: ((event: MessageEvent<string>) => void) | null = null
+      public onerror: (() => void) | null = null
+      public readonly url: string
+      public constructor(url: string) {
+        super()
+        this.url = url
+        sources.push(this)
+      }
+      public close(): void { this.readyState = FakeEventSource.CLOSED }
+    }
+    vi.stubGlobal('window', { EventSource: FakeEventSource })
+    const api = new ProjectApiClient<FixtureDocument, FixtureDocumentData>(codec, new ProjectHttpTransport('http://elce.test', vi.fn<typeof fetch>()))
+    const revisions: (number | null)[] = []
+
+    const close = api.watchProjectRevisions('lesson-one', (revision) => revisions.push(revision))
+    sources[0]!.onmessage?.(new MessageEvent('message', { data: '4' }))
+    sources[0]!.dispatchEvent(new MessageEvent('units', { data: JSON.stringify({ revision: 5, keys: ['page:page-1'] }) }))
+    sources[0]!.dispatchEvent(new MessageEvent('units', { data: JSON.stringify({ keys: [] }) }))
+
+    expect(revisions).toEqual([4, 5])
+    close?.()
+    vi.unstubAllGlobals()
+  })
 })

@@ -370,7 +370,7 @@ restantes sont valides. La réconciliation faite par la preview reste locale.
 L’API conserve son compare-and-swap : une modification concurrente refuse un
 `PUT` périmé sans écraser la valeur serveur.
 
-## Preuves de validation
+## Tests de référence
 
 - [`learning-profile-service.test.ts`](../src/mods/learning/profile/domain/learning-profile-service.test.ts)
   couvre valeurs par défaut, références, usages, types, conditions, cycles à
@@ -396,39 +396,27 @@ L’API conserve son compare-and-swap : une modification concurrente refuse un
   confirme son absence dans la zone centrale.
 - [`flux-scene-builder.test.ts`](../src/mods/learning/integration/flux-scene-builder.test.ts)
   vérifie que la Section projette l’étiquette sérialisée vers le slot exact de
-  son perso interactif ; [`learning-player.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
-  vérifie dans le lecteur Sighty/CodPlay le clic vers une destination verrouillée
-  par l’ordre séquentiel et le retour à la page source. Brave confirme ce
-  parcours dans « Test Elcé — liens et date » sur la copie intégrée isolée, le
-  2 novembre 2026. Modifier le libellé de ce lien dans l’onglet dédié de
-  « Variables et liens » est enregistré par l’API ; le GET suivant et le
-  rechargement de l’éditeur conservent le nœud Tiptap et son markup.
-- Le 2 novembre 2026, Brave confirme sur « Test Elcé — liens et date » que le
-  bouton de style de la page ouvre le panneau droit sur « Style », où apparaît
-  « Ignorer la contrainte de lecture ». La case est active par défaut sur la
-  page qui contient un lien interne ; la zone centrale n’en affiche pas.
+  son perso interactif ;
+  [`learning-player.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
+  vérifie dans le lecteur Sighty/CodPlay le clic vers une destination
+  verrouillée par l’ordre séquentiel et le retour à la page source. Modifier le
+  libellé de ce lien dans l’onglet dédié de « Variables et liens » est
+  enregistré par l’API ; le GET suivant et le rechargement de l’éditeur
+  conservent le nœud Tiptap et son markup.
 - [`elce-player-composition.test.ts`](../src/player/elce-player-composition.test.ts)
-  vérifie la marge de `0.5em` du bouton inline dans le lecteur. Brave confirme
-  la même marge dans l’éditeur et dans la preview du document de test.
+  vérifie la marge de `0.5em` du bouton inline dans le lecteur.
 - [`profile-token-insertion.test.tsx`](../src/app/editor/profile/profile-token-insertion.test.tsx),
   [`profile-label-extension.test.ts`](../src/app/editor/profile/profile-label-extension.test.ts)
   et [`remix-section-production.test.tsx`](../src/app/editor/section/remix-section-production.test.tsx)
   couvrent l’insertion et la sérialisation des étiquettes.
 - [`inline-text-field.test.tsx`](../src/app/editor/inline-text/inline-text-field.test.tsx),
   [`section-editor-tiptap-adapter.test.ts`](../src/app/editor/section/section-editor-tiptap-adapter.test.ts)
-  et [`profile-token-insertion.test.tsx`](../src/app/editor/profile/profile-token-insertion.test.tsx)
+  et
+  [`profile-token-insertion.test.tsx`](../src/app/editor/profile/profile-token-insertion.test.tsx)
   couvrent la sélection transmise au panneau, les formulaires profil/lien/date,
   la séparation « Créer »/« Modifier » et la transaction éditée dans les champs
-  Tiptap et la Section. Le parcours Brave du 2 novembre 2026 confirme le clic
-  sur un lien dans une Section, l’onglet d’édition séparé avec seulement ses
-  champs, la mise à jour locale et le maintien du formulaire après validation.
-  Le serveur de test a répondu HTTP 400 à l’enregistrement du document ; la
-  persistance synchronisée reste à valider.
-- Le 2 novembre 2026, Brave vérifie le catalogue « Variables et liens » dans
-  « Test Elcé — liens et date » à 855 px : champs et commandes d’insertion ont
-  la même hauteur de 36 px, typographie de 12,16 px, bordure et rayon. Les
-  contrôles sont pleine largeur, leurs espacements sont réguliers et l’insertion
-  de lien sans cible est visiblement désactivée.
+  Tiptap et la Section. Le serveur de test a répondu HTTP 400 à l’enregistrement
+  du document ; la persistance synchronisée reste à valider.
 - [`editor-workspace.test.tsx`](../src/app/remix/workspace/editor-workspace.test.tsx)
   et [`project-application.test.tsx`](../src/app/remix/project-application.test.tsx)
   couvrent l’onglet Profil contextuel, l’insertion dans un champ simple et sa
@@ -472,13 +460,13 @@ L’API conserve son compare-and-swap : une modification concurrente refuse un
 - [`api-router.test.ts`](../src/mods/learning/integration/api-router.test.ts),
   [`network-preview-api-policy.test.ts`](../src/mods/learning/integration/network-preview-api-policy.test.ts),
   [`project-api-client.test.ts`](../src/core/persistence/project-api/project-api-client.test.ts)
-  et [`sqlite-project-persistence.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts)
+  et
+  [`sqlite-project-persistence.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts)
   couvrent les routes, la politique de preview, les ETags, le compare-and-swap
   et la persistance SQLite. Le test d’intégration
   [`popup-player-cache-integration.test.tsx`](../src/mods/learning/integration/learning-preview-session.test.tsx)
   vérifie que le lecteur garde les interactions en session sans appeler
-  l’écriture d’état test. Safari MCP, le 27 octobre 2026, a aussi confirmé le
-  refus `403` du prévol `PUT` depuis l’origine réseau de preview.
+  l’écriture d’état test.
 - [`elce-player-composition.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
   exerce dans la composition réelle Sighty/CodPlay le changement de champ, le
   refus d’un formulaire incomplet, la soumission valide, la réouverture sur le
@@ -494,52 +482,25 @@ L’API conserve son compare-and-swap : une modification concurrente refuse un
   le BDC Résultat d’Évaluation inaccessible tant que les réponses requises
   manquent.
 
-Validation de l’entrée auteur unique le 8 novembre 2026 : le typecheck et
-`git diff --check` passent. Safari MCP sur Projet 3 confirme dans le DOM une
-seule entrée `#elce-scenario-summary-entry`, dans la liste racine, et aucune
-copie dans les listes imbriquées. Le rendu est produit par
+Le rendu est produit par
 [`scenario-panel.tsx`](../src/mods/learning/authoring/scenario-panel.tsx).
 
-Validation du menu le 30 octobre 2026 : 79 tests ciblés réussis, puis la suite
-Elcé complète (76 fichiers, 526 tests), le typecheck, le build et
-`git diff --check` passent. Brave utilise un projet autonome sur une instance
-isolée : le menu activé réserve 272 px à gauche à 1280 px ; désactivé, sa
-région est en `display: none` et le contenu commence à 0 px. À 390 px, le menu
-et son bouton sont masqués et le contenu utilise les 390 px. Un chargement
-depuis l’API conserve le choix désactivé et présente le Sommaire racine ; ses
-entrées ouvrent Page A et « Suivant » ouvre la seconde page. Réactiver le
-réglage rétablit le bouton mobile, l’ouverture du tiroir et ses routes, puis
-la colonne sur ordinateur. L’avertissement de focus sous `aria-hidden` à la
-fermeture du tiroir reste celui déjà suivi dans le plan de construction.
+À 390 px, le menu et son bouton sont masqués et le contenu utilise les 390 px.
+Un chargement depuis l’API conserve le choix désactivé et présente le Sommaire
+racine ; ses entrées ouvrent Page A et « Suivant » ouvre la seconde page.
+Réactiver le réglage rétablit le bouton mobile, l’ouverture du tiroir et ses
+routes, puis la colonne sur ordinateur. L’avertissement de focus sous
+`aria-hidden` à la fermeture du tiroir reste celui déjà suivi dans le plan de
+construction.
 
-Validation de « Afficher comme page » le 30 octobre 2026 : les quatre fichiers
-ciblés réussissent (87 tests), puis la suite Elcé complète réussit (76 fichiers,
-529 tests), avec le typecheck, le build et `git diff --check`. La composition
-réelle vérifie le parcours et les compteurs avec et sans Sommaire, y compris le
-retour avant la fin de la page ; Brave vérifie la première entrée fixe du
-scénario et le parcours lecteur.
+La composition réelle vérifie le parcours et les compteurs avec et sans
+Sommaire, y compris le retour avant la fin de la page ;
 
-Validation automatisée le 15 octobre 2026 : 51 fichiers et 374 tests réussis
-dans l’exécution complète, avec le test SQLite exécuté avec l’accès à la boucle
-locale. Typecheck et build réussis ; Vite signale le chunk JavaScript principal
-au-dessus de 500 kB.
+Vite signale le chunk JavaScript principal au-dessus de 500 kB.
 
-Validation du flag d’édition du profil le 15 octobre 2026 : le fichier de
-réglages passe avec 13 tests ; le typecheck, le build et la suite complète
-(51 fichiers, 374 tests) passent.
+Les tests couvrent la priorité ET dans les deux ordres, les connecteurs, la
+répétition d’une propriété, le remplacement de la liste entière et le retour à
+l’héritage.
 
-Validation ciblée de l’évolution du sélecteur le 15 octobre 2026 : 4 fichiers,
-64 tests, typecheck et build réussis.
-
-Validation ciblée de l’éditeur de Visibilité le 15 octobre 2026 : 3 fichiers,
-21 tests, typecheck et build réussis. Les tests couvrent la priorité ET dans
-les deux ordres, les connecteurs, la répétition d’une propriété, le remplacement
-de la liste entière et le retour à l’héritage.
-
-Validation ciblée de `pageContinuationMode` le 15 octobre 2026 : 3 fichiers,
-65 tests, typecheck et build réussis. Le défaut `endpage`, la progression libre
-des pages ordinaires, les contraintes de Visibilité et de chapitre, et le garde
-du BDC Résultat sont vérifiés.
-
-La vérification Safari du parcours auteur et de la preview réseau reste suivie
-dans le [plan d’implémentation](../plan/2026-10-14-elce-sommaire-profils-plan.md).
+Le défaut `endpage`, la progression libre des pages ordinaires, les contraintes
+de Visibilité et de chapitre, et le garde du BDC Résultat sont vérifiés.

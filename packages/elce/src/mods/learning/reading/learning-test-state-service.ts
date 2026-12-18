@@ -8,6 +8,7 @@ import type { LearningDocument } from '../document/learning-document'
 import type { EvaluationAnswer, EvaluationMachineState, EvaluationSettings } from '../evaluation/domain/learning-evaluation-machine-types'
 import { ElceChapterEvaluation } from '../evaluation/domain/learning-chapter-evaluation'
 import type { ProjectTestState } from './learning-test-state-types'
+import { ELCE_RUNTIME_DATA_CONTEXT_KEY } from './learning-reading-events'
 import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
 import type { QuestionAnswerState } from '../../../resources/bdcs/question/domain/question-types'
 import { learningProfileService } from '../profile/domain/learning-profile-service'
@@ -81,6 +82,14 @@ export class LearningTestStateService {
     }
   }
 
+  /** Builds the whole initial Sighty context: the reader state and the document-derived runtime data. */
+  public initialScenarioContext(
+    runtimeData: Readonly<Record<string, unknown>>,
+    state: ProjectTestState,
+  ): Readonly<Record<string, unknown>> {
+    return { ...this.scenarioContextFromTestState(state), [ELCE_RUNTIME_DATA_CONTEXT_KEY]: runtimeData }
+  }
+
   /** Maps persisted reader state onto the context consumed by Sighty actions. */
   public scenarioContextFromTestState(state: ProjectTestState): Readonly<Record<string, unknown>> {
     return {
@@ -141,9 +150,10 @@ export class LearningTestStateService {
     correctAnswerIds: readonly string[]
   }>> {
     const questions = new Map<string, Readonly<{ answerIds: readonly string[]; correctAnswerIds: readonly string[] }>>()
+    const scenarioPageIds = new Set(document.scenarioPageIds)
     for (const page of document.pages) {
-      if (!document.scenarioPageIds.includes(page.id)) continue
-      const bdc = page.bdcIds.flatMap((bdcId) => document.bdcs.find((entry) => entry.id === bdcId) ?? [])
+      if (!scenarioPageIds.has(page.id)) continue
+      const bdc = page.bdcIds.flatMap((bdcId) => document.bdc(bdcId) ?? [])
         .find((entry) => entry.type === BDC_TYPE.QUESTION && entry.question !== null)
       if (bdc?.question == null) continue
       questions.set(page.id, {

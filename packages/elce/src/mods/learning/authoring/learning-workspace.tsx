@@ -50,11 +50,6 @@ export function renderEditorWorkspace(props: EditorWorkspaceViewProps): RemixNod
   const setClipboardTab = props.onSetClipboardTab ?? (() => {})
   const panelVisibility = props.panelVisibility
     ?? editorPanelVisibilityFromResponsiveState(props.responsivePanel, typeof window === 'undefined' ? 1280 : window.innerWidth)
-  const scenarioPageIds = new Set(props.view.documentModel.scenarioPageIds)
-  const textFieldFeature = createLearningTextFieldFeature(
-    props.view.documentModel.data.profile.properties,
-    props.view.documentModel.pages.filter((page) => scenarioPageIds.has(page.id)),
-  )
   const scenarioProps: ScenarioPanelProps = {
     workspace: props,
     getDraggedEntry: props.getDraggedEntry,
@@ -96,7 +91,10 @@ export function renderEditorWorkspace(props: EditorWorkspaceViewProps): RemixNod
       {renderChapterSettings({
         chapter: props.view.selectedChapter,
         actions: props.actions,
-        textFieldFeature,
+        textFieldFeature: createLearningTextFieldFeature(
+          props.view.documentModel.data.profile.properties,
+          props.view.documentModel.pages.filter((page) => props.view.documentModel.scenarioPageIds.includes(page.id)),
+        ),
       })}
     </div>
 

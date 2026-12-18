@@ -490,6 +490,22 @@ function createChapterStatusActions(
     [summaryChapterStatusEvent(chapterId, 'read')]: { attr: attrs('read') },
     [summaryChapterStatusEvent(chapterId, 'partial')]: { attr: attrs('partial') },
     [summaryChapterStatusEvent(chapterId, 'unread')]: { attr: attrs('unread') },
+    [ELCE_EVENTS.PRESENTATION_MENU_ALL_LOCKED]: { attr: attrs('locked') },
+    [ELCE_EVENTS.PRESENTATION_MENU_ALL_AUTHORED]: { attr: attrs('unread') },
+  }
+}
+
+/** Lists the attributes one menu or summary entry shows for its page state; every presentation site shares them. */
+export function menuPageStateAttributes(
+  page: Readonly<{ id: string; title: string; active: boolean; allowed: boolean }>,
+): Readonly<Record<string, string | boolean>> {
+  return {
+    'data-page-id': page.id,
+    'data-active': String(page.active),
+    'data-locked': String(!page.allowed),
+    'aria-label': page.allowed ? page.title : `${page.title}, verrouillé`,
+    'aria-disabled': String(!page.allowed),
+    disabled: !page.allowed,
   }
 }
 
@@ -540,7 +556,8 @@ function createEntryPerso(prefix: string, entry: SummaryEntry, presentation: Sum
           'data-active': 'false',
           ...(entry.kind === 'chapter' ? { 'data-reading-status': 'unread' } : {}),
           'aria-disabled': 'false',
-          'aria-label': title,
+          // Same label as the unread presentation state, so a chapter nobody read needs no event.
+          'aria-label': chapter ? `${title}, non lu` : title,
         }
         : { type: 'button', 'data-page-id': entry.pageId, 'data-locked': 'false', 'data-active': 'false', 'aria-disabled': 'false', 'aria-label': title },
       move: { target: `${prefix}:entry:${entry.id}` },
@@ -558,10 +575,19 @@ function createEntryPerso(prefix: string, entry: SummaryEntry, presentation: Sum
           'data-locked': 'false',
           'aria-disabled': 'false',
           'aria-label': title,
-          ...(rootLink ? {} : { disabled: false }),
+          disabled: false,
         },
       },
-      ...(rootLink && chapter ? createChapterStatusActions(entry.id, title, entry.pageId) : {}),
+      ...(rootLink && chapter
+        ? createChapterStatusActions(entry.id, title, entry.pageId)
+        : {
+          [ELCE_EVENTS.PRESENTATION_MENU_ALL_LOCKED]: {
+            attr: menuPageStateAttributes({ id: entry.pageId, title, active: false, allowed: false }),
+          },
+          [ELCE_EVENTS.PRESENTATION_MENU_ALL_AUTHORED]: {
+            attr: menuPageStateAttributes({ id: entry.pageId, title, active: false, allowed: true }),
+          },
+        }),
     },
   }
 }

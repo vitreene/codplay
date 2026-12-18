@@ -11,6 +11,7 @@ import { SUMMARY_PROFILE_ACCESS_ICON } from '../../../app/remix/summary-profile-
 import { getLearningPageTypeIcon } from './learning-page-type-icon'
 import type { ScenarioPanelProps } from './scenario-panel-types'
 import { renderAppearanceTrigger } from '../../../core/authoring/appearance-trigger'
+import { IsolatedRegion } from '../../../core/authoring/layout/isolated-region'
 import { plainTextFromValue } from '../inline-text/learning-inline-text-value'
 import { renderWorkspacePanelReduceButton } from './workspace-panel-controls'
 import { editorPanelVisibilityFromResponsiveState } from '../../../core/authoring/layout/editor-panel-state'
@@ -65,17 +66,17 @@ export function renderScenarioPanel(props: ScenarioPanelProps): RemixNode {
         onOpen: workspace.onOpenAppearanceTarget,
       })}
     </div>
-    <div
+    <IsolatedRegion
       id="elce-outline-scroll-content"
       className="elce-outline-scroll-content"
-    >
-      <h2
-        id="elce-document-name"
-      >
-        {view.documentModel.data.name}
-      </h2>
-      {renderScenarioEntryList(props, view.documentModel.data.scenarioEntries, null)}
-    </div>
+      controller={workspace.unitRegion.controller}
+      kinds={SCENARIO_LIST_UNIT_KINDS}
+      signature={[workspace.dropTarget, workspace.summarySettingsOpen, view.selectedPageId, view.selectedChapterId]}
+      render={() => renderScenarioContent({
+        ...props,
+        workspace: { ...workspace, view: workspace.unitRegion.currentView() },
+      })}
+    />
   </section>
 }
 
@@ -248,6 +249,22 @@ export function renderScenarioPageCatalog(props: ScenarioPanelProps): RemixNode 
   </section>
 }
 
+/** Unit kinds the scenario list shows: the project name and Summary title, the entries, the chapters and the pages' names. */
+const SCENARIO_LIST_UNIT_KINDS = ['document', 'scenario', 'chapter', 'page'] as const
+
+/** Renders the document name and the scenario list: what the isolated region draws and redraws. */
+function renderScenarioContent(props: ScenarioPanelProps): RemixNode {
+  const { view } = props.workspace
+  return <>
+    <h2
+      id="elce-document-name"
+    >
+      {view.documentModel.data.name}
+    </h2>
+    {renderScenarioEntryList(props, view.documentModel.data.scenarioEntries, null)}
+  </>
+}
+
 /** Renders root pages and chapters between their explicit insertion separators. */
 function renderScenarioEntryList(
   props: ScenarioPanelProps,
@@ -264,7 +281,7 @@ function renderScenarioEntryList(
     children.push(renderDropSeparator(`${listId}-drop-${index}`, dropTarget, onDragOverScenarioEntry, onDragLeave, (event) => onDropScenarioEntry(event, placement), undefined, parentChapterId === null))
     switch (entry.kind) {
       case SCENARIO_ENTRY_KIND.PAGE: {
-        const page = view.documentModel.pages.find((candidate) => candidate.id === entry.pageId)
+        const page = view.documentModel.page(entry.pageId)
         if (page !== undefined) children.push(renderPageItem(props, listId, page, view.selectedChapter === undefined ? view.selectedPage?.id : undefined, false))
         return
       }
@@ -388,7 +405,7 @@ function renderPageList(
   const { workspace, onDragOverPage, onDragLeave, onDropPage } = props
 
   pageIds.forEach((pageId, index) => {
-    const page = workspace.view.documentModel.pages.find((candidate) => candidate.id === pageId)
+    const page = workspace.view.documentModel.page(pageId)
     if (page === undefined) return
     const placement = placementAt(index)
     children.push(renderDropSeparator(`${id}-drop-${index}`, workspace.dropTarget, onDragOverPage, onDragLeave, (event) => onDropPage(event, placement)))

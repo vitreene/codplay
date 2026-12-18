@@ -3,6 +3,7 @@ import type { ChapterId, MediaId, PageId } from '../document/content-document-ty
 import { EMPTY_DOCUMENT_HISTORY, rebaseMediaMergeHistory, recordDocumentHistory, redoDocumentHistory, undoDocumentHistory } from '../history/document-history'
 import type { DocumentUnitStore } from '../units/document-unit-store'
 import type { ChangeBatch } from '../units/unit-types'
+import type { UnitPatch } from '../units/unit-patch'
 import type {
   ControllerContext,
   ControllerEvent,
@@ -135,6 +136,7 @@ export function createControllerMachine<
   const isSyncStatusEvent = (event: MachineEvent): event is Readonly<{ type: 'document.sync.status'; status: DocumentSyncStatus }> => event.type === 'document.sync.status'
   const isMediaSourceRegisterEvent = (event: MachineEvent): event is Readonly<{ type: 'media.source.register'; mediaId: MediaId; source: string }> => event.type === 'media.source.register'
   const isDocumentReplaceEvent = (event: MachineEvent): event is Readonly<{ type: 'document.replace'; document: TDocument }> => event.type === 'document.replace'
+  const isUnitsApplyEvent = (event: MachineEvent): event is Readonly<{ type: 'document.units.apply'; projectId: string; patch: UnitPatch }> => event.type === 'document.units.apply'
   const isMediaMergeEvent = (event: MachineEvent): event is Readonly<{ type: 'document.sync.merge'; projectId: string; canonicalMediaId: MediaId; duplicateMediaId: MediaId }> => event.type === 'document.sync.merge'
   const isProjectSummaryRefreshEvent = (event: MachineEvent): event is Readonly<{ type: 'project.summary.refresh'; project: TProject }> => event.type === 'project.summary.refresh'
   const isProjectSyncWarningEvent = (event: MachineEvent): event is Readonly<{ type: 'project.sync.warning'; message: string }> => event.type === 'project.sync.warning'
@@ -366,6 +368,12 @@ export function createControllerMachine<
           history: EMPTY_DOCUMENT_HISTORY,
           historyRestore: null,
           syncStatus: 'pending' as const,
+        }
+        if (isUnitsApplyEvent(event)) {
+          if (context.activeProject?.id !== event.projectId || context.document.id !== event.projectId) return {}
+          context.units.applyPatch(event.patch)
+          const document = context.units.view()
+          return { document, selection: services.selection.afterReplace(document, context.selection) }
         }
         if (isMediaMergeEvent(event)) {
           if (context.activeProject?.id !== event.projectId || context.document.id !== event.projectId) return {}

@@ -15,12 +15,12 @@ branche `sighty`.
 
 ## Phase A — mise à jour des parties
 
+**État : fermée.**
+
 ### A1. Bibliothèques d'Elcé
 
 Étape 0 du [plan de réalignement](2026-12-16-elce-realignement-domaine-plan.md) :
-Remix 3.4, puis les mises à jour mineures. Le
-[plan de mise à jour Remix 3.1](2026-11-04-remix-latest-upgrade-plan.md) est
-clos par cette étape.
+Remix 3.4, puis les mises à jour mineures.
 
 ### A2. Contrôle d'architecture
 
@@ -40,9 +40,11 @@ intégrées à `elce` depuis `develop` (`ab265dd4`). Acceptation Elcé en cours.
   se referme avec Échap. L'édition remonte aussi le layout. Le test de
   conservation du layout et de l'état de lecture se rejoue en acceptation de
   C7, après le raccordement des mutations dans l'[étape 8 du réalignement](2026-12-16-elce-realignement-domaine-plan.md#8-preview-par-lots).
-- Contrôle navigateur du zoom après le verrou de transition : double appui
-  rapide, Échap pendant l'ouverture, enveloppe de révélation de l'illustration
-  de Question en Flux.
+- Zoom après le verrou de transition vérifié dans Brave : un double appui
+  rapide laisse une seule vue agrandie, Échap pendant l'ouverture est ignoré,
+  Échap après l'ouverture referme et rend l'image d'origine. L'illustration
+  d'une Question en Flux (image 1200 × 800) s'agrandit sur toute la fenêtre,
+  se referme avec Échap et retrouve sa place et sa visibilité.
 - Export SCORM 2004 vérifié dans Brave pour « Nutrition & Santé » et pour
   « Histoire de l’amiante » avec une Liste neuve après le raccord du BDC au
   [contrat d’export compact](../specs/sighty-export-spec.md#contrat).
@@ -53,9 +55,11 @@ référence.
 
 ## Phase B — bilan des diagnostics, plans détaillés
 
+**État : fermée.** Les plans détaillés sont validés.
+
 ### B1. Bilan
 
-[Tableau](../notes/2026-12-17-bilan-diagnostics-refonte.md), `A relire`. Un tableau unique des constats, chacun avec sa destination : un plan
+[Tableau](../notes/2026-12-17-bilan-diagnostics-refonte.md), validé. Un tableau unique des constats, chacun avec sa destination : un plan
 détaillé, une correction ponctuelle à faire avant la refonte, ou un constat
 clos parce que la partie concernée est réécrite. Sources :
 
@@ -92,24 +96,38 @@ leurs responsabilités et leurs signatures ; les machines et leurs états ;
 les tests de comptage et les écarts de référence qui doivent disparaître ;
 la reprise des données existantes. Chantiers, dans l'ordre de la phase C :
 
-| Chantier | Source |
-| --- | --- |
-| C1. Banc de mesure et compteurs | Réalignement, étape 2 |
-| C2. Magasin, transaction et lot | Réalignement, étape 3 |
-| C3. Commandes par propriétaire et règles d'unités | Réalignement, étape 4 |
-| C4. Historique par lots | Réalignement, étape 5 |
-| C5. Cache local : image, journal, compaction | Réalignement, étape 6 |
-| C6. Synchronisation et serveur | [Enregistrement granulaire](2026-12-16-elce-enregistrement-granulaire-plan.md) |
-| C7. Preview par lots | Réalignement, étape 8 |
-| C8. Rendu par unité et façades | Réalignement, étape 9 |
-| C9. Cycles de vie en machines | Réalignement, étape 10 |
-| C10. Quiz Hunt | Réalignement, étape 11 |
-| C11. Frontières et tailles | Réalignement, étape 12 |
+| Chantier | Source | État |
+| --- | --- | --- |
+| C1. Banc de mesure et compteurs | Réalignement, étape 2 | Réalisé |
+| C2. Magasin, transaction et lot | Réalignement, étape 3 | Réalisé |
+| C3. Commandes par propriétaire et règles d'unités | Réalignement, étape 4 | Réalisé |
+| C4. Historique par lots | Réalignement, étape 5 | Réalisé |
+| C5. Cache local : image, journal, compaction | Réalignement, étape 6 | Réalisé |
+| C6. Synchronisation et serveur | [Enregistrement granulaire](2026-12-16-elce-enregistrement-granulaire-plan.md) | Réalisé |
+| C7. Preview par lots | Réalignement, étape 8 | En cours (8a à 8d réalisés ; reste la décision Sighty sur la portée de graphe et l'accès incrémental du menu) |
+| C8. Rendu par unité et façades | Réalignement, étape 9 | En cours (région isolée réalisée, panneau Scénario premier consommateur ; le reste des vues, des façades et des états à migrer) |
+| C9. Cycles de vie en machines | Réalignement, étape 10 | À faire |
+| C10. Quiz Hunt | Réalignement, étape 11 | À faire |
+| C11. Frontières et tailles | Réalignement, étape 12 | À faire |
 
 Le plan de réalignement et le plan d'enregistrement granulaire restent le
 cadre de ces plans détaillés.
 
 Acceptation de la phase : chaque plan détaillé est validé.
+
+## Reports des phases A et B
+
+Points non appliqués à la fermeture, à traiter pendant la phase C sans en
+bloquer les chantiers :
+
+- Test de conservation du layout et de l'état de lecture de Sighty, rejoué en
+  acceptation de C7.
+- Contrôle des identifiants à la lecture du document Quiz Hunt, avec celui de
+  Learning (N-E1), dans C10.
+- Écriture de Quiz Hunt par unité (`patchDocument`, `readUnits`), qui retire les
+  membres optionnels `temp` et l'indicateur `patchesByUnit`, dans C10.
+- Reconstruction du document entier par `DocumentUnitStore.view()` après chaque
+  geste, retirée du chemin de rendu par C8.
 
 ## Phase C — refontes
 

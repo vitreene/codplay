@@ -1,12 +1,5 @@
 # Elcé — export d’un paquet Sighty
 
-## Statut
-
-**Fini le 22 octobre 2026.** L’action « Exporter le scénario », son
-adaptateur de ressources, sa route ZIP et la structure autonome de son contenu
-sont vérifiés. Le loader et le runtime partagés sont exercés visuellement par
-la démo Sighty Demo 5.
-
 ## Contrat
 
 Dans un projet éditable, « Exporter le scénario » prend le document présent
@@ -116,7 +109,7 @@ et valider le type ZIP ainsi que le nom transmis. Le téléchargement commun
 retire son lien temporaire après le clic et révoque son Object URL après une
 seconde. Les messages et les routes restent fournis par chaque mod.
 
-## Preuves
+## Tests de référence
 
 - [`learning-scenario-exporter.test.ts`](../src/mods/learning/persistence/server/learning-scenario-exporter.test.ts)
   vérifie le manifeste Sighty, toutes les scènes directes, un paquet CodPlay
@@ -151,22 +144,13 @@ seconde. Les messages et les routes restent fournis par chaque mod.
   snapshot d’export demeure celui pris au démarrage ;
   [`learning-workspace.test.tsx`](../src/mods/learning/authoring/learning-workspace.test.tsx)
   vérifie qu’il n’est plus rendu dans la barre de commandes responsive.
-- Safari, le 20 octobre 2026, sur `http://localhost:5175`, exporte le Projet 1
-  depuis l’interface avec ses deux médias référencés : les deux lectures
-  média répondent `200`, puis `POST /api/exports/sighty` répond `200` avec un
-  ZIP de 476 051 octets, `Content-Disposition: attachment; filename="Projet-1.sighty.zip"`
-  et `Cache-Control: no-store`. L’interface annonce le téléchargement et la
-  console ne contient pas d’erreur. Cette requête ne déclenche aucune
-  sauvegarde du document.
 - [`learning-scenario-exporter.test.ts`](../src/mods/learning/persistence/server/learning-scenario-exporter.test.ts)
   ouvre l’archive Sighty Learning réellement générée, la transmet au packageur
   SCORM et ouvre l’archive SCORM produite. Le test Quiz Hunt
   [`quiz-hunt-sighty-exporter.test.ts`](../src/mods/quiz-hunt/persistence/server/quiz-hunt-sighty-exporter.test.ts)
   ouvre son export réel et vérifie les références de fonctions compactées par
   identité, y compris les callbacks `onReset` des scènes.
-- Les 385 tests Elcé passent sur l’exécution complète et le rerun des tests
-  d’intégration qui ouvrent un serveur local ; le typecheck et le build passent.
-  Le parcours visuel
-  Sighty/CodPlay sur Demo 5 — préparation sans occurrence, initialisation,
-  défilement, navigation, réponse au quiz, remise à zéro puis réinitialisation
-  — est décrit dans la [spécification de la démo](../../demos/specs/sighty-export-demo-spec.md).
+- Le parcours visuel Sighty/CodPlay sur Demo 5 — préparation sans occurrence,
+  initialisation, défilement, navigation, réponse au quiz, remise à zéro puis
+  réinitialisation — est décrit dans la [spécification de la
+  démo](../../demos/specs/sighty-export-demo-spec.md).

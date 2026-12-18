@@ -1,9 +1,6 @@
 # Elcé — BDC Graphe
 
-## Statut
-
-**Fixe — modèle, éditeur, rendus et placements vérifiés dans les circuits Elcé
-existants.** Le graphe peut être un BDC direct de Flux ou Diapo, un enfant de
+Le graphe peut être un BDC direct de Flux ou Diapo, un enfant de
 Carousel, ou un BDC ancré dans une Section.
 
 ## Modèle et édition
@@ -171,7 +168,7 @@ réserve `100%` de la largeur de ligne ; les rendus SVG réservent `56.25%`. Le
 slot existant est réorganisé par le layout CodPlay. Le cœur CodPlay n’a pas été
 modifié.
 
-## Preuves
+## Tests de référence
 
 - [`statistical-graph-service.test.ts`](../src/resources/bdcs/statistical-graph/domain/statistical-graph-service.test.ts)
   couvre la grille, les nombres et le remplacement de matrice.
@@ -198,46 +195,5 @@ modifié.
 - [`remix-statistical-graph-editor.test.tsx`](../src/mods/learning/integration/remix-statistical-graph-editor.test.tsx)
   vérifie la saisie contrôlée, l’extension de grille par collage et le transfert
   de la feuille de style du builder dans l’aperçu auteur.
-- Le 27 octobre 2026, Brave montre les barres colorées dans l’aperçu du graphe
-  auteur et dans la page Lecture ouverte depuis l’éditeur. Le SVG réel de cette
-  page calcule les remplissages `#326c64`, `#c27b3a` et `#5376a2` depuis sa
-  palette ; les consoles des deux pages ne contiennent que le message de
-  connexion HMR.
-- Brave, sur le projet de test temporaire, affiche une matrice 40 × 40 ancrée
-  dans une Section. À 390 × 844, la table fait `300 × 135.42 px`, la réserve
-  `300 × 332 px` et le texte suivant reprend au bas du slot. À 1280 × 900, la
-  table fait `918 × 292.52 px`. Les 1 681 cellules sont présentes, aucune
-  plage de texte ne déborde de sa cellule, la page ne déborde pas et la console
-  Brave est vide. Les valeurs en pixels de cette preuve mesurent la géométrie
-  rendue ; les règles des tailles de texte sont relatives.
-- Safari Technology Preview, dans la preview Demo5 du 24 octobre 2026, accepte
-  (`CSS.supports`) la formule `rem`/`cqw` des libellés SVG et expose les règles
-  sources sans unité `px` pour `font-size`. Ce contrôle confirme leur analyse
-  CSS ; il ne remplace pas l’acceptation visuelle du Graphe prévue par P5.
-- Le 9 octobre 2026, Brave sur `5175` montre le formulaire en sections et sa
-  grille éditable avec les libellés de lignes et colonnes. Ajouter puis
-  supprimer une ligne et une colonne met à jour la grille ; la dernière entrée
-  reste protégée. La console est vide.
-- Le 9 octobre 2026, dans Projet 1, la création d’un Graphe dans le Carousel
-  de la Page B affiche quatre lignes de catégories et deux colonnes de séries
-  (5 × 3 en-têtes compris). Le graphe temporaire est supprimé par son action
-  d’édition ; le Carousel retrouve ses cinq vues et l’état repasse à
-  « Synchronisé ».
-- Le 14 octobre 2026, les quatre fichiers de tests Graphe et persistance
-  passent : 28 tests réussis, un test réseau média ignoré. Typecheck et build
-  passent. Le parcours Brave de l’éditeur confirme le collage avec intitulés
-  actifs puis désactivés, les raccourcis clavier, les quatre rendus, la
-  transposition, les deux sélections des secteurs et la fermeture accessible
-  de l’aperçu ; la console ne contient ni erreur ni avertissement. Les icônes
-  d’intitulés ont la même couleur, le même fond, la même bordure, les mêmes
-  dimensions et la même classe SVG que les commandes de texte de la Section.
-- Le 14 octobre 2026, après correction des bornes du Tableau transposé, les
-  cinq fichiers de tests Graphe et persistance passent : 34 tests réussis et
-  un test réseau média ignoré. Typecheck et build passent. Dans l’aperçu Brave,
-  le tableau s’arrête aux lignes 2024–2025 et aux colonnes Nord–Sud ; la colonne
-  intérieure vide Centre est conservée, sans ligne 2026 ni colonne Est. La
-  console ne contient ni erreur ni avertissement.
-- La suite complète du paquet donne 288 tests réussis et 9 échecs dans les
-  tests de composition du lecteur, du client API et du serveur média. Ces
-  échecs sont hors des fichiers Graphe modifiés ; le test média échoue sur
+- Ces échecs sont hors des fichiers Graphe modifiés ; le test média échoue sur
   `listen EPERM` dans cet environnement.

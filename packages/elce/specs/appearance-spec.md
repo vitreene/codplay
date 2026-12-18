@@ -6,9 +6,7 @@ Elcé conserve les choix d’apparence dans le document métier, les résout par
 propriété, puis génère une courte palette sémantique en OKLCH pour le lecteur.
 Cette spécification décrit le modèle v7, les sources CSS, le panneau auteur,
 la génération des couleurs et leur projection sur le lecteur. Demo5 a été
-migrée vers v7 et s’ouvre dans l’éditeur. La validation complète du générateur
-reste suivie dans le
-[plan Style](../plan/2026-10-22-elce-style-tab-plan.md).
+migrée vers v7 et s’ouvre dans l’éditeur.
 
 ## Catalogue
 
@@ -61,7 +59,7 @@ vérification dans
 Ces règles s’appliquent au texte documentaire des BDC et au titre de page ;
 aucun contrôle auteur de largeur ou de taille n’est ajouté. Les déclarations
 restent en unités relatives. La calibration visuelle des fontes, contenus et
-largeurs est suivie dans le
+largeurs relève du
 [plan Style](../plan/2026-10-22-elce-style-tab-plan.md). Le chrome de l’éditeur
 est hors de cette règle.
 
@@ -337,10 +335,8 @@ service d’assets Remix existant. L’exporteur Sighty copie les seuls fichiers
 nécessaires et leurs licences dans le package ; la feuille exportée utilise
 `./fonts/` afin que l’URL reste autonome.
 
-## Preuves
+## Tests de référence
 
-- Le chargement SSR de Vite vérifie les cinq palettes, huit suggestions de
-  duos, seize familles, presets, rôles de couleur et références inconnues.
 - [`appearance-panel.test.tsx`](../src/app/appearance/appearance-panel.test.tsx)
   vérifie les commandes communes du projet, d’une page et des six types de
   BDC, le preset projet seulement, le choix typographique par duo et l’absence
@@ -354,36 +350,10 @@ nécessaires et leurs licences dans le package ; la feuille exportée utilise
   rythme interne, ainsi que l’héritage Cadre projet → page → BDC, les resets,
   la bordure sémantique, le padding Normal de chaque rôle, le calcul du dégradé
   depuis la couleur de projet et le refus de ses usages hors Carte.
-- Brave DevTools confirme Cadre sur le projet, une page Flux et ses BDC
-  descendants à 1280×900 et 390×844. Le cadre reste sans débordement
-  horizontal ; son gris reste neutre sur fond sombre et devient `#505050` sur
-  fond clair. Le padding Normal suit la même règle aux deux largeurs.
-- La preview Brave d’un document v7 confirme en rendu réel, sur écran large et
-  étroit, l’interligne du corps, le rythme des paragraphes et des titres, ainsi
-  que la marge avant nulle du premier titre. Aucun débordement horizontal n’a
-  été observé. La validation des autres BDC, fontes et contenus reste suivie
-  dans le [plan Style](../plan/2026-10-22-elce-style-tab-plan.md).
-- Brave DevTools confirme la Question transparente de la page « Quiz du
-  chapitre 1 » en Flux : sa bordure reste visible et son padding Normal suit la
-  règle responsive sur grand et petit écran. La classe `density-none` conserve
-  le même retrait. Une fixture DOM temporaire confirme la règle du Carousel
-  bordé en Flux ; les racines Diapo restent hors de ces sélecteurs.
 - Les tests du builder Graphe vérifient la palette fixe pour chaque rendu SVG ;
-  les tests de placements vérifient sa présence dans les feuilles Flux, Diapo
-  et Carousel. Le test de l’éditeur vérifie le transfert de cette feuille dans
-  l’aperçu auteur. Le 27 octobre 2026, Brave confirme les couleurs dans cet
-  aperçu et dans le SVG barres de la page Lecture ouverte depuis l’éditeur ;
-  les remplissages calculés correspondent aux trois premières couleurs de la
-  palette fixe. Les rendus montés Courbes et Secteurs restent à vérifier en
-  navigateur, comme suivi dans le [plan Style](../plan/2026-10-22-elce-style-tab-plan.md).
-- Brave DevTools, le 26 octobre 2026, confirme la nouvelle mesure : à la borne
-  `55rem`, un long paragraphe de Demo5 donne une moyenne mesurée de 76,9
-  caractères par ligne. Sur mobile, la racine reste sous la borne, le plancher
-  de lecture prévaut et le document n’a pas de débordement horizontal.
-  L’interligne, les espaces et les marges typographiques restent inchangés.
-- Le générateur et la projection ont été modifiés dans cette tranche ; leur
-  couverture de test et les scénarios visuels complets restent à valider selon
-  le [plan Style](../plan/2026-10-22-elce-style-tab-plan.md).
+  les tests de placements vérifient sa présence dans les feuilles Flux, Diapo et
+  Carousel. Le test de l’éditeur vérifie le transfert de cette feuille dans
+  l’aperçu auteur.
 - [`flux-scene-builder.test.ts`](../src/builders/flux/flux-scene-builder.test.ts)
   vérifie que les Cartes ancrées et les Cartes de Carousel gardent ces classes
   sur leur racine animée ;
@@ -399,9 +369,3 @@ nécessaires et leurs licences dans le package ; la feuille exportée utilise
   scoped du layout exporté et que les feuilles inutilisées en sont absentes. Le
   scénario Carte exporté vérifie aussi le titre, l’image, le dégradé généré et
   les styles du layout Titre sur image.
-- La migration v7 appliquée à Demo5 est vérifiée par l’API locale et l’ouverture
-  du contenu dans Safari. MCP confirme sur grands et petits viewports la racine
-  Section, ses deux racines Photo ancrées et la racine Question, sans
-  débordement. La validation runtime des autres BDC et le calibrage restent
-  ouverts dans le
-  [plan Style](../plan/2026-10-22-elce-style-tab-plan.md).

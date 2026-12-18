@@ -4,6 +4,7 @@ import { authoredTextToPlainText } from '../../../core/document/rich-text-utils'
 import { isRichTextDocument, parseInlineTextTokens } from '../inline-text/learning-inline-text-value'
 import { migrateLegacyCarouselCueDurations } from '../../../resources/bdcs/carousel/domain/carousel-service'
 import type { LegacyCarouselContent } from '../../../resources/bdcs/carousel/domain/carousel-service'
+import { assertDocumentIdentifiers } from './learning-document-identifiers'
 import { scenarioPageIdsInOrder } from '../organization/learning-scenario-tree'
 import { CARD_BDC_TYPE, CARD_PRESET_ID } from '../../../resources/bdcs/card/card-config'
 import { ElceCardService } from '../../../resources/bdcs/card/domain/card-service'
@@ -19,6 +20,12 @@ export const ELCE_DOCUMENT_VERSION = 18 as const
 /** Owns the serializable Learning document value and its versioned codec. */
 export class LearningDocument {
   public readonly data: LearningDocumentData
+  /** Scenario page order, computed on first use: the data of a document never changes. */
+  private scenarioPageIdsCache: readonly PageId[] | undefined
+  /** BDCs by identifier, built on first use. */
+  private bdcIndex: ReadonlyMap<string, LearningBdc> | undefined
+  /** Pages by identifier, built on first use. */
+  private pageIndex: ReadonlyMap<string, LearningPage> | undefined
 
   public constructor(data: LearningDocumentData) {
     this.data = data
@@ -37,7 +44,8 @@ export class LearningDocument {
   }
 
   public get scenarioPageIds(): readonly PageId[] {
-    return scenarioPageIdsInOrder(this.data)
+    this.scenarioPageIdsCache ??= scenarioPageIdsInOrder(this.data)
+    return this.scenarioPageIdsCache
   }
 
   public get catalogPageIds(): readonly PageId[] {
@@ -50,6 +58,18 @@ export class LearningDocument {
 
   public get medias() {
     return this.data.medias
+  }
+
+  /** Returns one BDC, or undefined when the document has none with this identifier. */
+  public bdc(bdcId: string): LearningBdc | undefined {
+    this.bdcIndex ??= new Map(this.data.bdcs.map((bdc) => [bdc.id, bdc]))
+    return this.bdcIndex.get(bdcId)
+  }
+
+  /** Returns one page, or undefined when the document has none with this identifier. */
+  public page(pageId: string): LearningPage | undefined {
+    this.pageIndex ??= new Map(this.data.pages.map((page) => [page.id, page]))
+    return this.pageIndex.get(pageId)
   }
 
   /** Returns one media record, or undefined when the document has none with this identifier. */
@@ -92,7 +112,9 @@ export class LearningDocument {
     const data = v17Data.version === 17
       ? migrateV17Document(v17Data)
       : v17Data as unknown as LearningDocumentData
-    return new LearningDocument(normalizeQuestionAnswerLabels(data))
+    const document = new LearningDocument(normalizeQuestionAnswerLabels(data))
+    assertDocumentIdentifiers(document.data)
+    return document
   }
 }
 

@@ -1,5 +1,19 @@
 import type { UnitKey } from './unit-types'
 
+/**
+ * Shape of the id carried by a unit key. It excludes the colon that separates
+ * the kind from the id, and every character that has a meaning in generated
+ * HTML or CSS, so an id can be interpolated there without escaping.
+ */
+export const UNIT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
+
+/** Throws when an id read at a document boundary does not have the unit id shape. */
+export function assertUnitId(id: unknown, owner: string): asserts id is string {
+  if (typeof id !== 'string' || !UNIT_ID_PATTERN.test(id)) {
+    throw new Error(`Identifiant invalide pour ${owner} : lettres, chiffres, « - » et « _ » seulement, sans commencer par « - » ou « _ ».`)
+  }
+}
+
 /** Builds the key of a unit from its kind and, for a non-singleton kind, its id. */
 export function unitKey(kind: string, id?: string): UnitKey {
   return id === undefined ? kind : `${kind}:${id}`

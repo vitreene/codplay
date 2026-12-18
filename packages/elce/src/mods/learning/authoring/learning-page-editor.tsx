@@ -196,7 +196,7 @@ function renderPageEditor(view: EditorViewModel, actions: LearningEditorFacade, 
   const textFieldFeature = createLearningTextFieldFeature(
     view.documentModel.data.profile.properties,
     view.documentModel.scenarioPageIds.flatMap((pageId) => {
-      const candidate = view.documentModel.pages.find((entry) => entry.id === pageId)
+      const candidate = view.documentModel.page(pageId)
       return candidate === undefined ? [] : [candidate]
     }),
   )
@@ -397,7 +397,7 @@ function renderBdcEditor(
   textFieldFeature: LearningTextFieldFeature,
 ): RemixNode {
   const linkablePages = view.documentModel.scenarioPageIds.flatMap((pageId) => {
-    const candidate = view.documentModel.pages.find((entry) => entry.id === pageId)
+    const candidate = view.documentModel.page(pageId)
     return candidate === undefined ? [] : [candidate]
   })
   const listBdcs = view.documentModel.bdcs.filter((candidate) => candidate.type === BDC_TYPE.LIST)

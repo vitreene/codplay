@@ -43,7 +43,7 @@ export class LearningReaderProjectionService {
 
     /** Projects one visible scenario BDC and its only authored child shapes. */
     const projectBdc = (bdcId: string): LearningBdc | undefined => {
-      const bdc = document.bdcs.find((candidate) => candidate.id === bdcId)
+      const bdc = document.bdc(bdcId)
       if (bdc === undefined || profileEnabled && !learningProfileService.bdcMatchesProfile(document, bdcId, profileValues)) return undefined
       switch (bdc.type) {
         case BDC_TYPE.CAROUSEL: {
@@ -473,7 +473,7 @@ export class LearningReaderProjectionService {
   private rootPageId(document: LearningDocument, bdc: LearningBdc): string | null {
     let current = bdc
     while (current.parentBdcId !== null) {
-      const parent = document.bdcs.find((candidate) => candidate.id === current.parentBdcId)
+      const parent = document.bdc(current.parentBdcId)
       if (parent === undefined) return null
       current = parent
     }

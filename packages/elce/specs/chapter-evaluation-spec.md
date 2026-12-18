@@ -1,12 +1,5 @@
 # Elcé — calcul du résultat d’un chapitre Évaluation
 
-## Statut
-
-**En cours — le calcul, la garde de scénario Sighty, les réglages du chapitre,
-la machine métier, l’édition du BDC Résultat, ses actions Recommencer/Relire et
-la visibilité des réponses sont vérifiés dans le player. Le parcours navigateur
-de bout en bout reste à valider.**
-
 ## Contrat
 
 `ElceChapterEvaluation.evaluate(questionPageIds, questionResults, threshold)`
@@ -115,24 +108,23 @@ sont gérés dans
 le choix de branche est conservé dans la session par
 [`learning-preview-session.ts`](../src/mods/learning/preview/learning-preview-session.ts).
 
-## Preuves
+## Tests de référence
 
 [`chapter-evaluation.test.ts`](../src/domain/evaluation/chapter-evaluation.test.ts)
-vérifie 4/5 réussi, 3/5 échoué avec une réponse absente comptée incorrecte,
-et le résultat sans score d’un chapitre sans Question.
-[`scenario-builder.test.ts`](../src/builders/scenario/scenario-builder.test.ts) vérifie
-le garde 4/5, 3/5, les conditions de page avant et après validation, le cas
-sans Question et l’absence de paragraphes Résultat vides.
-[`app-layout.test.tsx`](../src/app/layout/app-layout.test.tsx)
-vérifie la création d’un chapitre Évaluation par la commande XState, ses
-réglages par défaut, son nom « Évaluation », son icône, l’ouverture du
-formulaire central et l’enregistrement de la limite d’essais et de la portée de
-reprise. [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+vérifie 4/5 réussi, 3/5 échoué avec une réponse absente comptée incorrecte, et
+le résultat sans score d’un chapitre sans Question.
+[`scenario-builder.test.ts`](../src/builders/scenario/scenario-builder.test.ts)
+vérifie le garde 4/5, 3/5, les conditions de page avant et après validation, le
+cas sans Question et l’absence de paragraphes Résultat vides.
+[`app-layout.test.tsx`](../src/app/layout/app-layout.test.tsx) vérifie la
+création d’un chapitre Évaluation par la commande XState, ses réglages par
+défaut, son nom « Évaluation », son icône, l’ouverture du formulaire central et
+l’enregistrement de la limite d’essais et de la portée de reprise.
+[`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
 vérifie la conservation du seuil lors d’une modification et refuse une limite
-invalide ou l’application de ces réglages à un chapitre standard. Safari MCP
-confirme l’affichage des défauts sur un chapitre déjà présent dans le document.
-Le passage refusé/réussi par le score cumulé dans le vrai player reste à valider
-au plan. La machine métier est vérifiée par
+invalide ou l’application de ces réglages à un chapitre standard. Le passage
+refusé/réussi par le score cumulé dans le vrai player reste à valider au plan.
+La machine métier est vérifiée par
 [`evaluation-machine.test.ts`](../src/domain/evaluation/evaluation-machine.test.ts).
 Le seuil fourni par le LMS et le recalcul d’un résultat suspendu sont vérifiés
 par [`elce-scorm-adapter.test.ts`](../src/scorm/elce-scorm-adapter.test.ts) ;
@@ -140,10 +132,11 @@ son effet sur le garde de navigation SCORM est vérifié dans
 [`scenario-builder.test.ts`](../src/builders/scenario/scenario-builder.test.ts).
 La création, l’édition et le retrait du BDC Résultat sont vérifiés dans
 [`app-layout.test.tsx`](../src/app/layout/app-layout.test.tsx) et
-[`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts) ;
-sa compilation CodPlay l’est dans
+[`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+; sa compilation CodPlay l’est dans
 [`flux-scene-builder.test.ts`](../src/builders/flux/flux-scene-builder.test.ts)
-et [`diapo-scene-builder.test.ts`](../src/builders/diapo/diapo-scene-builder.test.ts).
+et
+[`diapo-scene-builder.test.ts`](../src/builders/diapo/diapo-scene-builder.test.ts).
 [`elce-player-composition.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
 vérifie par le parcours Sighty/CodPlay que l’issue lue par Sighty au changement
 de page monte une seule branche à `mountPartId` dans l’article Flux, pour la
@@ -151,5 +144,3 @@ réussite comme pour l’échec.
 [`workspace/page-editor.test.tsx`](../src/app/remix/workspace/page-editor.test.tsx)
 vérifie dans la page Remix de production l’édition des messages et actions des
 branches Réussite et Échec par le service Résultat et la façade XState.
-Safari MCP a également vérifié l’ajout puis le retrait du BDC sur une page
-Flux d’Évaluation existante ; le bloc de test a été supprimé.

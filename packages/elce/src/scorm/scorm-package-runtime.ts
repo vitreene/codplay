@@ -151,7 +151,7 @@ export async function startElceScormPackageRuntime(
     }
 
     const runtimeContext = {
-      ...learningTestStateService.scenarioContextFromTestState(restored.projectTestState),
+      ...learningTestStateService.initialScenarioContext(options.scenario.data, restored.projectTestState),
       ...(options.chapterScoIdentifiers === undefined ? {} : {
         [ELCE_SCORM_CHAPTER_SCO_IDENTIFIERS_CONTEXT_KEY]: options.chapterScoIdentifiers,
       }),

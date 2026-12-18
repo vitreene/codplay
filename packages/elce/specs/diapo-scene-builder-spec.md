@@ -110,14 +110,7 @@ Les proportions mesurées du rig et les preuves responsive figurent dans la
 Le test narré de
 [`diapo-scene-builder.test.ts`](../src/mods/learning/integration/diapo-scene-builder.test.ts)
 vérifie la racine commune, l’absence d’espace réservé, le placement et la
-largeur responsive avec ses propres données. Safari MCP, le 5 novembre 2026,
-mesure dans la preview du Projet 3 le même rectangle pour racine et Carousel à
-1280 × 756 et 390 × 844 ; l’Avatar configuré en haut à droite apparaît au-dessus
-après Play, sans chevauchement du texte ni débordement horizontal mobile. Les
-mesures sont dans le
-[relevé navigateur](../notes/assets/talking-head/elce-project-3-acceptance.json).
-La visibilité du rig avant le premier Play reste à qualifier et le plan garde
-cette acceptation ouverte.
+largeur responsive avec ses propres données..
 
 La voix maître détermine la durée de la story ; `sequence:end` à cette durée
 publie `elce:page:finished` avec `{ pageId }` par `listen.emit`. Le handler
@@ -126,11 +119,10 @@ Sighty existant termine la page sans navigation. Safari MCP vérifie la fin à
 après reset puis lecture complète. Ce raccord appartient au constructeur de
 page ; la factory Avatar n’ajoute aucune fin.
 
-La ressource Rive fournie le 5 novembre conserve le profil et rend un fond
+La ressource Rive fournie conserve le profil et rend un fond
 transparent. Elle est servie par Remix sous
 `/assets/elce/assets/avatars/my-matt-visemes.riv` et copiée par Vite dans
-`dist/avatars/`. Son empreinte et les contrôles navigateur Play/Pause/Seek sont
-dans le même relevé. La télécommande reste hors de la scène et son contrat est
+`dist/avatars/`. La télécommande reste hors de la scène et son contrat est
 décrit dans la [spécification preview](./player-preview-spec.md#télécommande-de-la-diapo-narrée-de-démonstration).
 Le contrat de fin ci-dessous concerne aussi les variantes ordinaires vérifiées.
 
@@ -154,14 +146,12 @@ continuer à être lue. Ces variantes ordinaires n’emploient ni `scene:end` ni
 `sequence:end` pour leur fin fonctionnelle. La composition narrée décrite
 ci-dessus termine sa lecture à la durée vocale et publie le même signal métier.
 
-## Preuves
+## Tests de référence
 
-Les vidéos Carte et Question sont projetées en `sync: 'independent'` avec
-leurs contrôles natifs. La composition du lecteur assure le `STOP` de sortie
-de page, selon la [spécification preview](./player-preview-spec.md#lecture-des-vidéos-et-sortie-de-page).
-Le test du builder couvre les illustrations image et vidéo de Question ; le
-test de composition et Safari couvrent le cycle de sortie/retour d’une vidéo
-Carte le 14 octobre 2026.
+Les vidéos Carte et Question sont projetées en `sync: 'independent'` avec leurs
+contrôles natifs. La composition du lecteur assure le `STOP` de sortie de page,
+selon la [spécification
+preview](./player-preview-spec.md#lecture-des-vidéos-et-sortie-de-page).
 
 - [`diapo-scene-builder.test.ts`](../src/mods/learning/integration/diapo-scene-builder.test.ts)
   vérifie les types de BDC acceptés, la story unique du Carousel Diapo, sa
@@ -182,15 +172,3 @@ Carte le 14 octobre 2026.
   vérifie aussi que structure DOM et source de l’image restent identiques après
   navigation vers une autre page puis retour, que le replay réactive la première
   carte et que le chemin image compte au plus six éléments.
-- Safari MCP, le 7 octobre 2026, initialise une nouvelle composition Sighty/
-  CodPlay en mémoire avec un Carousel et une Carte Photo contenant une image.
-  Le chemin entre la région de contenu et `img.cp-img-inner` compte cinq
-  éléments ; l’image charge depuis sa ressource, les points changent de carte,
-  une seule vue est visible et la console ne signale ni erreur ni avertissement.
-  La grille répartit le cadre de la carte et la rangée de navigation en deux
-  lignes distinctes.
-- Brave DevTools sur le serveur de référence `5175`, le 6 octobre 2026 :
-  le Carousel à deux vues garde « Suivant » verrouillé jusqu’à la sélection de
-  la dernière vue ; la Carte autonome le déverrouille dès son affichage ; le
-  Quiz le déverrouille après validation. Les trois parcours restent sur la
-  Diapo et ne produisent aucune erreur console.

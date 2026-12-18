@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LearningUnitCodec } from '../units/learning-unit-codec'
+import { applyDocumentCommand } from '../../../domain/commands/document-commands'
 import { learningDocumentService } from '../document/learning-document-service'
 import { LearningDocument } from '../document/learning-document'
 import type { ElceProjectSummary } from '../../../core/persistence/project-api/project-api-types'
@@ -34,6 +36,12 @@ class MemoryProjectStore implements ElceDocumentStore {
     const previous = await this.loadSyncState(document.id)
     await this.saveSyncState({ ...previous, status: 'pending' })
   }
+
+  public async appendBatches(document: LearningDocument, _batches: readonly unknown[], mediaIds: readonly string[] = []): Promise<void> {
+    await this.saveDocumentAndDeleteMedia(document, mediaIds)
+  }
+
+  public async compact(): Promise<void> { }
 
   public async saveDocumentAndDeleteMedia(document: LearningDocument, mediaIds: readonly string[]): Promise<void> {
     await this.saveDocument(document)
@@ -404,6 +412,62 @@ describe('Elcé project session lifecycle', () => {
     expect(bootstrapped).toMatchObject({ projects: [], activeProject: null, document: null, status: 'list' })
     expect(remote.size).toBe(0)
     expect(request.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET'])
+  })
+
+  it('applies only the published units to a reader window instead of reading the whole project', async () => {
+    const initial = documentForProject('elce-document', 'Version initiale')
+    const pageId = initial.pages[0]!.id
+    const remote = new Map([[initial.id, initial]])
+    const revisions = new Map([[initial.id, 0]])
+    const store = new MemoryProjectStore()
+    const { coordinator, request } = createCoordinator(remote, store, revisions)
+    const browser = installFakeBrowserEvents()
+    const sources: FakeEventSource[] = []
+    class FakeEventSource extends EventTarget {
+      public static readonly CLOSED = 2
+      public readyState = 1
+      public onopen: (() => void) | null = null
+      public onmessage: ((event: MessageEvent<string>) => void) | null = null
+      public onerror: (() => void) | null = null
+      public close(): void { this.readyState = FakeEventSource.CLOSED }
+      public constructor() {
+        super()
+        sources.push(this)
+      }
+    }
+    Object.assign(browser.window, { EventSource: FakeEventSource })
+    const actor = createActor(controllerMachine, { input: { documentStore: store, projectSession: coordinator } })
+    actor.start()
+    await coordinator.attach(actor)
+    actor.send({ type: 'project.operation', operation: { kind: 'bootstrap', rememberedProjectId: null } })
+    await vi.waitFor(() => expect(sources).toHaveLength(1))
+    sources[0]!.onopen?.()
+    await vi.waitFor(() => expect(actor.getSnapshot().context.projectStatus).toBe('active'))
+    await vi.waitFor(() => expect(request.mock.calls.filter(([url]) => new URL(url.toString()).pathname === `/api/projects/${initial.id}`)).not.toHaveLength(0))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    const renamed = applyDocumentCommand(initial, { type: 'page.rename', pageId, name: 'Page renommée ailleurs' })
+    remote.set(initial.id, renamed)
+    revisions.set(initial.id, 1)
+    const projectReads = request.mock.calls.filter(([url]) => new URL(url.toString()).pathname === `/api/projects/${initial.id}`).length
+    sources[0]!.dispatchEvent(new MessageEvent('units', { data: JSON.stringify({ revision: 1, keys: [`page:${pageId}`] }) }))
+
+    await vi.waitFor(() => expect(actor.getSnapshot().context.document.pages.find((page) => page.id === pageId)?.name).toBe('Page renommée ailleurs'))
+    expect(request.mock.calls.filter(([url]) => new URL(url.toString()).pathname === `/api/projects/${initial.id}`)).toHaveLength(projectReads)
+    expect(request.mock.calls.some(([url]) => new URL(url.toString()).pathname === `/api/projects/${initial.id}/units`)).toBe(true)
+    expect(actor.getSnapshot().context.activeProject?.revision).toBe(1)
+    expect(actor.getSnapshot().context.document.data.name).toBe('Version initiale')
+
+    const missed = applyDocumentCommand(renamed, { type: 'document.rename', name: 'Nom publié sans clés' })
+    remote.set(initial.id, applyDocumentCommand(missed, { type: 'page.rename', pageId, name: 'Page renommée de nouveau' }))
+    revisions.set(initial.id, 3)
+    sources[0]!.dispatchEvent(new MessageEvent('units', { data: JSON.stringify({ revision: 3, keys: [`page:${pageId}`] }) }))
+
+    await vi.waitFor(() => expect(actor.getSnapshot().context.document.data.name).toBe('Nom publié sans clés'))
+    expect(actor.getSnapshot().context.activeProject?.revision).toBe(3)
+
+    await coordinator.dispose()
+    actor.stop()
   })
 
   it('pushes on blur and installs a newer server revision when focus returns', async () => {
@@ -943,6 +1007,17 @@ function createCoordinator(
         remote.delete(projectId)
         revisions.delete(projectId)
         return new Response(null, { status: 204 })
+      }
+      case `GET /api/projects/${decodeURIComponent(url.pathname.split('/').at(-2) ?? '')}/units`: {
+        const projectId = decodeURIComponent(url.pathname.split('/').at(-2) ?? '')
+        const document = remote.get(projectId)
+        if (document === undefined) return Response.json({ error: 'project_not_found' }, { status: 404 })
+        const units = LearningUnitCodec.createStore(document).units
+        const revision = revisions.get(projectId) ?? 0
+        const keys = (url.searchParams.get('keys') ?? '').split(',').filter((key) => units.has(key))
+        return Response.json({ project: summaryFor(document, revision), units: Object.fromEntries(keys.map((key) => [key, units.read(key)])) }, {
+          headers: { ETag: `"${revision}"` },
+        })
       }
       default:
         throw new Error(`Requête non prévue dans ce test : ${init?.method ?? 'GET'} ${url.pathname}`)

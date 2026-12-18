@@ -66,6 +66,11 @@ function collectGraphEntries<
   }
 }
 
+/** Normalizes a slash-separated graph path: surrounding blanks and slashes are not part of it. */
+export function normalizeGraphPath(path: string): string {
+  return path.trim().replace(/^\/+|\/+$/g, '')
+}
+
 /** Finds one node by its normalized slash-separated graph path. */
 export function findGraphViewByPath<
   SceneKey extends string = string,
@@ -74,6 +79,6 @@ export function findGraphViewByPath<
   graph: SightyViewGraph<SceneKey, SlotName>,
   path: string,
 ): SightyGraphEntry<SceneKey, SlotName> | undefined {
-  const normalizedPath = path.trim().replace(/^\/+|\/+$/g, '')
+  const normalizedPath = normalizeGraphPath(path)
   return getGraphEntries(graph).find((entry) => entry.path === normalizedPath)
 }

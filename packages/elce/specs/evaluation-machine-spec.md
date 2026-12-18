@@ -1,11 +1,5 @@
 # Elcé — machine métier d’Évaluation
 
-## Statut
-
-**Machine métier implémentée et vérifiée. Le calcul de l’issue, les actions du
-BDC Résultat et la politique de visibilité des réponses sont raccordés au
-player ; le parcours navigateur de bout en bout reste à valider.**
-
 ## Contrat
 
 `EvaluationMachine` applique les transitions d’une tentative d’Évaluation sans
@@ -67,7 +61,7 @@ appelle `shouldRevealAnswers` de la machine pour choisir entre une restauration
 verrouillée sans correction et une restauration avec correction. En Quiz
 simple, la validation garde la révélation immédiate habituelle.
 
-## Preuves
+## Tests de référence
 
 [`evaluation-machine.test.ts`](../src/domain/evaluation/evaluation-machine.test.ts)
 vérifie la reprise globale, la reprise des seules Questions incorrectes, la

@@ -1,18 +1,15 @@
 # Elcé — modèle de document et commandes
 
-## Statut
-
-**Fixe — structure documentaire v17 et invariants de placement vérifiés. La
-validation complète des transitions de Révélation par Carte reste en cours dans
-le [plan de synchronisation locale](../plan/2026-10-06-elce-local-first-synchronisation-plan.md).
-Sommaire et profils sont décrits dans la [spécification dédiée](./summary-profile-spec.md).**
-
 Cette spécification couvre le document métier manipulé par l’application et
 la voie de modification utilisée par l’interface. La projection des cartes
 dans le player est décrite dans la spécification du Carousel et du builder
 Flux.
 
 ## Modèle
+
+Le document, ses chapitres, pages, BDC et médias portent un identifiant de la
+forme décrite par la [spécification des unités](document-units-spec.md#clés-et-définitions) ;
+la lecture d'un document dont un identifiant ne la respecte pas échoue.
 
 Un `ElceDocument` version 17 contient des tableaux de chapitres, pages, BDC et
 médias, ainsi que `scenarioEntries`, une séquence ordonnée de références de
@@ -164,6 +161,12 @@ il est créé atomiquement avec un BDC Carte enfant au layout initial
 `text-short-basic`. Les quatre layouts Carte partagent le même jeu de champs
 métier.
 
+Un `LearningDocument` est une valeur immuable. `bdc(id)`, `page(id)` et
+`scenarioPageIds` s'appuient sur des index construits à la première demande :
+une recherche par identifiant ne parcourt pas le document, et le traitement d'un
+document entier (projection du lecteur, règles de profil, état de test) reste
+linéaire en nombre de BDC et de pages.
+
 `LearningDocument.toJSON()` fournit la valeur structurée enregistrable en
 version 17. Le payload des Listes est stocké dans la table SQLite `list_bdcs`,
 liée au BDC commun par son identifiant. Il porte la transition d’apparition
@@ -184,10 +187,7 @@ et les types de page/BDC partagés. L’adaptateur d’ancre Learning fournit
 séparément le libellé de son BDC Résultat. Les registres de presets appartiennent
 à leurs ressources ou à Learning, puis sont assemblés au point de composition.
 Les tests du document, des commandes, de l’apparence, de l’ancrage et des
-réglages, avec le typecheck et le build, vérifient ces frontières. Le 28 octobre
-2026, Safari MCP a modifié le titre d’une Section et le preset d’une Carte dans
-le projet temporaire ; les deux mises à jour ont été observées en
-`PUT /document` `200`, avec l’état « Synchronisé ».
+réglages, avec le typecheck et le build, vérifient ces frontières.
 
 ## Commandes
 
@@ -248,8 +248,6 @@ référencent les médias en doublon, puis retire leurs métadonnées du documen
 Les BDC, les pages, leur ordre et le média canonique ne changent pas ; le nom et les autres
 métadonnées du canonique sont conservés. La commande exige des identifiants
 distincts déjà présents et des métadonnées compatibles (MIME et taille).
-Pour la consolidation vidéo réalisée le 2026-10-03, les blobs ont aussi été
-comparés par SHA-256 avant l’envoi de cette commande.
 
 Tout import depuis fichier passe par `ElceMediaResourceService` dans le worker
 asynchrone de la file XState. Avant de sauvegarder le blob, il compare sa taille
@@ -311,14 +309,6 @@ Learning à partir des onglets communs du catalogue ; l’interface affiche
 séparément les BDC disponibles, les médias réutilisables et le profil. La vue
 auteur ne conserve pas de copie métier ni d’état d’onglet.
 
-Le 28 octobre 2026, Safari MCP a créé puis supprimé un chapitre vide dans le
-projet temporaire « MCP Mods pilote presets 2026-10-27 ». Les deux commandes
-ont été appliquées dans l’éditeur et enregistrées par `PUT /document` avec une
-réponse `200` ; le chapitre n’est plus présent et le projet est revenu en
-lecture seule sans alerte. Les commandes, le contrôleur, l’historique, les
-builders Flux/Diapo et le player passent 139 tests ciblés ; les 16 tests
-SQLite/API, le typecheck et le build passent aussi.
-
 Le panneau « Blocs disponibles » liste chaque BDC racine conservé au catalogue.
 Pour les BDC directement affectés à la page sélectionnée, son groupe « Blocs
 dans la page » propose « Renvoyer au catalogue » et envoie `bdc.remove` par
@@ -334,14 +324,16 @@ sont admis. Après le dépôt, le service ne propose plus ce BDC comme disponibl
 
 ## Persistance média
 
-`attachDocumentPersistence` sérialise les écritures du document. Lorsqu’une
-commande retire des métadonnées média, le raccord de persistance appelle
-`ElceDocumentStore.saveDocumentAndDeleteMedia` pour les blobs dont
-l’[historique documentaire](./document-history-spec.md) n’a plus besoin.
-`IndexedDbDocumentStore` enregistre le document et supprime ces blobs dans une
-seule transaction `readwrite` couvrant les deux magasins IndexedDB. L’opération
-de fusion reste déclenchée par `document.apply` dans la machine XState ; le
-raccord ne choisit pas quels médias fusionner.
+`attachDocumentPersistence` sérialise les écritures du document. Un geste
+ajoute son lot au journal local par `ElceDocumentStore.appendBatches`, avec les
+blobs que l’[historique documentaire](./document-history-spec.md) n’a plus
+besoin de garder ; `IndexedDbDocumentStore` écrit le journal, le checkpoint et
+la suppression de ces blobs dans une seule transaction `readwrite`. Un document
+remplacé, ou une écriture précédente en échec, fait réécrire l’image entière
+(`saveDocument`, `saveDocumentAndDeleteMedia`). Le contrat du cache local est
+dans la [spécification du cache documentaire](./document-store-spec.md).
+L’opération de fusion reste déclenchée par `document.apply` dans la machine
+XState ; le raccord ne choisit pas quels médias fusionner.
 
 `flushLocalChanges()` relit le document courant de l’acteur XState avant
 d’attendre la file. Si un commit vient d’être publié et que l’abonnement n’a
@@ -357,7 +349,7 @@ par un autre document local. Le menu de projets attend la confirmation serveur
 avant cette suppression locale ; fermer un projet ne supprime pas le projet
 serveur.
 
-## Preuves
+## Tests de référence
 
 - [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
   vérifie création, renommage, déplacement, retrait, suppression, réemploi
@@ -368,11 +360,6 @@ serveur.
   catalogue, conservation et réemploi de son média, exclusivité et aller-retour
   JSON, fusion de médias, conservation des BDC et placements, rejet de
   métadonnées incompatibles.
-- Le même fichier vérifie la création, la mise à jour des deux branches et le
-  retrait par commande du BDC Résultat.
-- Le même fichier vérifie que les versions 1, 2 et 3 sont rejetées, le mélange et
-  le déplacement d’entrées page/chapitre à la racine, le déplacement d’une
-  page de chapitre vers la racine et les invariants de placement correspondants.
 - [`learning-sqlite-project-persistence.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts)
   vérifie l’ajout des colonnes d’apparence facultatives et la migration ciblée
   des anciens presets locaux de Demo5, avec restauration des presets canoniques
@@ -381,21 +368,11 @@ serveur.
   automatique de sortie anticipée sous forme de valeur nulle, l’aller-retour
   SQLite des choix explicites et la lecture/écriture du document v16 avec les
   payloads des BDC Liste.
-- Le même fichier vérifie les champs et médias d’un BDC Carte à travers les
-  layouts, le déplacement vers un autre Carousel, la suppression enfant/parent,
-  la Carte autonome dans la séquence Flux et comme unique BDC direct d’une
-  Diapo, le rejet d’une seconde entrée directe dans la Diapo et l’exclusivité
-  des données de type.
-- Le même fichier vérifie le retrait au catalogue et le retour vers une page
-  compatible pour les six types de BDC racines, le refus d’un Résultat hors
-  chapitre Évaluation, ainsi que la conservation des enfants d’un
-  Carousel ou d’une Section catalogués.
 - Après le déplacement de `BDC_LOCATION` et `BDC_ORDER` vers
   [`content-location.ts`](../src/core/document/content-location.ts),
   [`controller-machine.test.ts`](../src/mods/learning/integration/controller-machine.test.ts)
   et [`page-editor.test.tsx`](../src/app/remix/workspace/page-editor.test.tsx)
   vérifient encore les placements et le réordonnancement via le MIME existant.
-  Les trois suites ciblées passent avec 61 tests.
 - [`anchor-drop-service.test.ts`](../src/domain/anchor/anchor-drop-service.test.ts)
   vérifie les six types racines au catalogue et la dépose d’une Carte ou d’un
   Graphe dans le texte.
@@ -425,10 +402,6 @@ serveur.
   suppression du BDC ancré (avec conservation du média) lors d’une édition
   ordinaire qui supprime son ancre. Il vérifie aussi le retour dédié par
   `bdc.anchor.return`, qui conserve l’identifiant du BDC et sa ressource média.
-- Le même fichier vérifie les imports identiques via les commandes XState :
-  le second fichier réutilise le média et le blob déjà conservés tout en
-  créant un nouveau BDC ancré ; une illustration réimportée dans une autre
-  Question partage également la ressource existante.
 - [`media-resource-service.test.ts`](../src/core/media/media-resource-service.test.ts)
   vérifie que SHA-256 reconnaît les mêmes octets sous un nom différent ou un
   MIME différent, et garde séparés des octets différents de même taille. Le
@@ -439,11 +412,10 @@ serveur.
   vérifie les types média admis par layout, et
   [`summary-profile-settings.test.tsx`](../src/app/remix/workspace/summary-profile-settings.test.tsx)
   vérifie le filtre de fichier image. Les tests Flux, Diapo et ancre couvrent
-  les projections concernées. Les six suites ciblées passent avec 58 tests.
+  les projections concernées.
 - [`catalog-config.ts`](../src/core/catalog/catalog-config.ts) porte désormais
   `CATALOG_REFERENCE` ; `anchor-drop-service.test.ts` vérifie les références
   BDC/média, et `page-editor.test.tsx` vérifie leur transfert JSON au dépôt.
-  Les suites catalogue, ancre, Carte et page éditeur passent avec 31 tests.
 - [`card-preset-builder.test.ts`](../src/core/presets/card-preset-builder.test.ts)
   vérifie le moteur avec un preset fourni par sa fixture, sans registre
   applicatif, ainsi que le markup, les classes, les identifiants de zone et
@@ -454,29 +426,12 @@ serveur.
   entre deux instances du même preset et l’insertion du texte Section dans sa
   zone. Les tests des builders Carte, Carousel, Question, Résultat, Flux et
   Ancre vérifient leurs intégrations avec le registre injecté.
-- Dans Safari, supprimer l’ancre de test sur Page E a supprimé son BDC sans
-  augmenter le catalogue des BDC disponibles. Le média est resté disponible ;
-  un nouveau dépôt a créé un BDC à identifiant distinct qui référence ce même
-  média.
-- Dans Safari, les onglets « Blocs disponibles » et « Médias » affichent chacun
-  leur collection, et les boutons de sélection changent l’onglet via XState.
-  La suppression d’un BDC au catalogue conserve les ressources média ; après
+- La suppression d’un BDC au catalogue conserve les ressources média ; après
   rechargement, les trois anciens BDC de test restent supprimés, les trois
   médias demeurent au catalogue et Page A conserve ses deux ancres.
-- Dans Safari MCP, déposer un BDC ancré directement sur le bouton « Blocs
-  disponibles » depuis l’onglet « Médias » active l’onglet et remet le même BDC
-  au catalogue après retrait de son ancre. Le geste passe par le `dragend`
-  Tiptap, `SectionEditor`, la façade, XState et `bdc.anchor.return` ; aucune
-  copie du BDC n’est créée.
-- Dans la copie temporaire « MCP Mods pilote presets 2026-10-27 » sur Safari
-  MCP, une Carte nouvellement créée est rendue dans une Section avec le preset
-  `text-short-basic`. Le dépôt catalogue→Section conserve le même `bdcId` et
-  passe par le gestionnaire Tiptap, la façade et la commande XState. Un Graphe
-  est ensuite réordonné avant la Section avec le MIME
-  `application/x-elce-bdc-order+json`. Les événements de glisser-déposer ont été
-  émis par l’outil MCP `evaluate_javascript` ; les gestionnaires de l’interface
-  réelle ont été exécutés, mais le parcours ne vérifie pas un déplacement
-  physique à la souris.
+- Le dépôt catalogue→Section conserve le même `bdcId` et passe par le
+  gestionnaire Tiptap, la façade et la commande XState. Un Graphe est ensuite
+  réordonné avant la Section avec le MIME `application/x-elce-bdc-order+json`.
 - Le même parcours dépose un PNG de test dans l’éditeur d’une Carte au preset
   `photo-basic`. La requête média envoie `Content-Type: image/png`, l’API répond
   `201` avec l’URL et l’identifiant de ressource, l’aperçu du même éditeur affiche

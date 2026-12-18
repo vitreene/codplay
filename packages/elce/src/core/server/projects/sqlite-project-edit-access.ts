@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { rawSql, type DataManipulationResult, type Database } from 'remix/data-table'
 import { PROJECT_EDIT_LEASE_MS } from '../../persistence/project-api/project-api-config'
+import { queryRows, type ProjectDatabase } from '../../persistence/sqlite/sqlite-statements'
 import { sqliteNullableNumber, sqliteNullableText } from '../../persistence/sqlite/sqlite-query-types'
 import type { AcquireProjectEditResult, ProjectEditGrant, ProjectModKey } from './project-persistence'
 
-type ProjectDatabase = Pick<Database<'sqlite'>, 'exec'>
-type SqlRow = Record<string, unknown>
 
 export type SqliteEditGrantState = 'held' | 'lost' | 'not-found'
 
@@ -101,10 +99,4 @@ export async function getSqliteProjectEditGrantState(
   if (row === undefined) return 'not-found'
   return sqliteNullableText(row, 'edit_page_id') === grant.pageId
     && sqliteNullableText(row, 'edit_grant_id') === grant.grantId ? 'held' : 'lost'
-}
-
-/** Runs a parameterized query and returns its rows. */
-async function queryRows(database: ProjectDatabase, text: string, values: readonly unknown[] = []): Promise<SqlRow[]> {
-  const result = await database.exec(rawSql(text, [...values])) as DataManipulationResult
-  return result.rows ?? []
 }

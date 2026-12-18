@@ -61,7 +61,7 @@ export class LearningAuthoringService {
   public selectEditorViewModel(snapshot: EditorSnapshot): EditorViewModel {
     const context = snapshot.context
     const documentModel = context.document
-    const selectedPage = documentModel.pages.find((page) => page.id === context.selection.selectedPageId) ?? documentModel.pages[0]
+    const selectedPage = (context.selection.selectedPageId === null ? undefined : documentModel.page(context.selection.selectedPageId)) ?? documentModel.pages[0]
     const selectedChapter = context.selection.selectedChapterId === null
       ? undefined
       : documentModel.chapters.find((chapter) => chapter.id === context.selection.selectedChapterId)

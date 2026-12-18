@@ -67,7 +67,7 @@ appliquent le lot au magasin d’unités du contrôleur. L’acteur conserve la
 sélection de page dans le même historique ; il n’existe pas de second acteur
 pour l’historique.
 
-## Preuves
+## Tests de référence
 
 - [`document-history.test.ts`](../src/mods/learning/integration/document-history.test.ts)
   couvre le regroupement temporel et l’abandon de Rétablir.
@@ -95,26 +95,9 @@ pour l’historique.
 - [`project-application.test.tsx`](../src/app/remix/project-application.test.tsx)
   couvre les boutons, le titre non validé, le raccourci synthétique Rétablir
   et le bouton distinct d’arrêt d’un import.
-- Dans Safari Technology Preview, sur un projet d’essai supprimé ensuite,
-  l’enchaînement texte Page A → créer Page B → texte Page B s’est annulé dans
-  l’ordre inverse et a redonné le focus à la Section de Page A. Un titre non
-  validé s’est annulé en un clic. Une illustration importée s’est retirée par
-  Annuler puis réaffichée par Rétablir avec une image décodable. Le raccourci
-  Undo a d’abord été vérifié par événement clavier synthétique.
 - Le test manuel de l’interface a ensuite confirmé les boutons Annuler,
   les raccourcis clavier physiques, l’annulation d’une image et la purge des
   blobs orphelins après rechargement.
-- Safari MCP sur `5175` a modifié le titre d’une page dans un projet temporaire,
-  puis utilisé Undo et Redo réels. Les sauvegardes `PUT /document` ont répondu
-  `200` ; après rechargement, le titre rétabli par Redo était présent (`GET 200`).
-  Le projet d’essai a ensuite été supprimé.
-- Le 28 octobre, sur `localhost:5175` dans Safari MCP, Undo puis Redo ont aussi
-  restauré une édition de texte dans une Section, la création d’une page et un
-  titre de page non validé. Le statut était « Synchronisé » pendant ces parcours.
-- Le 28 octobre, sur la Carte ancrée de Page D MCP dans Safari (`5175`), un
-  fichier déposé par événement `drop` synthétique remplace le média du même
-  BDC. Un Annuler restaure l’ancienne ressource et un Rétablir la nouvelle,
-  chacun en un geste ; les sauvegardes `PUT /document` répondent `200`. Un
-  dépôt sans position valide ne change pas le document ni l’historique et ne
-  produit aucune requête de sauvegarde. Le projet a été remis à l’image
-  originale puis rechargé.
+- Les sauvegardes `PUT /document` ont répondu `200` ; après rechargement, le
+  titre rétabli par Redo était présent (`GET 200`). Le projet d’essai a ensuite
+  été supprimé.

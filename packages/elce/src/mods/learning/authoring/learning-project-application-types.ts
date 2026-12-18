@@ -14,6 +14,7 @@ import type { InlineTextLabelSelection } from '../profile/authoring/profile-toke
 import type { ProfileDefinition } from '../profile/domain/learning-profile-types'
 import type { ClipboardTab } from './learning-authoring-config'
 import type { LearningAdminThemePanelProps } from './learning-admin-theme-panel'
+import type { ScenarioUnitRegion } from './scenario-panel-types'
 
 export type ProjectApplicationView = Pick<
   LearningAppContext,
@@ -21,6 +22,8 @@ export type ProjectApplicationView = Pick<
 > & Readonly<{ editor: EditorViewModel; importPending: boolean }>
 
 export interface ProjectApplicationWorkspaceState {
+  /** Lets the scenario list read the document itself and ignore gestures that do not concern it. */
+  readonly unitRegion: ScenarioUnitRegion
   readonly responsivePanel: ResponsivePanel
   readonly panelVisibility: WorkspacePanelVisibility
   readonly sidePanelTab: SidePanelTab

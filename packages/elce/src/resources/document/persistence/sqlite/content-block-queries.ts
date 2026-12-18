@@ -15,12 +15,16 @@ export interface SqliteContentBlockPlacement {
 export const CONTENT_BLOCKS_SQLITE_SELECT = 'SELECT * FROM content_blocks WHERE project_id = ?'
 export const CONTENT_BLOCK_PLACEMENTS_SQLITE_SELECT = 'SELECT * FROM content_block_placements WHERE project_id = ?'
 
-/** Prepares the common identity row shared by every placed BDC resource. */
+/** Prepares the common identity row shared by every placed BDC resource; an existing row is updated in place, which keeps the rows that refer to it. */
 export function prepareContentBlockInsert(projectId: string, bdc: ContentBdc): SqliteQuery {
   return sqliteQuery(`
     INSERT INTO content_blocks (
       project_id, content_block_id, content_block_type, preset_id, appearance_json
     ) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(project_id, content_block_id) DO UPDATE SET
+      content_block_type = excluded.content_block_type,
+      preset_id = excluded.preset_id,
+      appearance_json = excluded.appearance_json
   `, [projectId, bdc.id, bdc.type, bdc.presetId,
     bdc.appearance === undefined ? null : JSON.stringify(bdc.appearance)])
 }

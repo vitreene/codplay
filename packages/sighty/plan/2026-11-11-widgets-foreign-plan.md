@@ -1,6 +1,6 @@
 # Widgets autonomes — présentation foreign et échanges Sighty
 
-**Statut : A relire.** Plan distinct de conception et de réalisation.
+**Statut : A faire.** Plan distinct de conception et de réalisation.
 L'orientation métier est retenue ; les signatures et le raccord public de
 montage restent à valider avant les modifications qui en dépendent.
 Aucune intégration nouvelle n'est présentée comme disponible.
@@ -107,6 +107,25 @@ Le Sommaire actuel fournit l'inventaire concret à préserver :
 | Rendu et émissions du Sommaire | `packages/elce/src/mods/learning/organization/reading/learning-summary-scene-builder.ts` |
 | Projection des états du parcours | `packages/elce/src/mods/learning/reading/learning-scenario-actions.ts` et `learning-presentation-service.ts` |
 | Tiroir mobile, focus et abonnements | `packages/elce/src/mods/learning/reading/learning-menu-drawer.ts` |
+
+La [preview par lots d'Elcé](../../elce/plan/2026-12-16-elce-realignement-domaine-plan.md)
+(étape 8) a ajouté des dépendances au menu tenu comme scène. La migration vers
+un widget les retire ou les réécrit ; elles ne sont pas à reconduire :
+
+| Dépendance | Fichiers | Sort à la migration |
+| --- | --- | --- |
+| Répartiteur de présentation (mémoire de l'état affiché par entrée de menu ; clé de contexte `elcePresentationDispatcher`) | `reading/learning-presentation-dispatcher.ts` et son test | Retiré pour le menu : le widget reçoit son état sans rematérialiser de scène. |
+| Événements de diffusion `PRESENTATION_MENU_ALL_LOCKED` et `PRESENTATION_MENU_ALL_AUTHORED`, leurs actions statiques et `menuPageStateAttributes` | `reading/learning-reading-events.ts`, `organization/reading/learning-summary-scene-builder.ts` | Retirés pour le menu. |
+| Actualisation par entrée avec choix de la diffusion majoritaire | `reading/learning-scenario-actions.ts` | Réécrite : l'état d'accès est transmis au widget. |
+| Remplacement des scènes Sommaire et menu à chaque changement structurel ou renommage de page (`summaryScenesChanged`) | `reading/learning-scene-update-planner.ts` | Réécrit : le widget lit les titres et l'ordre par les unités ; seules restent les pages qui montrent un BDC Sommaire, si ce BDC reste une scène. |
+| Pages qui portent un BDC Sommaire (`summaryPageIds`) | `reading/learning-scene-dependency-index.ts` | À rattacher à la décision sur le BDC Sommaire ; non tranché ici. |
+| Scène non page comptée comme devant être restituée par l'actualisation (`restoresPresentation`) | `reading/learning-player.ts` | Le menu en sort ; la page Question reste. |
+| Calcul d'accès de chaque entrée à chaque navigation et rafraîchissement (≈ 0,05 ms par page, ≈ 55 ms à 1500 pages) et décision ouverte « accès incrémental du menu » | plan de réalignement, étape 8 | Devient la responsabilité du widget et de ses abonnements aux unités. |
+| Spécification de l'actualisation de la présentation et du remplacement des scènes Sommaire et menu | [`player-preview-spec.md`](../../elce/specs/player-preview-spec.md) (« Actualisation de la présentation », « Mises à jour par unités ») | Mise à jour avec le retrait ci-dessus. |
+| Mesure « 1501 entrées de menu, 1499 verrouillées » | plan de réalignement, étape 8 | À refaire avec le widget. |
+
+Ce qui ne dépend pas du menu reste valable : patchs d'unités (`applyDocumentChange`,
+`ViewGraphDiff`), remplacement des scènes de page, `showPage`, `PreviewSession`.
 
 ## Propriétaires à respecter
 

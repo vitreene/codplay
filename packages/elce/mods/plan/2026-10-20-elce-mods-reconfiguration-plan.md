@@ -368,7 +368,7 @@ transactions. `projects.mod_key` distingue les listes (`learning` par défaut,
 `quiz-hunt` pour les projets du mod) sans champ d’identité dans le document. Le
 dépôt Learning délègue lui aussi aux ressources BDC. Les extensions spécifiques
 restent dans leur mod. La séparation physique ou un stockage JSON spécifique au
-mod ne fait pas partie de ce choix. Le [plan de routage](../../plan/2026-11-09-elce-document-routing-plan.md)
+mod ne fait pas partie de ce choix. Le [spécification de session de projet](../../specs/project-session-spec.md)
 fixe `/` comme entrée d’orientation, Learning comme mod par défaut, « Autre… »
 pour choisir un autre mod, le catalogue filtré correspondant, l’ouverture par
 clic et la suppression par icône corbeille. `/new` demande un nom avant de

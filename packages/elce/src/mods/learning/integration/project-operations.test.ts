@@ -99,6 +99,13 @@ class DeferredDocumentStore implements ElceDocumentStore {
   }
 
   /** Saves one document and removes its obsolete media in the same operation. */
+  public async appendBatches(document: LearningDocument, _batches: readonly unknown[], mediaIds: readonly string[] = []): Promise<void> {
+    await this.saveDocument(document)
+    for (const mediaId of mediaIds) this.media.delete(mediaId)
+  }
+
+  public async compact(): Promise<void> { }
+
   public async saveDocumentAndDeleteMedia(document: LearningDocument, mediaIds: readonly string[]): Promise<void> {
     this.persistDocument(document)
     for (const mediaId of mediaIds) this.media.delete(mediaId)

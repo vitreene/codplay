@@ -3,12 +3,9 @@ import { orphanedMediaIds } from '../../../core/persistence/indexed-db/document-
 
 describe('orphaned local media cleanup', () => {
   it('keeps media referenced by any cached project document', () => {
-    const documents = [
-      { id: 'project-a', medias: [{ id: 'shared' }, { id: 'first-only' }] },
-      { id: 'project-b', medias: [{ id: 'shared' }, { id: 'second-only' }] },
-    ]
+    const referenced = ['shared', 'first-only', 'shared', 'second-only']
 
-    expect(orphanedMediaIds(documents, ['shared', 'first-only', 'second-only', 'redo-only']))
+    expect(orphanedMediaIds(referenced, ['shared', 'first-only', 'second-only', 'redo-only']))
       .toEqual(['redo-only'])
   })
 

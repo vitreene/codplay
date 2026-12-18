@@ -197,6 +197,95 @@ le chapitre 3, ou vers la racine) demande l'exclusivité des deux sommaires.
 - Le travail hors ligne prévu par la stratégie de synchronisation locale doit
   se raccorder aux exclusivités par portée.
 
+### 3.6 Proposition : un bail par portée
+
+Proposé, à valider. Cette section précise comment passer du bail unique du
+document aux exclusivités de 3.1 et 3.2, et à quel moment le faire.
+
+**Vocabulaire.** Une _clé de portée_ (terme proposé) désigne ce qu'un bail
+réserve. Elle reprend la clé d'une unité de l'enregistrement granulaire, celle
+qui ancre la portée ; aucune nouvelle notion de nommage n'est introduite.
+
+| Clé de portée | Ce qu'elle réserve | Unités concernées |
+| --- | --- | --- |
+| `page:<id>` | La page et ses BDC | `page:<id>` et les `bdc:*` placés sur la page, enfants de Carousel compris |
+| `scenario:<chapterId>` | Le sommaire d'un chapitre | `scenario:<chapterId>` et `chapter:<chapterId>` |
+| `scenario:root` | Le sommaire du document | `scenario:root`, `document`, `catalog`, `media:*` |
+| `*` | Tout le document | Toutes les unités ; réservé aux opérations qui remplacent le document |
+
+La portée d'une unité est déterminée par un résolveur déclaratif propre au
+mod : `scopeOfUnit(key, lecteur)`. Un BDC suit son placement (page, parent de
+proche en proche, ou catalogue, donc `scenario:root`). Un geste réclame
+l'ensemble des portées de ses unités : le lot de changements suffit à le
+calculer, côté éditeur comme côté serveur. Déplacer une page du chapitre 2 au
+chapitre 3 réclame `page:<id>`, `scenario:<2>` et `scenario:<3>` (3.2).
+Quiz Hunt n'a qu'une unité `document` : il ne réclame que `*`.
+
+**Fonctionnement.** Le bail existant (demande, renouvellement, expiration,
+reprise, forçage, identifiant de droit) est conservé tel quel et s'applique à
+chaque clé de portée. Une fenêtre tient au plus une page à la fois, plus les
+sommaires qu'elle opère ; elle relâche une page après avoir enregistré. Un seul
+renouvellement porte toutes les clés tenues. Le serveur refuse tout envoi dont
+une portée n'est pas tenue par le couple (fenêtre, identifiant de droit) qui
+écrit. `*` exclut toutes les autres clés, et réciproquement.
+
+**La garde d'écriture est le bail, pas la révision.** Avec un bail par portée,
+deux auteurs écrivent en même temps des portées différentes. Le contrôle
+`If-Match` sur la révision du document refuserait alors à tort l'un des deux.
+L'exclusion mutuelle est déjà assurée par l'identifiant de droit : un détenteur
+qui a perdu sa portée voit ses écritures refusées, comme aujourd'hui pour le
+document. La révision du document reste un compteur publié, et son `If-Match`
+ne garde plus que le remplacement complet (`*`).
+
+**La révision par portée n'a qu'un usage : le retour après une absence.** Une
+fenêtre reprend une portée après avoir travaillé hors ligne ; elle doit savoir
+si cette portée a changé depuis sa dernière lecture, sans que les écritures
+des autres portées ne comptent. Il faut alors une révision par clé de portée.
+
+**Tables et colonnes**
+
+| Livraison | Serveur (SQLite) | Navigateur (IndexedDB) |
+| --- | --- | --- |
+| E1 — baux par portée | Table `project_scope_leases` : `project_id`, `scope_key`, `window_id`, `grant_id`, `member_id` (nul tant que l'identité n'existe pas), `lease_expires_at` ; clé `(project_id, scope_key)`. Les colonnes `projects.edit_page_id`, `edit_grant_id`, `edit_lease_expires_at` migrent vers la ligne `*` puis sont retirées. | Le droit en mémoire devient une liste `(clé de portée, identifiant de droit)` ; aucun changement de schéma. |
+| E2 — retour après absence | Table `scope_revisions` : `project_id`, `scope_key`, `revision` ; clé `(project_id, scope_key)`. | `DocumentSyncState` garde `scopeRevisions` (clé de portée → révision) ; l'objet est un enregistrement libre, sans migration de la base. |
+| E3 — rôles et délégations | Tables `accounts`, `account_members` (compte, membre, rôle), colonne `projects.account_id`, table `document_delegations` (projet, membre, portée, niveau, niveau hors portée, capacités), table `contribution_log` (section 7). `project_scope_leases.member_id` est alors renseigné. | Aucun schéma ; l'identité vient du contexte d'entrée. |
+
+Une portée de délégation (« le chapitre 2 et ses pages ») n'est pas une clé de
+portée de bail : `decide` déduit des délégations les clés qu'un membre peut
+demander (`scenario:2` et les `page:*` du chapitre 2).
+
+**Quand l'ajouter.** Pas dans l'enregistrement granulaire : le `PATCH` y
+contrôle le bail existant en un seul point (`hasEditAccess`), c'est ce point
+que E1 remplace. E1 vient après la refonte des cycles de vie en machines
+(étape 10 du réalignement), parce que le bail par portée est un cycle de vie de
+la session : demande, renouvellement, relâchement, reprise, affichage d'une
+page tenue par un autre. Il vient aussi après le rendu par unité (étape 9), qui
+permet de montrer une page en lecture seule sans la recharger. E1 ne dépend ni
+du rôle ni des délégations : deux fenêtres d'un même auteur en profitent. E2
+suit E1 et le plan de travail hors ligne. E3 suit E1 et dépend de l'identité
+fournie par l'hôte.
+
+**Ce que la refonte doit laisser ouvert** : le lot de changements nomme les
+unités par clé ; le `PATCH` contrôle le bail en un seul point ; la diffusion
+publie les clés écrites. Rien d'autre n'est préparé avant E1.
+
+**Points à décider avant E1**
+
+- `chapter:<id>` suit-il le sommaire du chapitre (proposé) ou celui de son
+  parent ?
+- `document`, `catalog` et `media:*` dans `scenario:root` (proposé, donc
+  réservés à l'auteur) ou dans des baux brefs propres, pris le temps d'un
+  geste ? Les réglages généraux restent le point ouvert de 3.5.
+- Un geste qui ne touche que `media:*` (légende) : réclame-t-il `scenario:root`
+  ou la page qui emploie ce média ?
+- Un lien ou une variable entre deux pages : avertissement seul (3.5).
+
+**Vérification d'E1** : tests à deux sessions sur une vraie base SQLite
+(deux auteurs sur deux pages ; sur la même page ; sur un sommaire partagé ;
+perte de bail en cours d'écriture ; reprise forcée), dont le critère est une
+base identique, ligne à ligne, à celle d'un seul auteur ayant fait les mêmes
+gestes.
+
 ## 4. Ce qu'Elcé doit porter
 
 1. **Un contexte d'identité** reçu au point d'entrée : l'utilisateur, son
@@ -354,10 +443,10 @@ pouvoir croître.
 ### 5.4 L'exclusivité, à côté de l'ACL
 
 L'exclusivité ne fait pas partie de `decide`. Une édition est possible quand
-la décision l'autorise **et** que la personne détient l'exclusivité de la
-portée (page ou sommaire). La table des exigences donne aussi la portée dont
-l'exclusivité est requise : les deux mécanismes partagent la même description
-des portées.
+la décision l'autorise **et** que la personne détient le bail des clés de
+portée que le geste réclame (3.6). La table des exigences donne aussi la
+portée dont l'exclusivité est requise : les deux mécanismes partagent la même
+description des portées.
 
 ## 6. Rapport avec l'enregistrement granulaire
 
@@ -398,9 +487,10 @@ enregistrement par unités donne directement cette information.
   déclarées par la table des commandes : un geste qui touche une unité hors
   des portées déclarées révèle une déclaration incomplète.
 - **Exclusivités par portée.** Le plan garde une seule révision et un seul
-  bail par document. Comme chaque unité y écrit ses lignes indépendamment des
-  autres, des révisions et des exclusivités par page ou par liste du scénario
-  (section 3) pourront s'y ajouter sans revoir l'écriture.
+  bail par document ; chaque unité y écrit ses lignes indépendamment des
+  autres. Les baux par clé de portée (3.6) remplacent le contrôle du bail en
+  un point de la route d'écriture, sans revoir l'écriture ; la révision par
+  unité n'en est pas un préalable.
 - **Journal des contributions.** Chaque envoi d'unités donne une entrée du
   journal : son auteur, sa date et les unités modifiées (section 7).
 

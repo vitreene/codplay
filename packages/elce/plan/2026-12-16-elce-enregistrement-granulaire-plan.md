@@ -50,15 +50,14 @@ Exemple : déplacer un BDC de la page 3 à la page 5 produit un lot avec
 `page:3`, `page:5` et le BDC. Le serveur réécrit les lignes de ces trois
 unités.
 
-### Révision par unité
+### Révision
 
-Chaque unité stockée porte sa révision, en plus de la révision du document.
-
-- Le patch indique, pour chaque unité, la révision sur laquelle il a été
-  calculé. Le serveur refuse une unité dont la révision a changé.
-- Avec un seul bail par document, ce refus ne survient pas ; le contrat est
-  prêt pour l'édition simultanée, où les exclusivités porteront sur des
-  unités.
+Le document garde une seule révision, contrôlée par `If-Match`, et un seul
+bail d'édition. Le patch ne porte pas de révision par unité : elle ne se
+justifie qu'avec les exclusivités par page et par sommaire, dont la portée
+reste à fixer ([note ACL, section 3.6](../notes/2026-12-16-acl-roles-note.md)).
+Le patch nomme déjà chaque unité par sa clé, ce qui laisse la place à une
+révision par unité ou par portée sans changer l'écriture.
 
 ### Navigateur : unités en attente et patch
 
@@ -76,14 +75,13 @@ plusieurs fois part une fois, dans son dernier état.
 la révision du document et les en-têtes du droit d'édition. Dans une
 transaction :
 
-1. vérifier la révision du document, les révisions d'unité et le droit
-   d'édition ;
+1. vérifier la révision du document et le droit d'édition ;
 2. valider chaque unité par sa définition ;
 3. évaluer les règles d'unités déclenchées par les unités du patch, en ne
    lisant que les unités qu'elles déclarent, dans le patch ou dans la base ;
 4. pour chaque unité, remplacer les lignes qu'elle possède, ou les supprimer ;
    l'ordre suit les clés étrangères ;
-5. incrémenter la révision du document et celle de chaque unité écrite ;
+5. incrémenter la révision du document ;
 6. publier la révision et les clés écrites.
 
 Le serveur ne charge pas le document et ne le reconstruit pas. Les définitions
@@ -116,8 +114,8 @@ complète (`GET /api/projects/:projectId`) reste celle de l'ouverture.
 Mettre à jour avant le code :
 
 - [project-api-spec.md](../specs/project-api-spec.md) : routes `PATCH …/document`
-  et `GET …/units`, format du patch, révisions d'unité, réponses (`200` avec la
-  révision et son ETag, `409` sur révision d'unité périmée, `412` sur révision
+  et `GET …/units`, format du patch, réponses (`200` avec la
+  révision et son ETag, `412` sur révision
   de document périmée, `400` sur unité invalide ou règle violée), contenu des
   notifications SSE ;
 - [document-store-spec.md](../specs/document-store-spec.md) : image, journal,
@@ -128,24 +126,36 @@ Mettre à jour avant le code :
 
 ### 2. Codecs de lignes par unité
 
-Chaque définition d'unité porte le codec de ses lignes, à partir des codecs
-déjà présents dans les ressources BDC (`resources/bdcs/*/persistence/sqlite`).
-Avatar, Liste et Sommaire reçoivent le leur. Le remplacement complet devient
-l'écriture de toutes les unités.
+Réalisé pour l'écriture de Learning : `LearningUnitRowWriter` et
+`LearningBdcRows` écrivent les lignes de chaque unité ; le remplacement
+complet de `LearningSqliteProjectPersistence` passe par eux. Les lignes d'ordre
+suivent la règle d'appartenance de la
+[spécification de l'API](../specs/project-api-spec.md) ; l'acceptation ligne à
+ligne est le test `learning-unit-row-writer.test.ts`.
 
-Acceptation : pour chaque document de test et chaque projet de la base de
-développement, la base obtenue est identique, ligne à ligne, à celle de
-l'écriture actuelle.
+Réalisé pour la lecture de Learning : `LearningUnitRowReader` lit chaque unité
+depuis ses lignes (test `learning-unit-row-reader.test.ts`) et `LazyUnitReader`
+fournit aux règles un lecteur qui charge à la demande.
 
 ### 3. Persistance commune du noyau
 
-La persistance SQLite générique, employée par Learning, avec la révision par
-unité (colonne et migration).
+Réalisé : `SqliteProjectCatalog` (projets du mod, droit d'édition, avance de
+révision, résumés, fichiers média) et les helpers SQL communs sont dans le
+noyau ; Learning et Quiz Hunt les emploient et les fonctions dupliquées ont
+disparu. Pas de révision par unité (voir « Révision »). Reste à l'étape 6 :
+l'écriture et la lecture par unité de Quiz Hunt.
 
 ### 4. Route `PATCH` et relecture par unités
 
 Validation par unité, règles d'unités, écriture par unité, révisions,
 publication des clés ; route `GET …/units`.
+
+Réalisé pour Learning, sans la publication des clés : `PATCH …/document` et
+`GET …/units` (`LearningSqliteProjectPersistence.patchDocument` et
+`readUnits`, membres optionnels `temp` de `ProjectPersistence` jusqu'à
+l'étape 6). Les clés écrites sont publiées par le flux SSE. Le compteur de
+lignes écrites est vérifié pour une page et pour une Section (chaque ligne écrite
+porte l'identifiant de l'unité, hors la ligne de révision du projet).
 
 Acceptation : tests du contrôleur pour chaque réponse ; après chaque suite de
 commandes de test, la base écrite par patchs est identique ligne à ligne à
@@ -156,31 +166,67 @@ n'écrit que les lignes de son unité et la révision (compteur de lignes écrit
 
 Le coordinateur, devenu machine, tient les unités en attente et envoie le
 patch. Il envoie le remplacement complet quand l'ensemble des unités en
-attente est inconnu (checkpoint antérieur à ce plan). Un refus `409` ou `412`
+attente est inconnu (checkpoint antérieur à ce plan). Un refus `412`
 suit le circuit de conflit actuel. Un refus `400` suit le circuit de rejet
 actuel : diagnostic remonté, pas de nouvel essai, copie locale conservée en
 attente, sans remplacement complet.
 
 Les fenêtres en lecture seule relisent les unités publiées.
 
+Réalisé : le coordinateur envoie le patch des unités en attente
+(`ProjectSyncCoordinator`, indicateur `patchesByUnit` du mod) ; l'événement
+SSE `units` porte la révision et les clés écrites ; une fenêtre en lecture
+seule lit les seules clés publiées et les applique à son magasin
+(`document.units.apply`), avec relecture complète si une révision manque.
+Limite connue : `view()` reconstruit encore le document entier après chaque
+application ; C8 le retire du chemin de rendu.
+
 ### 6. Quiz Hunt
 
 Quiz Hunt passe sur la persistance commune avec ses définitions d'unité.
 
+Réalisé : Quiz Hunt emploie `SqliteProjectCatalog` (étape 3). Reste : son
+écriture par unité, qui dépend du découpage de son document en unités (étape 11
+du [plan de réalignement](2026-12-16-elce-realignement-domaine-plan.md), chantier
+C10) : son codec n'a aujourd'hui qu'une unité `document`. À ce moment, il fournit
+ses définitions d'unité, ses lecteur et écrivain de lignes, implémente
+`patchDocument` et `readUnits`, et l'indicateur `patchesByUnit` ainsi que le
+caractère optionnel de ces membres disparaissent.
+
 ### 7. Vérification dans l'application
 
 Dans Brave, sur une copie du projet « Accueil pour le personnel intérimaire
-Nutrition & Santé » et sur le document de 1500 pages :
+Nutrition & Santé » et sur le document de 1500 pages (généré par le banc de
+mesure) :
 
 - taper dans une Section : le réseau montre un `PATCH` limité à ce BDC ; la
-  base ne modifie que ses lignes et les révisions ;
-- Annuler, Rétablir, déplacer un BDC entre pages, réordonner des pages,
-  supprimer un chapitre vide, renommer, fusionner un média en double ;
-- couper le réseau, faire plusieurs modifications, le rétablir : un seul
-  patch regroupe les unités touchées ;
-- deux fenêtres : la fenêtre en lecture seule ne relit que les unités
-  publiées ; prise d'édition, forçage d'accès, enregistrer sous ;
-- preview, exports Sighty et SCORM : résultat inchangé.
+  base ne modifie que ses lignes et les révisions. Vérifié : `PATCH` du seul
+  `bdc:bdc-section-page-1` sur la copie, `PATCH` de la seule unité `page:…` sur
+  le document de 1500 pages, dès la première écriture après l'ouverture ;
+- coût indépendant du volume : un `PATCH` d'une unité dure 30 ms sur la copie
+  (400 Ko) et 36 ms sur 1500 pages (5,8 Mo), contre 127 ms pour une lecture ou
+  un remplacement complet de ce document ;
+- Annuler, Rétablir, ajout puis annulation d'une page et d'un sous-chapitre,
+  réordonnancement d'une page (`chapter:` et `scenario:` du chapitre), page
+  déplacée vers un autre chapitre (les deux chapitres, leurs scénarios et
+  `page:`), renommage du projet (unité `document`), retrait d'une ancre qui
+  supprime le BDC ancré (propagé en `removed`) : chaque geste est un `PATCH` et
+  une révision, limités aux unités touchées. Le déplacement d'un BDC entre
+  pages et la fusion de médias en double ne sont pas rejoués dans Brave : ils
+  sont couverts par l'équivalence patch / remplacement complet du test serveur
+  et par le test de fusion du coordinateur de synchronisation ;
+- couper le réseau, modifier le titre d'une page et une Section, rétablir : un
+  seul `PATCH` regroupe les unités touchées, une révision, point de contrôle
+  revenu à `synced`. Un bail expiré hors ligne sans modification ne réécrit
+  plus le point de contrôle ;
+- deux fenêtres : la fenêtre en lecture seule ne relit que les unités publiées
+  (un `PATCH` d'une page par un autre détenteur du droit donne un seul
+  `GET …/units?keys=page:…`, sans lecture du projet). « Enregistrer sous… » crée
+  le projet puis le fait suivre par `PATCH`. Le forçage d'accès n'est proposé
+  par l'interface que dans l'état de récupération ; son chemin est couvert par
+  les tests du coordinateur de session ;
+- prévisualisation et exports Sighty et SCORM : ouverts sans erreur sur la
+  copie du projet réel.
 
 ## Vérification
 
@@ -199,3 +245,5 @@ est sorti de `architecture.baseline.json`.
   2 et 4 gardent ce point.
 - **Ouverture et exports.** L'ouverture d'un projet et les exports lisent tout
   le document, une fois, hors du chemin d'édition.
+  Le chargement partiel est étudié dans la
+  [note du chargement partiel](../notes/2026-12-17-chargement-partiel-document-note.md).

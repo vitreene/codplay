@@ -14,6 +14,11 @@ Code : [`core/units/`](../src/core/units/).
 
 - Une clé est `<type>` pour une unité unique (`document`, `catalog`) ou
   `<type>:<id>` (`page:p1`). `unitKindOf` et `unitIdOf` lisent ses deux parties.
+- Un `<id>` suit `UNIT_ID_PATTERN` : lettres, chiffres, `-` et `_`, sans
+  commencer par `-` ni `_`. Il ne contient donc ni `:` ni caractère à sens en
+  HTML ou en CSS, et les générateurs l'interpolent sans échappement. Il est
+  contrôlé une seule fois, à la lecture du document (`assertUnitId`) ; la forme
+  est déjà garantie en aval.
 - Une `UnitDefinition` décrit un type : son nom et une validation de la
   valeur, faite sur l'unité seule. Écrire une unité d'un type inconnu, ou dont
   la validation échoue, lève une erreur.
@@ -73,6 +78,7 @@ simple suppression. Un mod dont les commandes calculent encore une valeur de
 document (Quiz Hunt) fournit `writeDifference` et passe par `moveTo(avant,
 après)`, qui écrit les unités dont la valeur diffère et fait de `après` la vue ;
 un mod dont les commandes écrivent leurs unités (Learning) n'en fournit pas.
+`applyPatch()` écrit les unités d'un patch publié par le serveur en un seul geste, sans historique ; le contrôleur l'emploie pour les fenêtres en lecture seule.
 
 ## Unités de Learning
 
@@ -166,10 +172,41 @@ dont le lot est vide n'est pas enregistré. Les médias à garder pour Annuler e
 Rétablir sont ceux que les lots de l'historique ont ajoutés. Une fusion de
 média réécrit les lots de l'historique par `rebaseMediaMerge`.
 
-## Preuves
+## Abonnement aux lots et rendu par région
+
+Chaque lot validé par le contrôleur est publié avant son instantané. Un
+consommateur qui se limite à certaines unités n'a donc pas à comparer des
+documents :
+
+- [`ControllerUnitChangeSource`](../src/core/units/controller-unit-change-source.ts)
+  expose les lots du magasin du contrôleur courant (`UnitChangeSource`) ;
+  un lot nul signale un remplacement du magasin (ouverture, restauration,
+  synchronisation) ;
+- [`RelevantUnitChanges`](../src/core/units/relevant-unit-changes.ts) retient
+  qu'un lot a touché une des familles d'unités suivies (`unitKindOf` de la clé) ou
+  qu'il est nul, puis rappelle son abonné après l'instantané suivant du
+  contrôleur, quand la vue lue est à jour. Un lot qui ne touche aucune famille
+  suivie ne coûte rien.
+
+Une région isolée
+([`isolated-region.tsx`](../src/core/authoring/layout/isolated-region.tsx),
+[`isolated-region-facade.ts`](../src/core/authoring/layout/isolated-region-facade.ts))
+est un sous-arbre de rendu propre : elle a sa racine Remix, qu'un rendu du
+parent ne redessine pas. Ses propriétés sont les familles d'unités suivies, une
+signature (les valeurs d'interface hors document dont dépend l'affichage) et la
+fonction de rendu, qui lit la vue courante chez son propriétaire. Elle se
+redessine seulement quand un lot touche une famille suivie ou quand la
+signature change. Le panneau Scénario est la première région : il suit
+`document`, `scenario`, `chapter` et `page`, de sorte qu'une frappe dans un BDC
+(lots `bdc:`) ne coûte aucun rendu de la liste.
+
+## Tests de référence
 
 - [`unit-store.test.ts`](../src/core/units/unit-store.test.ts) : lot, versions,
   retour arrière, validation, annuler/rétablir, compteurs.
+- [`learning-document-identifiers.test.ts`](../src/mods/learning/document/learning-document-identifiers.test.ts) :
+  refus à la lecture d'un identifiant de document, de chapitre, de page, de BDC ou
+  de média qui n'a pas la forme d'identifiant d'unité.
 - [`learning-unit-codec.test.ts`](../src/mods/learning/units/learning-unit-codec.test.ts) :
   aller-retour exact du document, identité des chapitres, unités écrites par
   une mise à jour de Section et par la création d'un chapitre et d'une page.
@@ -194,6 +231,9 @@ média réécrit les lots de l'historique par `rebaseMediaMerge`.
   type, comptage, annulation des écritures, valeurs avant et après.
 - [`change-batch.test.ts`](../src/core/units/change-batch.test.ts) :
   composition de deux lots.
-- Banc de mesure (`npm run bench:gesture`, document de 1500 pages) : durée de
-  l'écriture d'une mise à jour de Section dans le magasin et de la relecture de
-  la vue.
+- [`relevant-unit-changes.test.ts`](../src/core/units/relevant-unit-changes.test.ts) :
+  rappel après l'instantané seulement pour une famille suivie ou un lot nul.
+- [`controller-unit-change-source.test.ts`](../src/core/units/controller-unit-change-source.test.ts) :
+  lots du contrôleur courant, remplacement du magasin.
+- [`isolated-region.test.tsx`](../src/core/authoring/layout/isolated-region.test.tsx) :
+  redessin pour une famille suivie ou une signature modifiée, aucun redessin sinon.

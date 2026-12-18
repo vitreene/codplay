@@ -154,7 +154,7 @@ Des fenêtres sur des projets différents gardent des caches indépendantes.
 - [`authoring-composition.tsx`](../src/mods/learning/composition/authoring-composition.tsx)
   compose ces services autour de l’unique acteur XState de l’éditeur.
 
-## Vérification
+## Tests de référence
 
 - Les tests XState confirment que l’édition est suspendue avant acquisition,
   qu’un import déjà accepté termine avant la suspension et que les commandes
@@ -165,12 +165,13 @@ Des fenêtres sur des projets différents gardent des caches indépendantes.
   attente pendant la suspension, puis reprennent après l’acquisition.
 - [`project-session-coordinator.test.ts`](../src/mods/learning/integration/project-session-coordinator.test.ts)
   vérifie l’envoi au blur et l’installation d’une révision serveur plus récente
-  avant la reprise de l’édition. [`project-editor-lock.test.ts`](../src/core/sync/project-editor-lock.test.ts)
+  avant la reprise de l’édition.
+  [`project-editor-lock.test.ts`](../src/core/sync/project-editor-lock.test.ts)
   vérifie qu’une fenêtre visible sans focus attend, et qu’un retour de focus
   pendant le transfert du verrou déclenche une nouvelle demande. Le test du
-  coordinateur couvre aussi un `TypeError` temporaire pendant la perte de focus :
-  l’accès reste en attente sans `projectError`, puis le retour en ligne/focus et
-  l’acquisition réactivent l’édition sans message. Les 21 tests ciblés passent.
+  coordinateur couvre aussi un `TypeError` temporaire pendant la perte de focus
+  : l’accès reste en attente sans `projectError`, puis le retour en ligne/focus
+  et l’acquisition réactivent l’édition sans message.
   [`project-sync-coordinator.test.ts`](../src/mods/learning/integration/project-sync-coordinator.test.ts)
   vérifie qu’un blur qui arrive pendant une écriture n’ajoute pas une seconde
   tentative réseau et que le document courant, remplacé dans XState, est publié
@@ -189,74 +190,32 @@ Des fenêtres sur des projets différents gardent des caches indépendantes.
   au vrai input Remix et confirme qu’un JPG choisi avant le retour du focus
   rejoint le document par la file XState existante sans suspendre l’accès.
   La boîte de dialogue système réelle reste à valider dans un navigateur.
-- Dans Safari Technology Preview, deux onglets sur le même document ont
-  transféré le verrou au changement d’onglet, puis l’ont transféré au retour.
-  Une requête `BroadcastChannel` a aussi fait libérer le verrou alors que la
-  fenêtre propriétaire était encore visible. Un verrou retenu par une fenêtre
-  simulée a laissé l’autre éditeur en attente avec la surface `inert` ; sa
-  libération a réactivé l’éditeur. Chaque observation de
-  `navigator.locks.query()` montrait au plus un verrou détenu.
-- Le rechargement à froid a restauré le document et réacquis le verrou. Aucun
-  contenu n’a été modifié durant ces vérifications ; les seules requêtes API
-  observées pendant l’essai étaient les `GET` des médias existants.
-- Le 8 octobre, Brave DevTools a exercé deux contextes isolés sur 5175 avec des
-  événements blur/focus explicites : une page ajoutée par A est envoyée à la
-  révision 1 au blur, puis installée par B au focus ; l’aller-retour inverse
-  envoie Page C à la révision 2 et la fait apparaître chez A. Les deux
-  checkpoints finissent `synced`, et la réception ne tente pas d’écrire une
-  révision périmée. Ces événements synthétiques valident le circuit de
-  l’application, mais pas le changement réel de focus entre deux navigateurs
-  distincts ; cette preuve reste au plan de synchronisation.
 - Les tests SQLite couvrent le renouvellement du bail, sa récupération après
   expiration, le forçage d’un détenteur actif et le refus d’une écriture avec
-  l’ancien droit. Brave sur 5175 a actionné « Forcer l’accès » depuis une page
-  lectrice sur un projet temporaire : elle est redevenue éditable et une
-  écriture du droit remplacé a reçu `409 edit_access_lost`. Le projet temporaire
-  a ensuite été supprimé. Cette vérification n’établit pas le transfert de
-  focus entre deux navigateurs réels ; cette preuve reste au plan.
+  l’ancien droit. Le projet temporaire a ensuite été supprimé. Cette
+  vérification n’établit pas le transfert de focus entre deux navigateurs réels
+  ; cette preuve reste au plan.
 - Le test SQLite Learning de renouvellement après expiration vérifie que le
   titulaire récupère son bail si aucune autre page ne l’a repris.
   [`learning-sqlite-project-persistence.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts)
   porte ce parcours.
-- Safari Technology Preview a exercé directement `IndexedDbDocumentStore` sur
-  deux entrées projet dans une base temporaire : sauvegarder ou supprimer l’une
-  a préservé le document, le checkpoint et les médias de l’autre. Le rejet
-  ciblé d’un document v3 a également préservé les données du projet courant.
-  L’ouverture de ces projets depuis le menu et leur édition simultanée dans
-  plusieurs onglets restent à valider dans le parcours de gestion des projets.
 
-La tranche du 11 octobre ajoute les tests de la classe commune, du droit
-SQLite, de la copie locale de secours, de la récupération d’un média source et
-de `media.merge` pendant une suspension. Le test HTTP en écoute passe avec le
-port local autorisé. Dans Safari, une modification de A a été confirmée au
-blur puis installée dans B avant son activation ; un droit pris par une page
-simulée a maintenu C en lecture seule, et C a pu créer une copie distincte.
-La relecture d’une nouvelle révision au focus a été observée. Les signaux de
-focus étaient synthétiques car Safari gardait les onglets d’automatisation
-réellement masqués ; la validation réelle avec deux navigateurs demeure au
-[plan d’accès exclusif](../plan/2026-10-11-elce-acces-exclusif-inter-navigateurs-plan.md).
-Les régressions ciblées vérifient aussi le Web Lock retenu après une sortie
-échouée, sa libération au retour du réseau, et la disponibilité de la copie
-locale sur la vue lectrice malgré l’installation du document confirmé.
+Le test HTTP en écoute passe avec le port local autorisé. La relecture d’une
+nouvelle révision au focus a été observée. Les régressions ciblées vérifient
+aussi le Web Lock retenu après une sortie échouée, sa libération au retour du
+réseau, et la disponibilité de la copie locale sur la vue lectrice malgré
+l’installation du document confirmé.
 
-Les tests [`project-editor-lock.test.ts`](../src/core/sync/project-editor-lock.test.ts)
-et [`project-application.test.tsx`](../src/app/remix/project-application.test.tsx)
+Les tests
+[`project-editor-lock.test.ts`](../src/core/sync/project-editor-lock.test.ts) et
+[`project-application.test.tsx`](../src/app/remix/project-application.test.tsx)
 vérifient la priorité sur interaction, l’absence de message et de commandes
-d’accès dans le lecteur ordinaire, l’apparition du secours après trois échecs
-et son effacement après acquisition. Brave sur 5175 a également confirmé que
-le lecteur ordinaire ne montre que « Lecture seule ». Le transfert entre les
-deux fenêtres Brave reste à confirmer dans le plan d’accès exclusif.
+d’accès dans le lecteur ordinaire, l’apparition du secours après trois échecs et
+son effacement après acquisition.
 
-Le 27 octobre 2026, Safari MCP a confirmé sur `http://localhost:5175/` que la
-page sans focus reste en lecture seule sans l’ancienne alerte. Après activation
-de Safari, `document.hasFocus()` passe à `true`, l’éditeur revient à
-« Synchronisé » et le message ne réapparaît pas.
-
-Le 5 novembre 2026, le cadre auteur a été vérifié dans Safari MCP sur le Projet
-3. Avec la zone centrale à `scrollTop = 240`, une perte et une reprise simulées
-du focus ont conservé ce repère : l’état intermédiaire était « Lecture seule »
-avec `inert`, puis l’éditeur est revenu à « Synchronisé » et actif. Le cadre
+Avec la zone centrale à `scrollTop = 240`, une perte et une reprise simulées du
+focus ont conservé ce repère : l’état intermédiaire était « Lecture seule » avec
+`inert`, puis l’éditeur est revenu à « Synchronisé » et actif. Le cadre
 `elce-remix-project-app--project-open`, la hauteur de la zone (760 px) et le
-défilement de page (0 px) sont restés stables. Un changement d’onglet Safari
-vers la preview puis retour a aussi conservé la position centrale à 240 px avec
-`document.hasFocus()` revenu à `true`. Aucun contenu du projet n’a été modifié.
+défilement de page (0 px) sont restés stables. Aucun contenu du projet n’a été
+modifié.

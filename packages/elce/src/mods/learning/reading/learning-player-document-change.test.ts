@@ -1,0 +1,223 @@
+/** @vitest-environment jsdom */
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { SightyRuntimeApi } from '@codplay/sighty'
+import { PAGE_LOCATION } from '../organization/learning-page-placement'
+import { applyDocumentCommand, createDefaultPageCommand } from '../../../domain/commands/document-commands'
+import { createQuestionBdcCommand } from '../../../resources/bdcs/question/authoring/question-command-factory'
+import { learningDocumentService } from '../document/learning-document-service'
+import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
+import { ELCE_RUNTIME_DATA_CONTEXT_KEY, ELCE_SCENARIO } from './learning-reading-events'
+import { LearningPlayer } from './learning-player'
+import type { PageSceneCache } from '../../../core/reading/page-scene-cache'
+
+/** Opens a player on a two-page document with a shared scene cache; `free` lets the reader leave a page unfinished. */
+async function openPlayer(options: Readonly<{ free?: boolean; question?: boolean; onPageChange?: (pageId: string) => void }> = {}) {
+  const initial = learningDocumentService.createInitialDocument()
+  const second = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, 'Page B')
+  const withSecond = applyDocumentCommand(initial, second)
+  const created = options.question === true
+    ? applyDocumentCommand(withSecond, createQuestionBdcCommand('bdc-question-a', 'page-a', 1))
+    : withSecond
+  const model = options.free === true
+    ? applyDocumentCommand(created, {
+      type: 'summary.settings.update',
+      summary: { ...created.data.summary, pageContinuationMode: 'free' },
+    })
+    : created
+  const stage = document.createElement('div')
+  document.body.append(stage)
+  const cache: PageSceneCache = new Map()
+  const player = new LearningPlayer({
+    stage,
+    document: model,
+    sceneCache: cache,
+    testState: { ...INITIAL_PROJECT_TEST_STATE, profileEnabled: false },
+    ...(options.onPageChange === undefined ? {} : { onPageChange: options.onPageChange }),
+  })
+  await player.initialize()
+  const api = (player as unknown as { runtime: { api: SightyRuntimeApi } }).runtime.api
+  return { player, api, model, cache, stage, secondPageId: second.pageId }
+}
+
+describe('LearningPlayer document change', () => {
+  let player: LearningPlayer | undefined
+
+  afterEach(() => {
+    player?.destroy()
+    player = undefined
+    document.body.replaceChildren()
+    vi.restoreAllMocks()
+  })
+
+  it('replaces only the scene of the edited page and keeps the other scenes', async () => {
+    const opened = await openPlayer()
+    player = opened.player
+    const secondSource = opened.cache.get(opened.secondPageId)?.source
+    const mutate = vi.spyOn(opened.api, 'mutate')
+    const dispatch = vi.spyOn(opened.api, 'dispatch')
+    const edited = applyDocumentCommand(opened.model, {
+      type: 'bdc.section.update',
+      bdcId: 'bdc-section-1',
+      title: 'Titre modifié',
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Texte modifié' }] }] },
+      markup: '<p>Texte modifié</p>',
+    })
+
+    const applied = await player.applyDocumentChange(edited, ['bdc:bdc-section-1'], {})
+
+    expect(applied).toBe(true)
+    expect(opened.stage.textContent).toContain('Texte modifié')
+    expect(mutate).toHaveBeenCalledTimes(1)
+    expect(mutate.mock.calls[0]![0]).toEqual([expect.objectContaining({ kind: 'replace-scene', sceneKey: 'scene-page-a' })])
+    expect(opened.cache.get(opened.secondPageId)?.source).toBe(secondSource)
+    // The shown page holds no Question and no Summary: there is no state to send back, so no refresh.
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the presentation when the replaced shown page holds a Question whose answer it restores', async () => {
+    const opened = await openPlayer({ question: true })
+    player = opened.player
+    const dispatch = vi.spyOn(opened.api, 'dispatch')
+    const edited = applyDocumentCommand(opened.model, {
+      type: 'bdc.section.update',
+      bdcId: 'bdc-section-1',
+      title: 'Titre modifié',
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Texte modifié' }] }] },
+      markup: '<p>Texte modifié</p>',
+    })
+
+    expect(await player.applyDocumentChange(edited, ['bdc:bdc-section-1'], {})).toBe(true)
+    expect(dispatch).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the presentation alone when the edited page is not shown and the runtime data is unchanged', async () => {
+    const opened = await openPlayer()
+    player = opened.player
+    const updateContext = vi.spyOn(opened.api, 'updateContext')
+    const dispatch = vi.spyOn(opened.api, 'dispatch')
+    const secondBdcId = opened.model.pages.find((page) => page.id === opened.secondPageId)!.bdcIds[0]!
+    const edited = applyDocumentCommand(opened.model, {
+      type: 'bdc.section.update',
+      bdcId: secondBdcId,
+      title: '',
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Autre page' }] }] },
+      markup: '<p>Autre page</p>',
+    })
+
+    expect(await player.applyDocumentChange(edited, [`bdc:${secondBdcId}`], {})).toBe(true)
+    expect(updateContext).not.toHaveBeenCalled()
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('updates the runtime data in the Sighty context for a rename, without replacing a page scene', async () => {
+    const opened = await openPlayer()
+    player = opened.player
+    const mutate = vi.spyOn(opened.api, 'mutate')
+    const updateContext = vi.spyOn(opened.api, 'updateContext')
+    const renamed = applyDocumentCommand(opened.model, { type: 'page.rename', pageId: opened.secondPageId, name: 'Autre nom' })
+
+    const applied = await player.applyDocumentChange(renamed, [`page:${opened.secondPageId}`], {})
+
+    expect(applied).toBe(true)
+    const replaced = (mutate.mock.calls[0]?.[0] as readonly { sceneKey: string }[] | undefined)?.map((mutation) => mutation.sceneKey) ?? []
+    expect(replaced).toEqual(expect.arrayContaining([ELCE_SCENARIO.SUMMARY_SCENE, ELCE_SCENARIO.SUMMARY_MENU_SCENE]))
+    expect(replaced).not.toContain(`scene-${opened.secondPageId}`)
+    expect(replaced).not.toContain('scene-page-a')
+    const patch = updateContext.mock.calls[0]![0] as Record<string, { pageNames: Record<string, string> }>
+    expect(patch[ELCE_RUNTIME_DATA_CONTEXT_KEY]!.pageNames[opened.secondPageId]).toBe('Autre nom')
+  })
+
+  it('declines a change of the document unit and leaves the running player untouched', async () => {
+    const opened = await openPlayer()
+    player = opened.player
+    const mutate = vi.spyOn(opened.api, 'mutate')
+    const updateContext = vi.spyOn(opened.api, 'updateContext')
+
+    expect(await player.applyDocumentChange(opened.model, ['bdc:bdc-section-1', 'document'], {})).toBe(false)
+    expect(mutate).not.toHaveBeenCalled()
+    expect(updateContext).not.toHaveBeenCalled()
+  })
+
+  it('adds the scene and the view of a new page and routes its predecessor to it', async () => {
+    const opened = await openPlayer()
+    player = opened.player
+    const command = createDefaultPageCommand(opened.model, { kind: PAGE_LOCATION.SCENARIO }, 'Page C')
+    const added = applyDocumentCommand(opened.model, command)
+    const mutate = vi.spyOn(opened.api, 'mutate')
+
+    expect(await player.applyDocumentChange(added, [`page:${command.pageId}`, 'scenario:root'], {})).toBe(true)
+    const kinds = (mutate.mock.calls[0]![0] as readonly { kind: string }[]).map((mutation) => mutation.kind)
+    expect(kinds).toEqual(expect.arrayContaining(['add-scene', 'add-view', 'update-view', 'replace-scene']))
+    expect(kinds.indexOf('add-scene')).toBeLessThan(kinds.indexOf('add-view'))
+    expect(opened.stage.querySelectorAll('.elce-player-menu__page-button')).toHaveLength(3)
+    expect(opened.stage.textContent).toContain('Page C')
+  })
+
+  it('removes the view and the scene of a page that leaves the scenario', async () => {
+    const opened = await openPlayer()
+    player = opened.player
+    const removed = applyDocumentCommand(opened.model, { type: 'page.delete', pageId: opened.secondPageId })
+    const mutate = vi.spyOn(opened.api, 'mutate')
+
+    expect(await player.applyDocumentChange(removed, [`page:${opened.secondPageId}`, 'scenario:chapter-1'], {})).toBe(true)
+    const kinds = (mutate.mock.calls[0]![0] as readonly { kind: string }[]).map((mutation) => mutation.kind)
+    expect(kinds).toEqual(expect.arrayContaining(['remove-view', 'remove-scene']))
+    expect(kinds.indexOf('remove-view')).toBeLessThan(kinds.indexOf('remove-scene'))
+    expect(opened.stage.querySelectorAll('.elce-player-menu__page-button')).toHaveLength(1)
+  })
+
+  it('moves the reader to the nearest remaining page when the page being shown is removed', async () => {
+    const opened = await openPlayer({ free: true })
+    player = opened.player
+    expect(await player.showPage(opened.secondPageId)).toBe(true)
+    const removed = applyDocumentCommand(opened.model, { type: 'page.delete', pageId: opened.secondPageId })
+
+    expect(await player.applyDocumentChange(removed, [`page:${opened.secondPageId}`, 'scenario:chapter-1'], {})).toBe(true)
+
+    expect(player.getCurrentPageId()).toBe('page-a')
+    expect(opened.stage.querySelectorAll('.elce-player-menu__page-button')).toHaveLength(1)
+  })
+
+  it('declines the removal of the page being shown when no remaining page can be shown', async () => {
+    const opened = await openPlayer()
+    player = opened.player
+    const removed = applyDocumentCommand(opened.model, { type: 'page.delete', pageId: 'page-a' })
+    vi.spyOn(player, 'showPage').mockResolvedValue(false)
+    const mutate = vi.spyOn(opened.api, 'mutate')
+
+    expect(await player.applyDocumentChange(removed, ['page:page-a', 'scenario:chapter-1'], {})).toBe(false)
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it('shows a page of the scenario without reporting it as a reader navigation, and refuses a page outside it', async () => {
+    const onPageChange = vi.fn()
+    const opened = await openPlayer({ free: true, onPageChange })
+    player = opened.player
+    onPageChange.mockClear()
+
+    expect(await player.showPage(opened.secondPageId)).toBe(true)
+    expect(player.getCurrentPageId()).toBe(opened.secondPageId)
+    expect(onPageChange).not.toHaveBeenCalled()
+    expect(await player.showPage('page-outside')).toBe(false)
+    expect(player.getCurrentPageId()).toBe(opened.secondPageId)
+  })
+
+  it('moves a page into a chapter by removing its entry and adding its view in the chapter', async () => {
+    const opened = await openPlayer()
+    player = opened.player
+    const chapterId = opened.model.chapters[0]!.id
+    const moved = applyDocumentCommand(opened.model, {
+      type: 'page.move',
+      pageId: opened.secondPageId,
+      placement: { kind: PAGE_LOCATION.CHAPTER, chapterId },
+    })
+    const mutate = vi.spyOn(opened.api, 'mutate')
+
+    expect(await player.applyDocumentChange(moved, [`page:${opened.secondPageId}`, `scenario:${chapterId}`, 'scenario:root'], {})).toBe(true)
+    const operations = mutate.mock.calls[0]![0] as readonly { kind: string; id?: string; target?: { path: string } }[]
+    expect(operations.some((operation) => operation.kind === 'remove-view' && operation.target?.path.endsWith(`page-${opened.secondPageId}`))).toBe(true)
+    expect(operations.some((operation) => operation.kind === 'add-view' && operation.id === opened.secondPageId)).toBe(true)
+    expect(opened.stage.querySelectorAll('.elce-player-menu__page-button')).toHaveLength(2)
+  })
+})

@@ -2,6 +2,7 @@ import type { SightyActionContext, SightyConditionContext } from '@codplay/sight
 import type { SightySceneResetHandler } from '@codplay/sighty'
 import {
   ELCE_EVENTS,
+  ELCE_RUNTIME_DATA_CONTEXT_KEY,
   ELCE_SCENARIO,
   ELCE_SCENARIO_HANDLERS,
   evaluationResultVariableEventName,
@@ -19,14 +20,19 @@ import type { EvaluationMachineState, EvaluationResult } from '../evaluation/dom
 import { ELCE_SCORM_CHAPTER_CONTEXT_KEY, ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY } from '../../../scorm/scorm-types'
 import type { ElceScormProgressSink, ScormQuestionInteraction } from '../../../scorm/scorm-types'
 import type { QuestionType } from '../../../resources/bdcs/question/domain/question-types'
-import type { ElceRuntimeData, ElceSceneKey, ElceSlotName, ScenarioBuildOptions } from './learning-scenario-types'
+import type { ElcePresentation, ElceRuntimeData, ElceSceneKey, ElceSlotName, ScenarioBuildOptions } from './learning-scenario-types'
 import { learningProfileService } from '../profile/domain/learning-profile-service'
 import { learningTestStateService } from './learning-test-state-service'
 import { learningProgressionService } from './learning-progression-service'
 import { learningEvaluationSessionService } from '../evaluation/learning-evaluation-session-service'
 import { learningPresentationService } from './learning-presentation-service'
+import {
+  ELCE_PRESENTATION_DISPATCHER_CONTEXT_KEY,
+  LearningPresentationDispatcher,
+  type PresentationBaseline,
+} from './learning-presentation-dispatcher'
 import { menuPresentationEvent, pageIdFromSceneKey } from './learning-scenario-paths'
-import { summaryChapterStatusEvent } from '../organization/reading/learning-summary-scene-builder'
+import { menuPageStateAttributes, summaryChapterStatusEvent } from '../organization/reading/learning-summary-scene-builder'
 
 export class LearningScenarioActions {
   private readonly options: ScenarioBuildOptions
@@ -118,7 +124,7 @@ export class LearningScenarioActions {
   /** Evaluates the page access condition from compact scenario data and call parameters. */
   public pageAccessGuard(input: SightyConditionContext<ElceSceneKey>): boolean {
     const { sceneKey, event, context } = input
-    const runtime = this.readScenarioRuntimeData(input.data)
+    const runtime = this.readScenarioRuntimeData(input.context)
     const scormChapter = learningPresentationService.scopedScormChapter(runtime, context)
     if (sceneKey === ELCE_SCENARIO.PROFILE_FORM_SCENE) {
       return learningProfileService.shouldCollectProfile(runtime.profile.fieldPropertyIds, learningTestStateService.testStateFromScenarioContext(context))
@@ -170,7 +176,7 @@ export class LearningScenarioActions {
   /** Evaluates the page exit condition from compact scenario data and call parameters. */
   public pageExitGuard(input: SightyConditionContext<ElceSceneKey>): boolean {
     const { sceneKey, event, context } = input
-    const runtime = this.readScenarioRuntimeData(input.data)
+    const runtime = this.readScenarioRuntimeData(input.context)
     const scormChapter = learningPresentationService.scopedScormChapter(runtime, context)
     if (sceneKey === ELCE_SCENARIO.PROFILE_FORM_SCENE) return event?.name === ELCE_EVENTS.PROFILE_SUBMIT
     if (sceneKey === ELCE_SCENARIO.PROFILE_COMPLETE_SCENE) return true
@@ -244,7 +250,7 @@ export class LearningScenarioActions {
     const eventData = context.event.data
     if (!this.isRecord(eventData) || typeof eventData.pageId !== 'string') return
     const pageId = eventData.pageId
-    const runtime = this.readScenarioRuntimeData(context.data)
+    const runtime = this.readScenarioRuntimeData(context.context)
     if (!Object.hasOwn(runtime.pages, pageId)) return
     if (!this.isPageInScormChapter(runtime, context.context, pageId)) return
     const finishedPages = learningTestStateService.readFinishedPages(context.context)
@@ -322,7 +328,7 @@ export class LearningScenarioActions {
     context: SightyActionContext<ElceSceneKey, ElceSlotName>,
     onTestStateChange?: ScenarioBuildOptions['onTestStateChange'],
   ): Promise<void> {
-    const runtime = this.readScenarioRuntimeData(context.data)
+    const runtime = this.readScenarioRuntimeData(context.context)
     const data = context.event.data
     if (!learningProgressionService.isValidProfileSubmission(runtime.profile.properties, runtime.profile.fieldPropertyIds, data)) return
     const profileValues = learningTestStateService.readProfileValues(this.isRecord(data) ? data.profileValues : undefined)
@@ -347,7 +353,7 @@ export class LearningScenarioActions {
     context: SightyActionContext<ElceSceneKey, ElceSlotName>,
     onTestStateChange?: ScenarioBuildOptions['onTestStateChange'],
   ): Promise<void> {
-      const runtime = this.readScenarioRuntimeData(context.data)
+      const runtime = this.readScenarioRuntimeData(context.context)
       const pageId = pageIdFromSceneKey(context.event.sourceSceneKey)
       if (pageId === undefined || pageId === ELCE_SCENARIO.EMPTY_PAGE) return
       if (!this.isPageInScormChapter(runtime, context.context, pageId)) return
@@ -475,7 +481,7 @@ export class LearningScenarioActions {
     context: SightyActionContext<ElceSceneKey, ElceSlotName>,
     onTestStateChange?: ScenarioBuildOptions['onTestStateChange'],
   ): Promise<void> {
-    const runtime = this.readScenarioRuntimeData(context.data)
+    const runtime = this.readScenarioRuntimeData(context.context)
     const transition = this.evaluationResultTransition(runtime, context.context, context.event)
     if (transition === undefined) return
     const evaluationStates = learningTestStateService.readEvaluationStates(context.context)
@@ -514,7 +520,7 @@ export class LearningScenarioActions {
   public async navigateScormChapterAction(
     context: SightyActionContext<ElceSceneKey, ElceSlotName>,
   ): Promise<void> {
-    const runtime = this.readScenarioRuntimeData(context.data)
+    const runtime = this.readScenarioRuntimeData(context.context)
     const chapterId = context.context[ELCE_SCORM_CHAPTER_CONTEXT_KEY]
     if (typeof chapterId !== 'string') return
     const direction = context.event.name === ELCE_EVENTS.NAVIGATION_NEXT
@@ -554,7 +560,7 @@ export class LearningScenarioActions {
     context: SightyActionContext<ElceSceneKey, ElceSlotName>,
     onTestStateChange?: ScenarioBuildOptions['onTestStateChange'],
   ): Promise<void> {
-    const runtime = this.readScenarioRuntimeData(context.data)
+    const runtime = this.readScenarioRuntimeData(context.context)
     await this.refreshPresentation(context)
     const pageId = pageIdFromSceneKey(context.scenarioState.active?.sceneKey)
     if (pageId === undefined || pageId === ELCE_SCENARIO.EMPTY_PAGE) return
@@ -649,13 +655,68 @@ export class LearningScenarioActions {
       : undefined
   }
 
+  /**
+   * Shows the page and chapter states on one summary story. Through the player's dispatcher, a broadcast puts
+   * every entry in the majority state and only the entries that differ are sent; without it, every entry is sent.
+   */
+  private async sendMenuStates(
+    context: SightyActionContext<ElceSceneKey, ElceSlotName>,
+    sceneKey: ElceSceneKey,
+    storyId: string,
+    presentation: ElcePresentation,
+    withChapters: boolean,
+  ): Promise<void> {
+    const target = { scope: 'story', storyId } as const
+    const dispatcher = context.context[ELCE_PRESENTATION_DISPATCHER_CONTEXT_KEY]
+    const pageEvent = (page: ElcePresentation['menuPageStates'][number]) => ({
+      name: menuPresentationEvent(page.id),
+      data: { attr: menuPageStateAttributes(page) },
+    })
+    const chapterEvent = (chapter: ElcePresentation['chapterReadingStatuses'][number]) => ({
+      name: summaryChapterStatusEvent(chapter.chapterId, chapter.status),
+    })
+    const chapters = withChapters ? presentation.chapterReadingStatuses : []
+    if (!(dispatcher instanceof LearningPresentationDispatcher)) {
+      for (const page of presentation.menuPageStates) await context.send(sceneKey, pageEvent(page), target)
+      for (const chapter of chapters) await context.send(sceneKey, chapterEvent(chapter), target)
+      return
+    }
+    const view = context.scenarioState.current.find((selection) => selection.sceneKey === sceneKey)?.view
+    const scope = `${view !== undefined && 'path' in view ? view.path : sceneKey}|${storyId}`
+    const lockedCount = presentation.menuPageStates.filter((page) => !page.allowed).length
+    const baseline: PresentationBaseline = lockedCount * 2 > presentation.menuPageStates.length ? 'locked' : 'authored'
+    await dispatcher.setBaseline(sceneKey, scope, baseline, () => context.send(sceneKey, {
+      name: baseline === 'locked' ? ELCE_EVENTS.PRESENTATION_MENU_ALL_LOCKED : ELCE_EVENTS.PRESENTATION_MENU_ALL_AUTHORED,
+    }, target))
+    for (const page of presentation.menuPageStates) {
+      await dispatcher.sendIfChanged(
+        sceneKey,
+        scope,
+        `page:${page.id}`,
+        pageEvent(page),
+        baseline === 'locked' ? !page.allowed : page.allowed && !page.active,
+        () => context.send(sceneKey, pageEvent(page), target),
+      )
+    }
+    for (const chapter of chapters) {
+      await dispatcher.sendIfChanged(
+        sceneKey,
+        scope,
+        `chapter:${chapter.chapterId}`,
+        chapterEvent(chapter),
+        chapter.status === (baseline === 'locked' ? 'locked' : 'unread'),
+        () => context.send(sceneKey, chapterEvent(chapter), target),
+      )
+    }
+  }
+
   /** Refreshes menu, title, and navigation from the active Sighty page. */
   private async refreshPresentation(
     context: SightyActionContext<ElceSceneKey, ElceSlotName>,
     contextPatch: Readonly<Record<string, unknown>> = {},
   ): Promise<void> {
     const currentContext = { ...context.context, ...contextPatch }
-    const runtime = this.readScenarioRuntimeData(context.data)
+    const runtime = this.readScenarioRuntimeData(context.context)
     const activeScene = context.scenarioState.current
       .find((selection) => selection.slotName === ELCE_SCENARIO.CONTENT_SLOT)?.sceneKey
     const activePageId = pageIdFromSceneKey(activeScene)
@@ -694,10 +755,14 @@ export class LearningScenarioActions {
     }, { scope: 'story', storyId: 'main' })
     const activeSceneKeys = new Set(context.scenarioState.current.map((selection) => selection.sceneKey))
     if (activeSceneKeys.has(ELCE_SCENARIO.SUMMARY_MENU_SCENE)) {
-      await context.send(ELCE_SCENARIO.SUMMARY_MENU_SCENE, {
-        name: ELCE_EVENTS.PRESENTATION_MENU,
-        data: { className: presentation.menuClassPatch },
-      }, { scope: 'story', storyId: 'main' })
+      const menuClassEvent = { name: ELCE_EVENTS.PRESENTATION_MENU, data: { className: presentation.menuClassPatch } }
+      const sendMenuClass = () => context.send(ELCE_SCENARIO.SUMMARY_MENU_SCENE, menuClassEvent, { scope: 'story', storyId: 'main' })
+      const dispatcher = context.context[ELCE_PRESENTATION_DISPATCHER_CONTEXT_KEY]
+      if (dispatcher instanceof LearningPresentationDispatcher) {
+        await dispatcher.sendIfChanged(ELCE_SCENARIO.SUMMARY_MENU_SCENE, 'main', 'class', menuClassEvent, false, sendMenuClass)
+      } else {
+        await sendMenuClass()
+      }
     }
     const summaryScenes: ElceSceneKey[] = activeSceneKeys.has(ELCE_SCENARIO.SUMMARY_MENU_SCENE)
       ? [ELCE_SCENARIO.SUMMARY_MENU_SCENE]
@@ -706,25 +771,7 @@ export class LearningScenarioActions {
       summaryScenes.push(ELCE_SCENARIO.SUMMARY_SCENE)
     }
     for (const sceneKey of summaryScenes) {
-      for (const page of presentation.menuPageStates) {
-        await context.send(sceneKey, {
-          name: menuPresentationEvent(page.id),
-          data: { attr: {
-            'data-page-id': page.id,
-            'data-active': String(page.active),
-            'data-locked': String(!page.allowed),
-            'aria-label': page.allowed ? page.title : `${page.title}, verrouillé`,
-            disabled: !page.allowed,
-          } },
-        }, { scope: 'story', storyId: 'main' })
-      }
-      if (sceneKey === ELCE_SCENARIO.SUMMARY_SCENE) {
-        for (const chapter of presentation.chapterReadingStatuses) {
-          await context.send(sceneKey, {
-            name: summaryChapterStatusEvent(chapter.chapterId, chapter.status),
-          }, { scope: 'story', storyId: 'main' })
-        }
-      }
+      await this.sendMenuStates(context, sceneKey, 'main', presentation, sceneKey === ELCE_SCENARIO.SUMMARY_SCENE)
     }
     const activeContentSceneKey = context.scenarioState.current
       .find((selection) => selection.slotName === ELCE_SCENARIO.CONTENT_SLOT)?.sceneKey
@@ -734,23 +781,7 @@ export class LearningScenarioActions {
     if (activeContentSceneKey !== undefined && activeContentPageId !== undefined) {
       for (const bdcId of activeSummaryBdcIds) {
         const storyId = `${activeContentPageId}-${bdcId}-summary`
-        for (const page of presentation.menuPageStates) {
-          await context.send(activeContentSceneKey, {
-            name: menuPresentationEvent(page.id),
-            data: { attr: {
-              'data-page-id': page.id,
-              'data-active': String(page.active),
-              'data-locked': String(!page.allowed),
-              'aria-label': page.allowed ? page.title : `${page.title}, verrouillé`,
-              'aria-disabled': String(!page.allowed),
-            } },
-          }, { scope: 'story', storyId })
-        }
-        for (const chapter of presentation.chapterReadingStatuses) {
-          await context.send(activeContentSceneKey, {
-            name: summaryChapterStatusEvent(chapter.chapterId, chapter.status),
-          }, { scope: 'story', storyId })
-        }
+        await this.sendMenuStates(context, activeContentSceneKey, storyId, presentation, true)
       }
     }
     await context.send(ELCE_SCENARIO.NAVIGATION_SCENE, {
@@ -837,9 +868,11 @@ export class LearningScenarioActions {
     return runtime.chapters[chapterId]?.subtreePageIds.includes(pageId) === true
   }
 
-  /** Reads the runtime configuration embedded in the compact scenario data. */
-  private readScenarioRuntimeData(value: Readonly<Record<string, unknown>>): ElceRuntimeData {
-    if (!Array.isArray(value.pageIds)
+  /** Reads the document-derived runtime configuration that the host keeps in the Sighty context. */
+  private readScenarioRuntimeData(context: Readonly<Record<string, unknown>>): ElceRuntimeData {
+    const value = context[ELCE_RUNTIME_DATA_CONTEXT_KEY]
+    if (!this.isRecord(value)
+      || !Array.isArray(value.pageIds)
       || !this.isRecord(value.pageNames)
       || !this.isRecord(value.pagePaths)
       || !this.isRecord(value.pages)

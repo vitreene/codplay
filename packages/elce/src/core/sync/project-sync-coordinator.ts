@@ -9,6 +9,12 @@ import { retainedHistoryMediaIds } from '../history/document-history'
 import type { ProjectControllerPort } from '../controller/controller-types'
 import type { ProjectSessionOperation } from '../projects/project-session-types'
 import type { ProjectDocumentServices } from '../projects/project-document-services'
+import { sameDocument } from '../projects/document-equality'
+import type { UnitStore } from '../units/unit-store'
+import type { UnitKey } from '../units/unit-types'
+
+/** The units a patch carried, with the version each had when it was read. */
+type SentUnits = ReadonlyMap<UnitKey, number>
 
 /** Coalesces local saves into serialized project and media API requests. */
 export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
@@ -176,20 +182,26 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
       return
     }
 
+    const unitsRevision = this.units.currentRevision
     let remoteRevision: number
+    let sent: SentUnits | null = null
     switch (syncState.remoteRevision) {
       case null:
         remoteRevision = await this.createOrConfirmProject(document, syncState)
         if (remoteRevision < 0) return
         break
       default:
-        remoteRevision = await this.saveOrConfirmDocument(document, syncState)
+        if (this.documentServices.patchesByUnit === true && syncState.pendingUnitKeys !== undefined) {
+          sent = new Map(syncState.pendingUnitKeys.map((key) => [key, this.units.version(key)]))
+          remoteRevision = await this.patchOrConfirmDocument(document, syncState, syncState.pendingUnitKeys)
+        } else {
+          remoteRevision = await this.saveOrConfirmDocument(document, syncState)
+        }
         if (remoteRevision < 0) return
         break
     }
 
-    syncState = { ...syncState, remoteRevision, status: 'pending' }
-    await this.store.saveSyncState(syncState)
+    syncState = await this.settleProgress(documentId, remoteRevision, sent, unitsRevision)
 
     for (const mediaItem of media) {
       if (syncState.uploadedMediaIds.includes(mediaItem.id)) continue
@@ -209,12 +221,7 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
         throw error
       }
 
-      syncState = {
-        ...syncState,
-        uploadedMediaIds: [...syncState.uploadedMediaIds, mediaItem.id],
-        status: 'pending',
-      }
-      await this.store.saveSyncState(syncState)
+      syncState = await this.saveProgress(documentId, { uploadedMediaIds: [...syncState.uploadedMediaIds, mediaItem.id], status: 'pending' })
       if (mediaTypeFromMimeType(mediaItem.mimeType) === MEDIA_TYPE.IMAGE
         && !retainedHistoryMediaIds(
           this.controller.getSnapshot().context.history,
@@ -226,7 +233,7 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
     }
 
     const status = this.latestDocument === document ? 'synced' : 'pending'
-    await this.store.saveSyncState({ ...syncState, status })
+    await this.saveProgress(documentId, { uploadedMediaIds: syncState.uploadedMediaIds, status })
     this.controller.send({ type: 'document.sync.status', status })
   }
 
@@ -250,10 +257,66 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
     }
   }
 
+  /** Sends the pending units as a patch; a stale revision follows the same confirmation as a replacement. */
+  private async patchOrConfirmDocument(document: TDocument, syncState: DocumentSyncState, keys: readonly UnitKey[]): Promise<number> {
+    if (keys.length === 0) return syncState.remoteRevision!
+    const patch = {
+      units: keys.map((key) => this.units.has(key) ? { key, value: this.units.read(key) } : { key, removed: true as const }),
+    }
+    try {
+      return await this.api.patchDocument(this.documentServices.id(document), patch, syncState.remoteRevision!)
+    } catch (error) {
+      if (!(error instanceof ElceProjectApiError) || error.code !== 'revision_mismatch') throw error
+      return this.confirmRemoteDocument(document, syncState)
+    }
+  }
+
+  /**
+   * Records the confirmed revision and what is still to send. After a patch, a unit
+   * stays pending when it changed since it was read; after a replacement, nothing is
+   * pending when no unit changed since the document was read, and the pending set is
+   * otherwise unknown (the next send is a full replacement).
+   */
+  private async settleProgress(
+    documentId: string,
+    remoteRevision: number,
+    sent: SentUnits | null,
+    unitsRevision: number,
+  ): Promise<DocumentSyncState> {
+    const stored = await this.store.loadSyncState(documentId)
+    const { pendingUnitKeys: _previous, ...rest } = stored
+    const pendingUnitKeys = sent === null
+      ? this.units.currentRevision === unitsRevision ? [] : undefined
+      : stored.pendingUnitKeys?.filter((key) => !sent.has(key) || this.units.version(key) !== sent.get(key))
+    const settled: DocumentSyncState = {
+      ...rest,
+      remoteRevision,
+      status: 'pending',
+      ...(pendingUnitKeys === undefined ? {} : { pendingUnitKeys }),
+    }
+    await this.store.saveSyncState(settled)
+    return settled
+  }
+
+  /** Saves the progress fields over the stored checkpoint, so units marked pending since it was read are kept. */
+  private async saveProgress(
+    documentId: string,
+    progress: Pick<DocumentSyncState, 'uploadedMediaIds' | 'status'>,
+  ): Promise<DocumentSyncState> {
+    const next = { ...await this.store.loadSyncState(documentId), ...progress }
+    await this.store.saveSyncState(next)
+    return next
+  }
+
+  /** The units of the document being edited. */
+  private get units(): UnitStore {
+    return this.controller.getSnapshot().context.units.units
+  }
+
   /** Accepts a lost response only when the server document already matches locally. */
   private async confirmRemoteDocument(document: TDocument, syncState: DocumentSyncState): Promise<number> {
     const remote = await this.api.readProject(this.documentServices.id(document))
-    if (JSON.stringify(this.documentServices.serialize(remote.document)) === JSON.stringify(this.documentServices.serialize(document))) return remote.revision
+    if (sameDocument(this.documentServices, remote.document, document)) return remote.revision
     await this.store.saveSyncState({ ...syncState, remoteRevision: remote.revision, status: 'conflict' })
     this.controller.send({ type: 'document.sync.status', status: 'conflict' })
     return -1

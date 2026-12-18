@@ -1,11 +1,7 @@
 # Elcé — formule de taille responsive du texte
 
-## Statut
-
-**Vérifiée pour le texte documentaire des BDC.** Cette spécification isole la
-mesure en fonction du conteneur pour qu’elle puisse être référencée par d’autres
-surfaces. Seules les applications décrites dans la spécification d’apparence
-sont actuellement validées.
+Cette spécification isole la mesure en fonction du conteneur pour qu’elle puisse
+être référencée par d’autres surfaces.
 
 ## Formule du corps
 
@@ -67,9 +63,7 @@ les lignes peuvent contenir moins de 60 caractères ; les retours se font
 naturellement. La formule ne mesure pas les lignes en JavaScript.
 
 Sur la preview Demo5, un long texte atteint 76,9 caractères par ligne en
-moyenne à la borne de `55rem`. La calibration des autres fontes, contenus et
-BDC reste suivie dans le
-[plan Style](../plan/2026-10-22-elce-style-tab-plan.md).
+moyenne à la borne de `55rem`..
 
 ## Réutilisation
 

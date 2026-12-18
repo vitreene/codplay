@@ -1,18 +1,19 @@
 import type { MediaId } from '../../document/content-document-types'
+import { DocumentUnitStore } from '../../units/document-unit-store'
+import type { ChangeBatch } from '../../units/unit-types'
+import { IMAGE_STORES, appendJournal, compactImage, createImageStores, deleteImage, imageMediaIds, readImage, requestResult, writeImage } from '../local-cache/indexed-db-image'
+import { markedPending } from '../local-cache/sync-marking'
+import { UnitImage, journalChangesOf } from '../local-cache/unit-image'
 import type { DocumentStore, DocumentStoreCodec, DocumentSyncState, MediaBlob } from './document-store-types'
 
 const DATABASE_NAME = 'elce-poc'
-const DATABASE_VERSION = 2
-const DOCUMENT_STORE = 'documents'
+const DATABASE_VERSION = 3
+/** Holds the whole-document records of earlier versions; each is turned into an image the first time it is read. */
+const LEGACY_DOCUMENT_STORE = 'documents'
 const MEDIA_STORE = 'media'
 const SYNC_STORE = 'sync'
-
-function requestResult<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-}
+/** Every object store a write to a document may touch. */
+const DOCUMENT_STORES = [LEGACY_DOCUMENT_STORE, IMAGE_STORES.HEADERS, IMAGE_STORES.UNITS, IMAGE_STORES.JOURNAL, MEDIA_STORE, SYNC_STORE]
 
 function transactionComplete(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -22,7 +23,7 @@ function transactionComplete(transaction: IDBTransaction): Promise<void> {
   })
 }
 
-/** Stores generic document caches, pending media blobs, and sync checkpoints. */
+/** Stores each document as an image of units plus a journal of gestures, with pending media blobs and sync checkpoints. */
 export class IndexedDbDocumentStore<TDocument> implements DocumentStore<TDocument> {
   private readonly databasePromise: Promise<IDBDatabase>
   private readonly databaseName: string
@@ -41,58 +42,83 @@ export class IndexedDbDocumentStore<TDocument> implements DocumentStore<TDocumen
     this.databasePromise = this.openDatabase()
   }
 
-  /** Loads one project cache through the composition's document codec. */
+  /** Loads one project: its image with the journal replayed, or an earlier whole-document record. */
   public async loadDocument(documentId: string): Promise<TDocument | null> {
     const database = await this.databasePromise
-    const transaction = database.transaction([DOCUMENT_STORE, MEDIA_STORE, SYNC_STORE], 'readwrite')
+    const transaction = database.transaction(DOCUMENT_STORES, 'readwrite')
     const transactionDone = transactionComplete(transaction)
-    const stored = await requestResult(transaction.objectStore(DOCUMENT_STORE).get(documentId))
-    if (stored === undefined) {
+    const read = await readImage(transaction, documentId)
+    if (read !== null) {
+      await transactionDone
+      return DocumentUnitStore.fromEntries(this.codec.units, read.image.entries()).view()
+    }
+    const legacy = await requestResult(transaction.objectStore(LEGACY_DOCUMENT_STORE).get(documentId))
+    if (legacy === undefined) {
       await transactionDone
       return null
     }
+    const document = this.codec.readDocument(legacy)
+    await writeImage(transaction, documentId, this.imageOf(document), this.codec.mediaIds(document))
+    transaction.objectStore(LEGACY_DOCUMENT_STORE).delete(documentId)
     await transactionDone
-    return this.codec.readDocument(stored)
+    return document
   }
 
-  /** Saves one project locally and marks it pending for server sync. */
+  /** Saves one project as a new image and marks it pending for server sync. */
   public async saveDocument(document: TDocument): Promise<void> {
-    const database = await this.databasePromise
-    const transaction = database.transaction([DOCUMENT_STORE, MEDIA_STORE, SYNC_STORE], 'readwrite')
-    const transactionDone = transactionComplete(transaction)
-    saveProjectDocument(transaction, document, this.codec)
-    await transactionDone
+    await this.saveDocumentAndDeleteMedia(document, [])
   }
 
-  /** Saves a project and removes its unreferenced media in one transaction. */
+  /** Saves a project as a new image and removes its unreferenced media in one transaction. */
   public async saveDocumentAndDeleteMedia(document: TDocument, mediaIds: readonly MediaId[]): Promise<void> {
     const database = await this.databasePromise
-    const transaction = database.transaction([DOCUMENT_STORE, MEDIA_STORE, SYNC_STORE], 'readwrite')
+    const transaction = database.transaction(DOCUMENT_STORES, 'readwrite')
     const transactionDone = transactionComplete(transaction)
-    saveProjectDocument(transaction, document, this.codec, mediaIds)
+    const documentId = this.codec.documentId(document)
+    await writeImage(transaction, documentId, this.imageOf(document), this.codec.mediaIds(document))
+    transaction.objectStore(LEGACY_DOCUMENT_STORE).delete(documentId)
+    for (const mediaId of mediaIds) transaction.objectStore(MEDIA_STORE).delete(mediaId)
+    await this.markPending(transaction, document, null)
     await transactionDone
   }
 
-  /** Removes one project's local document, checkpoint, and unshared media. */
+  /** Appends the gestures to the journal and marks the document pending; the image is not touched. */
+  public async appendBatches(document: TDocument, batches: readonly ChangeBatch[], removedMediaIds: readonly MediaId[] = []): Promise<void> {
+    const database = await this.databasePromise
+    const transaction = database.transaction(DOCUMENT_STORES, 'readwrite')
+    const transactionDone = transactionComplete(transaction)
+    const documentId = this.codec.documentId(document)
+    const records = batches.map((batch) => ({ documentId, changes: journalChangesOf(batch) }))
+    await appendJournal(transaction, documentId, records, this.codec.mediaIds(document))
+    for (const mediaId of removedMediaIds) transaction.objectStore(MEDIA_STORE).delete(mediaId)
+    await this.markPending(transaction, document, batches.flatMap((batch) => batch.changes.map((change) => change.key)))
+    await transactionDone
+  }
+
+  /** Folds one project's journal into its image. */
+  public async compact(documentId: string): Promise<void> {
+    const database = await this.databasePromise
+    const transaction = database.transaction([IMAGE_STORES.HEADERS, IMAGE_STORES.UNITS, IMAGE_STORES.JOURNAL], 'readwrite')
+    const transactionDone = transactionComplete(transaction)
+    await compactImage(transaction, documentId)
+    await transactionDone
+  }
+
+  /** Removes one project's local image, checkpoint, and unshared media. */
   public async deleteDocument(documentId: string): Promise<void> {
     const database = await this.databasePromise
-    const transaction = database.transaction([DOCUMENT_STORE, MEDIA_STORE, SYNC_STORE], 'readwrite')
+    const transaction = database.transaction(DOCUMENT_STORES, 'readwrite')
     const transactionDone = transactionComplete(transaction)
-    const documents = transaction.objectStore(DOCUMENT_STORE)
-    const request = documents.getAll()
-    request.onsuccess = () => {
-      const storedDocuments = request.result as Record<string, unknown>[]
-      const target = storedDocuments.find((stored) => stored.id === documentId)
-      const otherDocuments = storedDocuments.filter((stored) => stored.id !== documentId)
-      const retainedMediaIds = new Set(otherDocuments.flatMap(mediaIdsFrom))
-      const media = transaction.objectStore(MEDIA_STORE)
-
-      for (const mediaId of target === undefined ? [] : mediaIdsFrom(target)) {
-        if (!retainedMediaIds.has(mediaId)) media.delete(mediaId)
-      }
-      documents.delete(documentId)
-      transaction.objectStore(SYNC_STORE).delete(documentId)
+    const target = await requestResult(transaction.objectStore(IMAGE_STORES.HEADERS).get(documentId)) as { mediaIds: readonly MediaId[] } | undefined
+    const legacy = await requestResult(transaction.objectStore(LEGACY_DOCUMENT_STORE).get(documentId)) as Record<string, unknown> | undefined
+    const retainedMediaIds = new Set(await this.referencedMediaIds(transaction, documentId))
+    const media = transaction.objectStore(MEDIA_STORE)
+    for (const mediaId of [...(target?.mediaIds ?? []), ...(legacy === undefined ? [] : mediaIdsFrom(legacy))]) {
+      if (!retainedMediaIds.has(mediaId)) media.delete(mediaId)
     }
+    await deleteImage(transaction, documentId)
+    transaction.objectStore(LEGACY_DOCUMENT_STORE).delete(documentId)
+    transaction.objectStore(SYNC_STORE).delete(documentId)
     await transactionDone
   }
 
@@ -109,32 +135,14 @@ export class IndexedDbDocumentStore<TDocument> implements DocumentStore<TDocumen
   /** Removes local media bytes not referenced by any cached project document. */
   public async deleteOrphanedMedia(): Promise<void> {
     const database = await this.databasePromise
-    const transaction = database.transaction([DOCUMENT_STORE, MEDIA_STORE], 'readwrite')
+    const transaction = database.transaction(DOCUMENT_STORES, 'readwrite')
     const transactionDone = transactionComplete(transaction)
-    const documents = transaction.objectStore(DOCUMENT_STORE)
+    const referencedMediaIds = await this.referencedMediaIds(transaction)
     const media = transaction.objectStore(MEDIA_STORE)
-    const documentsRequest = documents.getAll()
-    const mediaKeysRequest = media.getAllKeys()
-    let storedDocuments: Record<string, unknown>[] | null = null
-    let mediaKeys: IDBValidKey[] | null = null
-
-    /** Deletes only after both sides of the local document/media index are available. */
-    const removeOrphans = (): void => {
-      if (storedDocuments === null || mediaKeys === null) return
-      const stringMediaKeys = mediaKeys.filter((key): key is string => typeof key === 'string')
-      const orphanedIds = new Set(orphanedMediaIds(storedDocuments, stringMediaKeys))
-      for (const mediaId of mediaKeys) {
-        if (typeof mediaId !== 'string' || orphanedIds.has(mediaId)) media.delete(mediaId)
-      }
-    }
-
-    documentsRequest.onsuccess = () => {
-      storedDocuments = documentsRequest.result as Record<string, unknown>[]
-      removeOrphans()
-    }
-    mediaKeysRequest.onsuccess = () => {
-      mediaKeys = mediaKeysRequest.result
-      removeOrphans()
+    const mediaKeys = await requestResult(media.getAllKeys())
+    const orphanedIds = new Set(orphanedMediaIds(referencedMediaIds, mediaKeys.filter((key): key is string => typeof key === 'string')))
+    for (const mediaId of mediaKeys) {
+      if (typeof mediaId !== 'string' || orphanedIds.has(mediaId)) media.delete(mediaId)
     }
     await transactionDone
   }
@@ -175,14 +183,35 @@ export class IndexedDbDocumentStore<TDocument> implements DocumentStore<TDocumen
     return media?.blob ?? null
   }
 
+  /** Marks a document pending in its checkpoint, keeping a saved conflict and the server revision. */
+  private async markPending(transaction: IDBTransaction, document: TDocument, changedKeys: readonly string[] | null): Promise<void> {
+    const documentId = this.codec.documentId(document)
+    const sync = transaction.objectStore(SYNC_STORE)
+    const stored = await requestResult(sync.get(documentId)) as DocumentSyncState | undefined
+    sync.put(markedPending(stored, documentId, new Set(this.codec.mediaIds(document)), changedKeys))
+  }
+
+  /** Builds the image of a whole document, units numbered in creation order. */
+  private imageOf(document: TDocument): UnitImage {
+    return UnitImage.fromEntries(this.codec.documentId(document), DocumentUnitStore.fromDocument(this.codec.units, document).units.snapshot())
+  }
+
+  /** Lists the media every cached project references, those of earlier whole-document records included. */
+  private async referencedMediaIds(transaction: IDBTransaction, exceptDocumentId?: string): Promise<MediaId[]> {
+    const legacy = await requestResult(transaction.objectStore(LEGACY_DOCUMENT_STORE).getAll()) as Record<string, unknown>[]
+    const legacyMediaIds = legacy.filter((stored) => stored.id !== exceptDocumentId).flatMap(mediaIdsFrom)
+    return [...legacyMediaIds, ...await imageMediaIds(transaction, exceptDocumentId)]
+  }
+
   private openDatabase(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(this.databaseName, this.databaseVersion)
       request.onupgradeneeded = () => {
         const database = request.result
-        if (!database.objectStoreNames.contains(DOCUMENT_STORE)) database.createObjectStore(DOCUMENT_STORE, { keyPath: 'id' })
+        if (!database.objectStoreNames.contains(LEGACY_DOCUMENT_STORE)) database.createObjectStore(LEGACY_DOCUMENT_STORE, { keyPath: 'id' })
         if (!database.objectStoreNames.contains(MEDIA_STORE)) database.createObjectStore(MEDIA_STORE, { keyPath: 'id' })
         if (!database.objectStoreNames.contains(SYNC_STORE)) database.createObjectStore(SYNC_STORE, { keyPath: 'documentId' })
+        createImageStores(database)
       }
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
@@ -190,22 +219,7 @@ export class IndexedDbDocumentStore<TDocument> implements DocumentStore<TDocumen
   }
 }
 
-/** Writes one project and preserves every other project's cache. */
-function saveProjectDocument<TDocument>(
-  transaction: IDBTransaction,
-  document: TDocument,
-  codec: DocumentStoreCodec<TDocument>,
-  removedMediaIds: readonly MediaId[] = [],
-): void {
-  const documents = transaction.objectStore(DOCUMENT_STORE)
-  const media = transaction.objectStore(MEDIA_STORE)
-  const sync = transaction.objectStore(SYNC_STORE)
-  for (const mediaId of removedMediaIds) media.delete(mediaId)
-  documents.put(codec.writeDocument(document))
-  markDocumentPending(sync, codec.documentId(document), new Set(codec.mediaIds(document)))
-}
-
-/** Reads media identifiers from a stored document without requiring its version. */
+/** Reads media identifiers from an earlier whole-document record without requiring its version. */
 function mediaIdsFrom(stored: Record<string, unknown>): MediaId[] {
   if (!Array.isArray(stored.medias)) return []
   return stored.medias.flatMap((media: unknown) => {
@@ -215,25 +229,8 @@ function mediaIdsFrom(stored: Record<string, unknown>): MediaId[] {
   })
 }
 
-/** Lists stored media keys absent from every local project document. */
-export function orphanedMediaIds(
-  storedDocuments: readonly Record<string, unknown>[],
-  storedMediaIds: readonly MediaId[],
-): MediaId[] {
-  const referencedMediaIds = new Set(storedDocuments.flatMap(mediaIdsFrom))
-  return storedMediaIds.filter((mediaId) => !referencedMediaIds.has(mediaId))
-}
-
-/** Marks a document dirty without discarding a saved conflict or server revision. */
-function markDocumentPending(syncStore: IDBObjectStore, documentId: string, mediaIds: ReadonlySet<MediaId>): void {
-  const request = syncStore.get(documentId)
-  request.onsuccess = () => {
-    const stored = request.result as DocumentSyncState | undefined
-    syncStore.put({
-      documentId,
-      remoteRevision: stored?.remoteRevision ?? null,
-      uploadedMediaIds: stored?.uploadedMediaIds.filter((mediaId) => mediaIds.has(mediaId)) ?? [],
-      status: stored?.status === 'conflict' ? 'conflict' : 'pending',
-    } satisfies DocumentSyncState)
-  }
+/** Lists stored media keys that no local project references. */
+export function orphanedMediaIds(referencedMediaIds: readonly MediaId[], storedMediaIds: readonly MediaId[]): MediaId[] {
+  const referenced = new Set(referencedMediaIds)
+  return storedMediaIds.filter((mediaId) => !referenced.has(mediaId))
 }

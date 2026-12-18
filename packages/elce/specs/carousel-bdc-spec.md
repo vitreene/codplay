@@ -1,11 +1,8 @@
 # Elcé — BDC Carousel, Carte et Graphe
 
-## Statut
-
-**Fixe — Carousel v4 avec vues enfant Carte et Graphe ; cinq layouts Carte.**
-La vue Graphe a été ajoutée et vérifiée dans Brave le 9 octobre 2026. L’insertion du
-Carousel dans un BDC Texte reste hors de cette tranche. Son emploi comme BDC
-par défaut d’une Diapo est décrit dans la
+Carousel v4 avec vues enfant Carte et Graphe ; cinq layouts Carte. L’insertion
+du Carousel dans un BDC Texte est hors de ce contrat. Son emploi comme BDC par
+défaut d’une Diapo est décrit dans la
 [spécification du builder Diapo](./diapo-scene-builder-spec.md).
 
 ## Rôle et modèle métier
@@ -324,10 +321,7 @@ Gauche et Droite gardent le média dans une colonne latérale et les textes dans
 la colonne opposée. En position Centrée, tous les textes sont centrés ; le
 média reste dans le flux entre description et message et occupe l’espace qui
 reste après les textes. `card.imageFit` continue de régler son cadrage sans
-déformer l’image. Cette projection est commune au builder Carte ; le rendu
-player vérifié dans Brave le 27 octobre couvre actuellement la Carte directe
-en Flux sur écran large et mobile. Diapo, Carousel et aperçu d’ancre restent
-à valider dans le plan actif.
+déformer l’image. Cette projection est commune au builder Carte .
 
 Dans un Carousel, « Texte court » et « Texte avec image » partagent les mêmes
 règles de taille pour le titre et le message. Les tailles `cqi` sont référées à
@@ -406,7 +400,7 @@ identité finale afin que le contrôle cible la même track. Le réglage métier
 `playbackMode` n’est pas modifié. Aucun minuteur ni état de lecture parallèle
 n’est ajouté dans React ou dans Elcé.
 
-## Preuves
+## Tests de référence
 
 - [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
   vérifie la conservation des champs et médias à travers les cinq layouts,
@@ -421,10 +415,6 @@ n’est ajouté dans React ou dans Elcé.
 - [`statistical-graph-placements.test.ts`](../src/mods/learning/integration/statistical-graph-placements.test.ts)
   compile une vue Graphe enfant via le builder Carousel réel et vérifie sa place
   dans la séquence et son rôle de vue finale.
-- Le 9 octobre 2026, Brave DevTools crée une vue Graphe dans l’éditeur Remix,
-  recharge le document, puis la sélectionne dans la preview. Le builder monte
-  son SVG nommé et son tableau sémantique ; le point active cette vue et l’ordre
-  Carte puis Graphe reste enregistré après rechargement.
 - [`learning-project-application.test.tsx`](../src/mods/learning/authoring/learning-project-application.test.tsx) vérifie la
   création du Carousel, l’édition de cartes identifiées, leurs layouts et
   l’attachement de média par les commandes de l’éditeur.
@@ -454,19 +444,6 @@ n’est ajouté dans React ou dans Elcé.
 - [`appearance-scene-style-sheet.test.ts`](../src/player/appearance-scene-style-sheet.test.ts)
   vérifie les rôles Surface, le padding et le flou dans le player et l’aperçu
   d’ancre, ainsi que leur absence de `mix-blend-mode: difference`.
-- Brave DevTools vérifie la feuille de style de l’aperçu auteur sur une Carte
-  témoin avec image locale, à grand viewport et à 500 unités CSS de largeur :
-  le panneau épouse le titre, garde son padding proportionnel, conserve une
-  marge aux bords et ne déborde pas de la Carte.
-- Les 499 tests du package passent. Le typecheck et le build passent également.
-- Brave DevTools, le 27 octobre 2026, vérifie le player réel d’une Carte directe
-  Flux en position Centrée sur écran large et mobile : les textes sont centrés,
-  l’ordre surtitre/titre/description/image/message/note est conservé, l’image
-  réutilisée charge sans déformation et la page ne déborde pas horizontalement.
-  Gauche et Droite conservent leurs colonnes latérales. La Carte témoin est
-  supprimée après vérification ; la preview resynchronisée et l’éditeur ne
-  contiennent plus ses textes, et le catalogue conserve ses quatre médias.
-  Diapo, Carousel et aperçu d’ancre restent à valider.
 - [`elce-player-composition.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
   exécute le player réel en DOM de test : sélection manuelle, passage en lecture
   manuelle après un clic pendant l’automatique, absence de double Carte/point
@@ -477,33 +454,14 @@ n’est ajouté dans React ou dans Elcé.
   la répétition, l’arrêt sur la dernière carte, le montage d’un média de carte et
   la conservation de la structure et de la ressource Photo après navigation de
   page et retour.
-- Brave DevTools sur 5175, le 9 octobre 2026, charge en lecture seule le
-  document du Projet 1 et initialise `ElcePlayerComposition` en mémoire sur
-  Page B, Diapo Carousel automatique à cinq vues. Après sélection de la vue 5,
-  l’échéance automatique suivante laisse une seule vue et un seul point actifs ;
-  un second clic sélectionne la vue 2. La révision reste 93 et le mode
-  enregistré reste `automatic`.
-- Brave DevTools, le 6 octobre 2026, vérifie sur l’application construite que
-  l’auteur crée et ordonne des BDC Carte, édite les champs, change entre les
-  quatre layouts sans perdre les valeurs, puis recharge l’éditeur. L’ordre,
-  les relations parent/enfant, les layouts, les champs et le document v4 sont
-  relus depuis IndexedDB. La preview distincte affiche les cartes et les points
-  changent la carte active ; après synchronisation vers le mode automatique,
-  le changement temporisé est observé. À 390 px, le cadre reste en ratio 16:9
-  et la carte active conserve ses attributs visibles. Aucun média importé
-  depuis un fichier n’a été vérifié dans ce parcours navigateur ; le montage
-  média est couvert par les tests builder et player.
-- Après la correction du 6 octobre 2026, Brave mesure en mode Photo/vidéo
-  plein cadre l’article, l’hôte média et l’image à 916 × 515 px sur ordinateur,
-  puis 298 × 168 px à 390 px de largeur. `scrollWidth` et `scrollHeight` restent
-  égaux aux dimensions du cadre ; l’image conserve le cadrage `contain`. La
-  validation visuelle des trois autres layouts reste suivie dans le plan actif.
-- Vérification du 6 octobre 2026 : typecheck réussi, 140 tests réussis dans
-  20 fichiers et build réussi. Le build émet un avertissement sur le chunk
-  JavaScript supérieur à 500 kB.
-- Vérification du 7 octobre 2026 : Safari MCP monte une composition réelle
-  Sighty/CodPlay avec un Carousel Flux, une Carte Photo et une Carte Texte.
-  La Capsule et la navigation sont les deux enfants directs de la racine ; le
+- L’ordre, les relations parent/enfant, les layouts, les champs et le document
+  v4 sont relus depuis IndexedDB. La preview distincte affiche les cartes et les
+  points changent la carte active ; après synchronisation vers le mode
+  automatique, le changement temporisé est observé. À 390 px, le cadre reste en
+  ratio 16:9 et la carte active conserve ses attributs visibles. Aucun média
+  importé depuis un fichier n’a été vérifié dans ce parcours navigateur ; le
+  montage média est couvert par les tests builder et player.
+- La Capsule et la navigation sont les deux enfants directs de la racine ; le
   wrapper `.elce-carousel__frame` est absent. Le cadre mesure `686 × 386 px`
   avec `aspect-ratio: 16 / 9`, l’image charge, et un clic sur le second point
   change `aria-current` de `[true, false]` à `[false, true]`.
@@ -512,12 +470,9 @@ n’est ajouté dans React ou dans Elcé.
   les Cartes enfants, les champs partagés, la conservation après changement de
   layout, le réordonnancement et l’import multiple de médias via les façades
   existantes.
-- Le 8 octobre, Brave DevTools vérifie dans la page Remix de production une
-  Carte directe en Flux, une Carte directe dans une Diapo après retrait du
-  Carousel initial, puis une Carte enfant et le réordonnancement du Carousel
-  par séparateur. Les champs de la Carte sont éditables aux deux placements.
-  Dans le même parcours, Manuel et Zoom sont enregistrés puis restent affichés
-  après navigation Page A → Page B → Page A et rechargement complet. La lecture
-  du document serveur et d’IndexedDB confirme `playbackMode: manual` et les
+- Les champs de la Carte sont éditables aux deux placements. Dans le même
+  parcours, Manuel et Zoom sont enregistrés puis restent affichés après
+  navigation Page A → Page B → Page A et rechargement complet. La lecture du
+  document serveur et d’IndexedDB confirme `playbackMode: manual` et les
   remplacements `revelation.intro/outro: zoom`. Le test de production couvre
   également le remount et la restitution de ces sélections.

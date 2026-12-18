@@ -55,7 +55,7 @@ collision, comme `(1)` ou `(2)`.
 utilise `X-Elce-Scorm-Filename` pour le lien de téléchargement ; l’API expose
 ces en-têtes aux origines locales de l’éditeur.
 
-## Preuves
+## Tests de référence
 
 - [`scorm-archive-filename.test.ts`](../src/server/export/scorm-archive-filename.test.ts)
   vérifie la normalisation, l’édition, le suffixe monoSCO et la date.

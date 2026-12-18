@@ -103,6 +103,10 @@ class QuizHuntMediaStore implements DocumentStore<QuizHuntDocument> {
 
   public async loadDocument(): Promise<null> { return null }
   public async saveDocument(): Promise<void> { }
+  public async appendBatches(): Promise<void> { }
+
+  public async compact(): Promise<void> { }
+
   public async saveDocumentAndDeleteMedia(): Promise<void> { }
   public async deleteDocument(): Promise<void> { }
   public async deleteMedia(mediaIds: readonly string[]): Promise<void> {

@@ -483,7 +483,10 @@ Elle réalise la normalisation et la validation auteur, mais aucun travail de
 rendu ou d’exécution. La validation vérifie les références du scénario : la
 scène que désigne chaque vue, les routes, et l’existence de l’implémentation
 (`actions`, `guards`) de chaque action ou garde qu’une vue nomme. Ses lectures suivent la version courante du scénario, y
-compris après l’ajout, le remplacement ou le retrait d’une scène (§ 7.5).
+compris après l’ajout, le remplacement ou le retrait d’une scène (§ 7.5). Elle
+indexe une fois les chemins et les labels du graphe de vues : le contrôle d’une
+route ne parcourt pas le graphe, de sorte que valider une mutation coûte un
+parcours du scénario, non un parcours par route.
 
 ### 4.2. Entrée vers Sighty
 

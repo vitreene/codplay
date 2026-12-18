@@ -3,7 +3,7 @@
 import { Editor } from '@tiptap/core'
 import { Fragment, Slice } from '@tiptap/pm/model'
 import StarterKit from '@tiptap/starter-kit'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ANCHOR_RETURN } from '../anchor-config'
 import { CARD_IMAGE_FIT, CARD_PRESET_ID } from '../../bdcs/card/card-config'
 import { CAROUSEL_IMAGE_POSITION } from '../../bdcs/carousel/carousel-config'
@@ -22,9 +22,15 @@ function createElceAnchorExtension(options: Omit<ElceAnchorExtensionOptions, 'pr
 describe('Elcé anchor extension', () => {
   let editor: Editor | undefined
 
+  /** Provides the point lookup that ProseMirror calls on `dragstart` and jsdom does not implement. */
+  beforeEach(() => {
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => null })
+  })
+
   afterEach(() => {
     editor?.destroy()
     editor = undefined
+    Reflect.deleteProperty(document, 'elementFromPoint')
   })
 
   it('exports an anchor as a static span targeting a CodPlay part', () => {

@@ -5,6 +5,7 @@ import { normalizeQuizHuntFinalColors } from '../document/quiz-hunt-final-color.
 import { ElceQuestionService } from '../../../resources/bdcs/question/domain/question-service'
 import { assertContentPlacementInvariants } from '../../../core/document/content-placement-service'
 import { CARD_PRESET_ID } from '../../../resources/bdcs/card/card-config'
+import { QuizHuntUnitCodec } from '../units/quiz-hunt-unit-codec'
 import { ListService } from '../../../resources/list/domain/list-service'
 
 type RecordValue = Record<string, unknown>
@@ -183,6 +184,7 @@ export function writeQuizHuntDocument(document: QuizHuntDocument) {
 }
 
 export const quizHuntDocumentCodec: DocumentStoreCodec<QuizHuntDocument> = {
+  units: new QuizHuntUnitCodec(),
   readDocument: readQuizHuntDocument,
   writeDocument: writeQuizHuntDocument,
   documentId: (document) => document.id,

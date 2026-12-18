@@ -10,11 +10,11 @@ le portage ne crée pas de scène, d’état de lecture ni de commande parallèl
 ## Dépendance du workspace
 
 `packages/elce/package.json` est l’unique déclaration directe de `remix` dans
-le monorepo, fixée exactement à `3.1.0`. Cette version fournit les API
+le monorepo, fixée exactement à `3.4.0`. Cette version fournit les API
 `remix/component`, `remix/component-hmr` et `remix/spa` utilisées par les surfaces ci-dessous.
 La racine ne déclare pas de seconde version de Remix.
 
-Le lockfile résout une seule installation de `remix@3.1.0`, remontée dans le
+Le lockfile résout une seule installation de `remix@3.4.0`, remontée dans le
 `node_modules` racine par npm. Les sous-paquets `@remix-run/*` conservent les
 versions requises par cet arbre ; leurs numéros de version sont indépendants
 de celui du paquet `remix`. La branche RC4 et ses anciens runtimes `ui` et
@@ -122,7 +122,7 @@ de celui du paquet `remix`. La branche RC4 et ses anciens runtimes `ui` et
   puisse importer `@codplay/audio-capture` sans déplacer son code dans Elcé.
   Le mount `vendor` expose le `node_modules` racine et `elceVendor` expose
   `packages/elce/node_modules` sous `/assets/elceVendor/`. Ces deux mounts
-  suivent la résolution des workspaces npm ; Remix 3.1.0 et son runtime
+  suivent la résolution des workspaces npm ; Remix 3.4.0 et son runtime
   `component` sont servis depuis `vendor` dans l’installation actuelle.
   Si le port API est déjà occupé en mode local, le serveur ne réutilise son
   listener que si `GET /api/projects`, envoyé avec une origine locale, renvoie
@@ -232,7 +232,7 @@ HMR, la récupération après erreur et le mode production.
   les alias à partir de `import.meta.dirname`. Les chargeurs `bundle` et
   `native` utilisent les mêmes chemins, indépendamment du répertoire courant.
 
-## Références de validation
+## Tests de référence
 
 - [`elce-authoring-routes.test.ts`](../src/app/remix/elce-authoring-routes.test.ts)
   couvre le choix du mod, l’encodage des identifiants et les routes inconnues.
@@ -249,18 +249,6 @@ HMR, la récupération après erreur et le mode production.
   1200/1201 px.
 - [`learning-page-editor.test.tsx`](../src/mods/learning/authoring/learning-page-editor.test.tsx)
   vérifie la fermeture du menu Page quand une autre commande de menu s’ouvre.
-- Le 9 novembre 2026, Safari Technology Preview valide les menus et panneaux
-  dans Learning et Quiz Hunt. Il exerce l’ajout d’une Carte par le Carousel,
-  l’ajout d’un bloc Texte dans Quiz Hunt, les clics extérieurs, le sélecteur
-  Projet, le changement de page et le rechargement. Aux largeurs 800, 801, 1200
-  et 1201 px, les deux mods conservent les états de panneau prévus ; Échap
-  referme le panneau étroit et rend le focus à son bouton.
-- Le 9 novembre 2026, Safari Technology Preview ouvre en lecture seule le
-  document Quiz Hunt existant depuis son éditeur : l'URL locale porte
-  `mod=quiz-hunt`, le lecteur affiche le scénario et sa console ne contient
-  aucune erreur ni aucun avertissement. Le document Learning existant ouvre
-  une URL sans `mod` et affiche sa Section, ses Cartes ancrées et son Graphe ;
-  sa console ne contient aucune erreur ni aucun avertissement.
 - [`project-session-coordinator.test.ts`](../src/mods/learning/integration/project-session-coordinator.test.ts)
   et [`project-operations.test.ts`](../src/mods/learning/integration/project-operations.test.ts)
   couvrent la création nommée, l’ouverture demandée, la conservation de la

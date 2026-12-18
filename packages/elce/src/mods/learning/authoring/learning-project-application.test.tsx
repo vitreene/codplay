@@ -388,6 +388,8 @@ describe('Remix project application', () => {
       loadDocument: async () => null,
       saveDocument: async () => {},
       saveDocumentAndDeleteMedia: async () => {},
+      appendBatches: async () => {},
+      compact: async () => {},
       deleteDocument: async () => {},
       deleteMedia,
       loadSyncState: async (documentId) => ({ documentId, remoteRevision: null, uploadedMediaIds: [], status: 'pending' }),

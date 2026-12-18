@@ -12,6 +12,7 @@ export function createLearningProjectDocumentServices(
     name: (document) => document.data.name,
     media: (document) => document.medias,
     serialize: (document) => document.toJSON(),
+    patchesByUnit: true,
     createProjectDocument: (projects, name) => documentService.createProjectDocument(projects, name),
     withProjectIdentity: (document, id, name) => documentService.withProjectIdentity(document, id, name),
     isUnsupportedFormatError: (error) => documentService.isUnsupportedFormatError(error),

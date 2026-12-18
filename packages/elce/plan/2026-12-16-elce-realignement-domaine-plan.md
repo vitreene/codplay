@@ -192,6 +192,8 @@ l'installation :
   par tout le dépôt : elles ne sont pas faites ici et relèvent d'une décision
   séparée.
 
+Réalisé : `remix` 3.4.0, `xstate` 5.33, `vite` 8.4 et TipTap 3.35 installés.
+
 Acceptation : typecheck, tests, `check:architecture`, build, et dans Brave
 l'ouverture d'un projet, une saisie, la preview et un export.
 
@@ -283,25 +285,26 @@ touchent un BDC ou un média ; les médias retenus se déduisent des lots.
 
 ### 6. Cache local : journal et compaction
 
-Le cache local d'un document se compose :
+Réalisé : le cache local garde chaque document en image (en-tête et une
+entrée par unité) et en journal (un enregistrement par geste) ; la compaction
+est programmée après un temps calme et à la fermeture ; un ancien
+enregistrement de document devient l’image à sa première lecture ;
+`pendingUnitKeys` est tenu par le checkpoint. Le raccord de persistance est la
+classe `DocumentPersistence`, qui consomme les lots par l’écouteur de commit du
+magasin d’unités. Le contrat est dans la
+[spécification du cache documentaire](../specs/document-store-spec.md).
 
-- d'une _image_ : une entrée par unité et un en-tête de document ;
-- d'un _journal_ : les lots de changements, ajoutés dans l'ordre, un
-  enregistrement par lot ;
-- du checkpoint, qui garde les clés des unités en attente de confirmation par
-  le serveur.
+Reste :
 
-Chaque geste ajoute son lot au journal ; c'est la seule écriture d'un geste.
-La _compaction_ reconstruit l'image en y appliquant les lots du journal, puis
-vide le journal. Elle a lieu quand l'application est inactive, à une fréquence
-lente, et à la fermeture du projet. Les clés en attente sont conservées par le
-checkpoint : la compaction ne change pas ce qui reste à envoyer au serveur.
-
-L'ouverture lit l'image et rejoue le journal. Un ancien enregistrement de
-document complet devient l'image à sa première lecture.
-
-L'enregistrement local devient une machine avec sa classe d'effets ; il
-consomme les lots.
+- la lecture et la suppression d’un projet reconstruisent encore le document
+  entier (lecture seule, hors geste) ;
+- la persistance locale est une classe sans machine XState : ses états
+  (restauration, écoute, écriture, compaction) passent en machine avec les
+  cycles de vie (étape 10) ;
+- `pendingUnitKeys` n’est pas encore consommé : l’envoi par unités est
+  l’étape 7 ;
+- la réécriture de l’image entière d’un document remplacé (ouverture d’un
+  projet, révision serveur installée) reste un coût proportionnel au document.
 
 ### 7. Synchronisation et serveur
 
@@ -322,14 +325,106 @@ La preview emploie les opérations de scène de Sighty
   une page supprimée, `remove-view` puis `remove-scene` ; un déplacement de
   page, une opération de vue.
 
+Découpage en trois incréments, chacun livré et vérifié dans Brave avant le
+suivant :
+
+- **8a. Données runtime, lots et scènes de page.** Réalisé et vérifié (spec
+  [player-preview-spec](../specs/player-preview-spec.md#mises-à-jour-par-unités)).
+  Les données runtime vivent dans le contexte Sighty ; la preview reçoit les
+  patchs, applique le geste de contenu à la seule scène concernée par l'index
+  des dépendances.
+- **8b. Structure.** Réalisé et vérifié. `ViewGraphDiff` exprime : ajout, retrait
+  et déplacement de page, renommage de page et de chapitre, routes des voisines,
+  scènes de menu et de sommaire. Le retrait de la page affichée navigue d'abord
+  vers la page survivante la plus proche ; la sélection de l'éditeur déplace le
+  lecteur par `showPage`, sans reconstruction. Les replis qui subsistent sont
+  des décisions de contrat, listés dans la [spec](../specs/player-preview-spec.md#mises-à-jour-par-unités) :
+  l'unité `document` ; le changement de page de départ d'un chapitre ou du
+  scénario (Sighty n'a pas de mutation de portée de graphe : écart à décider
+  côté Sighty, non inventé ici) ; le changement de narration d'une page Carousel
+  (télécommande liée une fois au démarrage) ; l'état de consultation devenu
+  incompatible ; une sélection refusée par les règles d'accès ou hors scénario.
+- **8c. Session commune.** Réalisé et vérifié. `PreviewSession` et sa machine
+  XState (`core/preview`) portent le protocole ; les sessions de Learning et de
+  Quiz Hunt sont deux adaptateurs minces. Recoupe l'étape 4 du [plan des machines à états
+  explicites](2026-11-09-elce-explicit-state-machines-plan.md) (statut `A relire`) :
+  à y reporter lors de sa relecture. Aucune règle
+  n'interdit de toucher le mod Quiz Hunt d'Elcé : l'interdiction vise les démos
+  de `packages/demos`.
+- **8d. Volume.** Réalisé et mesuré (valeurs ci-dessous). Un geste ne traite
+  plus que ses unités ; ce qui reste croît linéairement avec une petite
+  constante.
+
+Mesures à 1500 pages (document généré, 30 chapitres de 50 pages), avant → après :
+
+| Mesure | Avant | Après |
+|---|---|---|
+| Construction du lecteur, jsdom, 201 pages | 5,1 s | 0,29 s |
+| Construction du lecteur, jsdom, 451 pages | 53,7 s | 0,61 s |
+| Construction du lecteur, jsdom, 901 pages | 395 s | 1,5 s |
+| Construction du lecteur, jsdom, 1500 pages | plantage du renderer dans Brave | 1,5 s |
+| Geste de contenu (`applyDocumentChange`), jsdom, 1500 pages | 1,7 s | 0,09 s (0,024 s à 200 pages) |
+| dont `runtime.mutate` (validation du scénario) | 1,5 s | 0,008 s |
+| dont planification (index et lectures de Carousel) | 0,047 s | 0,003 s |
+| Navigation vers une page, jsdom, 1500 pages | non mesuré | 0,2 s (0,018 s à 200 pages) |
+| Ouverture de la preview dans Brave, 1500 pages | plantage (Target closed) | chargée en 0,5 s ; 1501 entrées de menu, 1499 verrouillées |
+| Frappe dans l'éditeur → message `units` reçu par la preview, Brave, 1500 pages | 0,59 à 0,70 s (petit document de 101 pages : 0,04 à 0,06 s) | 0,14 à 0,16 s |
+| Interaction de frappe (INP), éditeur + preview, Brave, 1500 pages | 919 ms | 142 ms |
+
+Causes et corrections : l'actualisation de la présentation envoyait un
+événement par entrée à des scènes collectives, chacun rematérialisant la scène
+(coût en N², journal d'événements croissant) : le répartiteur de présentation
+n'envoie que les entrées modifiées, après une diffusion unique de l'état
+majoritaire ([spec](../specs/player-preview-spec.md#mises-à-jour-par-unités)).
+La validation de scénario de Sighty reparcourait le graphe entier pour chaque
+route d'action : elle indexe désormais chemins et labels (une passe). Les
+données runtime, la règle de sortie anticipée et les lectures de Carousel
+cherchaient chaque BDC par balayage de tous les BDC : un index par document.
+
+Causes trouvées par profil de la frappe (Brave, 1500 pages) : chaque rendu
+d'icône reparsait son SVG (`DOMParser`, 670 ms sur 919) ; `LearningDocument`
+recalculait l'ordre du scénario à chaque accès et cherchait BDC et pages par
+balayage (quadratique dans la projection du lecteur, les règles de profil et la
+réconciliation de l'état de test). Les icônes sont analysées une fois par asset
+et le document tient des index (`bdc(id)`, `page(id)`, `scenarioPageIds`).
+
+Le panneau Scénario est une région isolée (étape 9) : une frappe dans un BDC
+(lots `bdc:`) ne redessine pas sa liste ; il suit les familles `document`,
+`scenario`, `chapter` et `page`. L'actualisation de la présentation n'a lieu
+pour une page remplacée que si cette page restitue un état (Question, BDC
+Sommaire). Mesuré à 1500 pages, la frappe → message `units` passe de 701 et
+590 ms à 155 et 138 ms ; le texte est à jour dans la preview au même instant.
+
+Reste, mesuré à 1500 pages : recalcul des données runtime ≈ 35 ms, projection du
+lecteur ≈ 11 ms, éditeur de page ≈ 44 à 57 ms (constant), tick du moteur
+≈ 53 ms.
+
+Décisions ouvertes sur C7 :
+
+- Sighty : une mutation de portée de graphe (page de départ d'un chapitre ou du
+  scénario, conditions d'accès) supprimerait le repli sur reconstruction pour le
+  retrait ou le déplacement de la première page d'un chapitre. À décider dans le
+  [plan des scènes modifiables](../../sighty/plan/2026-12-16-sighty-scenes-modifiables-plan.md).
+- Rendre le calcul d'accès du menu incrémental (seules les entrées dont l'accès
+  peut avoir changé) : à décider avec le périmètre exact du contexte qui
+  l'invalide.
+
+Invariant : `runtime.reset` restaure le contexte initial fourni à la
+construction ; la preview reconstruit déjà le lecteur pour une remise à zéro de
+la progression, de sorte que le contexte restauré est celui du document courant.
+
 Acceptation : un geste sur une page reconstruit la seule scène de cette page
-(et celles qui en dépendent déclarativement).
+(et celles qui en dépendent déclarativement) ; un changement de titre met à
+jour le contexte sans recréer ni remplacer de scène.
 
 ### 9. Rendu par unité et respect des façades
 
 - Les vues s'abonnent aux unités qu'elles affichent ; la vue racine n'inclut
   plus le document. Le panneau Scénario lit les listes du scénario et les
-  titres par clé.
+  titres par clé. Mécanisme : la région isolée
+  ([spec](../specs/document-units-spec.md#abonnement-aux-lots-et-rendu-par-région)) ;
+  le panneau Scénario est la première région, la liste du catalogue et les
+  autres panneaux suivent le même mécanisme.
 - Les vues n'instancient plus de service métier : l'éditeur de Résultat, la
   Liste, la Carte et les réglages du profil appellent les méthodes de leur
   façade.
@@ -361,6 +456,8 @@ projet est découpée par responsabilité.
 
 Quiz Hunt adopte les mêmes contrats : définitions d'unités, magasin, lots,
 persistance par unité, session de preview commune.
+Son lecteur de document contrôle la forme des identifiants avec `assertUnitId`,
+comme celui de Learning.
 
 ### 12. Frontières et tailles
 

@@ -1,6 +1,7 @@
 import type { MediaId, MediaMetadata } from '../../document/content-document-types'
 import type { ElceProjectSummary } from './project-api-types'
 import type { ProjectDocumentCodec } from './project-document-codec'
+import type { UnitPatch } from '../../units/unit-patch'
 import { ElceProjectApiError, ProjectHttpTransport } from './project-http-transport'
 
 interface ProjectResponse {
@@ -119,8 +120,16 @@ export class ProjectApiClient<TDocument, TSerialized> {
     return (await this.transport.readResponseJson<ProjectListResponse>(response)).projects
   }
 
-  /** Observes committed revisions and reconciles on connection or deletion. */
-  public watchProjectRevisions(projectId: string, onRevision: (revision: number | null) => void): (() => void) | null {
+  /**
+   * Observes committed revisions and reconciles on connection or deletion. A patch
+   * is reported to `onUnits` with the keys it wrote when given, and as a plain
+   * revision otherwise.
+   */
+  public watchProjectRevisions(
+    projectId: string,
+    onRevision: (revision: number | null) => void,
+    onUnits?: (revision: number, keys: readonly string[]) => void,
+  ): (() => void) | null {
     if (typeof window === 'undefined' || typeof window.EventSource !== 'function') return null
     const source = new window.EventSource(this.transport.url(`/api/projects/${encodeURIComponent(projectId)}/events`))
     source.onopen = () => onRevision(null)
@@ -129,10 +138,32 @@ export class ProjectApiClient<TDocument, TSerialized> {
       const revision = Number(data)
       if (/^(0|[1-9]\d*)$/.test(data) && Number.isSafeInteger(revision)) onRevision(revision)
     }
+    /** Reports the revision a patch produced, with the keys of the units it wrote. */
+    source.addEventListener('units', (event) => {
+      const published: unknown = JSON.parse((event as MessageEvent<string>).data)
+      if (typeof published !== 'object' || published === null || !('revision' in published) || !('keys' in published)) return
+      const { revision, keys } = published
+      if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || !Array.isArray(keys)) return
+      if (onUnits === undefined) onRevision(revision)
+      else onUnits(revision, keys as string[])
+    })
     source.onerror = () => {
       if (source.readyState === window.EventSource.CLOSED) onRevision(null)
     }
     return () => source.close()
+  }
+
+  /** Reads the given units with the revision they were read at; an absent unit is a removed one. */
+  public async readUnits(projectId: string, keys: readonly string[]): Promise<Readonly<{ revision: number; patch: UnitPatch }>> {
+    const response = await this.transport.request(
+      `/api/projects/${encodeURIComponent(projectId)}/units?keys=${keys.map(encodeURIComponent).join(',')}`,
+      { cache: 'no-store' },
+    )
+    const body = await this.transport.readResponseJson<{ units: Readonly<Record<string, unknown>> }>(response)
+    return {
+      revision: this.transport.revisionFrom(response),
+      patch: { units: keys.map((key) => key in body.units ? { key, value: body.units[key] } : { key, removed: true as const }) },
+    }
   }
 
   /** Renames one server project and returns its updated summary. */
@@ -173,6 +204,21 @@ export class ProjectApiClient<TDocument, TSerialized> {
         ...this.editHeaders(this.codec.documentId(document)),
       },
       body: JSON.stringify(this.codec.writeDocument(document)),
+    })
+    await this.transport.readResponseJson<ProjectResponse>(response)
+    return this.transport.revisionFrom(response)
+  }
+
+  /** Sends the pending units of a document against the revision previously read. */
+  public async patchDocument(documentId: string, patch: UnitPatch, revision: number): Promise<number> {
+    const response = await this.transport.request(`/api/projects/${encodeURIComponent(documentId)}/document`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'If-Match': `"${revision}"`,
+        ...this.editHeaders(documentId),
+      },
+      body: JSON.stringify(patch),
     })
     await this.transport.readResponseJson<ProjectResponse>(response)
     return this.transport.revisionFrom(response)

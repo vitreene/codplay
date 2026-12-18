@@ -1,31 +1,57 @@
 import type { RemixNode } from 'remix/component'
 
-/** Converts a trusted Lucide SVG asset into native Remix elements. */
-export function renderLucideIcon(svg: string, id: string): RemixNode {
+/** One SVG element of an asset, with attribute names already adapted for Remix. */
+type IconTemplate = Readonly<{
+  tag: string
+  attributes: Readonly<Record<string, string>>
+  children: readonly IconTemplate[]
+}>
+
+/** Templates by asset text: an asset is static, so it is parsed and adapted once however often it is drawn. */
+const templates = new Map<string, IconTemplate>()
+
+/** Returns the template of a trusted Lucide SVG asset, building it on first use only. */
+function templateOf(svg: string): IconTemplate {
+  const known = templates.get(svg)
+  if (known !== undefined) return known
   const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
   if (root.localName !== 'svg') throw new Error('Lucide asset is not an SVG element.')
-  const { class: assetClass, ...attributes } = svgAttributes(root)
-  delete attributes.width
-  delete attributes.height
+  const template = templateOfElement(root)
+  templates.set(svg, template)
+  return template
+}
+
+/** Converts a parsed SVG element and its descendants into templates. */
+function templateOfElement(element: Element): IconTemplate {
+  return {
+    tag: element.localName,
+    attributes: svgAttributes(element),
+    children: [...element.children].map(templateOfElement),
+  }
+}
+
+/** Converts a trusted Lucide SVG asset into native Remix elements. */
+export function renderLucideIcon(svg: string, id: string): RemixNode {
+  const { attributes, children } = templateOf(svg)
+  const { class: assetClass, width: _width, height: _height, ...kept } = attributes
 
   return <svg
-    {...attributes}
+    {...kept}
     className={assetClass === undefined ? 'elce-ui-icon' : `${assetClass} elce-ui-icon`}
     id={id}
     aria-hidden={true}
   >
-    {[...root.children].map((child, index) => renderSvgElement(child, `${id}-${index}`))}
+    {children.map((child, index) => renderSvgElement(child, `${id}-${index}`))}
   </svg>
 }
 
 /** Builds one SVG child as a Remix node and identifies nested parent elements. */
-function renderSvgElement(element: Element, id: string): RemixNode {
-  const children = [...element.children].map((child, index) => renderSvgElement(child, `${id}-${index}`))
-  const attributes = svgAttributes(element)
-  const Tag = element.localName as keyof JSX.IntrinsicSVGElements
+function renderSvgElement(template: IconTemplate, id: string): RemixNode {
+  const children = template.children.map((child, index) => renderSvgElement(child, `${id}-${index}`))
+  const Tag = template.tag as keyof JSX.IntrinsicSVGElements
   return <Tag
-    {...attributes}
-    id={children.length > 0 ? attributes.id ?? id : attributes.id}
+    {...template.attributes}
+    id={children.length > 0 ? template.attributes.id ?? id : template.attributes.id}
   >
     {children}
   </Tag>

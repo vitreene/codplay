@@ -6,9 +6,9 @@ import type {
   SightyTelcoCommand,
 } from './types'
 import {
-  findGraphViewByPath,
   getGraphEntries,
   getDirectGraphEntries,
+  normalizeGraphPath,
 } from './view-graph'
 import { isAuthoredViewMap } from './navigation/graph-entries'
 
@@ -51,6 +51,10 @@ export function validateAuthoringResources<
 
   const viewGraph = scenario.views
   const graphEntries = getGraphEntries(viewGraph)
+  // The route checks run once per action: they read these indexes instead of walking the whole graph each time.
+  const entryPaths = new Set(graphEntries.map((entry) => entry.path))
+  const entryCountsByKey = new Map<string, number>()
+  for (const entry of graphEntries) entryCountsByKey.set(entry.key, (entryCountsByKey.get(entry.key) ?? 0) + 1)
   const showModes = new Set<SightyShowMode>(['reset', 'maintain', 'rewind'])
   const telcoCommands = new Set<SightyTelcoCommand>([
     'play',
@@ -304,7 +308,7 @@ export function validateAuthoringResources<
 
       if ('path' in target) {
         const routePath = (target as { path?: unknown }).path
-        if (typeof routePath !== 'string' || findGraphViewByPath(viewGraph, routePath) !== undefined) continue
+        if (typeof routePath !== 'string' || entryPaths.has(normalizeGraphPath(routePath))) continue
         diagnostics.push({
           code: 'AUTHOR_VIEW_ROUTE_UNKNOWN',
           path: actionPath,
@@ -316,9 +320,9 @@ export function validateAuthoringResources<
       if (!('label' in target)) continue
       const routeLabel = (target as { label?: unknown }).label
       if (typeof routeLabel !== 'string') continue
-      const matches = graphEntries.filter((entry) => entry.key === routeLabel)
-      if (matches.length === 1) continue
-      if (matches.length === 0) {
+      const matchCount = entryCountsByKey.get(routeLabel) ?? 0
+      if (matchCount === 1) continue
+      if (matchCount === 0) {
         diagnostics.push({
           code: 'AUTHOR_VIEW_ROUTE_UNKNOWN',
           path: actionPath.replace(/\.path$/, '.label'),

@@ -1,6 +1,6 @@
 import { ELCE_DOCUMENT_VERSION } from '../document/learning-document'
 import type { UnitDefinition } from '../../../core/units/unit-types'
-import { unitIdOf } from '../../../core/units/unit-key'
+import { unitIdOf, unitKindOf } from '../../../core/units/unit-key'
 import { LEARNING_UNIT_KIND } from './learning-unit-types'
 import type { LearningDocumentUnit } from './learning-unit-types'
 
@@ -33,6 +33,13 @@ const catalogDefinition: UnitDefinition<{ readonly pageIds: readonly string[]; r
   validate(value) {
     if (!Array.isArray(value.pageIds) || !Array.isArray(value.bdcIds)) throw new Error('Unité catalog : deux listes d’identifiants sont attendues.')
   },
+}
+
+/** Checks a unit value against the definition of its kind; throws for an unknown kind or an invalid value. */
+export function assertLearningUnit(key: string, value: unknown): void {
+  const definition = LEARNING_UNIT_DEFINITIONS.find((candidate) => candidate.kind === unitKindOf(key))
+  if (definition === undefined) throw new Error(`Type d'unité inconnu : ${key}`)
+  definition.validate(value, key)
 }
 
 /** Lists the unit definitions of a Learning document; each owner enriches its own later. */

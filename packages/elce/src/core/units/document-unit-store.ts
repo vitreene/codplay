@@ -1,6 +1,7 @@
 import { UnitStore } from './unit-store'
 import type { UnitTransaction } from './unit-store'
-import type { ChangeBatch, UnitDefinition, UnitReader } from './unit-types'
+import type { ChangeBatch, UnitDefinition, UnitKey, UnitReader } from './unit-types'
+import type { UnitPatch } from './unit-patch'
 
 /** What a mod supplies so the shared controller can hold its document as units. */
 export interface DocumentUnitCodec<TDocument> {
@@ -35,12 +36,27 @@ export class DocumentUnitStore<TDocument> {
   /** The document value last assembled, valid while the store keeps the same revision. */
   private cachedView: { revision: number; document: TDocument } | null = null
 
-  /** Fills the store with every unit of a document. */
-  public constructor(codec: DocumentUnitCodec<TDocument>, document: TDocument) {
+  /** Builds the store; use `fromDocument` or `fromEntries`. */
+  private constructor(codec: DocumentUnitCodec<TDocument>, fill: (transaction: UnitTransaction) => void, document: TDocument | null) {
     this.codec = codec
     this.units = new UnitStore(codec.definitions)
-    this.units.transact((transaction) => codec.writeAll(transaction, document))
-    this.cachedView = { revision: this.units.currentRevision, document }
+    this.units.transact(fill)
+    this.cachedView = document === null ? null : { revision: this.units.currentRevision, document }
+  }
+
+  /** Fills a store with every unit of a document. */
+  public static fromDocument<TDocument>(codec: DocumentUnitCodec<TDocument>, document: TDocument): DocumentUnitStore<TDocument> {
+    return new DocumentUnitStore(codec, (transaction) => codec.writeAll(transaction, document), document)
+  }
+
+  /** Fills a store with units read from the local cache, in the order they were created. */
+  public static fromEntries<TDocument>(
+    codec: DocumentUnitCodec<TDocument>,
+    entries: readonly (readonly [UnitKey, unknown])[],
+  ): DocumentUnitStore<TDocument> {
+    return new DocumentUnitStore(codec, (transaction) => {
+      for (const [key, value] of entries) transaction.write(key, value)
+    }, null)
   }
 
   /** Returns the document as the units hold it now. */
@@ -63,6 +79,16 @@ export class DocumentUnitStore<TDocument> {
     const { batch } = this.units.transact((transaction) => writeDifference.call(this.codec, transaction, from, to))
     this.cachedView = { revision: this.units.currentRevision, document: to }
     return batch
+  }
+
+  /** Writes the units of a patch the server published, as one gesture without history; returns its batch. */
+  public applyPatch(patch: UnitPatch): ChangeBatch {
+    return this.units.transact((transaction) => {
+      for (const unit of patch.units) {
+        if (unit.removed === true) transaction.remove(unit.key)
+        else transaction.write(unit.key, unit.value)
+      }
+    }).batch
   }
 
   /** Applies the values before a batch (Undo). */

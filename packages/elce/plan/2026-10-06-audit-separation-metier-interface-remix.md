@@ -6,7 +6,7 @@
 
 Préparer le portage de l’éditeur vers Remix en rendant explicite la séparation entre modèle métier, application XState, adaptateurs d’infrastructure et interface auteur. Le travail futur doit clarifier ces frontières sans modifier les comportements Elcé, le format v4, les scènes CodPlay ni le circuit de commandes. Il ne prévoit pas de porter le player.
 
-Le document complète le [plan de transposition Remix](./2026-10-06-plan-transposition-remix-3.md) et le [plan local-first](./2026-10-06-elce-local-first-synchronisation-plan.md). Il ne remplace ni les spécifications de comportement ni le plan de construction du POC.
+Le document complète le [plan local-first](./2026-10-06-elce-local-first-synchronisation-plan.md). Il ne remplace ni les spécifications de comportement ni le plan de construction du POC.
 
 Règles impératives pour la mise en œuvre ultérieure :
 
@@ -184,7 +184,6 @@ Une fois chaque tranche implémentée et vérifiée :
 - mettre à jour `document-model-spec.md` avec l’emplacement des commandes et le port de stockage ;
 - corriger `anchor-spec.md` et `section-editor-spec.md` pour distinguer service métier, façade applicative, extension ProseMirror et contrôleur XState ;
 - mettre à jour `question-bdc-spec.md`, `carousel-bdc-spec.md` et `chapter-evaluation-spec.md` pour référencer la façade applicative sans déplacer leurs règles métier ;
-- ajouter à `plan-transposition-remix-3.md` la présente tranche comme prérequis de son étape 1, puis y reporter les critères restants.
 
 Ne pas publier ces changements comme comportement vérifié avant les tests concernés et un parcours navigateur réel.
 

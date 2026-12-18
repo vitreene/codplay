@@ -3,6 +3,7 @@ import type { ConfirmedValue } from '@codplay/exclusive-sync'
 import { createStableId } from '../document/stable-id'
 import type { ElceProjectSummary } from '../persistence/project-api/project-api-types'
 import type { DocumentStore } from '../persistence/indexed-db/document-store-types'
+import type { UnitPatch } from '../units/unit-patch'
 import type { ProjectApiClient } from '../persistence/project-api/project-api-client'
 import { ElceProjectApiError } from '../persistence/project-api/project-http-transport'
 import type { ProjectControllerPort } from '../controller/controller-types'
@@ -12,11 +13,28 @@ import { ProjectEditorLock } from '../sync/project-editor-lock'
 import { ProjectSyncCoordinator } from '../sync/project-sync-coordinator'
 import type { ProjectSessionOperation, ProjectSessionPort, ProjectSessionResult, ProjectSessionStatus } from './project-session-types'
 import type { ProjectSessionDocumentServices } from './project-document-services'
+import { sameDocument } from './document-equality'
 
 const ACTIVE_PROJECT_SESSION_KEY = 'elce-active-project'
 const EDIT_PAGE_SESSION_KEY = 'elce-edit-page-id'
 const EDIT_ACCESS_RETRY_MS = 2000
 type SessionResult<TDocument> = ProjectSessionResult<TDocument, ElceProjectSummary>
+
+/** What a reader window confirms: the whole document, or the units the server published since its last confirmed revision. */
+type ConfirmedProject<TDocument> =
+  | Readonly<{ kind: 'document'; document: TDocument }>
+  | Readonly<{ kind: 'units'; patch: UnitPatch }>
+
+/** Returns the keys of the published patches that follow `from` without a gap, up to the last revision they reach. */
+function contiguousUnitEvents(events: ReadonlyMap<number, readonly string[]>, from: number): Readonly<{ revision: number; keys: readonly string[] }> | null {
+  let revision = from
+  const keys = new Set<string>()
+  while (events.has(revision + 1)) {
+    revision += 1
+    for (const key of events.get(revision)!) keys.add(key)
+  }
+  return revision === from ? null : { revision, keys: [...keys] }
+}
 
 interface PreparedProject<TDocument> {
   readonly project: ElceProjectSummary
@@ -39,7 +57,7 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
   private persistence: AttachedDocumentPersistence<TDocument> | null = null
   private lock: ProjectEditorLock | null = null
   private activeProjectId: string | null = null
-  private exclusive: ExclusiveSyncSession<TDocument> | null = null
+  private exclusive: ExclusiveSyncSession<ConfirmedProject<TDocument>> | null = null
   private accessRetryTimer: ReturnType<typeof setInterval> | null = null
   private stopWatchingRevisions: (() => void) | null = null
   private readonly independentCopies = new Set<string>()
@@ -112,8 +130,10 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
   public startLock(projectId: string): void {
     const controller = this.requireController()
     let confirmedCache: ConfirmedValue<TDocument> | null = null
+    /** The keys each published patch wrote, by the revision it produced, until a read confirms them. */
+    const unitEvents = new Map<number, readonly string[]>()
     let recoveredGrant = false
-    const exclusive = new ExclusiveSyncSession<TDocument>({
+    const exclusive = new ExclusiveSyncSession<ConfirmedProject<TDocument>>({
       acquire: async () => {
         await this.identityReady
         if (this.independentCopies.has(projectId)) await this.createIndependentRemoteCopy(projectId)
@@ -129,6 +149,12 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
         return held
       },
       readConfirmed: async () => {
+        const published = this.persistence === null && confirmedCache !== null ? contiguousUnitEvents(unitEvents, confirmedCache.revision) : null
+        if (published !== null) {
+          const read = await this.api.readUnits(projectId, published.keys)
+          if (read.revision === published.revision) return { revision: read.revision, value: { kind: 'units' as const, patch: read.patch } }
+        }
+        unitEvents.clear()
         const remote = await this.api.readProject(projectId).catch((error: unknown) => {
           if (error instanceof ElceProjectApiError && error.code === 'project_not_found') {
             throw new Error('Ce projet n’existe plus sur le serveur.')
@@ -136,7 +162,7 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
           throw error
         })
         confirmedCache = { value: remote.document, revision: remote.revision }
-        return confirmedCache
+        return { revision: remote.revision, value: { kind: 'document' as const, document: remote.document } }
       },
       publishPending: async () => {
         if (recoveredGrant) {
@@ -183,7 +209,14 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
         await this.refreshLocalCopyAvailability(projectId)
       },
       installConfirmed: async (confirmed) => {
-        if (this.exclusive === exclusive) await this.installConfirmedProject(projectId, confirmed)
+        if (this.exclusive !== exclusive) return
+        if (confirmed.value.kind === 'document') {
+          await this.installConfirmedProject(projectId, { revision: confirmed.revision, value: confirmed.value.document })
+          return
+        }
+        for (const revision of unitEvents.keys()) if (revision <= confirmed.revision) unitEvents.delete(revision)
+        const document = this.applyConfirmedUnits(projectId, confirmed.value.patch, confirmed.revision)
+        if (document !== null) confirmedCache = { value: document, revision: confirmed.revision }
       },
       setEditable: (editable) => controller.send({ type: editable ? 'editor.access.activate' : 'editor.access.suspend' }),
     })
@@ -290,7 +323,14 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
     }
     /** Reconciles changes received while the page was hidden. */
     const onVisibilityChange = () => { void readRevision(null) }
-    const close = this.api.watchProjectRevisions(projectId, (revision) => { void readRevision(revision) })
+    const close = this.api.watchProjectRevisions(
+      projectId,
+      (revision) => { void readRevision(revision) },
+      (revision, keys) => {
+        unitEvents.set(revision, keys)
+        void readRevision(revision)
+      },
+    )
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilityChange)
     this.stopWatchingRevisions = () => {
       active = false
@@ -652,7 +692,7 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
     const controller = this.requireController()
     if (this.activeProjectId !== projectId) return
     const current = controller.getSnapshot().context.document
-    const same = JSON.stringify(this.documentServices.serialize(current)) === JSON.stringify(this.documentServices.serialize(confirmed.value))
+    const same = sameDocument(this.documentServices, current, confirmed.value)
     if (!same) {
       if (this.persistence !== null) {
         await this.store.saveDocument(confirmed.value)
@@ -669,9 +709,25 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
         controller.send({ type: 'media.source.register', mediaId: media.id, source: this.api.mediaUrl(projectId, media.id) })
       }
     }
-    controller.send({ type: 'project.summary.refresh', project: {
-      id: projectId, name: this.documentServices.name(confirmed.value), revision: confirmed.revision,
-    } })
+    this.announceConfirmed(projectId, confirmed.value, confirmed.revision)
+  }
+
+  /** Applies the units a patch published to the reader's store, and returns the document they make. */
+  private applyConfirmedUnits(projectId: string, patch: UnitPatch, revision: number): TDocument | null {
+    const controller = this.requireController()
+    if (this.activeProjectId !== projectId) return null
+    controller.send({ type: 'document.units.apply', projectId, patch })
+    const { document, units } = controller.getSnapshot().context
+    const created = units.createdMediaIds({ changes: patch.units.map((unit) => ({ key: unit.key, before: undefined, after: unit.value })) })
+    for (const mediaId of created) controller.send({ type: 'media.source.register', mediaId, source: this.api.mediaUrl(projectId, mediaId) })
+    this.announceConfirmed(projectId, document, revision)
+    return document
+  }
+
+  /** Tells the controller which revision the reader now shows. */
+  private announceConfirmed(projectId: string, document: TDocument, revision: number): void {
+    const controller = this.requireController()
+    controller.send({ type: 'project.summary.refresh', project: { id: projectId, name: this.documentServices.name(document), revision } })
     controller.send({ type: 'project.reader.ready' })
     controller.send({ type: 'document.sync.status', status: 'synced' })
   }
@@ -749,7 +805,7 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
     } catch (error) {
       if (!(error instanceof ElceProjectApiError) || error.code !== 'project_already_exists') throw error
       const remote = await this.api.readProject(projectId)
-      if (JSON.stringify(this.documentServices.serialize(remote.document)) !== JSON.stringify(this.documentServices.serialize(copy))) {
+      if (!sameDocument(this.documentServices, remote.document, copy)) {
         throw new Error('La copie distante ne correspond pas à la copie locale.')
       }
       revision = remote.revision

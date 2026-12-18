@@ -19,7 +19,7 @@ export class LearningUnitCodec implements DocumentUnitCodec<LearningDocument> {
 
   /** Builds a store holding every unit of a Learning document. */
   public static createStore(document: LearningDocument): DocumentUnitStore<LearningDocument> {
-    return new DocumentUnitStore(new LearningUnitCodec(), document)
+    return DocumentUnitStore.fromDocument(new LearningUnitCodec(), document)
   }
 
   /** Writes every unit of a document. */

@@ -1,6 +1,7 @@
 import type { ChapterId, MediaId, PageId } from '../document/content-document-types'
 import type { DocumentHistory } from '../history/document-history'
 import type { DocumentUnitStore } from '../units/document-unit-store'
+import type { UnitPatch } from '../units/unit-patch'
 
 export type DocumentSyncStatus = 'pending' | 'synced' | 'conflict'
 export type ProjectControllerStatus = 'loading' | 'list' | 'opening' | 'active' | 'busy' | 'error'
@@ -69,6 +70,7 @@ export interface ControllerContext<
 export type ProjectControllerEvent<TDocument, TProject, TProjectOperation> =
   | Readonly<{ type: 'media.source.register'; mediaId: MediaId; source: string }>
   | Readonly<{ type: 'document.replace'; document: TDocument }>
+  | Readonly<{ type: 'document.units.apply'; projectId: string; patch: UnitPatch }>
   | Readonly<{ type: 'document.sync.status'; status: DocumentSyncStatus }>
   | Readonly<{ type: 'document.sync.merge'; projectId: string; canonicalMediaId: MediaId; duplicateMediaId: MediaId }>
   | Readonly<{ type: 'project.summary.refresh'; project: TProject }>

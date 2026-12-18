@@ -2,14 +2,20 @@ import type { ProjectControllerPort } from '../controller/controller-types'
 import type { MediaId } from '../document/content-document-types'
 import { retainedHistoryMediaIds } from '../history/document-history'
 import { MEDIA_TYPE } from '../media/media-config'
+import type { DocumentUnitStore } from '../units/document-unit-store'
+import type { ChangeBatch } from '../units/unit-types'
+import { DEFAULT_COMPACTION_DELAY_MS } from './local-cache/local-cache-config'
 import { mediaTypeFromMimeType } from '../media/media-resource-service'
 import type { DocumentStore } from './indexed-db/document-store-types'
 import type { ProjectSessionOperation } from '../projects/project-session-types'
 import type { ProjectDocumentServices } from '../projects/project-document-services'
+import { sameDocument } from '../projects/document-equality'
 
 export interface DocumentPersistenceOptions<TDocument> {
   readonly mediaSourceUrl?: (documentId: string, mediaId: MediaId) => string
   readonly onLocalSave?: (document: TDocument) => void
+  /** Quiet time after a write before the journal is folded into the image. */
+  readonly compactionDelayMs?: number
 }
 
 export interface AttachedDocumentPersistence<TDocument> {
@@ -19,72 +25,210 @@ export interface AttachedDocumentPersistence<TDocument> {
   detach(): void
 }
 
+type PersistedController<TDocument, TSelection, TProject> = ProjectControllerPort<TDocument, TSelection, TProject, ProjectSessionOperation>
+
 /** Restores the controller once and persists later document commits. */
 export async function attachDocumentPersistence<TDocument, TSelection, TProject>(
-  controller: ProjectControllerPort<TDocument, TSelection, TProject, ProjectSessionOperation>,
+  controller: PersistedController<TDocument, TSelection, TProject>,
   store: DocumentStore<TDocument>,
   documentServices: ProjectDocumentServices<TDocument>,
   options: DocumentPersistenceOptions<TDocument> = {},
 ): Promise<AttachedDocumentPersistence<TDocument>> {
-  let persistedDocument = controller.getSnapshot().context.document
-  const historyMediaIds = (document: TDocument): readonly MediaId[] => documentServices.media(document).map((media) => media.id)
-  let retainedMediaIds = retainedMediaIdsOf(controller)
-  let pendingSave = Promise.resolve()
-  let lastSaveError: unknown = null
+  const persistence = new DocumentPersistence(controller, store, documentServices, options)
+  await persistence.restoreCurrentDocument()
+  persistence.start()
+  return persistence
+}
+
+/**
+ * Keeps the local copy of the active document: restores it, appends the batch
+ * of each gesture to the journal, replaces the whole image when the document
+ * itself was replaced, and folds the journal into the image when quiet.
+ */
+class DocumentPersistence<TDocument, TSelection, TProject> implements AttachedDocumentPersistence<TDocument> {
+  /** The controller whose document is persisted. */
+  private readonly controller: PersistedController<TDocument, TSelection, TProject>
+  /** The local cache this document is written to. */
+  private readonly store: DocumentStore<TDocument>
+  /** Reads the identity, media and serialization of a document. */
+  private readonly documentServices: ProjectDocumentServices<TDocument>
+  /** Callbacks and delays supplied by the composition. */
+  private readonly options: DocumentPersistenceOptions<TDocument>
+  /** The document the local copy holds. */
+  private persistedDocument: TDocument
+  /** Media the history still needs, which the local copy keeps. */
+  private retainedMediaIds: ReadonlySet<MediaId>
+  /** The writes queued so far; each waits for the one before. */
+  private pendingSave: Promise<void> = Promise.resolve()
+  /** The error of the last write, until a write succeeds. */
+  private lastSaveError: unknown = null
+  /** Units the controller holds; a different store means the document was replaced. */
+  private listenedUnits: DocumentUnitStore<TDocument>
+  /** Batches the units committed since the last write. */
+  private gestureBatches: ChangeBatch[] = []
+  /** Stops listening to the units' commits. */
+  private stopListening: () => void
+  /** True after a failed write, which leaves a hole in the journal: the next write replaces the whole image. */
+  private needsFullImage = false
+  /** Waits for the quiet time after which the journal is folded into the image. */
+  private compactionTimer: ReturnType<typeof setTimeout> | null = null
+  /** Stops following the controller. */
+  private subscription: { unsubscribe(): void } | null = null
+
+  /** Starts from the document the controller holds. */
+  public constructor(
+    controller: PersistedController<TDocument, TSelection, TProject>,
+    store: DocumentStore<TDocument>,
+    documentServices: ProjectDocumentServices<TDocument>,
+    options: DocumentPersistenceOptions<TDocument>,
+  ) {
+    this.controller = controller
+    this.store = store
+    this.documentServices = documentServices
+    this.options = options
+    const { document, units } = controller.getSnapshot().context
+    this.persistedDocument = document
+    this.retainedMediaIds = retainedMediaIdsOf(controller)
+    this.listenedUnits = units
+    this.stopListening = units.units.onCommit((batch) => this.gestureBatches.push(batch))
+  }
+
+  /** Follows the controller: each change of its document queues a local write. */
+  public start(): void {
+    this.subscription = this.controller.subscribe(() => this.queueDocumentPersistence())
+  }
+
+  /** Writes what the controller changed and waits for every queued write. */
+  public async flushLocalChanges(): Promise<void> {
+    this.queueDocumentPersistence()
+    await this.pendingSave
+    if (this.lastSaveError !== null) throw this.lastSaveError
+  }
 
   /** Restores the latest active-document cache before this window can edit. */
-  async function restoreCurrentDocument(): Promise<void> {
-    await pendingSave
-    if (lastSaveError !== null) throw lastSaveError
+  public async restoreCurrentDocument(): Promise<void> {
+    await this.pendingSave
+    if (this.lastSaveError !== null) throw this.lastSaveError
 
+    const { controller, store, documentServices, options } = this
     const currentDocument = controller.getSnapshot().context.document
     const currentDocumentId = documentServices.id(currentDocument)
     const storedDocument = await store.loadDocument(currentDocumentId)
     if (storedDocument === null) {
       await store.saveDocument(currentDocument)
-      persistedDocument = currentDocument
+      this.persistedDocument = currentDocument
       options.onLocalSave?.(currentDocument)
       return
     }
 
-    const sameDocument = JSON.stringify(documentServices.serialize(currentDocument)) === JSON.stringify(documentServices.serialize(storedDocument))
-    persistedDocument = sameDocument ? currentDocument : storedDocument
-    if (!sameDocument) {
+    const isSameDocument = sameDocument(documentServices, currentDocument, storedDocument)
+    this.persistedDocument = isSameDocument ? currentDocument : storedDocument
+    if (!isSameDocument) {
       revokeRegisteredMediaSources(controller)
       controller.send({ type: 'document.replace', document: storedDocument })
+      this.followReplacedUnits()
     }
     const syncState = await store.loadSyncState(documentServices.id(storedDocument))
     controller.send({ type: 'document.sync.status', status: syncState.status })
-    await restoreMediaSources(controller, sameDocument ? currentDocument : storedDocument, store, documentServices, syncState.uploadedMediaIds, options.mediaSourceUrl)
-    if (syncState.status !== 'synced') options.onLocalSave?.(persistedDocument)
+    await restoreMediaSources(controller, isSameDocument ? currentDocument : storedDocument, store, documentServices, syncState.uploadedMediaIds, options.mediaSourceUrl)
+    if (syncState.status !== 'synced') options.onLocalSave?.(this.persistedDocument)
+  }
+
+  /** Installs a document the server confirmed, which the store already holds. */
+  public async installServerDocument(document: TDocument, uploadedMediaIds: readonly MediaId[]): Promise<void> {
+    await this.pendingSave
+    if (this.lastSaveError !== null) throw this.lastSaveError
+
+    const { controller, store, documentServices, options } = this
+    const currentDocument = controller.getSnapshot().context.document
+    if (documentServices.id(currentDocument) !== documentServices.id(document)) throw new Error('Le document serveur ne correspond pas au projet actif.')
+
+    revokeRegisteredMediaSources(controller)
+    this.persistedDocument = document
+    controller.send({ type: 'document.replace', document })
+    this.followReplacedUnits()
+    controller.send({ type: 'document.sync.status', status: 'synced' })
+    await restoreMediaSources(controller, document, store, documentServices, uploadedMediaIds, options.mediaSourceUrl)
+  }
+
+  /** Stops following the controller, folds the journal into the image, and releases the history's media. */
+  public detach(): void {
+    const { controller, store, documentServices } = this
+    this.subscription?.unsubscribe()
+    this.stopListening()
+    if (this.compactionTimer !== null) clearTimeout(this.compactionTimer)
+    const document = controller.getSnapshot().context.document
+    const detachedDocumentId = documentServices.id(document)
+    void this.pendingSave.then(() => store.compact(detachedDocumentId)).catch((error: unknown) => {
+      console.error('Échec de compaction du cache local Elcé.', error)
+    })
+    const activeMediaIds = new Set(documentServices.media(document).map((media) => media.id))
+    const abandonedMediaIds = [...this.retainedMediaIds].filter((mediaId) => !activeMediaIds.has(mediaId))
+    if (abandonedMediaIds.length > 0) {
+      void this.pendingSave.then(() => store.deleteMedia(abandonedMediaIds)).catch((error: unknown) => {
+        console.error('Échec du nettoyage des médias de l’historique Elcé.', error)
+      })
+    }
+    revokeRegisteredMediaSources(controller)
+  }
+
+  /** Listens to the units of a document the controller replaced; returns whether it did. */
+  private followReplacedUnits(): boolean {
+    const { units } = this.controller.getSnapshot().context
+    if (units === this.listenedUnits) return false
+    this.stopListening()
+    this.listenedUnits = units
+    this.gestureBatches = []
+    this.stopListening = units.units.onCommit((batch) => this.gestureBatches.push(batch))
+    return true
+  }
+
+  /** Folds the journal into the image once the application has been quiet for a while. */
+  private scheduleCompaction(documentId: string): void {
+    if (this.compactionTimer !== null) clearTimeout(this.compactionTimer)
+    this.compactionTimer = setTimeout(() => {
+      this.compactionTimer = null
+      this.pendingSave = this.pendingSave.then(() => this.store.compact(documentId)).catch((error: unknown) => {
+        console.error('Échec de compaction du cache local Elcé.', error)
+      })
+    }, this.options.compactionDelayMs ?? DEFAULT_COMPACTION_DELAY_MS)
   }
 
   /** Queues the latest actor-owned document once for local persistence. */
-  function queueDocumentPersistence(): void {
+  private queueDocumentPersistence(): void {
+    const { controller, store, documentServices, options } = this
     const { document } = controller.getSnapshot().context
+    const replaced = this.followReplacedUnits()
     const nextRetainedMediaIds = retainedMediaIdsOf(controller)
-    const documentChanged = document !== persistedDocument
-    if (!documentChanged && sameMediaIds(retainedMediaIds, nextRetainedMediaIds)) return
+    const documentChanged = document !== this.persistedDocument
+    if (!documentChanged && sameMediaIds(this.retainedMediaIds, nextRetainedMediaIds)) return
 
     const currentMedia = documentServices.media(document)
-    const persistedMedia = documentServices.media(persistedDocument)
+    const persistedMedia = documentServices.media(this.persistedDocument)
     const nextMediaIds = new Set(currentMedia.map((media) => media.id))
     const removedMediaIds = persistedMedia
       .map((media) => media.id)
       .filter((mediaId) => !nextMediaIds.has(mediaId) && !nextRetainedMediaIds.has(mediaId))
-    const releasedMediaIds = [...retainedMediaIds]
+    const releasedMediaIds = [...this.retainedMediaIds]
       .filter((mediaId) => !nextRetainedMediaIds.has(mediaId) && !nextMediaIds.has(mediaId))
-    const releasedCurrentImages = [...retainedMediaIds]
+    const releasedCurrentImages = [...this.retainedMediaIds]
       .filter((mediaId) => !nextRetainedMediaIds.has(mediaId)
         && currentMedia.some((media) => media.id === mediaId && mediaTypeFromMimeType(media.mimeType) === MEDIA_TYPE.IMAGE))
     const mediaToDelete = [...new Set([...removedMediaIds, ...releasedMediaIds])]
-    persistedDocument = document
-    retainedMediaIds = nextRetainedMediaIds
-    pendingSave = pendingSave
+    this.persistedDocument = document
+    this.retainedMediaIds = nextRetainedMediaIds
+    const batches = this.gestureBatches
+    this.gestureBatches = []
+    const wholeImage = replaced || this.needsFullImage || batches.length === 0
+    this.needsFullImage = false
+    this.pendingSave = this.pendingSave
       .then(async () => {
-        if (documentChanged) {
+        if (documentChanged && wholeImage) {
           if (mediaToDelete.length > 0) await store.saveDocumentAndDeleteMedia(document, mediaToDelete)
           else await store.saveDocument(document)
+        } else if (documentChanged) {
+          await store.appendBatches(document, batches, mediaToDelete)
+          this.scheduleCompaction(documentServices.id(document))
         } else if (mediaToDelete.length > 0) {
           await store.deleteMedia(mediaToDelete)
         }
@@ -103,53 +247,17 @@ export async function attachDocumentPersistence<TDocument, TSelection, TProject>
         }
       })
       .then(() => {
-        lastSaveError = null
+        this.lastSaveError = null
         if (documentChanged) {
           controller.send({ type: 'document.sync.status', status: 'pending' })
           options.onLocalSave?.(document)
         }
       })
       .catch((error: unknown) => {
-        lastSaveError = error
+        this.lastSaveError = error
+        this.needsFullImage = true
         console.error('Échec de sauvegarde du document Elcé.', error)
       })
-  }
-
-  await restoreCurrentDocument()
-
-  const subscription = controller.subscribe(() => queueDocumentPersistence())
-
-  return {
-    flushLocalChanges: async () => {
-      queueDocumentPersistence()
-      await pendingSave
-      if (lastSaveError !== null) throw lastSaveError
-    },
-    restoreCurrentDocument,
-    installServerDocument: async (document, uploadedMediaIds) => {
-      await pendingSave
-      if (lastSaveError !== null) throw lastSaveError
-
-      const currentDocument = controller.getSnapshot().context.document
-      if (documentServices.id(currentDocument) !== documentServices.id(document)) throw new Error('Le document serveur ne correspond pas au projet actif.')
-
-      revokeRegisteredMediaSources(controller)
-      persistedDocument = document
-      controller.send({ type: 'document.replace', document })
-      controller.send({ type: 'document.sync.status', status: 'synced' })
-      await restoreMediaSources(controller, document, store, documentServices, uploadedMediaIds, options.mediaSourceUrl)
-    },
-    detach: () => {
-      subscription.unsubscribe()
-      const activeMediaIds = new Set(historyMediaIds(controller.getSnapshot().context.document))
-      const abandonedMediaIds = [...retainedMediaIds].filter((mediaId) => !activeMediaIds.has(mediaId))
-      if (abandonedMediaIds.length > 0) {
-        void pendingSave.then(() => store.deleteMedia(abandonedMediaIds)).catch((error: unknown) => {
-          console.error('Échec du nettoyage des médias de l’historique Elcé.', error)
-        })
-      }
-      revokeRegisteredMediaSources(controller)
-    },
   }
 }
 

@@ -28,7 +28,7 @@ import { learningTestStateService } from './learning-test-state-service'
 import { learningProgressionService } from './learning-progression-service'
 import { learningLayoutSceneBuilder } from './learning-layout-scene-builder'
 import { LearningScenarioActions } from './learning-scenario-actions'
-import { pageAllowsEarlyExit } from './learning-page-early-exit'
+import { pageIdsAllowingEarlyExit } from './learning-page-early-exit'
 import { ElceEditorSettingsResolver } from '../../../domain/editor-settings/editor-settings-resolver'
 import {
   contentScenePath,
@@ -57,6 +57,9 @@ export {
   submitProfileAction,
 } from './learning-scenario-actions'
 
+/** The pages a scenario's view graph starts from. */
+type ViewInputs = Readonly<{ pageIds: readonly string[]; firstPageId: string; activeRequestPageId: string | undefined }>
+
 export class LearningScenarioBuilder {
   /** Builds the complete Sighty document graph and its persistent presentation scenes. */
   public build(
@@ -65,69 +68,11 @@ export class LearningScenarioBuilder {
     startPageId?: string,
     options: ScenarioBuildOptions = {},
   ): SightyScenarioDefinition<ElceSceneKey, ElceSlotName> {
-    const pageIds = this.scenarioPageIds(document)
-    const requestedPageId = startPageId !== undefined && pageIds.includes(startPageId) ? startPageId : undefined
-    const preferredPageId = this.resolveStartPageId(pageIds, requestedPageId)
-    const testState = options.testState ?? INITIAL_PROJECT_TEST_STATE
-    const questionBdcByPage = Object.fromEntries(document.pages.flatMap((page) => {
-      const question = page.bdcIds.map((bdcId) => document.bdcs.find((bdc) => bdc.id === bdcId))
-        .find((bdc) => bdc?.type === BDC_TYPE.QUESTION)
-      return question === undefined ? [] : [[page.id, question.id]]
-    }))
-    const testContext = learningTestStateService.scenarioContextFromTestState(testState)
-    const includeReadingConstraints = options.previewAccessMode !== 'author'
-    const firstPageId = this.resolveAccessibleStartPageId(
-      document,
-      pageIds,
-      preferredPageId,
-      questionBdcByPage,
-      testContext,
-      includeReadingConstraints,
-    )
-    const activeRequestPageId = requestedPageId !== undefined
-      && learningProgressionService.pageProfileConstraintsAllowAccess(
-        document,
-        requestedPageId,
-        testContext,
-        questionBdcByPage,
-        includeReadingConstraints,
-      )
-      ? requestedPageId
-      : undefined
-    const pagePaths = this.createPagePaths(document, pageIds)
-    const evaluationResultPageIds = new Set(document.pages.flatMap((page) => {
-      const hasEvaluationResult = page.bdcIds.some((bdcId) => document.bdcs.find((bdc) => bdc.id === bdcId)?.type === BDC_TYPE.EVALUATION_RESULT)
-      return hasEvaluationResult ? [page.id] : []
-    }))
-    const runtimeData = this.createScenarioRuntimeData({
-      document,
-      pageIds,
-      pagePaths,
-      questionBdcByPage,
-      previewStartPageId: firstPageId,
-      evaluationResultPageIds: [...evaluationResultPageIds],
-      evaluationResultActions: Object.fromEntries(document.bdcs.flatMap((bdc) => bdc.evaluationResult == null
-        ? []
-        : [[bdc.id, {
-          success: bdc.evaluationResult.success.action?.type ?? null,
-          failure: bdc.evaluationResult.failure.action?.type ?? null,
-        }]])),
-    })
-    const playerSettings = editorSettingsResolver.resolvePlayer()
+    const { pageIds, firstPageId, activeRequestPageId } = this.viewInputs(document, startPageId, options)
+    const runtimeData = this.runtimeData(document, firstPageId)
     const sceneCatalog: Record<string, SightySceneSourceValue> = {
       [ELCE_SCENARIO.LAYOUT_SCENE]: learningLayoutSceneBuilder.buildLayoutScene(document),
-      [ELCE_SCENARIO.SUMMARY_SCENE]: buildSummaryScene(
-        document,
-        'root',
-        playerSettings.navigation.summaryDrawerMotion,
-        options.mediaSources,
-      ),
-      [ELCE_SCENARIO.SUMMARY_MENU_SCENE]: buildSummaryScene(
-        document,
-        'menu',
-        playerSettings.navigation.summaryDrawerMotion,
-        options.mediaSources,
-      ),
+      ...this.summaryScenes(document, options.mediaSources),
       [ELCE_SCENARIO.PROFILE_FORM_SCENE]: buildProfileFormScene(
         document.id,
         document.data.profile.properties,
@@ -149,12 +94,64 @@ export class LearningScenarioBuilder {
       version: 1,
       id: `${document.id}-scenario`,
       data: runtimeData,
-      views: {
+      views: this.rootViewGraph(document, { pageIds, firstPageId, activeRequestPageId }, runtimeData, options),
+      scenes: sceneCatalog,
+      actions: scenarioActions.actionHandlers(),
+      guards: scenarioActions.guardHandlers(),
+    }
+  }
+
+  /**
+   * Resolves the pages the view graph starts from: the first page the reader may open, and the
+   * requested page when the reader's profile allows it. `build` and `viewGraph` share it.
+   */
+  private viewInputs(
+    document: LearningDocument,
+    startPageId: string | undefined,
+    options: ScenarioBuildOptions,
+  ): ViewInputs {
+    const pageIds = this.scenarioPageIds(document)
+    const requestedPageId = startPageId !== undefined && pageIds.includes(startPageId) ? startPageId : undefined
+    const preferredPageId = this.resolveStartPageId(pageIds, requestedPageId)
+    const testState = options.testState ?? INITIAL_PROJECT_TEST_STATE
+    const questionBdcByPage = this.questionBdcByPage(document)
+    const testContext = learningTestStateService.scenarioContextFromTestState(testState)
+    const includeReadingConstraints = options.previewAccessMode !== 'author'
+    const firstPageId = this.resolveAccessibleStartPageId(
+      document,
+      pageIds,
+      preferredPageId,
+      questionBdcByPage,
+      testContext,
+      includeReadingConstraints,
+    )
+    const activeRequestPageId = requestedPageId !== undefined
+      && learningProgressionService.pageProfileConstraintsAllowAccess(
+        document,
+        requestedPageId,
+        testContext,
+        questionBdcByPage,
+        includeReadingConstraints,
+      )
+      ? requestedPageId
+      : undefined
+    return { pageIds, firstPageId, activeRequestPageId }
+  }
+
+  /** Builds the root view graph of the scenario from its resolved inputs and runtime data. */
+  private rootViewGraph(
+    document: LearningDocument,
+    inputs: ViewInputs,
+    runtimeData: ElceRuntimeData,
+    options: ScenarioBuildOptions,
+  ): SightyViewGraph<ElceSceneKey, ElceSlotName> {
+    const { pageIds, firstPageId, activeRequestPageId } = inputs
+    return {
         start: ELCE_SCENARIO.ROOT_VIEW,
         views: {
           [ELCE_SCENARIO.ROOT_VIEW]: {
             action: ELCE_SCENARIO_HANDLERS.REFRESH_PRESENTATION,
-        actions: this.createScenarioActions(pageIds, pagePaths),
+            actions: this.createScenarioActions(pageIds, runtimeData.pagePaths),
             view: {
               scene: ELCE_SCENARIO.LAYOUT_SCENE,
               slots: {
@@ -172,10 +169,68 @@ export class LearningScenarioBuilder {
             },
           },
         },
-      },
-      scenes: sceneCatalog,
-      actions: scenarioActions.actionHandlers(),
-      guards: scenarioActions.guardHandlers(),
+      }
+  }
+
+  /**
+   * Builds only the view graph of a document, for a running player to compare with the graph
+   * it shows. It reads the same inputs as `build`, so equal documents give equal graphs.
+   */
+  public viewGraph(
+    document: LearningDocument,
+    startPageId: string | undefined,
+    options: ScenarioBuildOptions = {},
+  ): SightyViewGraph<ElceSceneKey, ElceSlotName> {
+    const inputs = this.viewInputs(document, startPageId, options)
+    return this.rootViewGraph(document, inputs, this.runtimeData(document, inputs.firstPageId), options)
+  }
+
+  /** Maps each page holding a Question to that Question's BDC. */
+  private questionBdcByPage(document: LearningDocument): Readonly<Record<string, string>> {
+    const bdcById = new Map(document.bdcs.map((bdc) => [bdc.id, bdc]))
+    return Object.fromEntries(document.pages.flatMap((page) => {
+      const question = page.bdcIds.map((bdcId) => bdcById.get(bdcId))
+        .find((bdc) => bdc?.type === BDC_TYPE.QUESTION)
+      return question === undefined ? [] : [[page.id, question.id]]
+    }))
+  }
+
+  /**
+   * Derives the runtime data the guards and actions read from the document. The host
+   * holds it in the Sighty context and refreshes it there when the document changes.
+   */
+  public runtimeData(document: LearningDocument, previewStartPageId: string): ElceRuntimeData {
+    const pageIds = this.scenarioPageIds(document)
+    const bdcById = new Map(document.bdcs.map((bdc) => [bdc.id, bdc]))
+    const evaluationResultPageIds = document.pages.flatMap((page) => {
+      const hasEvaluationResult = page.bdcIds.some((bdcId) => bdcById.get(bdcId)?.type === BDC_TYPE.EVALUATION_RESULT)
+      return hasEvaluationResult ? [page.id] : []
+    })
+    return this.createScenarioRuntimeData({
+      document,
+      pageIds,
+      pagePaths: this.createPagePaths(document, pageIds),
+      questionBdcByPage: this.questionBdcByPage(document),
+      previewStartPageId,
+      evaluationResultPageIds,
+      evaluationResultActions: Object.fromEntries(document.bdcs.flatMap((bdc) => bdc.evaluationResult == null
+        ? []
+        : [[bdc.id, {
+          success: bdc.evaluationResult.success.action?.type ?? null,
+          failure: bdc.evaluationResult.failure.action?.type ?? null,
+        }]])),
+    })
+  }
+
+  /** Builds the two scenes that list the document's chapters and pages: the root summary and the menu. */
+  public summaryScenes(
+    document: LearningDocument,
+    mediaSources: ScenarioBuildOptions['mediaSources'],
+  ): Readonly<Record<typeof ELCE_SCENARIO.SUMMARY_SCENE | typeof ELCE_SCENARIO.SUMMARY_MENU_SCENE, SightySceneSourceValue>> {
+    const { summaryDrawerMotion } = editorSettingsResolver.resolvePlayer().navigation
+    return {
+      [ELCE_SCENARIO.SUMMARY_SCENE]: buildSummaryScene(document, 'root', summaryDrawerMotion, mediaSources),
+      [ELCE_SCENARIO.SUMMARY_MENU_SCENE]: buildSummaryScene(document, 'menu', summaryDrawerMotion, mediaSources),
     }
   }
 
@@ -192,9 +247,7 @@ export class LearningScenarioBuilder {
     const { document } = input
     return {
       pageIds: input.pageIds,
-      earlyExitPageIds: document.pages
-        .filter((page) => input.pageIds.includes(page.id) && pageAllowsEarlyExit(document, page))
-        .map((page) => page.id),
+      earlyExitPageIds: pageIdsAllowingEarlyExit(document, new Set(input.pageIds)),
       pageNames: Object.fromEntries(document.pages.map((page) => [page.id, authoredTextToPlainText(page.name)])),
       pagePaths: input.pagePaths,
       questionBdcByPage: input.questionBdcByPage,

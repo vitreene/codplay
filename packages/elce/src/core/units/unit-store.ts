@@ -102,6 +102,8 @@ export class UnitStore implements UnitReader {
   private reads = 0
   /** Units written by transactions so far. */
   private writes = 0
+  /** Who wants to know each batch a transaction commits. */
+  private readonly commitListeners = new Set<(batch: ChangeBatch) => void>()
 
   /** Builds an empty store that accepts the given unit kinds. */
   public constructor(definitions: readonly UnitDefinition[]) {
@@ -133,6 +135,17 @@ export class UnitStore implements UnitReader {
     return this.revision
   }
 
+  /** Lists every unit with its value, in creation order. */
+  public snapshot(): readonly (readonly [UnitKey, unknown])[] {
+    return [...this.entries].map(([key, entry]) => [key, entry.value] as const)
+  }
+
+  /** Calls the listener with the batch of each transaction that changed a unit; returns the way to stop. */
+  public onCommit(listener: (batch: ChangeBatch) => void): () => void {
+    this.commitListeners.add(listener)
+    return () => this.commitListeners.delete(listener)
+  }
+
   /** Returns what transactions have read and written since the store was built. */
   public get counters(): UnitCounters {
     return { unitsRead: this.reads, unitsWritten: this.writes }
@@ -148,6 +161,7 @@ export class UnitStore implements UnitReader {
       const result = work(transaction)
       const batch = transaction.toBatch()
       transaction.commit()
+      if (batch.changes.length > 0) for (const listener of this.commitListeners) listener(batch)
       return { result, batch }
     } catch (error) {
       transaction.rollBack()

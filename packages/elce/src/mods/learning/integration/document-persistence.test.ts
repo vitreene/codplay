@@ -31,6 +31,12 @@ class MemoryDocumentStore implements ElceDocumentStore {
     this.document = document
   }
 
+  public async appendBatches(document: LearningDocument, _batches: readonly unknown[], mediaIds: readonly string[] = []): Promise<void> {
+    await this.saveDocumentAndDeleteMedia(document, mediaIds)
+  }
+
+  public async compact(): Promise<void> { }
+
   public async saveDocumentAndDeleteMedia(document: LearningDocument, mediaIds: readonly string[]): Promise<void> {
     this.document = document
     this.atomicMediaDeletions.push([...mediaIds])

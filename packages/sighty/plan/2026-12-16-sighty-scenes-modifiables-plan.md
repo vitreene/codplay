@@ -259,3 +259,9 @@ projet réel, et les démos Sighty existantes, sans les modifier.
   valide tout le scénario. Le banc de l'étape 2 en mesure le coût sur 1500
   vues ; s'il compte pour un geste, l'index devient incrémental dans un
   complément de ce plan.
+- Aucune mutation ne porte sur la portée d'un graphe de vues (vue de départ,
+  conditions d'accès, route de repli). Un changement de la première page d'un
+  chapitre ou du scénario (retrait, déplacement ou ajout en tête) ne s'exprime
+  donc pas, et la preview d'Elcé reconstruit alors le lecteur. Décision ouverte :
+  ajouter une opération de graphe (`update-graph`, portant le champ changé), ou
+  garder ce repli.

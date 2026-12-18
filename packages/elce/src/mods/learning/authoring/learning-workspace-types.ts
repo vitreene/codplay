@@ -10,6 +10,7 @@ import type { ProfileDefinition } from '../profile/domain/learning-profile-types
 import type { ClipboardTab } from './learning-authoring-config'
 import type { EditorPanelName, EditorPanelVisibility } from '../../../core/authoring/layout/editor-frame'
 import type { LearningAdminThemePanelProps } from './learning-admin-theme-panel'
+import type { ScenarioUnitRegion } from './scenario-panel-types'
 
 export type ResponsivePanel = 'outline' | 'properties' | null
 export type WorkspacePanelName = EditorPanelName
@@ -56,4 +57,6 @@ export interface EditorWorkspaceViewProps {
   readonly exportNotice: string | null
   readonly onMovePage: (pageId: PageId, placement: PagePlacement) => void
   readonly onMoveChapter: (chapterId: ChapterId, index: number, parentChapterId?: ChapterId | null) => void
+  /** The scenario list reads the document itself and ignores gestures that do not concern it. */
+  readonly unitRegion: ScenarioUnitRegion
 }

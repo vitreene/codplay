@@ -27,6 +27,10 @@ class PendingMediaStore implements ElceDocumentStore {
     return undefined
   }
 
+  public async appendBatches(): Promise<void> { }
+
+  public async compact(): Promise<void> { }
+
   public async saveDocumentAndDeleteMedia(): Promise<void> {
     return undefined
   }

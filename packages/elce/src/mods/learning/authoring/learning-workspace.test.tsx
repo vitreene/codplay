@@ -216,6 +216,7 @@ function createWorkspace(
     {renderEditorWorkspace({
       view: actions.authoring.selectEditorViewModel(controller.getSnapshot()),
       actions,
+      unitRegion: { controller, currentView: () => actions.authoring.selectEditorViewModel(controller.getSnapshot()) },
       pageEditorHost: <div id="elce-test-page-editor">
         <textarea id="elce-test-profile-target" data-elce-profile-token-target="true" defaultValue="Bonjour monde" />
       </div>,

@@ -367,8 +367,7 @@ portés et vérifiés dans Safari Technology Preview. Le test
 [`project-operations.test.ts`](../src/app/controller/project-operations.test.ts)
 vérifie aussi qu’une commande Section déjà acceptée est sauvegardée localement
 avant l’attente réseau et que le projet courant est conservé en cas de conflit
-ou d’erreur réseau. Le parcours navigateur intégré de ces deux échecs reste
-ouvert dans le [plan de transposition Remix](./2026-10-06-plan-transposition-remix-3.md).
+ou d’erreur réseau. Le parcours navigateur intégré de ces deux échecs est vérifié.
 
 ### 3. Synchronisation directe du dernier état
 
@@ -549,7 +548,8 @@ dans l’éditeur et le lecteur via la même URL serveur ; son Blob est absent d
 store média IndexedDB. Le projet d’essai et ses entrées locales ont été
 supprimés après vérification.
 Le menu et son raccord au coordinateur de synchronisation sont implémentés ;
-les preuves restantes sont suivies dans le [plan de transposition Remix](./2026-10-06-plan-transposition-remix-3.md).
+la réacquisition du droit à la reprise de focus ou de visibilité sans
+rechargement est reportée sur signal d’un usage réel.
 
 ### 7. Synchronisation automatique entre navigateurs — implémentée, validation en cours
 

@@ -78,6 +78,8 @@ lorsqu’une copie indépendante récupère les médias du projet source.
 | `PATCH /api/projects/:projectId` | `{ "name": string }` et en-têtes de droit | `200 { "project" }`, avec le nom mis à jour, la révision suivante et son ETag |
 | `DELETE /api/projects/:projectId` | En-têtes de droit | `204` |
 | `PUT /api/projects/:projectId/document` | `ElceDocumentData` v14, `If-Match: "<revision>"` et en-têtes de droit | `200 { "project" }` et l’ETag de la nouvelle révision |
+| `PATCH /api/projects/:projectId/document` | `{ "units": [{ "key", "value" } \| { "key", "removed": true }] }`, `If-Match: "<revision>"` et en-têtes de droit | `200 { "project" }` et l’ETag de la nouvelle révision ; seules les lignes des unités nommées sont réécrites |
+| `GET /api/projects/:projectId/units?keys=<clé>,<clé>` | — | `200 { "project", "units": { "<clé>": valeur } }` et l’ETag de la révision de lecture ; une unité inexistante est absente de `units` |
 | `GET /api/projects/:projectId/test-state` | — | `200 { "state" }` et un ETag de révision indépendant |
 | `PUT /api/projects/:projectId/test-state` | `{ "state": ProjectTestState }`, `If-Match: "<revision>"` | `200 { "state" }` et l’ETag suivant ; `412` si périmé |
 | `PUT /api/projects/:projectId/test-state/profile` | `{ "profileValues": ProjectTestState["profileValues"] }`, `If-Match: "<revision>"` | Enregistre le profil soumis sans remplacer les autres champs de l’état ; `200 { "state" }` et l’ETag suivant ; `412` si périmé |
@@ -110,8 +112,19 @@ Les documents reçus passent par `ElceDocument.fromJSON()` puis
 identifiant que `:projectId`. Un remplacement n’est appliqué que si la révision
 envoyée dans `If-Match` est la révision courante.
 
-Les écritures d’un projet existant (`PATCH`, `DELETE`, `PUT document`, `PUT
-media`) et la libération du droit présentent la paire
+Un `PATCH …/document` ne charge pas le document. Dans la transaction, la
+révision et le droit sont contrôlés, les unités avant écriture sont lues par
+clé, chaque valeur est validée par la définition de son type d’unité, les
+règles d’unités du mod sont évaluées sur le lot (elles lisent à la demande les
+unités qu’elles déclarent, dans le patch ou dans les lignes), puis les lignes
+des unités sont écrites et la révision avance. Le patch est refusé en entier
+(`400`) s’il est vide, nomme deux fois une unité, porte une clé dont
+l’identifiant a une forme invalide, ou si une définition ou une règle refuse
+une unité. Tant qu’une persistance n’offre pas l’écriture par unité, `PATCH`
+et `GET …/units` répondent `501`.
+
+Les écritures d’un projet existant (`PATCH`, `DELETE`, `PUT document`, `PATCH
+document`, `PUT media`) et la libération du droit présentent la paire
 `X-Elce-Page-Id`/`X-Elce-Edit-Grant`. SQLite garde une seule paire par projet.
 L’acquisition d’une autre page renvoie `409 edit_access_occupied` tant que le
 bail est actif. Après expiration, une autre page peut le reprendre ; jusque-là,
@@ -156,7 +169,8 @@ Un rejet de validation par `PUT /api/projects/:projectId/document` retourne
 "diagnosticReason": "<reason>" }`. Les raisons distinguent
 `invalid_if_match`, `invalid_json`, `invalid_document_shape`,
 `document_rehydration_rejected`, `document_invariants_rejected` et
-`document_id_mismatch`. L’API journalise le même identifiant, le projet, la
+`document_id_mismatch`. Un `PATCH …/document` retourne le même corps avec, pour
+raison, le message du refus de l’unité. L’API journalise le même identifiant, le projet, la
 route et la raison ; lorsque la reconstitution ou les invariants échouent, le
 log conserve au plus huit frames d’appel, sans le message dynamique de
 l’erreur. Ni le corps, ni le nom, ni le contenu éditorial du document ne sont
@@ -166,6 +180,14 @@ réessaie pas un `invalid_request` déterministe. La copie locale reste en
 attente afin de pouvoir l’inspecter ou la récupérer.
 
 ## Persistance SQLite vérifiée
+
+[`SqliteProjectCatalog`](../src/core/server/projects/sqlite-project-catalog.ts)
+porte ce que les persistances de mod partagent : projets du mod, droit
+d'édition, avance de révision avec son bail, résumé de projet et fichiers média.
+Les persistances de Learning et de Quiz Hunt l'emploient et n'ajoutent que leurs
+lignes de document. Les requêtes SQL communes (`queryRows`, `requireRow`,
+`byPosition`, `serializeOptionalJson`) sont dans
+[`sqlite-statements.ts`](../src/core/persistence/sqlite/sqlite-statements.ts).
 
 `SqliteProjectPersistence` implémente `ProjectPersistence` avec
 `remix/data-table/sqlite`. À l’ouverture, `openProjectDatabase()` applique les
@@ -221,6 +243,24 @@ font dans une transaction. Le remplacement incrémente la révision uniquement
 si `If-Match` correspond à la révision courante. Une sauvegarde du document
 préserve la clé de stockage et l’empreinte déjà enregistrées pour les médias
 qui restent présents.
+Les lignes d’un projet Learning s’écrivent par unité, par
+`LearningUnitRowWriter` (`persistence/server/sqlite/`) : le remplacement du
+document est l’écriture de toutes ses unités. Chaque unité possède ses lignes :
+`document` les colonnes du projet autres que la révision et le bail,
+`media:<id>`, `chapter:<id>` et `page:<id>` leur ligne, `bdc:<id>` sa ligne
+`content_blocks`, ses lignes de détail et, pour une vue de Carousel, les
+placements de ses enfants ; `scenario:<id>` les entrées d’une liste,
+`catalog` les pages du catalogue et les placements du catalogue, `page:<id>`
+les placements de ses BDC directs. Un BDC enfant d’un parent qui n’est pas un
+Carousel possède son propre placement. L’écriture d’un ensemble d’unités suit
+quatre temps : libérer les lignes d’ordre et de détail de chaque unité écrite,
+supprimer les unités retirées, écrire les lignes de contenu (document, médias,
+chapitres, pages, BDC), écrire les lignes d’ordre. Une unité modifiée réécrit
+ses lignes en place, ce qui garde les lignes qui y renvoient ; un média
+nouveau prend la dernière position et un média existant garde la sienne.
+Écrire les lots d’une suite de gestes donne les mêmes lignes qu’écrire en une
+fois le document final (comparaison table par table :
+[`learning-unit-row-writer.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-unit-row-writer.test.ts)).
 La migration `20261011180000_add_project_edit_access` conserve le détenteur et
 l’identifiant du droit dans `projects`, y compris après réouverture de SQLite.
 La migration `20261012120000_add_project_edit_lease` ajoute son échéance. Le
@@ -294,7 +334,10 @@ se relit avec `fade` sans réécrire son `cards.list_json`.
 Le routeur projet ouvre un abonnement par projet depuis l’éditeur local.
 Un projet absent du catalogue du mod retourne `404 project_not_found`.
 Un message SSE contient l’entier de la révision après confirmation SQLite
-d’une sauvegarde ou d’un renommage, ou `null` après suppression. SQLite reste
+d’une sauvegarde ou d’un renommage, ou `null` après suppression. Un
+`PATCH …/document` publie à la place l’événement nommé `units` :
+`{ "revision", "keys" }`, avec les clés des unités écrites ; le client le
+transmet à la fenêtre en lecture seule, qui lit ces clés par `GET …/units`. SQLite reste
 la source du document, que l’éditeur lit via sa route existante après
 connexion ou reconnexion. L’API termine les flux en cours à son arrêt.
 La politique de preview réseau réserve cet abonnement à l’éditeur local.
@@ -349,7 +392,7 @@ du scénario ; le serveur transmet le ZIP sans enregistrer ce document ou ces
 octets. Le contrat d’assemblage et de téléchargement figure dans la
 [spécification d’export Sighty Elcé](./sighty-export-spec.md).
 
-## Vérification
+## Tests de référence
 
 [`ProjectApiController`](../src/core/server/projects/project-api-controller.ts)
 délègue les lectures et mutations documentaires à la persistance commune
@@ -363,6 +406,12 @@ opérations API avec le dépôt isolé, puis avec SQLite Remix en mémoire. Une 
 fichier est fermée puis rouverte ; les projets restent lisibles et le document
 v14 conserve ses relations et ordres. La révision périmée est refusée sans
 perdre les métadonnées de stockage média.
+
+[`learning-sqlite-document-patch.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-document-patch.test.ts)
+vérifie qu’un `PATCH` d’une seule unité laisse le même document qu’un
+remplacement complet, que le retrait d’une unité l’efface, que chaque refus
+(`412`, `409`, `428`, `400`, `404`) n’écrit rien, et que `GET …/units` lit les
+unités demandées avec leur révision.
 
 `createElceHttpServer()` assemble le listener Node, le routeur Fetch Remix,
 SQLite et FileStorage. Le test intégré envoie un vrai `POST`, des `PUT` média
@@ -395,11 +444,10 @@ l’erreur de projet, qu’un rejet n’est pas réessayé et que la copie local
 en attente. Les tests SQLite couvrent le renouvellement, l’expiration, la
 reprise forcée et le refus d’une écriture de l’ancienne paire.
 
-Le 8 octobre, `npm run dev:elce` a démarré ensemble l’entrée Vite et le listener
-API. Le port `5175` étant occupé, Vite a servi l’entrée sur `5176` ; les requêtes
-HTTP vers `http://localhost:5176/` et
-`http://127.0.0.1:5181/api/projects` ont répondu avec la page Elcé et la liste
-vide attendue. L’arrêt du lanceur a libéré les deux ports.
+Le port `5175` étant occupé, Vite a servi l’entrée sur `5176` ; les requêtes
+HTTP vers `http://localhost:5176/` et `http://127.0.0.1:5181/api/projects` ont
+répondu avec la page Elcé et la liste vide attendue. L’arrêt du lanceur a libéré
+les deux ports.
 
 La migration Graphe et son aller-retour, y compris la conservation de
 Question/Réponses, sont vérifiés par
@@ -418,18 +466,9 @@ Les routes d’état test et la persistance SQLite correspondante sont dans
 `src/mods/learning/persistence/server/` ; les contrôleurs média et leur
 frontière de persistance commune sont dans `src/core/server/media/`.
 
-Le test SQLite vérifie qu’une deuxième page reçoit `409`, qu’un ancien droit
-ne peut plus enregistrer après transfert, et que le droit persiste après
-redémarrage. Il simule aussi la perte de la première réponse d’acquisition
-après commit : une nouvelle demande de la même page retrouve le droit initial.
-Le test HTTP complet, exécuté avec un port local autorisé, vérifie
-également les uploads avec les en-têtes requis et le prévol CORS. Le parcours
-Safari d’octobre 2026 a confirmé qu’une page lectrice ne prend pas le droit
-détenu par une autre page et qu’une copie obtient son propre droit.
-
-Le 13 octobre 2026, Brave a vérifié depuis l’origine LAN de la preview que la
-lecture de `GET /api/projects/elce-document` répond `200`, tandis que
-`GET /api/projects` et le prévol `PUT` du document répondent `403`. Safari MCP,
-le 28 octobre 2026, a aussi validé une réponse dans une preview popup et
-constaté zéro requête `PUT /test-state` après validation ; cette observation
-confirme que l’état de consultation n’est pas écrit par le serveur.
+Le test SQLite vérifie qu’une deuxième page reçoit `409`, qu’un ancien droit ne
+peut plus enregistrer après transfert, et que le droit persiste après
+redémarrage. Il simule aussi la perte de la première réponse d’acquisition après
+commit : une nouvelle demande de la même page retrouve le droit initial. Le test
+HTTP complet, exécuté avec un port local autorisé, vérifie également les uploads
+avec les en-têtes requis et le prévol CORS.

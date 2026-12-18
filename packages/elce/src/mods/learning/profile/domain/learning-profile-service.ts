@@ -231,10 +231,10 @@ export class LearningProfileService {
 
   /** Resolves one complete visibility list for a BDC, honoring the nearest local override. */
   public profileVisibilityForBdc(document: LearningDocument, bdcId: string): ProfileConstraint | undefined {
-    const bdc = document.bdcs.find((candidate) => candidate.id === bdcId)
+    const bdc = document.bdc(bdcId)
     if (bdc === undefined) return undefined
     const pageId = bdc.pageId ?? this.parentPageId(document, bdc)
-    const page = document.pages.find((candidate) => candidate.id === pageId)
+    const page = pageId === null ? undefined : document.page(pageId)
     const chapterId = page?.chapterId ?? null
     const ancestors = this.parentBdcIds(document, bdc)
     const candidates = document.data.profile.constraints.filter((constraint) => {
@@ -323,9 +323,9 @@ export class LearningProfileService {
   ): boolean {
     const properties = new Map(document.data.profile.properties.map((property) => [property.id, property]))
     const visibility = this.profileVisibilityForBdc(document, bdcId)
-    const bdc = document.bdcs.find((candidate) => candidate.id === bdcId)
+    const bdc = document.bdc(bdcId)
     const pageId = bdc === undefined ? null : bdc.pageId ?? this.parentPageId(document, bdc)
-    const page = pageId === null ? undefined : document.pages.find((candidate) => candidate.id === pageId)
+    const page = pageId === null ? undefined : document.page(pageId)
     const chapterVisibility = page === undefined || page.chapterId === null
       ? []
       : this.profileVisibilityRulesForChapter(document, page.chapterId)
@@ -553,7 +553,7 @@ export class LearningProfileService {
   private parentPageId(document: LearningDocument, bdc: LearningBdc): PageId | null {
     let current = bdc
     while (current.parentBdcId !== null) {
-      const parent = document.bdcs.find((candidate) => candidate.id === current.parentBdcId)
+      const parent = document.bdc(current.parentBdcId)
       if (parent === undefined) return null
       current = parent
     }
@@ -566,7 +566,7 @@ export class LearningProfileService {
     let parentId = bdc.parentBdcId
     while (parentId !== null) {
       ids.push(parentId)
-      parentId = document.bdcs.find((entry) => entry.id === parentId)?.parentBdcId ?? null
+      parentId = document.bdc(parentId)?.parentBdcId ?? null
     }
     return ids
   }

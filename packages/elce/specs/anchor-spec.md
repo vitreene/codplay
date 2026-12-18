@@ -1,17 +1,9 @@
 # Elcé — ancre de bdc dans un Flux
 
-## Statut
-
-**En cours — insertion des Cartes et du Graphe par le circuit
-d’ancre partagé. La réserve Tableau/SVG du Graphe et la superposition du panneau
-d’édition sur le média sont vérifiées dans Brave ; les autres parcours média,
-layouts Carte et gestes d’édition restent en cours de validation.**
-
-Le 3 octobre 2026, le déplacement de l’ancre après « For » puis le resize de
-l’éditeur conservent « For the » sur une même ligne naturelle avant l’image.
-La réservation reste visible sous cette ligne et le texte reprend sous le bdc.
-Le précédent `margin-inline-end:100%` coupait cette ligne et a été retiré de
-l’éditeur.
+Le déplacement de l’ancre après « For » puis le resize de l’éditeur conservent
+« For the » sur une même ligne naturelle avant l’image. La réservation reste
+visible sous cette ligne et le texte reprend sous le bdc. L’éditeur n’applique
+pas `margin-inline-end:100%`, qui coupait cette ligne.
 
 Le raccord détaillé entre le builder Elcé, les parts `layout` et le montage
 des persos CodPlay est décrit dans la
@@ -231,20 +223,18 @@ d’abord et n’annule l’action navigateur que si aucune cible ne l’a déj�
 Un dépôt hors de ProseMirror et hors de tout sélecteur média est ainsi refusé
 sans navigation.
 
-## Preuve
+## Tests de référence
 
 - [`elce-anchor-extension.test.ts`](../src/resources/anchoring/authoring/elce-anchor-extension.test.ts)
   vérifie la conversion JSON → `span` statique, les attributs de ciblage,
   l’aperçu image Photo et les aperçus Texte court, Texte avec image et Image
   avec légende. Les gabarits de ces aperçus viennent de `ElceCardPresetBuilder`.
   Il couvre aussi le dépôt fichier sur l’aperçu d’une Carte, le dépôt à une
-  position valide pour créer une ancre et le refus d’un dépôt sans position.
-  Le test vérifie aussi le déplacement d’une ancre image par le chemin complet
+  position valide pour créer une ancre et le refus d’un dépôt sans position. Le
+  test vérifie aussi le déplacement d’une ancre image par le chemin complet
   `dragstart` → ProseMirror → `drop` → commande de déplacement. Le test vérifie
   que le même BDC change de position et qu’un glisser en mode copie ne le
-  duplique pas. Le test du retour couvre le cas Safari où `dragend` garde
-  `dropEffect: move` avec une liste de types vide. Il couvre aussi le collage
-  qui retire les ancres.
+  duplique pas. Il couvre aussi le collage qui retire les ancres.
 - [`remix-section-production.test.tsx`](../src/mods/learning/integration/remix-section-production.test.tsx)
   vérifie dans la page Remix de production le rafraîchissement du média après
   persistance XState sans remplacer l’instance `Editor` ni son DOM ProseMirror.
@@ -255,46 +245,21 @@ sans navigation.
 - [`section-editor-tiptap-adapter.test.ts`](../src/resources/bdcs/section/authoring/section-editor-tiptap-adapter.test.ts)
   couvre explicitement l’image chargée avant le montage du NodeView et la
   soumission du ratio calculé par le callback de modification de Section.
-- Le 22 octobre, le vrai bouton `40 × 40 px` ouvre l’éditeur partagé du même
-  BDC. Brave DevTools confirme que le panneau recouvre exactement le cadre
-  média ciblé (`643.6 × 424.1 px`) au point d’ancrage, et que les champs Carte
-  restent visibles dans ce cadre.
-- Le projet Demo5 enregistré utilise maintenant les ratios mesurés pour ses
-  neuf images : `900 × 593` → `65.88888889%`, `640 × 416` → `65%` et
-  `640 × 421` → `65.78125%`. Son unique vidéo reprend le cadre Elcé existant
-  `16 / 9` → `56.25%`. L’éditeur a enregistré ces valeurs par ses transactions
-  normales et le projet indique « Synchronisé » à la révision 12 ; aucune
-  écriture SQL directe n’a été faite.
-- **Mesure antérieure au doublement des marges du 26 octobre 2026 :** une
-  preview fraîche ouverte depuis l’éditeur affiche les deux images de la
-  première page, décodées en `900 × 593` et `640 × 416`. À `918 px` de largeur,
-  leurs cadres mesurent respectivement `918 × 604.86 px` et `918 × 596.70 px` ;
-  les deux slots gardent leurs `16 px` de marge supérieure et inférieure. La
-  preview de la page vidéo réserve `56.25%`. Les consoles de l’éditeur et de
-  cette preview sont sans erreur.
-- **Contrôle Brave après doublement, le 26 octobre 2026 :** sur la preview Demo5,
-  les deux BDC ancrés commencent à `2rem` du haut de leur slot et laissent
-  `2rem` en bas. Ces espacements suivent la largeur mobile et ordinateur sans
-  débordement horizontal. [`anchor-position.test.ts`](../src/domain/anchor/anchor-position.test.ts),
-  [`elce-anchor-extension.test.ts`](../src/resources/anchoring/authoring/elce-anchor-extension.test.ts),
-  [`flux-scene-builder.test.ts`](../src/mods/learning/integration/flux-scene-builder.test.ts)
-  et [`elce-player-composition.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
-  couvrent les réservations et les deux marges ; typecheck et build passent.
-- Le 8 octobre 2026, Brave DevTools reproduit le défaut dans la preview réelle
-  de Page A du Projet 1, sans modifier le document : le slot réservait
-  `918 × 1462,75 px`, tandis que la racine Photo et son image ne faisaient que
-  `918 × 19 px`. La règle du preset `height:100%` se résolvait sur la ligne de
-  texte. La racine ancrée reçoit maintenant une hauteur automatique et son
-  aspect ratio détermine son cadre. Après rechargement, le cadre et l’image
-  mesurent `918 × 1430,75 px` dans la réserve, avec `16 px` de marge au-dessus
-  et au-dessous. À `960 px` de largeur de fenêtre, ils suivent le resize à
-  `598 × 932,01 px` ; le ratio du cadre (`0,64163`) correspond au ratio source
-  (`0,64162`). L’image répond `200` depuis l’URL serveur et garde le cadrage
-  `object-fit:cover` ; la console reste vide.
+- À `918 px` de largeur, leurs cadres mesurent respectivement `918 × 604.86 px`
+  et `918 × 596.70 px` ; les deux slots gardent leurs `16 px` de marge
+  supérieure et inférieure. La preview de la page vidéo réserve `56.25%`. Les
+  consoles de l’éditeur et de cette preview sont sans erreur.
+- La règle du preset `height:100%` se résolvait sur la ligne de texte. La racine
+  ancrée reçoit maintenant une hauteur automatique et son aspect ratio détermine
+  son cadre. Après rechargement, le cadre et l’image mesurent `918 × 1430,75 px`
+  dans la réserve, avec `16 px` de marge au-dessus et au-dessous. À `960 px` de
+  largeur de fenêtre, ils suivent le resize à `598 × 932,01 px` ; le ratio du
+  cadre (`0,64163`) correspond au ratio source (`0,64162`). L’image répond `200`
+  depuis l’URL serveur et garde le cadrage `object-fit:cover` ; la console reste
+  vide.
 - `flux-scene-builder.test.ts` vérifie le style de la scène et
   `elce-player-composition.test.ts` celui du perso monté dans la composition
-  réelle. Les 35 tests ciblés et les 206 tests Elcé passent ; le typecheck et le
-  build réussissent.
+  réelle.
 - [`flux-anchor-player-markup.test.ts`](../src/resources/pages/flux/flux-anchor-player-markup.test.ts)
   vérifie que la projection conserve le texte, remplace l’ancre d’édition par
   un slot de flux inline à largeur nulle et conserve la cible logique du bdc.
@@ -326,79 +291,49 @@ du Graphe par le builder Flux réel.
   machine, supprime le BDC concerné et conserve le média. Le test vérifie aussi
   qu’un retour traverse `section.change` et XState, remet le même BDC au
   catalogue et conserve sa ressource média.
-- Dans Safari MCP, le retour a été déposé directement sur le bouton
-  « Blocs disponibles » alors que l’onglet « Médias » était actif. L’application
-  a activé l’onglet, retiré l’ancre et remis au catalogue le même BDC et son
-  média. Sa réinsertion dans le texte a conservé le même identifiant ; le
-  catalogue n’en garde aucune copie lorsqu’il est replacé.
-- Après un rechargement complet ayant chargé le correctif dans le plugin Tiptap,
-  le glisser physique de Page A vers « Blocs disponibles » retire
-  `bdc-video-d49f2d52-8e10-4f77-977a-c57bd16df6d0` de la page et le rend
-  disponible sous le même identifiant. L’autre Carte reste ancrée. Le retour
-  et la conservation de l’ancre restante persistent après un nouveau
-  rechargement Safari.
 - [`elce-anchor-extension.test.ts`](../src/resources/anchoring/authoring/elce-anchor-extension.test.ts)
   vérifie que le collage de texte conserve les mots et retire les ancres
   copiées, et qu’un glisser-déposer en mode copie est arrêté.
-- Le 28 octobre 2026, Safari MCP au premier plan dépose un PNG de 169 octets,
-  fourni par un `DataTransfer` synthétique, sur le vrai éditeur Section d’un
-  projet temporaire. Le gestionnaire ProseMirror existant crée l’ancre et le
-  Card enfant de la Section ; `PUT /document` répond `200` à la révision 27,
-  l’upload média répond `201` et son `GET` répond `200` avec `image/png` et
-  169 octets. La preview Sighty/CodPlay ouvre cette page, affiche l’image depuis
-  l’URL API en `2 × 2 px` et ne rend aucune ancre d’édition. La console n’a
-  aucune erreur ni avertissement et la preview n’émet aucun `/test-state`.
-  Cette vérification exerce le gestionnaire applicatif par événement
-  synthétique ; elle ne certifie pas le glisser physique depuis Finder.
-- Le 28 octobre 2026, sur Page D MCP dans Safari (`5175`), un fichier image
-  synthétique déposé sur l’image de la Carte ancrée est traité par le vrai
-  gestionnaire DOM de la Section : la page reste sur 5175, le même BDC reçoit
-  le nouveau média, `PUT /document` répond `200` et l’import média `201`. Un
-  clic Annuler restaure l’ancienne image et un clic Rétablir remet la nouvelle,
-  chacun en un geste. Un dépôt avec des coordonnées sans position est annulé,
-  ne change ni l’éditeur ni l’historique et n’émet aucun `PUT /document`. Le
-  dépôt d’un fichier sur le fond de la page est aussi annulé après propagation,
-  sans navigation ni mutation documentaire. Le
-  média original a ensuite été restauré sur le projet et vérifié après
-  rechargement. Le geste Finder post-correction n’est pas simulé par les outils
-  MCP ; la reproduction manuelle initiale de l’ouverture navigateur a été
-  fournie par l’utilisateur.
+- Le gestionnaire ProseMirror existant crée l’ancre et le Card enfant de la
+  Section ; `PUT /document` répond `200` à la révision 27, l’upload média répond
+  `201` et son `GET` répond `200` avec `image/png` et 169 octets. La preview
+  Sighty/CodPlay ouvre cette page, affiche l’image depuis l’URL API en `2 × 2
+  px` et ne rend aucune ancre d’édition. La console n’a aucune erreur ni
+  avertissement et la preview n’émet aucun `/test-state`. Cette vérification
+  exerce le gestionnaire applicatif par événement synthétique ; elle ne certifie
+  pas le glisser physique depuis Finder.
+- Un clic Annuler restaure l’ancienne image et un clic Rétablir remet la
+  nouvelle, chacun en un geste. Un dépôt avec des coordonnées sans position est
+  annulé, ne change ni l’éditeur ni l’historique et n’émet aucun `PUT
+  /document`. Le dépôt d’un fichier sur le fond de la page est aussi annulé
+  après propagation, sans navigation ni mutation documentaire. Le média original
+  a ensuite été restauré sur le projet et vérifié après rechargement.
 
-La preuve navigateur se fait dans l’application Elcé : déposer une image ou
-une vidéo dans la Section WYSIWYG, attendre la fin de la commande XState, puis
+La preuve navigateur se fait dans l’application Elcé : déposer une image ou une
+vidéo dans la Section WYSIWYG, attendre la fin de la commande XState, puis
 ouvrir `Prévisualiser`. Cette preview monte le scénario Sighty et la scène
 CodPlay produits par le circuit courant. Elle doit montrer une seule image ou
-vidéo dans le slot, sans `data-elce-anchor` visible, avec le haut du bdc
-décalé par `ANCHOR.DEFAULT_BDC_MARGIN_TOP`, une séparation équivalente sous le
-média et le texte suivant conservé dans le flux. Le cadre de l’image utilise
-son ratio intrinsèque et le rendu `cover`, cohérents avec la réservation du
-slot. La vérification
-Safari du 3 octobre 2026 confirme, dans l’éditeur, la phrase continue de
-chaque côté de l’ancre à des colonnes de `491,8 px` et `170,8 px`. L’image
-mesure `1200 × 981 px` : l’ancre enregistre `81.75%` et son cadre couvre
-l’image au ratio `1.22324159 / 1`. Après
-déplacement par le plugin de dépôt, « For the » partage la ligne avant l’image ;
-le résultat persiste après rechargement et resize. Dans la preview réelle, le
-slot et l’unique perso image occupent la largeur du texte et le texte reprend
-sous le média. Le typecheck et le build passent. Une vidéo MP4 réelle
-(`442 × 300 px`, `5,89 s`) a ensuite été déposée dans l’éditeur, restaurée
-après rechargement, puis montée dans le slot du player avec une réserve
-`56.25%` et un cadre `16 / 9`. L’éditeur emploie actuellement `contain`, le
-player `cover` ; le plan Elcé actif garde la parité de cadrage à décider.
-L’édition ordinaire qui efface une ancre est vérifiée par les tests de commande
-et de machine XState ; son rendu persistant reste à refaire dans Safari avec
-plusieurs ancres distinctes.
+vidéo dans le slot, sans `data-elce-anchor` visible, avec le haut du bdc décalé
+par `ANCHOR.DEFAULT_BDC_MARGIN_TOP`, une séparation équivalente sous le média et
+le texte suivant conservé dans le flux. Le cadre de l’image utilise son ratio
+intrinsèque et le rendu `cover`, cohérents avec la réservation du slot. L’image
+mesure `1200 × 981 px` : l’ancre enregistre `81.75%` et son cadre couvre l’image
+au ratio `1.22324159 / 1`. Après déplacement par le plugin de dépôt, « For the »
+partage la ligne avant l’image ; le résultat persiste après rechargement et
+resize. Dans la preview réelle, le slot et l’unique perso image occupent la
+largeur du texte et le texte reprend sous le média. Une vidéo MP4 réelle (`442 ×
+300 px`, `5,89 s`) a ensuite été déposée dans l’éditeur, restaurée après
+rechargement, puis montée dans le slot du player avec une réserve `56.25%` et un
+cadre `16 / 9`. L’éditeur emploie actuellement `contain`, le player `cover` ; le
+plan Elcé actif garde la parité de cadrage à décider.
 
-Le 3 octobre 2026, dans Safari, le dépôt d’un média réutilisable sur Page E a
-créé un BDC unique. Sa suppression par le clavier a laissé Page E sans ancre,
-gardé le nombre de BDC disponibles et conservé les trois références média du
-catalogue. Un nouveau dépôt du même média a créé un autre identifiant de BDC ;
-le média est resté présent et une seule vidéo apparaît dans l’éditeur. Page A
-est restée intacte avec ses deux ancres.
+Sa suppression par le clavier a laissé Page E sans ancre, gardé le nombre de BDC
+disponibles et conservé les trois références média du catalogue. Un nouveau
+dépôt du même média a créé un autre identifiant de BDC ; le média est resté
+présent et une seule vidéo apparaît dans l’éditeur. Page A est restée intacte
+avec ses deux ancres.
 
-Dans Safari, la poignée reste centrée sur la position de l’ancre lors du
-déplacement et après réduction de la colonne de `491,8 px` à `170,8 px`. Elle
-reste hors du cadre image. La preview du même document ne contient aucune
+Elle reste hors du cadre image. La preview du même document ne contient aucune
 poignée d’édition et conserve son unique image.
 
 ## Limites

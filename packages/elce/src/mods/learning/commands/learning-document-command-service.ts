@@ -4,7 +4,7 @@ import type { LearningDocumentCommand } from './learning-document-command-types'
 import type { LearningDocumentService } from '../document/learning-document-service'
 import type { LearningCommandResourceServices } from './learning-command-resource-services'
 import type { DocumentUnitStore } from '../../../core/units/document-unit-store'
-import type { ChangeBatch } from '../../../core/units/unit-types'
+import type { ChangeBatch, UnitReader } from '../../../core/units/unit-types'
 import { LearningUnitCodec } from '../units/learning-unit-codec'
 import { LearningCommandProcessor } from './processing/learning-command-processor'
 import { DOCUMENT_SETTINGS_HANDLERS } from './handlers/document-settings-handlers'
@@ -42,6 +42,11 @@ export class LearningDocumentCommandService {
   /** Applies one command to the document held by a unit store, writing the units it changes, and returns the batch. */
   public applyToStore(store: DocumentUnitStore<LearningDocument>, command: LearningDocumentCommand): ChangeBatch {
     return this.processor.apply(store, command)
+  }
+
+  /** Checks the rules a batch triggers, reading the rest of the document through `reader`; used for a batch that did not come from a command. */
+  public checkBatch(reader: UnitReader, batch: ChangeBatch): void {
+    this.processor.rules.evaluate(reader, batch)
   }
 
   /** Verifies the full invariant chain with the resource services in this composition. */

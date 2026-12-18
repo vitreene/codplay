@@ -1,16 +1,14 @@
-import { rawSql, type DataManipulationResult, type Database } from 'remix/data-table'
+import { queryRows, type ProjectDatabase } from '../../persistence/sqlite/sqlite-statements'
 import { sqliteNullableText, sqliteNumberValue, sqliteStringValue } from '../../persistence/sqlite/sqlite-query-types'
 import { PROJECT_EDIT_LEASE_MS } from '../../persistence/project-api/project-api-config'
 import type { ProjectEditGrant, ProjectModKey } from '../projects/project-persistence'
 import { getSqliteProjectEditGrantState } from '../projects/sqlite-project-edit-access'
 import type { StoreMediaFileResult } from './media-persistence'
 
-type MediaDatabase = Pick<Database<'sqlite'>, 'exec'>
-type SqlRow = Record<string, unknown>
 
 /** Publishes the completed file reference and renews its current grant in the caller's transaction. */
 export async function publishSqliteMediaFile(
-  database: MediaDatabase,
+  database: ProjectDatabase,
   modKey: ProjectModKey,
   projectId: string,
   mediaId: string,
@@ -65,10 +63,4 @@ export async function publishSqliteMediaFile(
     WHERE project_id = ? AND edit_page_id = ? AND edit_grant_id = ? AND mod_key = ?
   `, [Date.now() + PROJECT_EDIT_LEASE_MS, projectId, grant.pageId, grant.grantId, modKey])
   return { kind: 'stored' }
-}
-
-/** Runs a parameterized query and returns its rows. */
-async function queryRows(database: MediaDatabase, text: string, values: readonly unknown[] = []): Promise<SqlRow[]> {
-  const result = await database.exec(rawSql(text, [...values])) as DataManipulationResult
-  return result.rows ?? []
 }

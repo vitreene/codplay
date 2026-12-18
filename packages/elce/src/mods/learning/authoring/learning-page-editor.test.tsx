@@ -763,6 +763,10 @@ class ImmediateMediaStore implements ElceDocumentStore {
   public async saveDocument(): Promise<void> { }
 
   /** Keeps this test focused on editor commands rather than document persistence. */
+  public async appendBatches(): Promise<void> { }
+
+  public async compact(): Promise<void> { }
+
   public async saveDocumentAndDeleteMedia(): Promise<void> { }
 
   /** Has no previously persisted documents to delete in this in-memory fixture. */

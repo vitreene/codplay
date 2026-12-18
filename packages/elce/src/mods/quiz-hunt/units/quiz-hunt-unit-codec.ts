@@ -27,7 +27,7 @@ export class QuizHuntUnitCodec implements DocumentUnitCodec<QuizHuntDocument> {
 
   /** Builds a store holding a Quiz Hunt document. */
   public static createStore(document: QuizHuntDocument, documents?: QuizHuntDocumentService): DocumentUnitStore<QuizHuntDocument> {
-    return new DocumentUnitStore(new QuizHuntUnitCodec(documents), document)
+    return DocumentUnitStore.fromDocument(new QuizHuntUnitCodec(documents), document)
   }
 
   /** Writes the document as its one unit. */

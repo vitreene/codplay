@@ -24,6 +24,9 @@ export const ELCE_SCENARIO = {
   EMPTY_PAGE: 'empty',
 } as const
 
+/** Context key under which Sighty holds the document-derived data read by guards and actions. */
+export const ELCE_RUNTIME_DATA_CONTEXT_KEY = 'elceRuntime'
+
 export const ELCE_EVENTS = {
   RUNTIME_INITIALIZE: 'runtime:initialize',
   MENU_PREFIX: 'elce:menu:select:',
@@ -50,6 +53,10 @@ export const ELCE_EVENTS = {
   PRESENTATION_REFRESH: 'elce:presentation:refresh',
   PRESENTATION_MENU: 'elce:presentation:menu',
   PRESENTATION_MENU_PAGE_PREFIX: 'elce:presentation:menu-page:',
+  /** Puts every summary entry in its locked state with one event instead of one event per entry. */
+  PRESENTATION_MENU_ALL_LOCKED: 'elce:presentation:menu-all-locked',
+  /** Puts every summary entry back in the state its scene is authored with. */
+  PRESENTATION_MENU_ALL_AUTHORED: 'elce:presentation:menu-all-authored',
   PRESENTATION_CHAPTER_STATUS_PREFIX: 'elce:presentation:chapter-status:',
   PRESENTATION_TITLE: 'elce:presentation:title',
   PRESENTATION_NAVIGATION_PREVIOUS: 'elce:presentation:navigation-previous',

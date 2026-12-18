@@ -13,6 +13,8 @@ import { INITIAL_PROJECT_TEST_STATE } from '../../mods/learning/reading/learning
 import type { LearningDocumentStore } from '../../mods/learning/persistence/learning-document-store'
 import type { LearningTestStateApiClient } from '../../mods/learning/persistence/learning-test-state-api-client'
 import type { PopupPreviewRequest } from './popup-preview-messages'
+import { LearningUnitCodec } from '../../mods/learning/units/learning-unit-codec'
+import { patchOfBatches } from '../units/unit-patch'
 
 /** Edits one fixture Section through the same métier command as the authoring UI. */
 function editPage(document: LearningDocument, pageId: string, text: string): LearningDocument {
@@ -51,13 +53,14 @@ describe('Automatic popup synchronization through Sighty and CodPlay', () => {
   function openFixture() {
     let document = createFixture()
     let selectedPageId = 'page-a'
+    let sequence = 0
     const requests: PopupPreviewRequest[] = []
     const opener = {
       closed: false,
       postMessage(request: PopupPreviewRequest) {
         requests.push(request)
         if (request.type === 'ready' || request.type === 'synchronize') {
-        const response = { type: 'snapshot', sessionId: request.sessionId, requestId: request.requestId, selectedPageId, document: document.toJSON() }
+        const response = { type: 'snapshot', sessionId: request.sessionId, requestId: request.requestId, selectedPageId, document: document.toJSON(), sequence }
         queueMicrotask(() => dispatch(response))
         }
       },
@@ -94,6 +97,22 @@ describe('Automatic popup synchronization through Sighty and CodPlay', () => {
         document = editPage(document, pageId, text)
         selectedPageId = pageId
         dispatch({ type: 'editor-changed', sessionId: 'automatic-reader' })
+      },
+      /** Commits the same correction as units, the way the editor's change source reports it. */
+      editUnits(pageId: string, text: string) {
+        const bdcId = document.pages.find((page) => page.id === pageId)!.bdcIds[0]!
+        const store = LearningUnitCodec.createStore(document)
+        document = editPage(document, pageId, text)
+        const { batch } = store.units.transact((transaction) => {
+          transaction.write(`bdc:${bdcId}`, document.bdcs.find((bdc) => bdc.id === bdcId))
+        })
+        sequence += 1
+        dispatch({ type: 'units', sessionId: 'automatic-reader', sequence, patch: patchOfBatches([batch]) })
+      },
+      /** Tells the reader the page the editor now shows, as the editor does for a patchable gesture. */
+      selectByMessage(pageId: string) {
+        selectedPageId = pageId
+        dispatch({ type: 'selection', sessionId: 'automatic-reader', selectedPageId: pageId })
       },
       /** Changes only the editor selection and signals the same editor subscription. */
       select(pageId: string) {
@@ -162,5 +181,54 @@ describe('Automatic popup synchronization through Sighty and CodPlay', () => {
     expect(rendered.$('#elce-popup-reader-sync')?.getAttribute('aria-pressed')).toBe('true')
     await rendered.act(() => select('page-a'))
     await vi.waitFor(() => expect(rendered.$('#page-a-copy')).not.toBeNull())
+  })
+
+  it('applies a unit patch to the running player without rebuilding it or asking for a snapshot', async () => {
+    const destroy = vi.spyOn(LearningPlayer.prototype, 'destroy')
+    const { rendered, requests, editUnits } = openFixture()
+    await vi.waitFor(() => expect(rendered.$('#page-a-copy')?.textContent).toBe('First page original'))
+    const requestCount = requests.length
+    const destroyedBefore = destroy.mock.calls.length
+    await rendered.act(() => editUnits('page-a', 'Patched copy'))
+    await vi.waitFor(() => expect(rendered.$('#page-a-copy')?.textContent).toBe('Patched copy'))
+    await rendered.act(() => editUnits('page-a', 'Patched twice'))
+    await vi.waitFor(() => expect(rendered.$('#page-a-copy')?.textContent).toBe('Patched twice'))
+    expect(requests).toHaveLength(requestCount)
+    expect(destroy).toHaveBeenCalledTimes(destroyedBefore)
+    expect(rendered.$('#elce-popup-reader-sync')?.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('moves the player to the page the editor selected without rebuilding it or asking for a snapshot', async () => {
+    const destroy = vi.spyOn(LearningPlayer.prototype, 'destroy')
+    const { rendered, requests, selectByMessage } = openFixture()
+    await vi.waitFor(() => expect(rendered.$('#page-a-copy')?.textContent).toBe('First page original'))
+    const requestCount = requests.length
+    const destroyedBefore = destroy.mock.calls.length
+
+    await rendered.act(() => selectByMessage('page-b'))
+
+    await vi.waitFor(() => expect(rendered.$('#page-b-copy')?.textContent).toBe('Second page original'))
+    expect(requests).toHaveLength(requestCount)
+    expect(destroy).toHaveBeenCalledTimes(destroyedBefore)
+    expect(rendered.$('#elce-popup-reader-sync')?.getAttribute('aria-pressed')).toBe('true')
+    await rendered.act(() => selectByMessage('page-a'))
+    await vi.waitFor(() => expect(rendered.$('#page-a-copy')?.textContent).toBe('First page original'))
+    expect(rendered.$('#elce-popup-reader-sync')?.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('asks for a snapshot when a patch skips its predecessor', async () => {
+    const { rendered, requests, editUnits } = openFixture()
+    await vi.waitFor(() => expect(rendered.$('#page-a-copy')?.textContent).toBe('First page original'))
+    const requestCount = requests.length
+    await rendered.act(() => {
+      editUnits('page-a', 'Lost patch')
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: window.location.origin,
+        source: window.opener,
+        data: { type: 'units', sessionId: 'automatic-reader', sequence: 5, patch: { units: [] } },
+      }))
+    })
+    await vi.waitFor(() => expect(requests.length).toBeGreaterThan(requestCount))
+    expect(requests.at(-1)?.type).toBe('synchronize')
   })
 })

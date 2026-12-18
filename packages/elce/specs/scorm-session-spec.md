@@ -2,8 +2,8 @@
 
 Cette spécification décrit la traduction de l’état Elcé vers le contrat de
 session partagé [`@codplay/sighty-scorm`](../../sighty-scorm/specs/scorm-session-spec.md).
-La génération du package reste suivie dans le
-[plan d’export SCORM](../plan/2026-10-21-elce-scorm-export-plan.md).
+La génération du package est décrite dans la
+[spécification d’export SCORM](./scorm-export-spec.md).
 
 `@codplay/sighty-scorm` est le package compagnon SCORM des applications basées
 sur Sighty ; il est distinct du runtime Sighty et n’appartient pas à Elcé.
@@ -210,10 +210,10 @@ de test avec faux LMS. Elle valide le raccord et la restauration du parcours ;
 l’interopérabilité des écritures et de la reprise avec un LMS qui conserve les
 données reste à vérifier.
 
-Une vérification du package Demo5 2004v4 dans la route locale 2J Learning a
-confirmé que le contenu devient visible avec le runtime généré. Cette route
-fonctionne en mode `browse` et son API de test n’enregistre pas les écritures ;
-elle vérifie le lancement et l’affichage, pas la persistance ni la reprise LMS.
+La route locale 2J Learning fonctionne en mode `browse` et son API de test
+n’enregistre pas les écritures : elle permet de vérifier le lancement et
+l’affichage du contenu avec le runtime généré, pas la persistance ni la reprise
+LMS.
 
 ### Lancement d’un SCO par chapitre
 
@@ -251,7 +251,7 @@ et manifestes passent respectivement `unzip -t` et les schémas XSD fournis.
 Cette preuve ne valide pas encore l’isolation des données, la reprise ou les
 résultats dans un LMS réel qui persiste les valeurs CMI.
 
-## Preuves
+## Tests de référence
 
 - [`scorm-state-codec.test.ts`](../src/scorm/scorm-state-codec.test.ts) vérifie
   l’encodage, la validation et les limites.
