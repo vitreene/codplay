@@ -75,6 +75,7 @@ export function createRuntimeServices<SceneKey extends string, SlotName extends 
   const registry = new SceneRegistry<SceneKey>(
     options.instanceIds,
     (sceneKey) => deriveSceneInstanceId(options.scenario.id, sceneKey),
+    state.pluginDefinitions,
   )
   const sceneStyles = new RuntimeSceneStyles(state.owner, state.root, registry)
   const resources = new RuntimeSceneResources(state, registry, undoLog, sceneStyles)
@@ -94,7 +95,7 @@ export function createRuntimeServices<SceneKey extends string, SlotName extends 
     options.styles ?? [],
     () => state.machine.initialized,
   )
-  const bindings = new RuntimeBindingManager(state, hooks.enqueue)
+  const bindings = new RuntimeBindingManager(state, registry, hooks.enqueue)
   const events = new RuntimeSceneEventGateway(state, bindings, registry)
   const composition = new RuntimeCompositionManager(
     state,

@@ -10,6 +10,9 @@ import type {
 } from 'codplay'
 import type { SightyPublicEvents } from '../public-events'
 import type { RuntimeViewDerivation } from './view-index'
+import type { SightyPluginCapabilityGroup } from '../plugins/plugin-definition'
+import type { SightyPluginMessageConfiguration } from '../plugins/plugin-config'
+import type { PluginPortRegistry } from '../plugins/plugin-port-registry'
 import type {
   ActiveComposition,
   ActiveSelection,
@@ -42,6 +45,8 @@ export type SightyRuntimeConfiguration<SceneKey extends string = string> = Reado
   preloadMode?: RuntimePreloadMode
   styles?: readonly SightyRuntimeStyle[]
   codplay?: CodPlayOptions
+  plugins?: SightyPluginCapabilityGroup
+  pluginMessages?: SightyPluginMessageConfiguration
   onTrace?: (sceneKey: SceneKey, event: CodPlayTraceEvent) => void
 }>
 
@@ -81,6 +86,7 @@ export type SightyRuntimeOptions<
   SlotName extends string,
 > = SightyRuntimeConfiguration<SceneKey> & Readonly<{
   scenario: SightyScenarioApi<SceneKey, SlotName>
+  pluginPorts?: PluginPortRegistry
   owner?: CodPlay
   /** Scenes loaded from a scenario package, by scene key. */
   packagedScenes?: ReadonlyMap<SceneKey, SightyPackagedScene>

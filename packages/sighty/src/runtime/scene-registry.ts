@@ -1,4 +1,5 @@
 import type { SightySceneResetHandler } from '../types'
+import type { SightyPluginDefinition } from '../plugins/plugin-definition'
 import type { SightyRuntimeBuild } from './types'
 
 /** Derives the base CodPlay instance identifier of a scene from its scenario and its key. */
@@ -38,6 +39,15 @@ export type SceneEntry<SceneKey extends string> = Readonly<{
   packageStyleSlot: string | undefined
   /** Addresses the package loader prepared for a package scene; empty for other origins. */
   packageResourceAddresses: readonly string[]
+  /** Plugin type and perso id when this scene carries one registered plugin. */
+  plugin?: SightyPluginSceneEntry
+}>
+
+/** Identifies the registered plugin component carried by one direct scene. */
+export type SightyPluginSceneEntry = Readonly<{
+  type: string
+  persoId: string
+  definition: SightyPluginDefinition
 }>
 
 /** Reports the addresses whose count crossed zero during one registry change. */
@@ -71,6 +81,10 @@ export class SceneRegistry<SceneKey extends string> {
   private counts = new Map<string, number>()
   /** Base CodPlay instance identifier of each scene known to the runtime. */
   private readonly instanceIds: Map<SceneKey, string>
+  /** Plugin definitions used to identify plugin scenes from compiled perso types. */
+  private readonly pluginDefinitions: ReadonlyMap<string, SightyPluginDefinition>
+  /** Ensures a stable plugin perso id identifies only one authored scene key. */
+  private readonly pluginSceneKeyByPersoId = new Map<string, SceneKey>()
 
   /** Derives the identifier of a scene added after creation, which has none from the host. */
   private readonly deriveInstanceId: (sceneKey: SceneKey) => string
@@ -82,14 +96,21 @@ export class SceneRegistry<SceneKey extends string> {
   constructor(
     instanceIds: Readonly<Record<SceneKey, string>>,
     deriveInstanceId: (sceneKey: SceneKey) => string,
+    pluginDefinitions: ReadonlyMap<string, SightyPluginDefinition> = new Map(),
   ) {
     this.instanceIds = new Map(Object.entries(instanceIds) as [SceneKey, string][])
     this.deriveInstanceId = deriveInstanceId
+    this.pluginDefinitions = pluginDefinitions
   }
 
   /** Returns the entry of one scene, or undefined while its build does not exist. */
   get(sceneKey: SceneKey): SceneEntry<SceneKey> | undefined {
     return this.entries.get(sceneKey)
+  }
+
+  /** Returns plugin metadata when one scene contains exactly one registered plugin perso. */
+  getPluginScene(sceneKey: SceneKey): SightyPluginSceneEntry | undefined {
+    return this.entries.get(sceneKey)?.plugin
   }
 
   /** Tells whether the scene has an entry. */
@@ -130,16 +151,26 @@ export class SceneRegistry<SceneKey extends string> {
    */
   put(entry: SceneEntry<SceneKey>): SceneRegistryChange {
     const previous = this.entries.get(entry.sceneKey)
+    const plugin = this.resolvePluginScene(entry)
+    const duplicateSceneKey = plugin === undefined ? undefined : this.pluginSceneKeyByPersoId.get(plugin.persoId)
+    if (plugin !== undefined && duplicateSceneKey !== undefined && duplicateSceneKey !== entry.sceneKey) {
+      throw new Error(`Sighty plugin perso id ${plugin.persoId} is declared by both ${duplicateSceneKey} and ${entry.sceneKey}.`)
+    }
+    const storedEntry: SceneEntry<SceneKey> = plugin === undefined
+      ? { ...entry, plugin: undefined }
+      : { ...entry, plugin }
     const introduced: string[] = []
-    if (entry.prepared) {
-      for (const address of entry.resourceAddresses) {
+    if (storedEntry.prepared) {
+      for (const address of storedEntry.resourceAddresses) {
         const count = this.counts.get(address) ?? 0
         if (count === 0) introduced.push(address)
         this.counts.set(address, count + 1)
       }
     }
     const freed = previous?.prepared === true ? this.decrement(previous.resourceAddresses) : []
-    this.entries.set(entry.sceneKey, entry)
+    if (previous?.plugin !== undefined) this.pluginSceneKeyByPersoId.delete(previous.plugin.persoId)
+    this.entries.set(entry.sceneKey, storedEntry)
+    if (plugin !== undefined) this.pluginSceneKeyByPersoId.set(plugin.persoId, entry.sceneKey)
     return { introduced, freed }
   }
 
@@ -148,6 +179,7 @@ export class SceneRegistry<SceneKey extends string> {
     const previous = this.entries.get(sceneKey)
     if (previous === undefined) return []
     this.entries.delete(sceneKey)
+    if (previous.plugin !== undefined) this.pluginSceneKeyByPersoId.delete(previous.plugin.persoId)
     return previous.prepared ? this.decrement(previous.resourceAddresses) : []
   }
 
@@ -165,6 +197,7 @@ export class SceneRegistry<SceneKey extends string> {
   clear(): readonly string[] {
     const addresses = this.addresses()
     this.entries.clear()
+    this.pluginSceneKeyByPersoId.clear()
     this.counts = new Map()
     return addresses
   }
@@ -177,8 +210,29 @@ export class SceneRegistry<SceneKey extends string> {
   /** Puts back the entries and the address count of a snapshot. */
   restore(snapshot: SceneRegistrySnapshot<SceneKey>): void {
     this.entries.clear()
-    for (const [sceneKey, entry] of snapshot.entries) this.entries.set(sceneKey, entry)
+    this.pluginSceneKeyByPersoId.clear()
+    for (const [sceneKey, entry] of snapshot.entries) {
+      this.entries.set(sceneKey, entry)
+      if (entry.plugin !== undefined) this.pluginSceneKeyByPersoId.set(entry.plugin.persoId, sceneKey)
+    }
     this.counts = new Map(snapshot.counts)
+  }
+
+  /** Derives one plugin scene entry and enforces the helper's one-person scene shape. */
+  private resolvePluginScene(entry: SceneEntry<SceneKey>): SightyPluginSceneEntry | undefined {
+    if (this.pluginDefinitions.size === 0) return undefined
+    const stories = Object.values(entry.build.compiledScene.scene.stories)
+    const persos = stories.flatMap((story) => story.persos)
+    const pluginPersos = persos.filter((perso) => this.pluginDefinitions.has(perso.type))
+    if (pluginPersos.length === 0) return undefined
+    if (stories.length !== 1 || persos.length !== 1 || pluginPersos.length !== 1) {
+      throw new Error(`Sighty plugin scene ${entry.sceneKey} must contain one story and one plugin perso only.`)
+    }
+    const perso = pluginPersos[0]
+    if (perso === undefined) return undefined
+    const definition = this.pluginDefinitions.get(perso.type)
+    if (definition === undefined) return undefined
+    return { type: perso.type, persoId: perso.id, definition }
   }
 
   /** Lowers the count of each address and returns those that reached zero. */
