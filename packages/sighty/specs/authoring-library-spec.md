@@ -545,6 +545,14 @@ active, il les adapte, les rend disponibles à l’hôte et les place dans le
 même coordinateur d’admission que `dispatch`. Un événement d’une scène sortie
 est abandonné avant publication et avant tout effet de navigation.
 
+Les plugins hébergés dans une scène publient leurs messages sur le même canal.
+Sighty leur ajoute la `sourceSceneKey` de la scène porteuse et ne fournit pas de
+`timeMs` : leur contenu ne suit pas une timeline CodPlay. Les noms sortants
+doivent correspondre à `interface.emits` de la définition du plugin ; un nom
+absent de cette interface est écarté avec un avertissement. La fermeture de la
+liaison d’une vue désabonne ses messages sans détruire une occurrence que la
+présentation physique conserve.
+
 L’écoute interne est attachée à la liaison active de la sélection, et non à la
 durée de vie générale de l’instance CodPlay. Elle est ouverte après le commit
 d’une entrée et fermée avant le détachement d’une sortie. Une même `SceneKey`
@@ -725,6 +733,65 @@ réconciliateur ; aucune primitive `mountSlot` ou `detachSlot` n’appartient à
 l’API d’intégration Sighty. La sélection courante d’un slot reste observable
 par `getMountedSceneKey` et `onSlotChange` ; ces observations ne permettent pas
 de modifier directement la composition.
+
+### 4.6. Plugins hébergés dans une scène
+
+Une application peut déclarer des plugins dans `runtime.plugins` sous la forme
+`{ register, override }`, avec les mêmes groupes de capacités que l’engine
+CodPlay. Une définition décrit son `type`, les noms ou préfixes des messages
+qu’elle reçoit et émet, `createPort(host, initial, persoId)` et, si nécessaire,
+`validateInitial`. Sighty dérive un composant externe de cette définition et le
+compose dans les capacités de l’engine ; une définition explicitement inscrite
+dans `override` ou déjà enregistrée dans l’engine est remplacée par ce composant
+runtime.
+
+Le port est créé après que CodPlay a matérialisé la racine HTML du composant.
+Le fournisseur possède le contenu intérieur de cette racine et nettoie ses
+ressources dans `destroy()`. Sighty fournit `createPluginScene({ sceneId,
+type, initial })`, qui renvoie un `SceneDoc` direct composé d’une story et d’un
+perso, avec une identité de perso stable dérivée de `sceneId` et `move:
+'@root'`. Les données initiales doivent être sérialisables. Une scène est
+reconnue comme scène plugin à partir du type compilé du perso ; elle doit
+contenir exactement cette story et ce perso. Un même ID de perso plugin ne peut
+désigner deux clés de scène.
+
+L’application envoie les messages entrants depuis une action Sighty avec
+`context.send(sceneKey, eventime, target)`. Pour une scène plugin, Sighty
+transmet au port uniquement `name` et `data`, valide ces champs et le nom contre
+`interface.receives`, puis ignore `target` ; aucun événement n’est injecté
+automatiquement dans le port. Le message est livré au port vivant le plus récent
+pour l’ID du perso. Les messages arrivés avant l’inscription du port sont remis
+dans leur ordre d’arrivée. Pendant un remplacement, l’ancien et le nouveau port
+peuvent coexister ; retirer une occurrence n’enlève que son propre port.
+
+Les messages sortants autorisés par `interface.emits` sont adaptés en
+`SightyPublicEvent`, portent la clé de la scène hôte et empruntent le même
+coordinateur d’admission que les événements CodPlay. Ils n’ont pas de `timeMs`.
+Un message non déclaré est écarté avec un avertissement ; une émission issue
+d’une liaison fermée est ignorée. La liaison suit la sélection logique, tandis
+que le port suit le cycle matériel de son composant : une sélection sortie peut
+donc perdre son abonnement sans détruire une occurrence que la présentation
+conserve. Le port est détruit avec son composant.
+
+`runtime.pluginMessages` permet de régler les commandes de contrôle `on`, `off`
+et `pause`, ainsi que le message de données, nommé `sighty:data` par défaut.
+Ces noms sont acceptés comme messages entrants en plus de
+`interface.receives`; Sighty ne les fabrique pas et ne leur associe pas de cycle
+automatique.
+
+Pour un paquet autonome, l’engine du site déclare les composants de compilation
+avec `createPluginComponents(plugins)` dans `engineCapabilities` et transmet les
+mêmes définitions dans `runtimeOptions.plugins`. Le loader généré fusionne ces
+options à la création du runtime. La scène compilée reste un paquet de données
+CodPlay indépendant et ne contient pas la définition du fournisseur. Les tests
+[`plugin-scene.spec.ts`](../tests/plugin-scene.spec.ts) et
+[`plugin-circuit.spec.ts`](../tests/plugin-circuit.spec.ts) couvrent les
+contrats auteur, le cycle et les échanges ;
+[`plugin-integration.spec.ts`](../tests/plugin-integration.spec.ts) vérifie
+l’indépendance de deux fournisseurs au travers d’un jeu et d’un plugin URL ;
+[`plugin-package.spec.mjs`](../tools/scenario-export/tests/plugin-package.spec.mjs)
+vérifie l’export autonome, le chargement avant initialisation et la réception
+d’un message après initialisation.
 
 ## 5. Types internes
 

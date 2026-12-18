@@ -3,6 +3,9 @@ import { SightyScenarioImpl } from './scenario'
 import { loadSightyScenarioPackage } from './scenario-package-loader'
 import { createSightyRuntime } from './runtime'
 import { deriveSceneInstanceId } from './runtime/scene-registry'
+import { prepareSightyPlugins } from './plugins/plugin-engine'
+import type { SightyPluginDefinition } from './plugins/plugin-definition'
+import { PluginPortRegistry } from './plugins/plugin-port-registry'
 import type {
   SightyScenarioApi,
   SightyScenarioDefinition,
@@ -62,6 +65,10 @@ export class Sighty<
   #ownerMode = false
   /** Set while a project is loading, to refuse a second load. */
   #loading = false
+  /** Owns plugin ports for the lifetime of this Sighty facade. */
+  readonly #pluginPorts = new PluginPortRegistry()
+  /** Effective plugin definitions declared by the host. */
+  #plugins: readonly SightyPluginDefinition[] = []
 
   /** Scenario resources and authoring queries for this project. */
   get scenario(): SightyScenarioApi<SceneKey, SlotName> {
@@ -80,7 +87,9 @@ export class Sighty<
       return
     }
     this.#ownerMode = true
-    this.#owner = new CodPlay(options.codplay)
+    const preparedPlugins = prepareSightyPlugins(options.codplay, options.runtime?.plugins, this.#pluginPorts)
+    this.#owner = new CodPlay(preparedPlugins.codplay)
+    this.#plugins = preparedPlugins.definitions
     this.#ownerRuntimeOptions = options.runtime
   }
 
@@ -118,11 +127,13 @@ export class Sighty<
     if (this.#project !== undefined) {
       this.#project.runtime.destroy()
       this.#project = undefined
+      this.#pluginPorts.clear()
       this.#owner = undefined
       this.#ownerMode = false
       return
     }
     this.#owner?.destroy()
+    this.#pluginPorts.clear()
     this.#owner = undefined
     this.#ownerMode = false
   }
@@ -136,12 +147,19 @@ export class Sighty<
       packagedScenes: ReadonlyMap<SceneKey, SightyPackagedScene>
     }>,
   ): void {
+    const preparedPlugins = prepared === undefined
+      ? prepareSightyPlugins(runtimeConfiguration.codplay, runtimeConfiguration.plugins, this.#pluginPorts)
+      : { codplay: runtimeConfiguration.codplay, definitions: this.#plugins }
+    this.#plugins = preparedPlugins.definitions
     const scenario = new SightyScenarioImpl(scenarioDefinition, prepared === undefined
       ? undefined
       : { sceneKeys: new Set(prepared.packagedScenes.keys()) })
     const runtimeOptions: SightyRuntimeOptions<SceneKey, SlotName> = {
       ...runtimeConfiguration,
+      codplay: preparedPlugins.codplay,
+      plugins: { register: preparedPlugins.definitions },
       scenario,
+      pluginPorts: this.#pluginPorts,
       ...(prepared === undefined ? {} : {
         owner: prepared.owner,
         packagedScenes: prepared.packagedScenes,
