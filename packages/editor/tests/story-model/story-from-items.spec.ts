@@ -120,11 +120,11 @@ describe('a story made from the items of another', () => {
 
   it('detaches from its marker a keyframe of the layout that goes into a story, keeping its instant', () => {
     const base = sceneToSplit()
-    const marked = base.items.map((entry) => entry.id === 'block-1' ? { ...entry, keyframes: entry.keyframes.map((keyframe) => keyframe.timeMs === 0 ? { ...keyframe, timeMs: 2000, markerId: 'marker' } : keyframe) } : entry)
+    const marked = base.items.map((entry) => entry.id === 'block-1' ? { ...entry, keyframes: entry.keyframes.map((keyframe) => keyframe.timeMs === 0 ? { ...keyframe, timeMs: 2000, referenceId: 'marker' } : keyframe) } : entry)
     const facade = started({ ...base, items: marked, markerTracks: { track: { id: 'track', label: 'Repères', visible: true, markers: [{ id: 'marker', timeMs: 2000, label: 'Départ' }] } } })
     facade.setEditedStory('scene-layout')
     facade.createStoryFromItems(['block-1'], 'Tout')
-    expect(itemOf('block-1').keyframes.some((keyframe) => keyframe.markerId !== undefined)).toBe(false)
+    expect(itemOf('block-1').keyframes.some((keyframe) => keyframe.referenceId !== undefined)).toBe(false)
     expect(context().failure).toBeNull()
   })
 
@@ -177,7 +177,7 @@ describe('the markers of the scene', () => {
     const scene: EditorScene = {
       ...base,
       markerTracks: { track: { id: 'track', label: 'Repères', visible: true, markers: [{ id: 'marker', timeMs: 2000, label: 'Départ' }] } },
-      items: base.items.map((entry) => entry.id === 'block-1' ? { ...entry, keyframes: entry.keyframes.map((keyframe) => keyframe.timeMs === 0 ? { ...keyframe, timeMs: 2000, markerId: 'marker' } : keyframe) } : { ...entry, keyframes: entry.keyframes.map(({ markerId: _markerId, ...keyframe }) => keyframe) }),
+      items: base.items.map((entry) => entry.id === 'block-1' ? { ...entry, keyframes: entry.keyframes.map((keyframe) => keyframe.timeMs === 0 ? { ...keyframe, timeMs: 2000, referenceId: 'marker' } : keyframe) } : { ...entry, keyframes: entry.keyframes.map(({ referenceId: _referenceId, ...keyframe }) => keyframe) }),
     }
     actor = createActor(controllerMachine)
     actor.start()
@@ -199,14 +199,14 @@ describe('the markers of the scene', () => {
   it('detaches the keyframes of the layout when a marker is removed, whichever story is edited', () => {
     const facade = started()
     facade.runCommand({ name: 'removeMarker', args: { markerId: 'marker' } })
-    expect(scene().items.some((entry) => entry.keyframes.some((keyframe) => keyframe.markerId !== undefined))).toBe(false)
+    expect(scene().items.some((entry) => entry.keyframes.some((keyframe) => keyframe.referenceId !== undefined))).toBe(false)
     expect(scene().items.find((entry) => entry.id === 'block-1')!.keyframes[0]!.timeMs).toBe(2000)
   })
 
   it('refuses to hang a keyframe inside a story on a marker of the scene', () => {
     const facade = started()
     const before = scene()
-    facade.runCommand({ name: 'attachMarkerToKeyframe', args: { itemId: 'early', keyframeId: 'early-in', markerId: 'marker' } })
+    facade.runCommand({ name: 'attachReferenceToKeyframe', args: { itemId: 'early', keyframeId: 'early-in', referenceId: 'marker' } })
     expect(actor!.getSnapshot().context.failure?.message).toContain('repère de scène')
     expect(scene()).toBe(before)
   })

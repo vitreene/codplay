@@ -286,8 +286,8 @@ describe('addMarker / moveMarker / removeMarker / attachMarker / detachMarker', 
     ctrl.attachMarker('track-01', 'kf-02', 'm1')
     ctrl.detachMarker('track-01', 'kf-02')
     expect(batches).toEqual([
-      [{ name: 'attachMarkerToKeyframe', args: { itemId: 'track-01', keyframeId: 'kf-02', markerId: 'm1' } }],
-      [{ name: 'detachMarkerFromKeyframe', args: { itemId: 'track-01', keyframeId: 'kf-02' } }],
+      [{ name: 'attachReferenceToKeyframe', args: { itemId: 'track-01', keyframeId: 'kf-02', referenceId: 'm1' } }],
+      [{ name: 'detachReferenceFromKeyframe', args: { itemId: 'track-01', keyframeId: 'kf-02' } }],
     ])
     ctrl.destroy()
   })

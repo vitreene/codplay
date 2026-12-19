@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { CodPlay } from 'codplay'
+import { CompiledSceneCodec } from 'codplay/scene/compiled'
 import type { EditorScene, Item } from '../../src/app/commands/types'
 import { buildSceneDocV2, EDITOR_V2_STORY_ID } from '../../src/builder-v2'
 import { EDITOR_ENGINE_OPTIONS } from '../../src/item-presentation/engine-options'
@@ -39,6 +40,16 @@ function build(scene: EditorScene) {
   const result = buildSceneDocV2(scene)
   if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
   return result
+}
+
+type Occurrence = { name: string; startAt: number; events?: Occurrence[] }
+
+/** The occurrences of a tree with their dates, each the sum of the `startAt` on its path (the CodPlay contract). */
+function absoluteOccurrences(eventimes: readonly unknown[] | undefined, parentMs = 0): Array<{ name: string; startAt: number }> {
+  return ((eventimes ?? []) as Occurrence[]).flatMap((event) => [
+    { name: event.name, startAt: parentMs + event.startAt },
+    ...absoluteOccurrences(event.events, parentMs + event.startAt),
+  ])
 }
 
 /** The persos of every StoryDoc of the build, the main one first. */
@@ -79,12 +90,32 @@ describe('Builder — scenes with stories', () => {
       const result = build(scene)
       const story = Object.values(result.sceneDoc.stories).find((candidate) => candidate.persos.some((perso) => perso.id === 'text-1'))!
       const names = Object.keys(story.persos.find((perso) => perso.id === 'text-1')!.actions)
-      const times = (story.eventimes ?? []) as Array<{ name: string; startAt: number }>
-      return times.filter((event) => names.includes(event.name)).map((event) => event.startAt - result.preRollMs).sort((a, b) => a - b)
+      return absoluteOccurrences(story.eventimes)
+        .filter((event) => names.includes(event.name)).map((event) => event.startAt - result.preRollMs).sort((a, b) => a - b)
     }
     const flat = startAt(flatScene())
     expect(flat.length).toBeGreaterThan(0)
     expect(startAt(sceneWithStories())).toEqual(flat.map((time) => time + 2000))
+  })
+
+  it('writes each story instance as one tree: enter at its zero, its occurrences relative to it, end at its duration', () => {
+    const result = build(sceneWithStories())
+    const story = Object.values(result.sceneDoc.stories).find((candidate) => candidate.persos.some((perso) => perso.id === 'text-1'))!
+    const [root, ...others] = (story.eventimes ?? []) as Occurrence[]
+    expect(others).toEqual([])
+    expect(root!.name).toBe('story-1:start')
+    // The root is the player zero: the intro of the block (2 s), earlier by the lead-in of the instance.
+    expect(root!.startAt).toBeLessThanOrEqual(2000 + result.preRollMs)
+    const children = root!.events ?? []
+    expect(children.every((child) => child.startAt >= 0)).toBe(true)
+    const end = absoluteOccurrences([root]).find((event) => event.name === 'story-1:end')!
+    expect(end.startAt - result.preRollMs).toBe(4000)
+    // The CodPlay codec, which checks `startAt >= 0` at each node, accepts the compiled scene.
+    owner = new CodPlay({ engine: EDITOR_ENGINE_OPTIONS })
+    const compiled = owner.build({ scene: result.sceneDoc })
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics))
+    const codec = new CompiledSceneCodec()
+    expect(codec.decode(codec.encode(compiled.compiledScene)).ok).toBe(true)
   })
 
   it('shows the items of a story only while its block is shown, in the real runtime', async () => {

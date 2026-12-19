@@ -83,7 +83,7 @@ export function buildSceneDocV2(
   const styleSheets: string[] = [layoutResolution.styleSheet, PLACEMENT_TARGET_STYLE_SHEET, EDITOR_ITEM_STYLE_RULE]
   const stackRules = new Set<string>()
   // The StoryDocs of the build, in order: the main one first (the layout, and the one story until there are several).
-  const storyDocs = new Map<string, { id: string; name: string; persos: V2Perso[]; eventimes: Array<{ name: string; startAt: number }> }>()
+  const storyDocs = new Map<string, { id: string; name: string; persos: V2Perso[]; eventimes: Array<{ name: string; startAt: number; events?: Array<{ name: string; startAt: number }> }> }>()
   let hasStoryBlock = false
 
   for (const level of levels) {
@@ -174,7 +174,7 @@ export function buildSceneDocV2(
     const docId = storyDocId(compilationScene, level.storyId, level.instance)
     const doc = storyDocs.get(docId) ?? { id: docId, name: level.storyId === null ? 'main' : compilationScene.stories?.[level.storyId]?.label ?? docId, persos: [], eventimes: [] }
     doc.persos.push(...level.instance === 0 ? persos : asStoryInstance(persos, instanceSuffix(level.instance)))
-    doc.eventimes.push(...eventimes)
+    doc.eventimes.push(...(level.storyId === null ? eventimes : [instanceTree(level, levelPreRollMs, eventimes, diagnostics)]))
     storyDocs.set(docId, doc)
   }
 
@@ -231,6 +231,30 @@ function buildLevels(scene: EditorScene, bounds: CapsuleBoundsOutput): BuildLeve
       })
   }
   return [...levels.values()]
+}
+
+/**
+ * The occurrences of one story instance as one CodPlay tree (T-1, T-2): the root `<instance>:start` at the player
+ * zero of the instance, its occurrences as children relative to it, and `<instance>:end` at its duration. The editor
+ * zero (the intro of the block) is not the player one: the root comes earlier by the lead-in of the instance, which
+ * keeps every child at or after its parent, as CodPlay requires (`startAt >= 0`, relative to the parent).
+ */
+function instanceTree(
+  level: BuildLevel,
+  levelPreRollMs: number,
+  eventimes: ReadonlyArray<{ name: string; startAt: number }>,
+  diagnostics: BuilderDiagnostic[],
+): { name: string; startAt: number; events: Array<{ name: string; startAt: number }> } {
+  const instanceName = `${level.storyId}${instanceSuffix(level.instance)}`
+  const rootMs = levelPreRollMs - level.bounds.preRollMs
+  const events = [
+    ...eventimes.map((eventime) => ({ ...eventime, startAt: eventime.startAt - rootMs })),
+    { name: `${instanceName}:end`, startAt: levelPreRollMs + level.view.meta.durationMs - rootMs },
+  ]
+  for (const event of events.filter((candidate) => candidate.startAt < 0)) {
+    diagnostics.push(error('EDITOR_V2_STORY_TIME_BEFORE_ZERO', `Occurrence '${event.name}' starts before the zero of story instance '${instanceName}'.`, { storyId: level.storyId, eventName: event.name }))
+  }
+  return { name: `${instanceName}:start`, startAt: rootMs, events }
 }
 
 /** Resolves the root of one level: its grid and timing through Capsule Automation, as the scene root. */

@@ -153,7 +153,7 @@ describe('sequenceEditorMachine — keyframes émettent des commandes, ne mutent
 
     expect(batches.map((b) => b[0]!.name)).toEqual([
       'renameKeyframe', 'assignKeyframeDecor', 'setKeyframeTransitionIn', 'setKeyframeTransitionOut',
-      'attachMarkerToKeyframe', 'detachMarkerFromKeyframe',
+      'attachReferenceToKeyframe', 'detachReferenceFromKeyframe',
     ])
   })
 })

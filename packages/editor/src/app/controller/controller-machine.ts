@@ -16,6 +16,7 @@ import { isDocumentCommand } from '../../story-model/story-commands'
 import { defaultInspectorPanel, scenePanelTarget } from './inspector-panel'
 import { validateStories } from '../../story-model/story-validation'
 import { keepStoriesInResizedFrames } from '../../story-model/story-frame'
+import { followTimeReferences } from '../../story-model/time-references'
 import { assign, emit, enqueueActions, setup } from 'xstate'
 import { CommandError, runCommand, transaction } from '../commands/facade'
 import { EMPTY_SELECTION, sameSelection } from './types'
@@ -44,15 +45,15 @@ function attemptMutation(mutate: () => EditorScene): Readonly<{ scene: EditorSce
 /**
  * Applies one document mutation to the story the author edits: the mutation reads and writes the view of
  * that story, a document with a single root, and its result is folded back into the whole document.
- * A document without stories is mutated whole.
+ * A document without stories is mutated whole. The keyframes that apply the end of a story instance then follow it
+ * over the whole document (`followTimeReferences`).
  */
 function mutateEditedStory(scene: EditorScene, storyId: string | null, mutate: (edited: EditorScene) => EditorScene): EditorScene {
   const edited = editedScene(scene, storyId)
   const result = mutate(edited)
-  if (edited === scene) return result
-  if (storyId === null) return result
+  if (edited === scene || storyId === null) return followTimeReferences(result)
   // A story stays where it is when its frame is resized: its offset takes up what the center of the frame loses.
-  return keepStoriesInResizedFrames(scene, mergeEditedScene(scene, storyId, edited, result))
+  return followTimeReferences(keepStoriesInResizedFrames(scene, mergeEditedScene(scene, storyId, edited, result)))
 }
 
 /**

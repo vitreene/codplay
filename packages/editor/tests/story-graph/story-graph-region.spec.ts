@@ -44,20 +44,20 @@ describe('the graph region, in the real controller', () => {
     expect(view.container.querySelector('#editor-story-graph')).toBeNull()
   })
 
-  it('draws a node for the layout and each story, and a link from each block to the story it shows', async () => {
+  it('draws a node for each story, not for the layout, and a link from each block of a story to the story it shows', async () => {
     const refresh = mount()
     actions.showStoryGraph(true)
     refresh()
     await drawn()
     expect([...view.container.querySelectorAll('.story-graph-node')].map((node) => node.id)).toEqual([
-      'story-graph-node-scene-layout', 'story-graph-node-story-1', 'story-graph-node-story-2',
+      'story-graph-node-story-1', 'story-graph-node-story-2',
     ])
     // Rete hosts each node and each link in an element of its own; a link is drawn once the layout gives the position
     // of its two ports, which jsdom has not (Safari checks the drawing).
-    expect(view.container.querySelector('.story-graph-canvas > div')!.children).toHaveLength(5)
-    // The layout shows its block, the stories theirs; the story no block shows is told so.
-    expect(view.container.querySelector('#story-graph-block-block-1')).not.toBeNull()
-    expect(view.container.querySelector('#story-graph-node-kind-scene-layout')?.textContent).toBe('LAYOUT')
+    expect(view.container.querySelector('.story-graph-canvas > div')!.children).toHaveLength(3)
+    // The stories show their blocks; the layout, the general context, has none drawn.
+    expect(view.container.querySelector('#story-graph-block-block-2')).not.toBeNull()
+    expect(view.container.querySelector('#story-graph-block-block-1')).toBeNull()
   })
 
   it('opens the story the author clicks in the scene, and closes the graph', async () => {

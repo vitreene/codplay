@@ -7,13 +7,16 @@ import { LAYOUT_STORY_ID } from './constants'
 import { editedScene } from './edited-story'
 import { validateStories } from './story-validation'
 import { itemStoryIds } from './story-view'
+import { followTimeReferences } from './time-references'
+import { attachReferenceToKeyframe } from '../sequence-editor/commands'
 
 /**
  * Names of the commands that act on the whole document: the others act on the edited story (its view). The markers
  * are the scene's, and the keyframes of the layout that hang on them are in no story the author may be editing. The
- * story a block holds is a link between two stories, which the graph edits for the blocks of every story.
+ * story a block holds is a link between two stories, which the graph edits for the blocks of every story; so is a
+ * keyframe that applies the end of another story instance.
  */
-const DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(['createStory', 'duplicateStory', 'moveItemsToStory', 'attachStory', 'detachStory', 'moveMarker', 'removeMarker', 'removeMarkerTrack'])
+const DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(['createStory', 'duplicateStory', 'moveItemsToStory', 'attachStory', 'detachStory', 'moveMarker', 'removeMarker', 'removeMarkerTrack', 'attachReferenceToKeyframe', 'detachReferenceFromKeyframe'])
 
 /** True for a command that reads and writes the whole document, because it works on the list of stories. */
 export function isDocumentCommand(name: string): boolean {
@@ -74,6 +77,14 @@ export function attachStory(scene: EditorScene, args: { blockId: string; storyId
  */
 export function canAttachStory(scene: EditorScene, blockId: string, storyId: string): boolean {
   return validateStories(attachStory(scene, { blockId, storyId })).length === 0
+}
+
+/**
+ * Whether a keyframe may apply a time reference: the document stays valid (`validateTimeReferences`). A refused command
+ * stops the editor, so a gesture asks before it sends one.
+ */
+export function canAttachReference(scene: EditorScene, args: { itemId: string; keyframeId: string; referenceId: string }): boolean {
+  return validateStories(followTimeReferences(attachReferenceToKeyframe(scene, args))).length === 0
 }
 
 /** Empties a block: its story stays in the document, no longer shown. */
@@ -178,7 +189,7 @@ export function moveItemsToStory(scene: EditorScene, args: { itemIds: string[]; 
     const node = resolved.get(item.id)
     const keyframes = item.keyframes.map((keyframe): Keyframe => {
       // A bound the parent placed is frozen at its resolved instant, whatever it is placed by in the destination.
-      const { autoBound, markerId: _markerId, ...own } = keyframe
+      const { autoBound, referenceId: _referenceId, ...own } = keyframe
       const timeMs = (autoBound !== undefined && rootIds.has(item.id) && node !== undefined ? node[autoBound].timeMs : keyframe.timeMs) - args.deltaMs
       if (timeMs < 0) throw new Error(`moveItemsToStory: a keyframe of '${item.id}' would come before the zero of the story`)
       return { ...own, ...(autoBound !== undefined && !rootIds.has(item.id) ? { autoBound } : {}), timeMs }

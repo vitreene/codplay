@@ -5,6 +5,8 @@ import { itemTransitionDurationMs, type ChoosableTransitionKey } from '../config
 import { boundKeyframesOf, childrenOf } from '../../scene-bounds/scene-bounds'
 import { STORY_BLOCK_GEOMETRY } from '../../story-model/constants'
 import { itemsWindow } from '../../story-model/items-window'
+import { canAttachReference } from '../../story-model/story-commands'
+import { endReferenceOf, introKeyframeIdOf, soleInstanceBlock } from '../../story-model/time-references'
 import type { Easing, EditorScene, OffsetData, RootPlacementMode, ZoneRect } from '../commands/types'
 import type { StoredMedia } from '../media/media-types'
 import { createId } from '../commands/ids'
@@ -124,6 +126,29 @@ export class EditorActionsFacade {
   /** Empties a story block of any story of the document; the story stays in the document. */
   detachStory(blockId: string): void {
     this.runCommand({ name: 'detachStory', args: { blockId } })
+  }
+
+  /**
+   * Makes the instance of a story start when the instance of another ends: the intro of its block applies the end of
+   * the other (a time reference). A link the document would refuse is not sent: a refused command stops the editor.
+   */
+  startStoryAtEndOf(toStoryId: string, fromStoryId: string): void {
+    const scene = this.controller.getSnapshot().context.scene
+    const target = scene === null ? undefined : soleInstanceBlock(scene, toStoryId)
+    const source = scene === null ? undefined : soleInstanceBlock(scene, fromStoryId)
+    const keyframeId = target === undefined ? undefined : introKeyframeIdOf(target)
+    if (scene === null || target === undefined || source === undefined || keyframeId === undefined) return
+    const args = { itemId: target.id, keyframeId, referenceId: endReferenceOf(source.id) }
+    if (canAttachReference(scene, args)) this.runCommand({ name: 'attachReferenceToKeyframe', args })
+  }
+
+  /** Frees the instance of a story from the end it waited for: its intro stays at its instant. */
+  releaseStoryStart(toStoryId: string): void {
+    const scene = this.controller.getSnapshot().context.scene
+    const target = scene === null ? undefined : soleInstanceBlock(scene, toStoryId)
+    const keyframeId = target === undefined ? undefined : introKeyframeIdOf(target)
+    if (target === undefined || keyframeId === undefined) return
+    this.runCommand({ name: 'detachReferenceFromKeyframe', args: { itemId: target.id, keyframeId } })
   }
 
   /** Replaces the scene by the graph of the stories in the central region, or gives the scene back. */
