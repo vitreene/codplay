@@ -194,7 +194,7 @@ export function followResolvedBounds(before: EditorScene, after: EditorScene): E
     const { intro, outro } = boundKeyframesOf(item)
     const fromSpan = from.outro.timeMs - from.intro.timeMs
     const scale = fromSpan > 0 ? (to.outro.timeMs - to.intro.timeMs) / fromSpan : 1
-    const follows = (keyframe: Keyframe) => keyframe.id !== intro?.id && keyframe.id !== outro?.id && keyframe.markerId === undefined
+    const follows = (keyframe: Keyframe) => keyframe.id !== intro?.id && keyframe.id !== outro?.id && keyframe.referenceId === undefined
     if (!item.keyframes.some(follows)) return item
     changed = true
     const keyframes = item.keyframes

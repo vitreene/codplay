@@ -24,8 +24,8 @@ function scene(): EditorScene {
     keyframes: [
       { id: 'in', timeMs: 0, decorId: 'block-decor', channel: 'pose' },
       { id: 'free', timeMs: 1000, decorId: 'free-decor', channel: 'pose' },
-      { id: 'marked', timeMs: 3000, decorId: 'marked-decor', channel: 'pose', markerId: 'm3' },
-      { id: 'late', timeMs: 5000, decorId: 'late-decor', channel: 'decor', markerId: 'm5' },
+      { id: 'marked', timeMs: 3000, decorId: 'marked-decor', channel: 'pose', referenceId: 'm3' },
+      { id: 'late', timeMs: 5000, decorId: 'late-decor', channel: 'decor', referenceId: 'm5' },
       { id: 'out', timeMs: 6000, decorId: 'out-decor', channel: 'pose' },
     ],
   }

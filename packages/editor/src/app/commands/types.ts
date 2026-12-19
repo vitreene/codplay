@@ -81,7 +81,11 @@ export interface Keyframe {
   transitionIn?: Transition
   transitionOut?: Transition
   name?: string
-  markerId?: string
+  /**
+   * The time reference this keyframe applies: a marker (its id) or the end of a story instance (`end:<blockId>`,
+   * `story-model/time-references.ts`). The keyframe takes its instant.
+   */
+  referenceId?: string
   /**
    * Linked bound: this pose keyframe is the item's intro or outro, owns its decor and transition,
    * while its instant stays computed by the parent capsule; `timeMs` is that instant's projection,

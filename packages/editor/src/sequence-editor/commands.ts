@@ -31,7 +31,7 @@ function updateItemInScene(scene: EditorScene, itemId: string, updater: (item: I
 /** Removes one optional keyframe field so the author document remains JSON-compatible. */
 function omitKeyframeProperty(
   keyframe: Keyframe,
-  property: 'name' | 'markerId' | 'transitionIn' | 'transitionOut' | 'autoBound',
+  property: 'name' | 'referenceId' | 'transitionIn' | 'transitionOut' | 'autoBound',
 ): Keyframe {
   const nextKeyframe = { ...keyframe }
   delete nextKeyframe[property]
@@ -76,7 +76,7 @@ function detachKeyframesByMarkerIds(items: Item[], markerIds: ReadonlySet<string
   return items.map((item) => ({
     ...item,
     keyframes: item.keyframes.map((k) =>
-      k.markerId !== undefined && markerIds.has(k.markerId) ? omitKeyframeProperty(k, 'markerId') : k,
+      k.referenceId !== undefined && markerIds.has(k.referenceId) ? omitKeyframeProperty(k, 'referenceId') : k,
     ),
   }))
 }
@@ -188,18 +188,20 @@ export function setKeyframeTransitionOut(
   }))
 }
 
-export function attachMarkerToKeyframe(scene: EditorScene, args: { itemId: string; keyframeId: string; markerId: string }): EditorScene {
+/** Makes a keyframe apply a time reference (a marker, the end of a story instance): it takes its instant. */
+export function attachReferenceToKeyframe(scene: EditorScene, args: { itemId: string; keyframeId: string; referenceId: string }): EditorScene {
   return updateItemInScene(scene, args.itemId, (item) => ({
     ...item,
-    keyframes: item.keyframes.map((k) => (k.id === args.keyframeId ? { ...k, markerId: args.markerId } : k)),
+    keyframes: item.keyframes.map((k) => (k.id === args.keyframeId ? { ...k, referenceId: args.referenceId } : k)),
   }))
 }
 
-export function detachMarkerFromKeyframe(scene: EditorScene, args: { itemId: string; keyframeId: string }): EditorScene {
+/** Frees a keyframe from its time reference: it stays at its instant. */
+export function detachReferenceFromKeyframe(scene: EditorScene, args: { itemId: string; keyframeId: string }): EditorScene {
   return updateItemInScene(scene, args.itemId, (item) => ({
     ...item,
     keyframes: item.keyframes.map((keyframe) =>
-      keyframe.id === args.keyframeId ? omitKeyframeProperty(keyframe, 'markerId') : keyframe,
+      keyframe.id === args.keyframeId ? omitKeyframeProperty(keyframe, 'referenceId') : keyframe,
     ),
   }))
 }
@@ -264,7 +266,7 @@ export function addMarker(scene: EditorScene, args: { markerTrackId: string; mar
 export function moveMarker(scene: EditorScene, args: { markerId: string; timeMs: number }): EditorScene {
   const items = scene.items.map((item) => ({
     ...item,
-    keyframes: item.keyframes.map((k) => (k.markerId === args.markerId ? { ...k, timeMs: args.timeMs } : k)),
+    keyframes: item.keyframes.map((k) => (k.referenceId === args.markerId ? { ...k, timeMs: args.timeMs } : k)),
   }))
   const markerTracks = Object.fromEntries(
     Object.entries(scene.markerTracks).map(([id, mt]) => [
@@ -317,8 +319,8 @@ export type SequenceEditorCommand =
   | { name: 'assignKeyframeDecor'; args: Parameters<typeof assignKeyframeDecor>[1] }
   | { name: 'setKeyframeTransitionIn'; args: Parameters<typeof setKeyframeTransitionIn>[1] }
   | { name: 'setKeyframeTransitionOut'; args: Parameters<typeof setKeyframeTransitionOut>[1] }
-  | { name: 'attachMarkerToKeyframe'; args: Parameters<typeof attachMarkerToKeyframe>[1] }
-  | { name: 'detachMarkerFromKeyframe'; args: Parameters<typeof detachMarkerFromKeyframe>[1] }
+  | { name: 'attachReferenceToKeyframe'; args: Parameters<typeof attachReferenceToKeyframe>[1] }
+  | { name: 'detachReferenceFromKeyframe'; args: Parameters<typeof detachReferenceFromKeyframe>[1] }
   | { name: 'clearItemKeyframes'; args: Parameters<typeof clearItemKeyframes>[1] }
   | { name: 'clearCapsuleKeyframes'; args: Parameters<typeof clearCapsuleKeyframes>[1] }
   | { name: 'toggleItemVisibility'; args: Parameters<typeof toggleItemVisibility>[1] }

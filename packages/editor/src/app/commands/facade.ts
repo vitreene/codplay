@@ -134,10 +134,10 @@ function executeCommand(scene: EditorScene, command: Command): { scene: EditorSc
       return { scene: sequenceEditor.setKeyframeTransitionIn(scene, command.args) }
     case 'setKeyframeTransitionOut':
       return { scene: sequenceEditor.setKeyframeTransitionOut(scene, command.args) }
-    case 'attachMarkerToKeyframe':
-      return { scene: sequenceEditor.attachMarkerToKeyframe(scene, command.args) }
-    case 'detachMarkerFromKeyframe':
-      return { scene: sequenceEditor.detachMarkerFromKeyframe(scene, command.args) }
+    case 'attachReferenceToKeyframe':
+      return { scene: sequenceEditor.attachReferenceToKeyframe(scene, command.args) }
+    case 'detachReferenceFromKeyframe':
+      return { scene: sequenceEditor.detachReferenceFromKeyframe(scene, command.args) }
     case 'clearItemKeyframes':
       return { scene: sequenceEditor.clearItemKeyframes(scene, command.args) }
     case 'clearCapsuleKeyframes':

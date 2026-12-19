@@ -3,14 +3,18 @@ import { ClassicPreset, NodeEditor, Scope, type GetSchemes } from 'rete'
 import { AreaExtensions, AreaPlugin, type Area2D, type RenderSignal } from 'rete-area-plugin'
 import { ConnectionPlugin, Presets, type ConnectionExtra } from 'rete-connection-plugin'
 import { classicConnectionPath, getDOMSocketPosition } from 'rete-render-utils'
-import { arrangeGraph } from './arrange'
-import { blockIdOfPort, blockPortKey, type GraphLink, type GraphStory, type StoryGraphData } from './graph-data'
+import { arrangeGraph, type GraphPosition } from './arrange'
+import { blockIdOfPort, blockPortKey, END_PORT_KEY, START_PORT_KEY, type GraphLink, type GraphStory, type GraphTimeLink, type StoryGraphData } from './graph-data'
 import './story-graph.css'
 
 type Side = 'input' | 'output'
 
-/** The node of a story: one input port when blocks can show it, one output port for each of its blocks. */
-class StoryNode extends ClassicPreset.Node<{ in: ClassicPreset.Socket }, Record<string, ClassicPreset.Socket>> {
+/**
+ * The node of a story: one input port when blocks can show it, one output port for each of its blocks, and, for a story
+ * with a single instance, its time ports: the start of the instance in, its end out. The two kinds of port do not
+ * connect to each other (placement is one socket, time another).
+ */
+class StoryNode extends ClassicPreset.Node<Record<string, ClassicPreset.Socket>, Record<string, ClassicPreset.Socket>> {
   readonly story: GraphStory
 
   constructor(story: GraphStory) {
@@ -18,8 +22,13 @@ class StoryNode extends ClassicPreset.Node<{ in: ClassicPreset.Socket }, Record<
     this.story = story
     this.id = story.id
     const socket = new ClassicPreset.Socket('story')
-    if (story.kind === 'story') this.addInput('in', new ClassicPreset.Input(socket, 'Montrée par un bloc', true))
+    const timeSocket = new ClassicPreset.Socket('time')
+    this.addInput('in', new ClassicPreset.Input(socket, 'Montrée par un bloc', true))
     for (const block of story.blocks) this.addOutput(blockPortKey(block.id), new ClassicPreset.Output(socket, block.label, false))
+    if (story.timed) {
+      this.addInput(START_PORT_KEY, new ClassicPreset.Input(timeSocket, 'Début', false))
+      this.addOutput(END_PORT_KEY, new ClassicPreset.Output(timeSocket, 'Fin', true))
+    }
   }
 }
 
@@ -42,15 +51,25 @@ type StoryGraphActions = Readonly<{
   onOpen: (storyId: string) => void
   onAttach: (blockId: string, storyId: string) => void
   onDetach: (blockId: string) => void
+  /** The author joins the end of a story to the start of another (a story starts when the other ends). */
+  onLinkTime: (fromStoryId: string, toStoryId: string) => void
+  /** The author removes the time link that gives a story its start. */
+  onUnlinkTime: (toStoryId: string) => void
+  /** The author moved a node: the host keeps the place, and gives it back with the next graph. */
+  onMove: (storyId: string, position: GraphPosition) => void
 }>
 
 /** The graph drawn in a host element: it takes a whole graph at a time. */
 type StoryGraph = Readonly<{
-  show: (data: StoryGraphData) => Promise<void>
+  show: (data: StoryGraphData, places: ReadonlyMap<string, GraphPosition>) => Promise<void>
   destroy: () => void
 }>
 
-type StoryGraphViewProps = StoryGraphActions & Readonly<{ graph: StoryGraphData }>
+type StoryGraphViewProps = StoryGraphActions & Readonly<{
+  graph: StoryGraphData
+  /** The places the author gave to nodes (by story id); a node without one is put by the arrangement. */
+  places: ReadonlyMap<string, GraphPosition>
+}>
 
 /**
  * The view of the graph of a scene: the stories as nodes, each block as an output port, a link from a block to the
@@ -65,10 +84,13 @@ export function StoryGraphView(handle: Handle<StoryGraphViewProps>) {
       onOpen: (storyId) => handle.props.onOpen(storyId),
       onAttach: (blockId, storyId) => handle.props.onAttach(blockId, storyId),
       onDetach: (blockId) => handle.props.onDetach(blockId),
+      onLinkTime: (fromStoryId, toStoryId) => handle.props.onLinkTime(fromStoryId, toStoryId),
+      onUnlinkTime: (toStoryId) => handle.props.onUnlinkTime(toStoryId),
+      onMove: (storyId, position) => handle.props.onMove(storyId, position),
     })
     graph = mounted
     shownKey = JSON.stringify(handle.props.graph)
-    void mounted.show(handle.props.graph)
+    void mounted.show(handle.props.graph, handle.props.places)
     signal.addEventListener('abort', () => {
       mounted.destroy()
       if (graph === mounted) graph = null
@@ -80,23 +102,25 @@ export function StoryGraphView(handle: Handle<StoryGraphViewProps>) {
     const key = JSON.stringify(handle.props.graph)
     if (graph !== null && key !== shownKey) {
       shownKey = key
-      void graph.show(handle.props.graph)
+      void graph.show(handle.props.graph, handle.props.places)
     }
     return <div id="story-graph-canvas" className="story-graph-canvas" mix={hostRef} />
   }
 }
 
 /** Connects Rete's area signals to Remix roots, and draws the graph it is given. */
-function createStoryGraph(host: HTMLElement, { onOpen, onAttach, onDetach }: StoryGraphActions): StoryGraph {
+function createStoryGraph(host: HTMLElement, actions: StoryGraphActions): StoryGraph {
+  const { onOpen, onAttach, onLinkTime, onMove } = actions
   const editor = new NodeEditor<GraphSchemes>()
   const area: GraphArea = new AreaPlugin<GraphSchemes, SocketRenderSignal>(host)
   const connectionPlugin = new ConnectionPlugin<GraphSchemes, GraphAreaSignals>()
   connectionPlugin.addPreset(Presets.classic.setup())
-  const socketPositions = getDOMSocketPosition<GraphSchemes, GraphAreaSignals>()
+  // A link ends on the centre of its port, not 12 px away from it (Rete's default): the link connects to the block.
+  const socketPositions = getDOMSocketPosition<GraphSchemes, GraphAreaSignals>({ offset: (position) => position })
   const positionScope = new Scope<never, [GraphAreaSignals]>('story-graph-socket-positions')
   const nodeRoots = new Map<HTMLElement, VirtualRoot>()
   const connectionViews = new Map<HTMLElement, ConnectionViewState>()
-  // The author changes neither the nodes nor the links of the graph: only the graph does, while it is shown.
+  // The author moves the nodes, and changes neither the nodes nor the links: only the graph does, while it is shown.
   let placing = false
   // The first drawing frames the whole graph; the later ones keep the view the author has.
   let framed = false
@@ -109,7 +133,7 @@ function createStoryGraph(host: HTMLElement, { onOpen, onAttach, onDetach }: Sto
   socketPositions.attach(positionScope)
 
   area.addPipe((context) => {
-    if (context.type === 'nodetranslate' && !placing) return undefined
+    if (context.type === 'nodetranslated' && !placing) onMove(context.data.id, context.data.position)
     return context
   })
 
@@ -117,7 +141,9 @@ function createStoryGraph(host: HTMLElement, { onOpen, onAttach, onDetach }: Sto
   editor.addPipe((context) => {
     if (placing) return context
     if (context.type === 'connectioncreate') {
-      onAttach(blockIdOfPort(String(context.data.sourceOutput)), context.data.target)
+      const { sourceOutput, targetInput, source, target } = context.data
+      if (sourceOutput === END_PORT_KEY && targetInput === START_PORT_KEY) onLinkTime(source, target)
+      else if (sourceOutput !== END_PORT_KEY && targetInput === 'in') onAttach(blockIdOfPort(String(sourceOutput)), target)
       return undefined
     }
     return context.type === 'connectionremove' ? undefined : context
@@ -126,6 +152,8 @@ function createStoryGraph(host: HTMLElement, { onOpen, onAttach, onDetach }: Sto
   area.addPipe(async (context) => {
     if (context.type === 'render' && context.data.type === 'node') {
       const { element, payload: node } = context.data
+      // The links run under the blocks: a link never crosses what a block shows.
+      element.style.zIndex = '2'
       const root = nodeRoots.get(element) ?? createRoot(element)
       nodeRoots.set(element, root)
       root.render(<StoryNodeView node={node} area={area} onOpen={onOpen} />)
@@ -135,6 +163,7 @@ function createStoryGraph(host: HTMLElement, { onOpen, onAttach, onDetach }: Sto
 
     if (context.type === 'render' && context.data.type === 'connection') {
       const { element, payload: connection } = context.data
+      element.style.zIndex = '1'
       let view = connectionViews.get(element)
       if (view === undefined) {
         view = { root: createRoot(element), start: null, end: null, stopSource: () => {}, stopTarget: () => {} }
@@ -144,19 +173,19 @@ function createStoryGraph(host: HTMLElement, { onOpen, onAttach, onDetach }: Sto
         if (connection.source !== '') {
           mounted.stopSource = socketPositions.listen(connection.source, 'output', String(connection.sourceOutput), (position) => {
             mounted.start = position
-            renderConnection(mounted, connection, onDetach)
+            renderConnection(mounted, connection, actions)
           })
         }
         if (connection.target !== '') {
           mounted.stopTarget = socketPositions.listen(connection.target, 'input', String(connection.targetInput), (position) => {
             mounted.end = position
-            renderConnection(mounted, connection, onDetach)
+            renderConnection(mounted, connection, actions)
           })
         }
       }
       if (context.data.start !== undefined) view.start = context.data.start
       if (context.data.end !== undefined) view.end = context.data.end
-      renderConnection(view, connection, onDetach)
+      renderConnection(view, connection, actions)
       await area.emit({ type: 'rendered', data: { element, type: 'connection', payload: connection } })
     }
 
@@ -178,19 +207,20 @@ function createStoryGraph(host: HTMLElement, { onOpen, onAttach, onDetach }: Sto
   })
 
   /** Replaces what is drawn by a graph: its nodes in their columns, its links, the whole framed in the view. */
-  async function draw(data: StoryGraphData): Promise<void> {
+  async function draw(data: StoryGraphData, places: ReadonlyMap<string, GraphPosition>): Promise<void> {
     if (disposed) return
     placing = true
     await Promise.all(editor.getConnections().map((connection) => editor.removeConnection(connection.id)))
     await Promise.all(editor.getNodes().map((node) => editor.removeNode(node.id)))
-    const positions = arrangeGraph(data)
+    const arranged = arrangeGraph(data)
     const nodes = new Map(data.stories.map((story) => [story.id, new StoryNode(story)] as const))
     for (const node of nodes.values()) {
       if (disposed) return
       await editor.addNode(node)
-      await area.translate(node.id, positions.get(node.id)!)
+      await area.translate(node.id, places.get(node.id) ?? arranged.get(node.id)!)
     }
     for (const link of data.links) await addLink(link, nodes)
+    for (const link of data.timeLinks) await addTimeLink(link, nodes)
     if (!disposed && !framed) await AreaExtensions.zoomAt(area, editor.getNodes())
     framed = true
     placing = false
@@ -206,9 +236,19 @@ function createStoryGraph(host: HTMLElement, { onOpen, onAttach, onDetach }: Sto
     await editor.addConnection(connection)
   }
 
+  /** Draws the time link from the end port of a story to its start port. */
+  async function addTimeLink(link: GraphTimeLink, nodes: ReadonlyMap<string, StoryNode>): Promise<void> {
+    const source = nodes.get(link.fromStoryId)
+    const target = nodes.get(link.toStoryId)
+    if (source === undefined || target === undefined || disposed) return
+    const connection = new ClassicPreset.Connection(source, END_PORT_KEY, target, START_PORT_KEY)
+    connection.id = link.id
+    await editor.addConnection(connection)
+  }
+
   return {
-    show: (data) => {
-      queue = queue.then(() => draw(data))
+    show: (data, places) => {
+      queue = queue.then(() => draw(data, places))
       return queue
     },
     destroy: () => {
@@ -227,16 +267,16 @@ function StoryNodeView(handle: Handle<StoryNodeViewProps>) {
   return () => {
     const { node, area, onOpen } = handle.props
     const { story } = node
-    return <article id={`story-graph-node-${story.id}`} className={`story-graph-node story-graph-node--${story.kind}${story.unused ? ' story-graph-node--unused' : ''}`}>
+    return <article id={`story-graph-node-${story.id}`} className={`story-graph-node${story.unused ? ' story-graph-node--unused' : ''}`}>
       <header id={`story-graph-node-header-${story.id}`} className="story-graph-node__header">
-        {story.kind === 'story' && <GraphSocket
+        <GraphSocket
           area={area}
           nodeId={story.id}
           side="input"
           socketKey="in"
           title="Les blocs qui montrent cette story s'y relient"
-        />}
-        <span id={`story-graph-node-kind-${story.id}`} className="story-graph-node__kind">{story.kind === 'layout' ? 'LAYOUT' : 'STORY'}</span>
+        />
+        <span id={`story-graph-node-kind-${story.id}`} className="story-graph-node__kind">STORY</span>
         <button
           id={`story-graph-node-open-${story.id}`}
           className="story-graph-node__open"
@@ -245,6 +285,10 @@ function StoryNodeView(handle: Handle<StoryNodeViewProps>) {
           mix={[on('pointerdown', (event) => event.stopPropagation()), on('click', () => onOpen(story.id))]}
         >{story.label}</button>
       </header>
+      {story.timed && <div id={`story-graph-node-times-${story.id}`} className="story-graph-node__times">
+        <GraphSocket area={area} nodeId={story.id} side="input" socketKey={START_PORT_KEY} title="Début de la story : relier la fin d'une autre story pour que celle-ci démarre à ce moment" />
+        <GraphSocket area={area} nodeId={story.id} side="output" socketKey={END_PORT_KEY} title="Fin de la story : tirer vers le début d'une autre story pour qu'elle démarre à ce moment" />
+      </div>}
       {story.unused && <p id={`story-graph-node-note-${story.id}`} className="story-graph-node__note">Aucun bloc ne la montre.</p>}
       <ul id={`story-graph-node-blocks-${story.id}`} className="story-graph-node__blocks" aria-label={`Blocs de ${story.label}`}>
         {story.blocks.map((block) => <li key={block.id} id={`story-graph-block-${block.id}`} className="story-graph-node__block">
@@ -282,7 +326,7 @@ function GraphSocket(handle: Handle<GraphSocketProps>) {
     const { nodeId, side, socketKey, title } = handle.props
     return <span
       id={`story-graph-socket-${nodeId}-${socketKey}`}
-      className={`story-graph-socket story-graph-socket--${side}`}
+      className={`story-graph-socket story-graph-socket--${side}${socketKey === START_PORT_KEY ? ' story-graph-socket--start' : ''}${socketKey === END_PORT_KEY ? ' story-graph-socket--end' : ''}`}
       title={title}
       mix={[socketRef, on('pointerdown', (event) => event.stopPropagation())]}
     />
@@ -290,13 +334,15 @@ function GraphSocket(handle: Handle<GraphSocketProps>) {
 }
 
 /** Draws the arrowed SVG link of a connection in its Rete host element; clicking it removes it. */
-function renderConnection(view: ConnectionViewState, connection: StoryConnection, onDetach: (blockId: string) => void): void {
+function renderConnection(view: ConnectionViewState, connection: StoryConnection, { onDetach, onUnlinkTime }: StoryGraphActions): void {
+  const timed = connection.sourceOutput === END_PORT_KEY
   view.root.render(<ConnectionLine
     id={connection.id}
     start={view.start}
     end={view.end}
     isPseudo={connection.isPseudo === true}
-    onRemove={() => onDetach(blockIdOfPort(String(connection.sourceOutput)))}
+    timed={timed}
+    onRemove={() => timed ? onUnlinkTime(connection.target) : onDetach(blockIdOfPort(String(connection.sourceOutput)))}
   />)
   view.root.flush()
 }
@@ -307,25 +353,27 @@ type ConnectionLineProps = Readonly<{
   end: { x: number; y: number } | null
   /** True for the link the author is drawing, which follows the pointer and is not yet in the graph. */
   isPseudo: boolean
+  /** True for a time link (the end of a story starts another), drawn apart from the placement links. */
+  timed: boolean
   onRemove: () => void
 }>
 
 /** Renders one arrowed link between two ports, once both are known. */
 function ConnectionLine(handle: Handle<ConnectionLineProps>) {
   return () => {
-    const { id, start, end, isPseudo, onRemove } = handle.props
+    const { id, start, end, isPseudo, timed, onRemove } = handle.props
     if (start === null || end === null) return null
     return <svg id={`story-graph-link-svg-${id}`} className="story-graph-link-svg" width="9999" height="9999" aria-label="Lien">
       <defs id={`story-graph-link-defs-${id}`}>
-        <marker id={`story-graph-arrow-${id}`} markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
-          <path id={`story-graph-arrow-head-${id}`} d="M 1 1 L 9 5 L 1 9 z" className="story-graph-arrow-head" />
+        <marker id={`story-graph-arrow-${id}`} markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+          <path id={`story-graph-arrow-head-${id}`} d="M 0 0 L 9 4.5 L 0 9 z" className={`story-graph-arrow-head${timed ? ' story-graph-arrow-head--time' : ''}`} />
         </marker>
       </defs>
       <path
         id={`story-graph-link-path-${id}`}
-        className={isPseudo ? 'story-graph-link story-graph-link--preview' : 'story-graph-link'}
+        className={`story-graph-link${timed ? ' story-graph-link--time' : ''}${isPseudo ? ' story-graph-link--preview' : ''}`}
         d={classicConnectionPath([start, end], 0.35)}
-        marker-end={`url(#story-graph-arrow-${id})`}
+        marker-end={timed ? undefined : `url(#story-graph-arrow-${id})`}
         mix={[on('pointerdown', (event) => event.stopPropagation()), on('click', () => onRemove())]}
       />
     </svg>

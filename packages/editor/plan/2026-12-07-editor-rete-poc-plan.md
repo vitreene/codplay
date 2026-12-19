@@ -72,12 +72,10 @@ page autonome et ses stories restent fictives ; il ne lit ni ne modifie
 - Comment le module reçoit les straps fournis par l'application et sérialise
   leur référence et leurs paramètres éventuels ; l'intention actuelle est que
   l'application fournisse leur catalogue et leur comportement.
-- Comment la structure des liaisons temporelles du premier état prendra en
-  compte l'ajout ultérieur des interactions ; les extrémités, leur déclaration
-  et leur persistance restent à définir.
-- Préciser le calage d'une entrée de story depuis le graphe avec la timeline
-  de scène visible : cue du master, marqueur auteur ou instant saisi.
-  Définir la relation entre ce calage et les KFs d'intro et d'outro.
+- Liaisons temporelles : modèle posé par l'[action 7 du plan multi-story](./2026-12-09-scenes-multi-story-plan.md)
+  (**Fixe**, forme temporelle T-1 à T-3) : le graphe représente les relations temporelles : chaque
+  repère d'une story (`end` d'abord, puis marqueurs et cues) peut être relié à l'événement `start` d'une autre.
+  Le placement n'y est qu'une information.
 - Modèle multi-story, création et transfert d'items, compilation : suivis
   par le [plan multi-story](./2026-12-09-scenes-multi-story-plan.md).
 - Cadrer dans Editor la persistance des pistes et de leurs plages, des effets

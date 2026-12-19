@@ -764,13 +764,13 @@ export const sequenceEditorMachine = setup({
         'KEYFRAME.ATTACH_MARKER': {
           actions: emit(({ event }) => ({
             type: 'commandBatch' as const,
-            commands: [{ name: 'attachMarkerToKeyframe', args: { itemId: event.trackId, keyframeId: event.keyframeId, markerId: event.markerId } }],
+            commands: [{ name: 'attachReferenceToKeyframe', args: { itemId: event.trackId, keyframeId: event.keyframeId, referenceId: event.markerId } }],
           })),
         },
         'KEYFRAME.DETACH_MARKER': {
           actions: emit(({ event }) => ({
             type: 'commandBatch' as const,
-            commands: [{ name: 'detachMarkerFromKeyframe', args: { itemId: event.trackId, keyframeId: event.keyframeId } }],
+            commands: [{ name: 'detachReferenceFromKeyframe', args: { itemId: event.trackId, keyframeId: event.keyframeId } }],
           })),
         },
 

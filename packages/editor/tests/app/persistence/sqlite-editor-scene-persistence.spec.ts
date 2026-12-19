@@ -191,7 +191,7 @@ function createSceneFixture(): EditorScene {
             decorId: 'decor-media-start',
             transitionIn: { kind: 'named', name: 'fade', durationMs: 300 },
             name: 'entrée',
-            markerId: 'marker-start',
+            referenceId: 'marker-start',
             autoBound: 'intro',
           },
           {

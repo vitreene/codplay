@@ -334,7 +334,7 @@ async function insertKeyframe(
   await queryRows(database, `
     INSERT INTO keyframes (
       scene_id, item_id, keyframe_id, ordinal, time_ms, channel, decor_id,
-      transition_in_json, transition_out_json, name, marker_id, auto_bound
+      transition_in_json, transition_out_json, name, reference_id, auto_bound
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     sceneId,
@@ -347,7 +347,7 @@ async function insertKeyframe(
     optionalJson(keyframe.transitionIn),
     optionalJson(keyframe.transitionOut),
     keyframe.name ?? null,
-    keyframe.markerId ?? null,
+    keyframe.referenceId ?? null,
     keyframe.autoBound ?? null,
   ])
 }
@@ -505,7 +505,7 @@ function keyframeFromRow(row: SqlRow): Keyframe {
     ...optionalJsonProperty(row, 'transition_in_json', 'transitionIn'),
     ...optionalJsonProperty(row, 'transition_out_json', 'transitionOut'),
     ...(nullableText(row, 'name') === null ? {} : { name: nullableText(row, 'name')! }),
-    ...(nullableText(row, 'marker_id') === null ? {} : { markerId: nullableText(row, 'marker_id')! }),
+    ...(nullableText(row, 'reference_id') === null ? {} : { referenceId: nullableText(row, 'reference_id')! }),
     ...(autoBound === null ? {} : { autoBound }),
   }
 }

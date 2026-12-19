@@ -11,21 +11,22 @@ const BLOCK_ROW_HEIGHT = 36
 const NODE_GAP = 40
 
 /**
- * Puts every story of the graph in a column, the layout first: a story is one column right of the story whose block
- * shows it. A story no block shows has no story on its left: it goes to the first column, under the others. The
- * order inside a column is the order of the data. Pure: no measure of the page enters it.
+ * Puts every story of the graph in a column: a story is one column right of the story whose block shows it. A story
+ * that no story shows (shown by a block of the layout, or by none) is in the first column. The order inside a column is
+ * the order of the data. Pure: no measure of the page enters it.
  */
 export function arrangeGraph(data: StoryGraphData): ReadonlyMap<string, GraphPosition> {
   const columnOf = new Map<string, number>()
   const unplaced = new Set(data.stories.map((story) => story.id))
-  let frontier = data.stories.filter((story) => story.kind === 'layout').map((story) => story.id)
+  const shown = new Set(data.links.map((link) => link.toStoryId))
+  let frontier = data.stories.filter((story) => !shown.has(story.id)).map((story) => story.id)
   for (let column = 0; frontier.length > 0; column += 1) {
     frontier.forEach((id) => { columnOf.set(id, column); unplaced.delete(id) })
     const next = new Set(data.links.filter((link) => frontier.includes(link.fromStoryId) && unplaced.has(link.toStoryId)).map((link) => link.toStoryId))
     frontier = [...next]
   }
-  // What no block reaches from the layout (an unused story, or one that only unused stories show) starts the first column.
-  for (const id of unplaced) columnOf.set(id, 1)
+  // What only a cycle of stories shows is reached from no first column: it starts the first one too.
+  for (const id of unplaced) columnOf.set(id, 0)
 
   const heights = new Map<number, number>()
   return new Map(data.stories.map((story) => {

@@ -1,6 +1,7 @@
 import type { EditorScene, Item } from '../app/commands/types'
 import { LAYOUT_STORY_ID } from './constants'
 import { itemStoryIds } from './story-view'
+import { blockOfEndReference, validateTimeReferences } from './time-references'
 
 /**
  * Checks the story invariants of a document and returns every violation, in a stable order.
@@ -24,6 +25,7 @@ export function validateStories(scene: EditorScene): string[] {
   for (const item of scene.items) issues.push(...validateItem(scene, item, storyIds))
   issues.push(...validateAttachments(scene, itemsById))
   issues.push(...validateMarkerLinks(scene))
+  issues.push(...validateTimeReferences(scene))
 
   for (const zone of Object.values(scene.zones)) {
     if (zone.capsuleId === null && (zone.storyId === undefined || !storyIds.has(zone.storyId))) {
@@ -44,7 +46,7 @@ function validateMarkerLinks(scene: EditorScene): string[] {
   const owners = itemStoryIds(scene)
   return scene.items.flatMap((item) => {
     const owner = owners.get(item.id)
-    if (owner === undefined || owner === LAYOUT_STORY_ID || !item.keyframes.some((keyframe) => keyframe.markerId !== undefined)) return []
+    if (owner === undefined || owner === LAYOUT_STORY_ID || !item.keyframes.some((keyframe) => keyframe.referenceId !== undefined && blockOfEndReference(keyframe.referenceId) === null)) return []
     return [`Un keyframe de l'item « ${item.id} » de la story « ${owner} » est lié à un repère de scène : seuls ceux du layout le sont.`]
   })
 }
