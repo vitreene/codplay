@@ -131,7 +131,8 @@ function createSceneFixture(): EditorScene {
     meta: {
       title: 'Scène auteur complète',
       durationMs: 8000,
-      durationSource: 'mixed',
+      durationSource: 'audio-primary',
+      authorDurationMs: 5000,
       timeUnit: 'ms',
       capsuleOrder: 'backward',
       sceneState: { theme: 'night', nested: { enabled: true } },
@@ -226,14 +227,6 @@ function createSceneFixture(): EditorScene {
         source: 'https://media.example.test/voice.webm',
         mediaId: 'media-local-1',
         lang: 'fr',
-        waveform: {
-          version: 1,
-          sampleRate: 48000,
-          durationSec: 8,
-          points: 2,
-          min: [-0.2, -0.1],
-          max: [0.4, 0.3],
-        },
         cues: [
           { id: 'cue-1', timeMs: 125, text: 'Bonjour' },
           { id: 'cue-2', timeMs: 900, text: 'tout' },
@@ -299,6 +292,7 @@ function createSceneFixture(): EditorScene {
         },
       },
     },
+    masterTrack: { ranges: [{ id: 'range-1', mediaId: 'media-local-1', source: '/api/media/media-local-1.webm', startMs: 0, durationMs: 8000 }] },
     markerTracks: {
       'markers-main': {
         id: 'markers-main',

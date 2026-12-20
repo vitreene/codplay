@@ -5,11 +5,13 @@ import type { BridgeHandle } from '../bridges/types'
 import type { EditorCoordinationBridge } from '../bridges/editor-coordination-bridge'
 import type { controllerMachine } from '../controller/controller-machine'
 import type { EditorActionsFacade } from '../facades/editor-actions-facade'
+import type { MediaCatalogue } from '../media/media-catalogue'
 
 type SequenceEditorRegionProps = Readonly<{
   controller: Actor<typeof controllerMachine>
   coordination: EditorCoordinationBridge
   actions: EditorActionsFacade
+  media: MediaCatalogue
 }>
 
 /** Mounts and releases the existing sequence-editor bridge in one stable host. */
@@ -19,7 +21,7 @@ export function SequenceEditorRegion(handle: Handle<SequenceEditorRegionProps>) 
     if (bridge !== null) return
     const container = document.getElementById(handle.id)
     if (container instanceof HTMLElement) {
-      bridge = createSequenceEditorBridge(container, handle.props.controller, handle.props.coordination, handle.props.actions)
+      bridge = createSequenceEditorBridge(container, handle.props.controller, handle.props.coordination, handle.props.actions, handle.props.media)
     }
   })
   handle.signal.addEventListener('abort', () => bridge?.destroy(), { once: true })

@@ -1,21 +1,21 @@
 /// <reference path="./jsx.d.ts" />
 
 export {
+  alignAudioToText,
   clearRememberedElevenLabsApiKey,
+  generateSpeechWithTimestamps,
+  loadElevenLabsVoices,
   loadRememberedElevenLabsApiKey,
   rememberElevenLabsApiKey,
-} from './elevenlabs/api-key-storage'
-export { loadElevenLabsVoices, type ElevenLabsVoice } from './elevenlabs/voices'
-export {
+  transcribeAudio,
+  transformVoice,
   type AudioAlignment,
   type AudioCharacter,
   type AudioTranscript,
   type AudioWord,
-} from './audio/types'
-export { alignAudioToText } from './elevenlabs/forced-alignment'
-export { generateSpeechWithTimestamps, type GeneratedSpeech } from './elevenlabs/text-to-speech'
-export { transcribeAudio } from './elevenlabs/speech-to-text'
-export { transformVoice } from './elevenlabs/voice-transformation'
+  type ElevenLabsVoice,
+  type GeneratedSpeech,
+} from './takes-compat'
 export { registerAudioCaptureElement, type AudioCaptureInsertEventDetail } from './ui/audio-capture-element'
 export {
   startHeadMotionCapture,

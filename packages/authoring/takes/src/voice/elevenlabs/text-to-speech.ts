@@ -1,6 +1,6 @@
-import type { AudioCharacter, AudioWord } from '../audio/types'
+import type { AudioCharacter, AudioWord } from '../../audio/types'
 import { readAlignedWords } from './audio-timing'
-import { requestElevenLabs } from './request'
+import type { ElevenLabsSend } from './request'
 import { isRecord } from './response'
 
 export type GeneratedSpeech = Readonly<{
@@ -12,7 +12,7 @@ export type GeneratedSpeech = Readonly<{
 
 /** Generates an MP3 and reads character timings from timestamped ElevenLabs TTS. */
 export async function generateSpeechWithTimestamps(
-  apiKey: string,
+  send: ElevenLabsSend,
   voiceId: string,
   text: string,
   modelId: 'eleven_multilingual_v2' | 'eleven_flash_v2_5' | 'eleven_turbo_v2_5',
@@ -20,9 +20,8 @@ export async function generateSpeechWithTimestamps(
   const normalizedText = text.trim()
   if (normalizedText === '') throw new Error('Saisissez le texte à prononcer.')
 
-  const response = await requestElevenLabs(
+  const response = await send(
     `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`,
-    apiKey,
     'générer la voix',
     {
       method: 'POST',

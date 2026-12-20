@@ -14,9 +14,10 @@ import { attachReferenceToKeyframe } from '../sequence-editor/commands'
  * Names of the commands that act on the whole document: the others act on the edited story (its view). The markers
  * are the scene's, and the keyframes of the layout that hang on them are in no story the author may be editing. The
  * story a block holds is a link between two stories, which the graph edits for the blocks of every story; so is a
- * keyframe that applies the end of another story instance.
+ * keyframe that applies the end of another story instance. The master track is the layout's: it conducts the duration
+ * of the whole scene, whichever story the author edits.
  */
-const DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(['createStory', 'duplicateStory', 'moveItemsToStory', 'attachStory', 'detachStory', 'moveMarker', 'removeMarker', 'removeMarkerTrack', 'attachReferenceToKeyframe', 'detachReferenceFromKeyframe'])
+const DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(['createStory', 'duplicateStory', 'moveItemsToStory', 'attachStory', 'detachStory', 'moveMarker', 'removeMarker', 'removeMarkerTrack', 'attachReferenceToKeyframe', 'detachReferenceFromKeyframe', 'placeMaster', 'clearMaster'])
 
 /** True for a command that reads and writes the whole document, because it works on the list of stories. */
 export function isDocumentCommand(name: string): boolean {

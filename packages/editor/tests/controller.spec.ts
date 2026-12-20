@@ -327,15 +327,16 @@ describe('selectTrack / selectKeyframe / selectMarker', () => {
   })
 })
 
-// ─── Audio (item média + masterItemId) — émet setMasterWaveform ────────────────
+// ─── Audio (analyse des sons de la piste master) — donnée de lecture, aucune commande ────────
 
-describe('setMasterWaveform', () => {
-  it('émet setMasterWaveform', () => {
+describe('setWaveform', () => {
+  it('garde la waveform d\'un média pour la timeline sans émettre de commande', () => {
     const ctrl = new SequenceEditorController(EMPTY)
     const batches = collectCommands(ctrl)
     const wf = { version: 1 as const, sampleRate: 44100, durationSec: 8, points: 4, min: [-1, -1, -1, -1], max: [1, 1, 1, 1] }
-    ctrl.setMasterWaveform(wf)
-    expect(batches).toEqual([[{ name: 'setMasterWaveform', args: { waveform: wf } }]])
+    ctrl.setWaveform('media-1', wf)
+    expect(ctrl.getSnapshot().context.waveforms).toEqual({ 'media-1': wf })
+    expect(batches).toEqual([])
     ctrl.destroy()
   })
 })
@@ -346,8 +347,8 @@ describe('setDuration', () => {
   it('émet setSceneDuration', () => {
     const ctrl = new SequenceEditorController(EMPTY)
     const batches = collectCommands(ctrl)
-    ctrl.setDuration(20000, 'audio-primary')
-    expect(batches).toEqual([[{ name: 'setSceneDuration', args: { durationMs: 20000, source: 'audio-primary' } }]])
+    ctrl.setDuration(20000)
+    expect(batches).toEqual([[{ name: 'setSceneDuration', args: { durationMs: 20000 } }]])
     ctrl.destroy()
   })
 })

@@ -5,6 +5,7 @@ import { createFsFileStorage } from 'remix/file-storage/fs'
 import type { SqliteDatabase } from 'remix/data-table/sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { EditorScene } from '../../../src/app/commands/types'
+import type { MediaAnalysis } from '../../../src/app/media/media-analysis'
 import { MediaCatalogue, type MediaCatalogueState } from '../../../src/app/media/media-catalogue'
 import { MediaApiController } from '../../../src/server/media/media-api-controller'
 import { SqliteMediaCatalog } from '../../../src/server/media/sqlite-media-catalog'
@@ -142,5 +143,71 @@ describe('media catalogue of the Editor client', () => {
     })
     await unreachable.open()
     expect(unreachable.getState().loadError).toBe('Catalogue des médias indisponible (serveur injoignable)')
+  })
+
+  describe('analysis of the sounds', () => {
+    const ANALYSIS: MediaAnalysis = { waveform: { version: 1, sampleRate: 22_050, durationSec: 4.5, points: 2, min: [-0.5, -0.25], max: [0.5, 0.25] } }
+
+    /** A catalogue over the same server, whose analysis is computed by `analyze` and counted by `analyzed`. */
+    function catalogueAnalyzing(analyze: (file: File) => Promise<MediaAnalysis>): MediaCatalogue {
+      return new MediaCatalogue({
+        fetch: async (input, init) => {
+          const request = new Request(new URL(String(input), 'http://editor.test'), init)
+          requests.push(`${request.method} ${new URL(request.url).pathname}`)
+          return router.fetch(request)
+        },
+        readSize: async () => null,
+        ensureSceneSaved: async () => undefined,
+        analyze,
+      })
+    }
+
+    it('analyzes a sound at its import, once, and keeps the analysis on its media', async () => {
+      const analyzed: string[] = []
+      const analyzing = catalogueAnalyzing(async (file) => { analyzed.push(file.name); return ANALYSIS })
+
+      const [voice] = await analyzing.importFiles('scene-a', [fileOf('voice.mp3', 60)])
+      expect(analyzed).toEqual(['voice.mp3'])
+      expect(voice).toMatchObject({ kind: 'audio', analyzed: true })
+      expect(requests.filter((request) => request.startsWith('PUT'))).toEqual([`PUT /api/media-analysis/${voice!.id}`])
+
+      // The same bytes in another scene are the same media, already analyzed: nothing is computed again.
+      const [again] = await analyzing.importFiles('scene-b', [fileOf('copy.mp3', 60)])
+      expect(again).toMatchObject({ id: voice!.id, analyzed: true })
+      expect(analyzed).toEqual(['voice.mp3'])
+      expect(requests.filter((request) => request.startsWith('PUT'))).toHaveLength(1)
+    })
+
+    it('hands the analysis back without asking the server again, then from the server after a reload', async () => {
+      const analyzing = catalogueAnalyzing(async () => ANALYSIS)
+      const [voice] = await analyzing.importFiles('scene-a', [fileOf('voice.mp3', 60)])
+      requests.length = 0
+
+      expect(await analyzing.getAnalysis(voice!.id)).toEqual(ANALYSIS)
+      expect(requests).toEqual([])
+
+      const reloaded = catalogueAnalyzing(async () => { throw new Error('must not analyze') })
+      expect(await reloaded.getAnalysis(voice!.id)).toEqual(ANALYSIS)
+      expect(requests).toEqual([`GET /api/media-analysis/${voice!.id}`])
+      expect(await reloaded.getAnalysis('media-unknown')).toBeNull()
+    })
+
+    it('analyzes nothing but sounds', async () => {
+      const analyzed: string[] = []
+      const analyzing = catalogueAnalyzing(async (file) => { analyzed.push(file.name); return ANALYSIS })
+      const [image, video] = await analyzing.importFiles('scene-a', [fileOf('one.png', 40), fileOf('two.mp4', 80, 3)])
+      expect(analyzed).toEqual([])
+      expect([image!.analyzed, video!.analyzed]).toEqual([false, false])
+    })
+
+    it('keeps a sound imported when its analysis fails, and says so', async () => {
+      const analyzing = catalogueAnalyzing(async () => { throw new Error('undecodable') })
+      const [voice] = await analyzing.importFiles('scene-a', [fileOf('voice.mp3', 60)])
+
+      expect(voice).toMatchObject({ name: 'voice.mp3', analyzed: false })
+      expect(analyzing.getState().errors).toEqual([{ name: 'voice.mp3', message: 'Analyse impossible : voice.mp3' }])
+      expect(analyzing.getState().pending).toEqual([])
+      expect(await analyzing.getAnalysis(voice!.id)).toBeNull()
+    })
   })
 })

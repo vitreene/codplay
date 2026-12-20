@@ -53,7 +53,9 @@ référence au repère commun. Editor résout ensuite le cue choisi dans le temp
 de scène selon le placement et l'élagage de la plage.
 
 L'essai doit vérifier comment récupérer les occurrences de mots et leurs
-deux bornes depuis les cues disponibles, y compris quand un mot se répète.
+deux bornes depuis les cues disponibles, y compris quand un mot se répète. Avec
+[une cue par mot](./audio-de-scene.md#une-cue-par-mot), le mot et ses deux bornes
+sont déjà dans la même cue, repérée par son index.
 Il faut également prévoir la confirmation manuelle lorsqu'un mot correspond
 à une expression ou a été omis. Les propositions doivent rester désactivables
 et un recalcul doit préserver les corrections manuelles par variante.

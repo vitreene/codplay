@@ -103,6 +103,8 @@ export interface MachineContext {
   viewMode: 'full-sequence' | 'text-priority'
   snapGrid: MachineSnapPoint[]
   virtualKeyframes: VirtualKeyframe[]
+  /** Waveform of the sounds on the master track, by media id: analysis read from the media, never part of the document. */
+  waveforms: Record<string, Waveform>
 }
 
 export type MachineInput = {
@@ -178,6 +180,7 @@ export type SequenceEditorEvent =
   | { type: 'VIEWPORT.SET_DISPLAY_CONFIG'; config: DisplayConfig }
   | { type: 'TRACK.MOVE'; trackId: string; parentId: string | null; order?: string; beforeItemId?: string; afterItemId?: string }
   | { type: 'TRACK.REMOVE'; trackId: string }
+  | { type: 'MASTER.CLEAR'; rangeId: string }
   | { type: 'TRACK.TOGGLE_VISIBILITY'; trackId: string }
   | { type: 'TRACK.RESET_KEYFRAMES'; trackId: string }
   | { type: 'MARKER_TRACK.ADD'; markerTrackId: string; label: string; color?: string }
@@ -189,10 +192,10 @@ export type SequenceEditorEvent =
   | { type: 'MARKER.REMOVE'; markerId: string }
   | { type: 'KEYFRAME.ATTACH_MARKER'; trackId: string; keyframeId: string; markerId: string }
   | { type: 'KEYFRAME.DETACH_MARKER'; trackId: string; keyframeId: string }
-  | { type: 'AUDIO.SET_WAVEFORM'; waveform: Waveform }
+  | { type: 'WAVEFORM.LOADED'; mediaId: string; waveform: Waveform }
   | { type: 'SCENE.SYNC'; scene: EditorScene; selection: CentralSelectionEcho }
   | { type: 'SCENE.LOAD'; scene: EditorScene }
-  | { type: 'SCENE.SET_DURATION'; durationMs: number; source?: EditorScene['meta']['durationSource'] }
+  | { type: 'SCENE.SET_DURATION'; durationMs: number }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -399,6 +402,9 @@ export const sequenceEditorMachine = setup({
     // ── Chargement d'un NOUVEAU document — réinitialise tout, y compris playhead/sélection/geste.
     // Réservé au vrai changement de scène (sélecteur multi-scènes, étape 5) — jamais appelé dans
     // la boucle de commit. Voir note d'en-tête.
+    'WAVEFORM.LOADED': {
+      actions: assign(({ context, event }) => ({ waveforms: { ...context.waveforms, [event.mediaId]: event.waveform } })),
+    },
     'SCENE.LOAD': {
       actions: assign(({ event }) => ({
         scene: event.scene,
@@ -433,6 +439,7 @@ export const sequenceEditorMachine = setup({
       viewMode: 'full-sequence',
       snapGrid: computeSnapGrid(input.scene),
       virtualKeyframes: computeVirtualKeyframes(input.scene),
+      waveforms: {},
     }
   },
 
@@ -689,6 +696,12 @@ export const sequenceEditorMachine = setup({
             commands: [{ name: 'deleteItem', args: { itemId: event.trackId } }],
           })),
         },
+        'MASTER.CLEAR': {
+          actions: emit(({ event }) => ({
+            type: 'commandBatch' as const,
+            commands: [{ name: 'clearMaster', args: { rangeId: event.rangeId } }],
+          })),
+        },
         'TRACK.TOGGLE_VISIBILITY': {
           actions: emit(({ event }) => ({
             type: 'commandBatch' as const,
@@ -774,17 +787,10 @@ export const sequenceEditorMachine = setup({
           })),
         },
 
-        'AUDIO.SET_WAVEFORM': {
-          actions: emit(({ event }) => ({
-            type: 'commandBatch' as const,
-            commands: [{ name: 'setMasterWaveform', args: { waveform: event.waveform } }],
-          })),
-        },
-
         'SCENE.SET_DURATION': {
           actions: emit(({ event }) => ({
             type: 'commandBatch' as const,
-            commands: [{ name: 'setSceneDuration', args: { durationMs: event.durationMs, source: event.source } }],
+            commands: [{ name: 'setSceneDuration', args: { durationMs: event.durationMs } }],
           })),
         },
       },

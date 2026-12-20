@@ -32,7 +32,8 @@ const viewsByScene = new WeakMap<EditorScene, Map<string, EditorScene>>()
  * The document of one story alone: a document with a single root, which every circuit written for
  * one root reads as it is (bounds, Builder, timeline, commands). Its first-level items are those of
  * the story, its root settings are the story's, and its duration is the one of its block (the scene
- * for the layout). Contents, decors and markers stay the shared ones.
+ * for the layout). Contents, decors and markers stay the shared ones. The master track is the layout's: it counts
+ * from the zero of the scene, which no story shares.
  *
  * One view per scene, story and duration is kept, so readers that cache by document see one object.
  */
@@ -45,7 +46,7 @@ export function storyView(scene: EditorScene, storyId: string, durationMs: numbe
   const itemIds = new Set(items.map((item) => item.id))
   const zones = Object.values(scene.zones).filter((zone: Zone) => zone.capsuleId === null ? zone.storyId === storyId : itemIds.has(zone.capsuleId))
   const rootCapsule: CapsuleDef | undefined = storyId === LAYOUT_STORY_ID ? scene.rootCapsule : scene.stories?.[storyId]?.rootCapsule
-  const { stories: _stories, rootCapsule: _rootCapsule, rootDecorId: _rootDecorId, ...shared } = scene
+  const { stories: _stories, rootCapsule: _rootCapsule, rootDecorId: _rootDecorId, masterTrack, ...shared } = scene
 
   const view: EditorScene = {
     ...shared,
@@ -54,6 +55,7 @@ export function storyView(scene: EditorScene, storyId: string, durationMs: numbe
     zones: Object.fromEntries(zones.map((zone) => [zone.id, zone])),
     ...(rootCapsule === undefined ? {} : { rootCapsule }),
     ...(storyId === LAYOUT_STORY_ID && scene.rootDecorId !== undefined ? { rootDecorId: scene.rootDecorId } : {}),
+    ...(storyId === LAYOUT_STORY_ID && masterTrack !== undefined ? { masterTrack } : {}),
   }
   const views = viewsByScene.get(scene) ?? new Map<string, EditorScene>()
   views.set(`${storyId}:${durationMs}`, view)

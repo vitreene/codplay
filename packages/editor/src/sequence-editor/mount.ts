@@ -35,6 +35,18 @@ export interface MountSequenceEditorOptions {
   onPlayheadChange?: (timeMs: number) => void
   /** Notifié une fois au relâchement d'un scrub auteur, avec la dernière position du playhead. */
   onPlayheadRelease?: (timeMs: number) => void
+  /** What the app lets the master track receive: a sound dragged from the bin or a file from the desktop. */
+  masterDrop?: SequenceEditorMasterDrop
+}
+
+/** The drop of a sound on the master track, decided by the app: the timeline only shows the target and relays the gesture. */
+export interface SequenceEditorMasterDrop {
+  /** True while the master track belongs to what is edited, so the row is shown even when empty. */
+  available: () => boolean
+  /** Tells whether a drag carries something the empty master track can receive now. */
+  accepts: (transfer: DataTransfer) => boolean
+  /** Lays the dropped sound on the master track. */
+  drop: (transfer: DataTransfer) => void
 }
 
 /** Transport state intentionally reduced to the values needed by sequence-editor. */
@@ -240,6 +252,25 @@ export function mountSequenceEditor(
   playheadOverlay.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none'
 
   timelineInner.append(cueRow, markerRow, markerAddSpacer, waveformRow, trackRows, playheadOverlay)
+
+  // ── Master track drop (the app decides what is accepted; the row only shows the target) ─────────
+
+  const masterDrop = options.masterDrop
+  if (masterDrop !== undefined) {
+    waveformRow.addEventListener('dragover', (event) => {
+      if (event.dataTransfer === null || !masterDrop.accepts(event.dataTransfer)) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+      waveformRow.classList.add('seq-waveform--drop')
+    })
+    waveformRow.addEventListener('dragleave', () => waveformRow.classList.remove('seq-waveform--drop'))
+    waveformRow.addEventListener('drop', (event) => {
+      waveformRow.classList.remove('seq-waveform--drop')
+      if (event.dataTransfer === null || !masterDrop.accepts(event.dataTransfer)) return
+      event.preventDefault()
+      masterDrop.drop(event.dataTransfer)
+    })
+  }
   editor.append(corner, rulerWrapper, labels, timeline)
 
   const infobar = document.createElement('div')
@@ -684,6 +715,7 @@ export function mountSequenceEditor(
     }
 
     renderTimeRuler(ruler, ctx)
+    const showMaster = ctx.scene.masterTrack !== undefined || (masterDrop?.available() ?? false)
     renderTrackLabelList(
       labels,
       ctx,
@@ -708,6 +740,7 @@ export function mountSequenceEditor(
         if (selectedTrackId !== null && removedIds.has(selectedTrackId)) ctrl.selectTrack(null)
         ctrl.removeTrack(trackId)
       },
+      showMaster ? (rangeId) => ctrl.clearMaster(rangeId) : undefined,
     )
     markerAddSpacer.style.height = `${ctx.layoutProfile.rowHeightMarkers + 1}px`
     const rowsInputs = [ctx.viewport, ctx.scene, ctx.selection, ctx.interaction, ctx.virtualKeyframes, ctx.layoutProfile]
@@ -739,7 +772,7 @@ export function mountSequenceEditor(
       (markerId) => ctrl.selectMarker(markerId),
       startMarkerDrag,
     )
-    renderWaveformRow(waveformRow, ctx)
+    renderWaveformRow(waveformRow, ctx, showMaster)
     renderPlayhead(playheadOverlay, ctx, displayedTimeMs)
     renderInfobar(infobar, ctx)
   }

@@ -40,8 +40,11 @@ export const MEDIA_KIND_GROUPS: ReadonlyArray<Readonly<{ kind: MediaKind; title:
   { kind: 'audio', title: 'Sons' },
 ]
 
-/** Kinds that can be placed on the scene by dragging them from the media bin. */
+/** Kinds that can be placed on the scene by dragging them from the media bin; a sound goes to the master track. */
 export const PLACEABLE_MEDIA_KINDS: readonly MediaKind[] = ['image', 'video']
 
-/** Type of the drag payload of the media bin: the id of the media. */
+/** Type of the drag payload of the media bin: the id of an image or a video. */
 export const MEDIA_DRAG_TYPE = 'application/x-editor-media'
+
+/** Type of the drag payload of a sound of the media bin: the id of the media, which the master track receives. */
+export const SOUND_DRAG_TYPE = 'application/x-editor-sound'

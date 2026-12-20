@@ -17,6 +17,8 @@ import type { EditorCoordinationBridge, EditorDecorPreviewCandidate } from './ed
 import { isSameAuthorTime } from '../config/author-time'
 import type { EditorActionsFacade } from '../facades/editor-actions-facade'
 import { editedSceneOf } from '../controller/edited-scene'
+import type { MediaCatalogue } from '../media/media-catalogue'
+import { createMasterDrop } from '../media/master-drop/master-drop'
 
 /**
  * Pont `sequenceEditor` — `specs/editor-v2-integration-spec.md`. Module de câblage
@@ -29,6 +31,7 @@ export function createSequenceEditorBridge(
   machine: Actor<typeof controllerMachine>,
   coordination: EditorCoordinationBridge,
   actions: EditorActionsFacade,
+  catalogue: MediaCatalogue,
 ): BridgeHandle {
   const controller = new SequenceEditorController(editedSceneOf(machine.getSnapshot().context) ?? undefined)
   coordination.attachSequenceEditor(controller)
@@ -36,7 +39,25 @@ export function createSequenceEditorBridge(
     transport: coordination.transport,
     onPlayheadChange: (timeMs) => coordination.requestSeek(timeMs),
     onPlayheadRelease: (timeMs) => coordination.requestSeekRelease(timeMs),
+    masterDrop: createMasterDrop({ controller: machine, actions, catalogue }),
   })
+
+  // The timeline draws the waveform of each master sound, read once from the analysis attached to its media.
+  let destroyed = false
+  const requestedWaveforms = new Set<string>()
+  /** Asks the catalogue for the analysis of every sound laid on the master track that the timeline does not hold yet. */
+  function loadMasterWaveforms(scene: EditorScene): void {
+    for (const { mediaId } of scene.masterTrack?.ranges ?? []) {
+      if (requestedWaveforms.has(mediaId)) continue
+      requestedWaveforms.add(mediaId)
+      void catalogue.getAnalysis(mediaId).then((analysis) => {
+        if (analysis === null) requestedWaveforms.delete(mediaId)
+        else if (!destroyed) controller.setWaveform(mediaId, analysis.waveform)
+      })
+    }
+  }
+  const initialScene = editedSceneOf(machine.getSnapshot().context)
+  if (initialScene !== null) loadMasterWaveforms(initialScene)
 
   type KeyframeCapture = {
     itemId: string
@@ -241,6 +262,7 @@ export function createSequenceEditorBridge(
       discardPendingSnapshotCaptures()
     }
     controller.syncFromCenter(scene, { itemIds: selection.itemIds, keyframeId: selection.keyframeId })
+    loadMasterWaveforms(scene)
   })
   const unsubscribeLoaded = machine.on('sceneLoaded', () => {
     const scene = editedSceneOf(machine.getSnapshot().context)
@@ -248,10 +270,12 @@ export function createSequenceEditorBridge(
     lastCommittedScene = scene
     discardPendingSnapshotCaptures()
     controller.deserialize(scene)
+    loadMasterWaveforms(scene)
   })
 
   return {
     destroy(): void {
+      destroyed = true
       unsubscribeHistoryBoundary.unsubscribe()
       unsubscribeCommitted.unsubscribe()
       unsubscribeLoaded.unsubscribe()

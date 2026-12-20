@@ -1,4 +1,4 @@
-import type { AudioCharacter } from '../audio/types'
+import type { AudioCharacter } from '@codplay/takes'
 
 export type FrenchAzureViseme = Readonly<{
   shape: number

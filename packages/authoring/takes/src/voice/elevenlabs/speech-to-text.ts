@@ -1,10 +1,10 @@
-import type { AudioTranscript } from '../audio/types'
-import { requestElevenLabs } from './request'
+import type { AudioTranscript } from '../../audio/types'
+import type { ElevenLabsSend } from './request'
 import { isRecord } from './response'
 
 /** Returns recognized text without requesting the separate alignment operation. */
 export async function transcribeAudio(
-  apiKey: string,
+  send: ElevenLabsSend,
   audio: Blob,
   fileName: string,
 ): Promise<AudioTranscript> {
@@ -14,9 +14,8 @@ export async function transcribeAudio(
   form.append('timestamps_granularity', 'none')
   form.append('tag_audio_events', 'false')
 
-  const response = await requestElevenLabs(
+  const response = await send(
     'https://api.elevenlabs.io/v1/speech-to-text',
-    apiKey,
     'transcrire la prise',
     { method: 'POST', body: form },
   )

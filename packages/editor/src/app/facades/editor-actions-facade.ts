@@ -176,6 +176,23 @@ export class EditorActionsFacade {
     this.controller.send({ type: 'EDITED_STORY_SET', storyId })
   }
 
+  /**
+   * Lays an analyzed sound on the master track, which gives its duration to the scene. A track that holds a sound is
+   * not sent a second: the first state has one master, to clear before laying another.
+   */
+  placeMaster(media: Pick<StoredMedia, 'id' | 'url'>, durationMs: number): void {
+    const scene = this.controller.getSnapshot().context.scene
+    if (scene === null || scene.masterTrack !== undefined) return
+    this.runCommand({ name: 'placeMaster', args: { id: createId('master-range'), mediaId: media.id, source: media.url, durationMs } })
+  }
+
+  /** Clears the master sound; the scene goes back to the duration of the author. */
+  clearMaster(): void {
+    const range = this.controller.getSnapshot().context.scene?.masterTrack?.ranges[0]
+    if (range === undefined) return
+    this.runCommand({ name: 'clearMaster', args: { rangeId: range.id } })
+  }
+
   /** Sends one typed document command through the central facade. */
   runCommand(command: Command): void {
     this.controller.send({ type: 'RUN_COMMAND', command })

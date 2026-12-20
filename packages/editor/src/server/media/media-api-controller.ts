@@ -7,6 +7,7 @@ import { openLazyFile, writeFile } from 'remix/fs'
 import type { LazyFile } from 'remix/lazy-file'
 import { createFileResponse } from 'remix/response/file'
 import { mediaFormatOf } from '../../app/media/media-config'
+import { isMediaAnalysis } from '../../app/media/media-analysis'
 import type { MediaImportResult } from '../../app/media/media-types'
 import type { SqliteMediaCatalog } from './sqlite-media-catalog'
 
@@ -76,6 +77,20 @@ export class MediaApiController {
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
+  }
+
+  /** Answers the analysis attached to a media, or null when it has none yet. */
+  async readAnalysis(mediaId: string): Promise<Response> {
+    if (!await this.catalog.hasMedia(mediaId)) return mediaError('media_not_found', 404)
+    return Response.json({ analysis: await this.catalog.analysisOf(mediaId) })
+  }
+
+  /** Attaches the analysis of a request body to a media, once the browser has computed it. */
+  async writeAnalysis(request: Request, mediaId: string): Promise<Response> {
+    const body: unknown = await request.json().catch(() => null)
+    if (!isMediaAnalysis(body)) return mediaError('invalid_media_analysis', 400)
+    if (!await this.catalog.setAnalysis(mediaId, body)) return mediaError('media_not_found', 404)
+    return new Response(null, { status: 204 })
   }
 
   /** Serves one stored file with its type, and byte ranges, which the player needs to seek a video. */

@@ -4,7 +4,7 @@ import type { EditorScene } from '../commands/types'
 export function isEditorScene(value: unknown): value is EditorScene {
   if (!isRecord(value) || typeof value.id !== 'string' || !isRecord(value.meta)) return false
   if (typeof value.meta.title !== 'string' || !Number.isFinite(value.meta.durationMs)) return false
-  if (!['arbitrary', 'audio-primary', 'mixed'].includes(String(value.meta.durationSource))) return false
+  if (!['arbitrary', 'audio-primary'].includes(String(value.meta.durationSource))) return false
   if (value.meta.timeUnit !== 's' && value.meta.timeUnit !== 'ms') return false
   if (value.meta.capsuleOrder !== 'forward' && value.meta.capsuleOrder !== 'backward') return false
   return Array.isArray(value.items)

@@ -99,7 +99,7 @@ Editor est un éditeur pour CodPlay : chaque notion d'Editor se compile en une n
   l'événement `start` d'une autre story (action 7) ; tirer relie, cliquer détache. Une story est enfant d'un bloc
   ou suiveuse d'une autre, jamais les deux (utilisateur, 19 déc.) : une story montrée par un bloc d'une autre story
   tient son début et sa fin de l'intro et de l'outro de ce bloc, dans la story parente ; seules les stories montrées
-  par le layout se suivent. D'autres possibilités viendront avec les actions et modifieront ce graphe. L'accroche géométrique (un bloc montre une story) est au mieux une information
+  par le layout se suivent. D'autres possibilités viendront avec les actions et modifieront ce graphe. Les cues propres du layout (ceux de ses masters) sont représentés comme le propose le BDC Avatar d'Elcé : le mot seul, choisi dans le transcript, référencé par son occurrence (utilisateur, 20 déc.). L'accroche géométrique (un bloc montre une story) est au mieux une information
   affichée, pas une interface ; elle pourra le devenir, c'est secondaire.
 - **Lancement** (utilisateur, 18 déc.) : le lancement d'une story par une autre est un événement intentionnel, le
   même quelle qu'en soit la source (fin de story, clavier, clic). Premier lien : la fin de A lance B ; B garde sa

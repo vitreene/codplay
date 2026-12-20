@@ -264,28 +264,3 @@ describe('marker tracks / markers', () => {
   })
 })
 
-describe('setMasterWaveform', () => {
-  it('writes onto the master item Content', () => {
-    const s0 = scene([item('media-1', { type: 'media', contentId: 'content-1' })])
-    s0.contents['content-1'] = { id: 'content-1', type: 'media' }
-    s0.masterItemId = 'media-1'
-    const wf = { version: 1 as const, sampleRate: 100, durationSec: 1, points: 1, min: [0], max: [0] }
-    const s = commands.setMasterWaveform(s0, { waveform: wf })
-    expect(s.contents['content-1']!.waveform).toEqual(wf)
-  })
-
-  it('is a no-op without masterItemId', () => {
-    const s0 = scene()
-    const wf = { version: 1 as const, sampleRate: 100, durationSec: 1, points: 1, min: [0], max: [0] }
-    const s = commands.setMasterWaveform(s0, { waveform: wf })
-    expect(s.contents).toEqual({})
-  })
-})
-
-describe('setSceneDuration', () => {
-  it('updates durationMs and optionally durationSource', () => {
-    const s = commands.setSceneDuration(scene(), { durationMs: 5000, source: 'audio-primary' })
-    expect(s.meta.durationMs).toBe(5000)
-    expect(s.meta.durationSource).toBe('audio-primary')
-  })
-})

@@ -1,5 +1,6 @@
 import type { SqliteDatabase } from 'remix/data-table/sqlite'
 import type { MediaKind } from '../../app/media/media-config'
+import type { MediaAnalysis } from '../../app/media/media-analysis'
 import type { StoredMedia } from '../../app/media/media-types'
 import { numberValue, queryRows, stringValue, type SceneDatabase, type SqlRow } from '../projects/sqlite/sqlite-rows'
 
@@ -16,7 +17,7 @@ export type NewMedia = Readonly<{
   height: number | null
 }>
 
-const MEDIA_COLUMNS = 'media_id, name, mime_type, size_bytes, storage_key, width_px, height_px'
+const MEDIA_COLUMNS = 'media_id, name, mime_type, size_bytes, storage_key, width_px, height_px, analysis_json IS NOT NULL AS analyzed'
 
 /** Catalogue of the imported media, and of the scenes that own them. */
 export class SqliteMediaCatalog {
@@ -66,6 +67,24 @@ export class SqliteMediaCatalog {
     return (await this.findOne('media_id = ?', mediaId))!
   }
 
+  /** Tells whether the catalogue holds a media. */
+  async hasMedia(mediaId: string): Promise<boolean> {
+    return (await queryRows(this.database, 'SELECT media_id FROM media_resources WHERE media_id = ?', [mediaId])).length > 0
+  }
+
+  /** Reads the analysis attached to a media; null when there is none yet. */
+  async analysisOf(mediaId: string): Promise<MediaAnalysis | null> {
+    const rows = await queryRows(this.database, 'SELECT analysis_json FROM media_resources WHERE media_id = ?', [mediaId])
+    const json = rows[0]?.analysis_json
+    return typeof json === 'string' ? JSON.parse(json) as MediaAnalysis : null
+  }
+
+  /** Attaches an analysis to a media, replacing the previous one; returns false when the media is unknown. */
+  async setAnalysis(mediaId: string, analysis: MediaAnalysis): Promise<boolean> {
+    const updated = await queryRows(this.database, 'UPDATE media_resources SET analysis_json = ? WHERE media_id = ? RETURNING media_id', [JSON.stringify(analysis), mediaId])
+    return updated.length > 0
+  }
+
   /** Reads the one media matching a condition on its row. */
   private async findOne(condition: string, value: string): Promise<StoredMedia | null> {
     const rows = await queryRows(this.database, `SELECT ${MEDIA_COLUMNS} FROM media_resources WHERE ${condition}`, [value])
@@ -101,6 +120,7 @@ function mediaFromRow(row: SqlRow, sceneIds: string[]): StoredMedia {
     width: nullableNumber(row, 'width_px'),
     height: nullableNumber(row, 'height_px'),
     url: `/api/media/${stringValue(row, 'storage_key')}`,
+    analyzed: numberValue(row, 'analyzed') === 1,
     sceneIds,
   }
 }

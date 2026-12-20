@@ -4,6 +4,9 @@
  */
 
 import type { AutoCapsuleType } from '@codplay/capsule-automation'
+import type { Waveform } from '@codplay/takes'
+
+export type { Waveform }
 
 // ─── Transitions ────────────────────────────────────────────────────────────
 
@@ -144,14 +147,6 @@ export interface StoryBlockDef {
 
 // ─── Content ────────────────────────────────────────────────────────────────
 
-export interface Waveform {
-  version: 1
-  sampleRate: number
-  durationSec: number
-  points: number
-  min: number[]
-  max: number[]
-}
 
 export interface Cue {
   id: string
@@ -173,7 +168,6 @@ export interface Content {
   text?: string
   textAutoSize?: { enabled: boolean }
   lang?: string
-  waveform?: Waveform
   cues?: Cue[]
 }
 
@@ -315,12 +309,16 @@ export interface MarkerTrack {
 
 // ─── Scene ──────────────────────────────────────────────────────────────────
 
-export type DurationSource = 'arbitrary' | 'audio-primary' | 'mixed'
+/** Where the duration of the scene comes from: the master track when there is one, else the author. */
+export type DurationSource = 'arbitrary' | 'audio-primary'
 
 export interface SceneMeta {
   title: string
+  /** The duration of the scene: the end of the master range when there is one, else `authorDurationMs`. */
   durationMs: number
   durationSource: DurationSource
+  /** The duration the author set; it holds again when the master is cleared. Present while a master takes the duration. */
+  authorDurationMs?: number
   timeUnit: 's' | 'ms'
   capsuleOrder: 'forward' | 'backward'
   sceneState?: Record<string, unknown>
@@ -345,5 +343,24 @@ export interface EditorScene {
    * before stories; required once the Builder compiles story blocks (`story-model/story-validation.ts`).
    */
   stories?: Record<string, StoryDef>
+  /** The master sound of the scene, carried by the layout; a sound is not an item. */
+  masterTrack?: MasterTrack
+  /** `temp`: the master video, an item of the layout, until the video master joins the master track. */
   masterItemId?: string
+}
+
+/** One sound laid on the master track, from its start in scene time. */
+export interface MasterRange {
+  id: string
+  /** Stable local media resource id; the analysis of the sound (waveform, ...) is attached to this media. */
+  mediaId: string
+  /** Same-origin URL of the media, as `Content.source` is for an item. */
+  source: string
+  startMs: number
+  durationMs: number
+}
+
+/** The master sounds of the scene, in the order they play. The first state holds at most one range. */
+export interface MasterTrack {
+  ranges: MasterRange[]
 }
