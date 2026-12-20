@@ -4,48 +4,95 @@ Statut : **En cours**. Préalable aux sources master du graphe (étape 2 de la
 [synthèse](./notes/finalisation/synthese.md)). Mix, sources multiples, calques et
 variantes de langue reportés.
 
-## Décisions acceptées (utilisateur, 9 déc.)
+## Décisions acceptées (utilisateur, 9, 19 et 20 déc.)
 
-- Le son n'est pas un item : il est porté par la piste master de la scène.
-  Plusieurs masters (son ou vidéo) peuvent se suivre ; leur exécution simultanée
-  est interdite. Le premier état ne prévoit pas le multi : un dépôt sur un master
-  déjà occupé est neutralisé, aucune règle de remplacement n'est écrite.
-- **Effacer un master** (seule voie pour en poser un autre dans ce premier état) :
-  ses cues sont supprimées avec lui ; les repères déjà fixés restent à leur
+### Master et timeline
+
+- Le son n'est pas un item : il est porté par la piste master de `scene-layout`,
+  même quand une story fille l'exploite. Il est représenté dans la timeline, pas
+  sur la scène. Le traitement s'applique à tout master, son ou vidéo (audio de la
+  vidéo).
+- **Deux niveaux.** La piste master est une suite de plages (média, élagage,
+  fondus) ; leurs exécutions simultanées sont interdites. Assembler, élaguer,
+  fondre et remplacer relèvent d'un éditeur de son minimal, assez pour les cas
+  courants. Les stories réservent leur segment par des repères calés sur les cues
+  des plages ; l'interface montre cette réservation. Déplacer des plages réordonne
+  la lecture, les stories suivent.
+- **Premier état** : une seule plage, sans élagage ni fondu ; un dépôt sur un
+  master occupé est neutralisé. L'éditeur minimal vient ensuite sans changer le
+  modèle.
+- **Repère de liaison** : une story se lie à un marqueur ; un marqueur peut être
+  calé sur un cue ou sur un événement du master (début, fin) ; son instant se
+  résout depuis cette source et le placement de la plage, bornes d'élagage
+  comprises quand l'élagage existera.
+- **Effacer un master** (seule voie pour en poser un autre dans le premier état) :
+  ses cues disparaissent de la scène ; les repères déjà fixés restent à leur
   instant — dans les KFs, ou comme marqueurs manuels (un marqueur calé sur un cue
   perd ce calage et garde son instant).
-- **Durée de scène** calée sur le master dès le premier état
-  (`durationSource: 'audio-primary'`).
+- **Retake** : par défaut, effacer le master puis importer le nouveau son.
+  Troisième temps : comparer la nouvelle prise à l'ancienne pour retrouver les
+  repères identiques, avec les bibliothèques de correspondance déjà identifiées
+  ([repères de voix](./notes/finalisation/recalage-reperes-voix.md)).
+- **Durée de scène** : une priorité, pas une assignation — le master d'abord,
+  sinon la durée posée par l'auteur.
+
+### Import et analyse
+
+- **Analyse = conséquence de l'import** : la façade garantit le traitement quel
+  que soit le geste. Gestes : glisser un fichier son du bureau sur la piste master
+  (une séquence de la façade importe le son et pose le master, un seul Undo) ;
+  importer au chutier. L'enregistrement au chutier vient juste après le circuit
+  d'import, dont il est une variante passant par la façade ; le TTS aussi.
+  L'analyse est lancée automatiquement (utilisateur, 20 déc.).
+- **Analyse attachée au média** : waveform, langue, transcript et cues. Les
+  corrections de l'auteur s'y enregistrent aussi.
+- **Cue = un mot** : le `Cue` d'Editor prend la définition d'Eddy (`TextTime`) :
+  une cue par mot, avec son identité stable, son texte, son début et sa fin en
+  millisecondes ; un instant isolé s'écrit début = fin. La position de
+  rattachement (début, milieu, fin) est portée par le calage du marqueur. À modifier : `Cue` (`src/app/commands/types.ts`), `computeSnapGrid`
+  (`sequence-editor/machine.ts`), `render/cue-row.ts`, la persistance (des
+  `cues_json` du `Content` vers l'analyse du média), puis la spec du modèle de
+  document et celle des cues et marqueurs, après validation. Comparaison dans
+  [audio-de-scene](./notes/finalisation/audio-de-scene.md#une-cue-par-mot).
+- **Langue** : détectée par le fournisseur, enregistrée avec l'analyse du média,
+  corrigeable dans le panneau Son ; un changement relance la transcription.
+- **Parcours** : transcription proposée, corrigée par l'auteur (corrections
+  annulables comme toute édition), alignement forcé.
+  Une correction qui garde le nombre et l'ordre des mots garde les temps ; ajouter,
+  retirer ou scinder un mot relance l'alignement.
 - **Panneau Son** : la sélection de la piste master ouvre, dans la colonne droite
   (région de l'inspecteur), le fichier et sa langue, le transcript éditable, l'état
-  du prétraitement et « Aligner » (visible seulement si la règle de réalignement
+  du traitement et « Aligner » (visible seulement si la règle de réalignement
   l'exige). Les cues restent dans la timeline.
-- **Langue** : détectée par le fournisseur par défaut, enregistrée dans
-  `Content.lang`, corrigeable dans le panneau Son ; un changement relance la
-  transcription.
+
+### Package de traitement
+
+- **Consolidation** (utilisateur, 20 déc.) : `audio-capture` était expérimental.
+  Un nouveau package partagé, `packages/authoring/takes/`
+  (`@codplay/takes`), reçoit les parties métier : des classes qui
+  traitent chacune un aspect (waveform, transcription, alignement, synthèse, plus
+  tard lip-sync, comparaison des retakes, puis caméra), documentées (README
+  d'usage, spec). Un dossier par aspect : `voice/`, `lip-sync/`, plus tard
+  `camera/`.
+  Pas d'interface : l'interface reste liée à son application d'origine. Editor ne
+  dialogue qu'avec son API.
+- `audio-capture` ne garde que son panneau et une couche de compatibilité vers le
+  nouveau package, revue plus tard. On n'intervient pas sur Elcé, qui n'importe que
+  `registerAudioCaptureElement`.
+- **Stratégie par fournisseur** (utilisateur, 20 déc.) : chaque fournisseur a sa
+  stratégie ; un fournisseur payant minimise les accès. ElevenLabs : un seul appel
+  de transcription horodatée par mot, langue comprise ; l'alignement n'est appelé
+  que lorsqu'une correction l'exige.
+- **Fournisseur** : ElevenLabs d'abord ; les alternatives locales (Whisper,
+  macOS) viennent ensuite, comme améliorations.
 - **Réglages du fournisseur** : section fournie par le module (fournisseur, clé
   en mémoire, sauvegarde facultative dans le navigateur, jamais dans le document).
   Proposée à la première utilisation ; accessible ensuite dans les paramètres
   d'application, une modale ouverte depuis le menu Fichier (à créer).
-- **Geste** : glisser un fichier son du bureau sur la piste master ; une séquence
-  de la façade importe le son et ajoute le master (un seul Undo).
-- **Prétraitement de la voix** : classe ressource dans `packages/authoring/`,
-  indépendante de l'application. Elle choisit son fournisseur (clé ElevenLabs,
-  Whisper ou équivalent) ; Editor ne dialogue qu'avec son API. Elle produit la
-  waveform, le transcript horodaté et les cues (début et fin de chaque mot).
-  Reprend les opérations ElevenLabs et les types `AudioWord`/`AudioAlignment`
-  d'`audio-capture` sans les dupliquer ; `audio-capture` reste inchangé (Avatar
-  hors cadrage).
-- Le prétraitement s'applique à tout master, son ou vidéo (audio de la vidéo) ;
-  le panneau Son est le panneau du master. Un master est toujours porté par
-  `scene-layout`, même quand une story fille l'exploite.
-- **Parcours** : transcription proposée, corrigée par l'auteur, alignement forcé.
-  Une correction qui garde le nombre et l'ordre des mots garde les temps ; ajouter,
-  retirer ou scinder un mot relance l'alignement.
-- **Repère de liaison** : une story se lie à un marqueur ; un marqueur peut être
-  calé sur un cue ou sur un événement du master (début, fin) ; son instant se
-  résout depuis cette source et le placement du son. Quand l'élagage existera, les
-  bornes employées seront celles de la plage retenue.
+- **Ordre** : STT, puis TTS, puis visèmes (standard Oculus 15), hors de la première
+  implémentation.
+- **Plus tard** : le transcript comme source des sous-titres (recommandé), et la
+  conservation du texte original d'un TTS pour sa langue.
 
 ## Existant
 
@@ -53,5 +100,109 @@ variantes de langue reportés.
 - Prototype Eddy (`/Users/Rve/Projets/eddy/app`, hors dépôt) : `waveform/`
   (décodage mono à 22 050 Hz, min/max par point, 2 048 points, worker ; format
   `WaveformDataV1` identique à `Waveform` d'Editor) et `whisper/transcribe-to-cues.ts`
-  (Transformers.js, `whisper-small_timestamped`, horodatage par mot). Sources à
-  porter dans le module de prétraitement.
+  (Transformers.js, `whisper-small_timestamped`, horodatage par mot). La waveform
+  est à porter dans le package de traitement ; Whisper servira l'alternative locale.
+
+- Document : `EditorScene.masterItemId` (provisoire) désigne un item média ; lus par
+  `builder-v2/item-persos.ts` (`sync: 'master'`), `sequence-editor` (`commands.ts`
+  `setMasterWaveform`, `controller.ts`, `render/waveform-row.ts`,
+  `render/track-label-list.ts`), `story-model` (`story-validation.ts` en `temp` pour la
+  vidéo master, `story-commands.ts`, `edited-story.ts`) et la persistance SQLite
+  (`master_item_id`). `meta.durationSource` n'est lu par aucune logique.
+- Repères : un KF aimanté sur un cue ne garde que son instant ; le lien durable passe
+  par un marqueur (`Keyframe.referenceId`, `story-model/time-references.ts`)
+  ([spec cues et marqueurs](../specs/sequence-editor-v2-cues-markers-spec.md)).
+- Chutier : `MediaCatalogue.importFiles` → `POST /api/scenes/:id/media` →
+  `SqliteMediaCatalog` (`media_resources`, SHA-256). Le dépôt sur la scène
+  (`scene-drop.ts`) importe puis crée l'item par la façade. Plan chutier : Safari et
+  revue en attente ; M-3 (son) est l'objet de ce plan.
+- `audio-capture` exporte `transcribeAudio` (texte seul, `timestamps_granularity:
+  'none'`), `alignAudioToText` (mots et caractères horodatés),
+  `generateSpeechWithTimestamps`, le stockage de clé et `AudioWord`.
+- Précédent de build : la story d'avatar Rive émet sa voix comme perso `media`
+  `sync: 'master'` sans item auteur
+  (`authoring/story/rive-talking-avatar/rive-talking-avatar-story.ts`).
+
+## Exécution
+
+Statut : **Fixe**. Chaque tranche : tests du package (fixtures
+propres), tests Editor, typecheck, build, Safari (serveur lancé par l'utilisateur),
+revue manuelle ; specs mises à jour ensuite. Scènes de test adaptées par l'API.
+
+### Tranche 0 — Package `takes`
+
+1. Créer le package ; y migrer d'`audio-capture` les types (`audio/types.ts`) et les
+   opérations ElevenLabs (`elevenlabs/` : requête, réponse, clé, voix, STT,
+   alignement, synthèse, transformation), regroupées en classe fournisseur. Le suivi
+   de tête et la timeline de visèmes Azure restent dans `audio-capture` jusqu'à
+   leurs tranches (caméra, visèmes).
+2. `audio-capture` importe le nouveau package ; son `index.ts` réexporte les mêmes
+   noms (couche de compatibilité).
+3. README d'usage et spec du package.
+
+Acceptation : tests du package, typecheck d'`audio-capture` et d'Elcé, build
+d'Elcé, panneau Avatar d'Elcé inchangé dans Safari (génération, alignement).
+
+### Tranche 1 — Piste master et waveform
+
+Implémentée et testée (suite Editor, `takes`) ; reste la validation navigateur (Editor,
+serveur redémarré pour les migrations) puis la revue manuelle de l'auteur.
+
+1. `takes` : `WaveformAnalyzer.analyze(file)` (décodage injectable ; mono 22 050 Hz,
+   2 048 points min/max, sans worker). Tests sur une piste synthétique.
+2. Média : `media_resources.analysis_json`, `GET/PUT /api/media-analysis/:mediaId`,
+   lecture et cache de session par `MediaCatalogue.getAnalysis`. Remplace
+   `Content.waveform` (colonne supprimée).
+3. Document : `EditorScene.masterTrack: { ranges: [{ id, mediaId, source, startMs,
+   durationMs }] }` (au plus une plage), portée par la vue du layout seul. `durationSource`
+   devient `'arbitrary' | 'audio-primary'` et `meta.authorDurationMs` garde la durée de
+   l'auteur : `meta.durationMs` reste la durée effective (lue par la timeline et le
+   builder). `masterItemId` subsiste, `temp`, pour la vidéo master (item 7).
+4. Façade : `placeMaster(media, durationMs)` (refusé si occupé ; un seul Undo) et
+   `clearMaster()`. Toute importation de son (`MediaCatalogue`) déclenche l'analyse
+   puis son `PUT`. Geste : dépôt d'un son du chutier (`SOUND_DRAG_TYPE`) ou d'un
+   fichier du bureau sur la rangée master (`createMasterDrop`).
+5. Timeline : rangée master toujours visible dans la vue du layout (vide : « Master —
+   déposer un son »), forme d'onde de la plage lue dans l'analyse de son média
+   (`SequenceEditorController.setWaveform`), lien ✕ pour effacer (`MASTER.CLEAR`).
+6. Build : un perso `media` `sync: 'master'` par plage, sans item (`master-persos.ts`).
+7. Vidéo master : reportée à une tranche ultérieure (sous-titres : le `<video>` doit
+   alors être visible). Le test provisoire de `story-validation.ts` reste sur
+   `masterItemId` d'ici là.
+
+Acceptation : déposer un son sur la piste master → waveform affichée, durée de
+scène = durée du son, Play lit le son, Seek le recale ; rechargement conservé ;
+effacer → plus de son, durée de l'auteur ; même fichier réimporté → même analyse
+sans recalcul.
+
+### Tranche 2 — Analyse vocale (ElevenLabs)
+
+1. `Cue` au modèle Eddy (`id`, `text`, `startMs`, `endMs`) ; `computeSnapGrid` : un
+   point de début et un de fin par cue ; `cue-row.ts` : un trait par mot (fenêtre) et
+   son libellé. Les cues sont lues dans l'analyse du média de la plage, décalées de
+   `startMs`.
+2. Classe de transcription de `takes` : stratégie ElevenLabs en un appel (mots horodatés,
+   langue) ; mots → cues ; langue enregistrée. Lancement automatique après l'import.
+3. Réglages du fournisseur : section du package (clé en mémoire, sauvegarde
+   facultative, stockage d'`audio-capture`) ; modale Paramètres du menu Fichier.
+4. Panneau Son (colonne droite, sélection de la piste master) : fichier, langue,
+   état du traitement, transcript éditable (corrections dans l'historique de
+   l'application), « Aligner » selon la règle de correction.
+
+Acceptation : voix réelle → cues par mot dans la timeline, aimantation sur début et
+fin ; correction d'orthographe → temps gardés ; mot ajouté → « Aligner » → nouveaux
+temps ; langue changée → transcription relancée ; clé absente du document, de
+SQLite et des journaux.
+
+### Tranche 3 — Stories liées aux cues
+
+Marqueur calé sur un cue (cue et position), résolu dans `time-references.ts` ;
+bornes de story depuis ces marqueurs ; réservation affichée sur la piste master ;
+graphe : choix du mot comme le BDC Avatar. Acceptation : déplacer la plage déplace
+les stories liées ; effacer le master laisse les marqueurs à leur instant.
+
+### Ensuite
+
+Enregistrement au chutier (variante de l'import), puis TTS, puis visèmes. Plus
+tard : alternatives locales, éditeur de son minimal, comparaison des retakes,
+sous-titres.

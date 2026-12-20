@@ -1,11 +1,11 @@
-import type { AudioAlignment, AudioCharacter } from '../audio/types'
+import type { AudioAlignment, AudioCharacter } from '../../audio/types'
 import { readAlignedWords } from './audio-timing'
-import { requestElevenLabs } from './request'
+import type { ElevenLabsSend } from './request'
 import { isRecord } from './response'
 
 /** Aligns an author-supplied transcript against an audio track independently of STT. */
 export async function alignAudioToText(
-  apiKey: string,
+  send: ElevenLabsSend,
   audio: Blob,
   fileName: string,
   text: string,
@@ -16,9 +16,8 @@ export async function alignAudioToText(
   const form = new FormData()
   form.append('file', audio, fileName)
   form.append('text', normalizedText)
-  const response = await requestElevenLabs(
+  const response = await send(
     'https://api.elevenlabs.io/v1/forced-alignment',
-    apiKey,
     'aligner le transcript',
     { method: 'POST', body: form },
   )

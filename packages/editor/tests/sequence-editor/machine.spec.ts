@@ -478,19 +478,20 @@ describe('sequenceEditorMachine — markers (document — commandes émises)', (
 })
 
 describe('sequenceEditorMachine — audio / durée', () => {
-  it('AUDIO.SET_WAVEFORM emits setMasterWaveform', () => {
+  it('WAVEFORM.LOADED keeps the waveform of a media for the timeline, without a command', () => {
     const actor = actorWithScene(baseScene())
     const batches = collectCommands(actor)
     const wf = { version: 1 as const, sampleRate: 100, durationSec: 3, points: 1, min: [0], max: [0] }
-    actor.send({ type: 'AUDIO.SET_WAVEFORM', waveform: wf })
-    expect(batches).toEqual([[{ name: 'setMasterWaveform', args: { waveform: wf } }]])
+    actor.send({ type: 'WAVEFORM.LOADED', mediaId: 'media-1', waveform: wf })
+    expect(actor.getSnapshot().context.waveforms).toEqual({ 'media-1': wf })
+    expect(batches).toEqual([])
   })
 
   it('SCENE.SET_DURATION emits setSceneDuration', () => {
     const actor = actorWithScene(baseScene())
     const batches = collectCommands(actor)
-    actor.send({ type: 'SCENE.SET_DURATION', durationMs: 20000, source: 'audio-primary' })
-    expect(batches).toEqual([[{ name: 'setSceneDuration', args: { durationMs: 20000, source: 'audio-primary' } }]])
+    actor.send({ type: 'SCENE.SET_DURATION', durationMs: 20000 })
+    expect(batches).toEqual([[{ name: 'setSceneDuration', args: { durationMs: 20000 } }]])
   })
 })
 

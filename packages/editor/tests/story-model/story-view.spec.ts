@@ -30,6 +30,13 @@ describe('storyView', () => {
     expect(storyView(scene, 'story-2', 5000).items.map((entry) => entry.id)).toEqual(['text-2', 'empty-block'])
   })
 
+  it('gives the master track to the layout alone: a story counts from its own zero', () => {
+    const scene: EditorScene = { ...richScene(), masterTrack: { ranges: [{ id: 'range-1', mediaId: 'media-1', source: '/api/media/media-1.mp3', startMs: 0, durationMs: 5000 }] } }
+    expect(storyView(scene, 'scene-layout', 5000).masterTrack).toEqual(scene.masterTrack)
+    expect(storyView(scene, 'story-1', 5000)).not.toHaveProperty('masterTrack')
+    expect(storyView(scene, 'story-2', 5000)).not.toHaveProperty('masterTrack')
+  })
+
   it('takes the root zones of its story and the zones of its own capsules', () => {
     const scene = richScene()
     expect(Object.keys(storyView(scene, 'story-1', 5000).zones).sort()).toEqual(['capsule-zone', 'root-1'])

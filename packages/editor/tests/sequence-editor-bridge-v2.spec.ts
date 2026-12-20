@@ -12,6 +12,8 @@ import type { EditorScene } from '../src/app/commands/types'
 import { editRegistryKey } from '../src/app/bridges/decor-edit/decor-edit-session-machine'
 import { modificationsFromDecorPatch } from '../src/decor-editor/modified-properties'
 import type { DecorPatch } from '../src/decor-editor/types'
+import { emptyCatalogue } from './app/media/empty-catalogue-fixture'
+import { MediaCatalogue } from '../src/app/media/media-catalogue'
 
 /** Records a temporary Decor edit in the session registry: the candidate of its time (M6b). */
 function temporaryEdit(coordination: EditorCoordinationBridge, itemId: string, timeMs: number, patch: DecorPatch): void {
@@ -76,7 +78,7 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
       observe(): void {}
       disconnect(): void {}
     } as unknown as typeof ResizeObserver
-    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor))
+    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
     globalThis.ResizeObserver = originalResizeObserver
 
     temporaryEdit(coordination, 'item-1', 487.5, {
@@ -135,7 +137,7 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
       observe(): void {}
       disconnect(): void {}
     } as unknown as typeof ResizeObserver
-    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor))
+    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
     globalThis.ResizeObserver = originalResizeObserver
 
     const row = container.querySelector<HTMLElement>('.seq-row[data-track-id="item-1"]')
@@ -184,7 +186,7 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
       observe(): void {}
       disconnect(): void {}
     } as unknown as typeof ResizeObserver
-    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor))
+    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
     globalThis.ResizeObserver = originalResizeObserver
 
     const row = container.querySelector<HTMLElement>('.seq-row[data-track-id="item-1"]')
@@ -219,7 +221,7 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
       observe(): void {}
       disconnect(): void {}
     } as unknown as typeof ResizeObserver
-    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor))
+    bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
     globalThis.ResizeObserver = originalResizeObserver
 
     coordination.requestAuthorSeek(700)
@@ -243,7 +245,7 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
       disconnect(): void {}
     } as unknown as typeof ResizeObserver
     try {
-      bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor))
+      bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
     } finally {
       globalThis.ResizeObserver = originalResizeObserver
     }
@@ -269,5 +271,38 @@ describe('sequence-editor bridge V2 — capture de preview temporaire', () => {
     window.dispatchEvent(pointerEvent('pointerup', 83))
     await released()
     expect(actor.getSnapshot().context.selection).toEqual({ itemIds: ['item-1'], keyframeId: 'kf-b' })
+  })
+
+  it('demande une seule fois l’analyse du son du master, au chargement puis après chaque commit', async () => {
+    const asked: string[] = []
+    const catalogue = new MediaCatalogue({
+      fetch: async (input) => {
+        asked.push(String(input))
+        return Response.json({ analysis: { waveform: { durationSec: 1, points: 1, min: [-0.5], max: [0.5] } } })
+      },
+      readSize: async () => null,
+      ensureSceneSaved: async () => undefined,
+    })
+    actor = createActor(controllerMachine)
+    actor.start()
+    actor.send({ type: 'SCENE_LOADED', scene: { ...scene(), masterTrack: { ranges: [{ id: 'range-1', mediaId: 'm-voice', source: '/api/media/m-voice.mp3', startMs: 0, durationMs: 1000 }] } } })
+    coordination = new EditorCoordinationBridge(actor, new EditorPlayerCommandFacade())
+    const container = document.createElement('div')
+    document.body.append(container)
+    const originalResizeObserver = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      observe(): void {}
+      disconnect(): void {}
+    } as unknown as typeof ResizeObserver
+    try {
+      bridge = createSequenceEditorBridge(container, actor, coordination, new EditorActionsFacade(actor), catalogue)
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver
+    }
+    await expect.poll(() => asked).toEqual(['/api/media-analysis/m-voice'])
+
+    actor.send({ type: 'RUN_COMMAND', command: { name: 'setSceneDuration', args: { durationMs: 900 } } })
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(asked).toEqual(['/api/media-analysis/m-voice'])
   })
 })

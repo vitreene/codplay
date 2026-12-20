@@ -13,6 +13,7 @@ import { setItemLabel } from './item-label'
 import { setItemDecor } from './item-decor/item-decor-commands'
 import * as rootPlacement from './root-placement-commands'
 import * as stories from '../../story-model/story-commands'
+import * as master from '../../master-track/master-commands'
 import * as sequenceEditor from '../../sequence-editor/commands'
 import { SegmentOperations, type SegmentResult } from '../../segment-model/segment-operations'
 import type { Command } from '../controller/types'
@@ -158,10 +159,13 @@ function executeCommand(scene: EditorScene, command: Command): { scene: EditorSc
       return { scene: sequenceEditor.moveMarker(scene, command.args) }
     case 'removeMarker':
       return { scene: sequenceEditor.removeMarker(scene, command.args) }
-    case 'setMasterWaveform':
-      return { scene: sequenceEditor.setMasterWaveform(scene, command.args) }
+    // ── Piste master (`master-track/master-commands.ts`) ───────────────────────────────────────────
+    case 'placeMaster':
+      return { scene: master.placeMaster(scene, command.args) }
+    case 'clearMaster':
+      return { scene: master.clearMaster(scene, command.args) }
     case 'setSceneDuration':
-      return { scene: sequenceEditor.setSceneDuration(scene, command.args) }
+      return { scene: master.setSceneDuration(scene, command.args) }
   }
 }
 

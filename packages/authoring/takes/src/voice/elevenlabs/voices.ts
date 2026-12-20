@@ -1,4 +1,5 @@
-import { requestElevenLabs } from './request'
+import type { ElevenLabsSend } from './request'
+import { isRecord } from './response'
 
 export type ElevenLabsVoice = {
   readonly voiceId: string
@@ -23,9 +24,7 @@ export const DEFAULT_ELEVENLABS_VOICES: readonly ElevenLabsVoice[] = [
 ]
 
 /** Loads every available account voice through the current paginated API. */
-export async function loadElevenLabsVoices(apiKey: string): Promise<readonly ElevenLabsVoice[]> {
-  if (apiKey.trim() === '') throw new Error('Saisissez une clé API ElevenLabs.')
-
+export async function loadElevenLabsVoices(send: ElevenLabsSend): Promise<readonly ElevenLabsVoice[]> {
   const voices: ElevenLabsVoice[] = []
   const seenPageTokens = new Set<string>()
   let nextPageToken: string | null = null
@@ -35,7 +34,7 @@ export async function loadElevenLabsVoices(apiKey: string): Promise<readonly Ele
     url.searchParams.set('page_size', '100')
     if (nextPageToken !== null) url.searchParams.set('next_page_token', nextPageToken)
 
-    const response = await requestElevenLabs(url.toString(), apiKey, 'charger les voix de votre compte', {
+    const response = await send(url.toString(), 'charger les voix de votre compte', {
       method: 'GET',
     })
     const page = readVoicePage(await response.json().catch(() => null))
@@ -70,9 +69,4 @@ function readVoicePage(value: unknown): Readonly<{
     ? value.next_page_token
     : null
   return { voices, hasMore: value.has_more, nextPageToken }
-}
-
-/** Narrows an unknown API value to an object before reading its fields. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
 }

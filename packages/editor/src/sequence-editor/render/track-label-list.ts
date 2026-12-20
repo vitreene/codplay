@@ -47,6 +47,7 @@ export function renderTrackLabelList(
   onRemoveMarkerTrack?: (markerTrackId: string) => void,
   onMoveTrack?: (placement: TrackMovePlacement) => void,
   onRemoveTrack?: (trackId: string) => void,
+  onClearMaster?: (rangeId: string) => void,
 ): void {
   container.innerHTML = ''
 
@@ -54,7 +55,6 @@ export function renderTrackLabelList(
   // mirroring cueRow's position in timelineInner (cueRow → markerTrackRows → waveformRow → trackRows).
   // SVG/canvas use box-sizing:content-box → rendered height = attr + 1px border.
   const { layoutProfile, scene } = ctx
-  const hasWaveform = Boolean(masterWaveform(ctx))
   const cueSpacer = document.createElement('div')
   cueSpacer.style.cssText = `height:${layoutProfile.rowHeightCues + 1}px;flex-shrink:0`
   container.appendChild(cueSpacer)
@@ -75,11 +75,8 @@ export function renderTrackLabelList(
     container.appendChild(addRow)
   }
 
-  if (hasWaveform) {
-    const waveformSpacer = document.createElement('div')
-    waveformSpacer.style.cssText = `height:${layoutProfile.rowHeightWaveform + 1}px;flex-shrink:0`
-    container.appendChild(waveformSpacer)
-  }
+  // The master row exists as soon as the caller gives its clear gesture: it is where a sound is dropped.
+  if (onClearMaster) container.appendChild(buildMasterLabelRow(ctx, onClearMaster))
 
   const collapsed = collapsedIds ?? new Set<string>()
   const dragState: { trackId: string | null } = { trackId: null }
@@ -138,20 +135,40 @@ export function renderTrackLabelList(
   }
 }
 
+/** The label of the master track, aligned with its waveform row: names it, or invites a sound when empty, and clears its sound. */
+function buildMasterLabelRow(ctx: MachineContext, onClear: (rangeId: string) => void): HTMLElement {
+  const row = document.createElement('div')
+  row.classList.add('seq-label-row', 'seq-label-row--master')
+  // +1 compensates the canvas content-box border (see renderWaveformRow)
+  row.style.height = `${ctx.layoutProfile.rowHeightWaveform + 1}px`
+  row.style.flexShrink = '0'
+
+  const range = ctx.scene.masterTrack?.ranges[0]
+  const name = document.createElement('span')
+  name.classList.add('seq-label-row__name')
+  name.textContent = range === undefined ? 'Master — déposer un son' : 'Master'
+  row.appendChild(name)
+
+  if (range !== undefined) {
+    const clearBtn = document.createElement('button')
+    clearBtn.classList.add('seq-label-row__remove')
+    clearBtn.textContent = '✕'
+    clearBtn.title = 'Retirer le son du master'
+    clearBtn.addEventListener('click', (event) => {
+      event.stopPropagation()
+      onClear(range.id)
+    })
+    row.appendChild(clearBtn)
+  }
+  return row
+}
+
 /** Chooses an insertion edge or the interior of a capsule from the pointer's row position. */
 function dropModeFor(event: DragEvent, row: HTMLElement, item: Item): TrackDropMode {
   const bounds = row.getBoundingClientRect()
   const relativeY = bounds.height > 0 ? (event.clientY - bounds.top) / bounds.height : 0.5
   if (item.type === 'capsule' && relativeY >= 0.25 && relativeY <= 0.75) return 'inside'
   return relativeY < 0.5 ? 'before' : 'after'
-}
-
-/** Même lookup que `render/waveform-row.ts::masterWaveform` — dupliqué ici plutôt que partagé pour rester un test booléen local, pas une dépendance croisée entre deux modules de rendu indépendants. */
-function masterWaveform(ctx: MachineContext): boolean {
-  const masterItemId = ctx.scene.masterItemId
-  const masterItem = masterItemId ? ctx.scene.items.find((i) => i.id === masterItemId) : undefined
-  const content = masterItem?.contentId ? ctx.scene.contents[masterItem.contentId] : undefined
-  return Boolean(content?.waveform)
 }
 
 function buildMarkerTrackLabelRow(

@@ -1,4 +1,4 @@
-import type { AudioCharacter, AudioWord } from '../audio/types'
+import type { AudioCharacter, AudioWord } from '../../audio/types'
 
 /** Groups aligned characters into word occurrences while keeping source timings. */
 export function readAlignedWords(characters: readonly AudioCharacter[]): readonly AudioWord[] {

@@ -17,7 +17,8 @@
       "@codplay/scene-factory/*": ["../authoring/scene-factory/src/*"],
       "@codplay/text-auto-size": ["../authoring/text-auto-size/src/index.ts"],
       "@codplay/text-auto-size/*": ["../authoring/text-auto-size/src/*"],
-      "@codplay/story-graph": ["../authoring/story-graph/src/index.ts"]
+      "@codplay/story-graph": ["../authoring/story-graph/src/index.ts"],
+      "@codplay/takes": ["../authoring/takes/src/index.ts"]
     }
   },
   "include": ["src"]

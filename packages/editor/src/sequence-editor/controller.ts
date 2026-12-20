@@ -490,21 +490,22 @@ export class SequenceEditorController {
     this.send({ type: 'KEYFRAME.DETACH_MARKER', trackId, keyframeId })
   }
 
-  // ── Audio (item média désigné par `masterItemId` — document-model §"Le son master") ─────────
+  // ── Audio (analysis of the sounds on the master track, read from their media) ─────────────────
 
-  /**
-   * Écrit la waveform sur le `Content` de l'item désigné par `scene.masterItemId`. La désignation
-   * du master (poser `masterItemId`, créer l'item média lui-même) passe par la façade centrale —
-   * hors périmètre de ce contrôleur, qui ne fait qu'écrire sur un item déjà désigné.
-   */
-  setMasterWaveform(waveform: Waveform): void {
-    this.send({ type: 'AUDIO.SET_WAVEFORM', waveform })
+  /** Gives the timeline the waveform of a master sound; it is analysis data, not a document edit. */
+  setWaveform(mediaId: string, waveform: Waveform): void {
+    this.send({ type: 'WAVEFORM.LOADED', mediaId, waveform })
+  }
+
+  /** Takes a sound off the master track: the scene gets back the duration the author had given it. */
+  clearMaster(rangeId: string): void {
+    this.send({ type: 'MASTER.CLEAR', rangeId })
   }
 
   // ── Duration ─────────────────────────────────────────────────────────────────
 
-  setDuration(durationMs: number, source?: EditorScene['meta']['durationSource']): void {
-    this.send({ type: 'SCENE.SET_DURATION', durationMs, source })
+  setDuration(durationMs: number): void {
+    this.send({ type: 'SCENE.SET_DURATION', durationMs })
   }
 
   // ── Serialization ────────────────────────────────────────────────────────────

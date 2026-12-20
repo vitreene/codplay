@@ -307,6 +307,9 @@
   width: 100%;
   border-bottom: 1px solid var(--seq-border);
 }
+.seq-waveform--drop { background: var(--seq-label-row-hover); outline: 1px dashed var(--seq-accent); outline-offset: -1px; }
+
+.seq-label-row--master { color: var(--seq-text-muted); cursor: default; }
 
 /* ── Playhead overlay ───────────────────────────────────────────────────── */
 .seq-playhead {

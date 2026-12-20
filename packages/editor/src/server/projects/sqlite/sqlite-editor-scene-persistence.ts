@@ -114,7 +114,8 @@ export class SqliteEditorScenePersistence {
           UPDATE editor_scenes SET
             title = ?, duration_ms = ?, duration_source = ?, time_unit = ?, capsule_order = ?,
             scene_state_json = ?, hooks_json = ?, root_capsule_json = ?, root_decor_id = ?,
-            master_item_id = ?, marker_tracks_json = ?, stories_json = ?, revision = ?, updated_at = ?
+            master_item_id = ?, master_track_json = ?, author_duration_ms = ?, marker_tracks_json = ?, stories_json = ?,
+            revision = ?, updated_at = ?
           WHERE scene_id = ? AND revision = ?
           RETURNING scene_id
         `, [
@@ -128,6 +129,8 @@ export class SqliteEditorScenePersistence {
           optionalJson(scene.rootCapsule),
           scene.rootDecorId ?? null,
           scene.masterItemId ?? null,
+          optionalJson(scene.masterTrack),
+          scene.meta.authorDurationMs ?? null,
           stringifyJson(scene.markerTracks),
           optionalJson(scene.stories),
           revision,
@@ -152,8 +155,8 @@ async function insertSceneHeader(database: SceneDatabase, scene: EditorScene, re
     INSERT INTO editor_scenes (
       scene_id, title, duration_ms, duration_source, time_unit, capsule_order,
       scene_state_json, hooks_json, root_capsule_json, root_decor_id,
-      master_item_id, marker_tracks_json, stories_json, revision, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      master_item_id, master_track_json, author_duration_ms, marker_tracks_json, stories_json, revision, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     scene.id,
     scene.meta.title,
@@ -166,6 +169,8 @@ async function insertSceneHeader(database: SceneDatabase, scene: EditorScene, re
     optionalJson(scene.rootCapsule),
     scene.rootDecorId ?? null,
     scene.masterItemId ?? null,
+    optionalJson(scene.masterTrack),
+    scene.meta.authorDurationMs ?? null,
     stringifyJson(scene.markerTracks),
     optionalJson(scene.stories),
     revision,
@@ -259,8 +264,8 @@ async function insertContent(database: SceneDatabase, sceneId: string, content: 
   await queryRows(database, `
     INSERT INTO contents (
       scene_id, content_id, content_type, source, media_id, media_fit, text,
-      text_auto_size_json, lang, waveform_json, cues_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      text_auto_size_json, lang, cues_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     sceneId,
     content.id,
@@ -271,7 +276,6 @@ async function insertContent(database: SceneDatabase, sceneId: string, content: 
     content.text ?? null,
     optionalJson(content.textAutoSize),
     content.lang ?? null,
-    optionalJson(content.waveform),
     optionalJson(content.cues),
   ])
 }
@@ -446,6 +450,7 @@ async function readScene(database: SceneDatabase, sceneId: string): Promise<Stor
       title: stringValue(header, 'title'),
       durationMs: numberValue(header, 'duration_ms'),
       durationSource: stringValue(header, 'duration_source') as EditorScene['meta']['durationSource'],
+      ...(header.author_duration_ms == null ? {} : { authorDurationMs: numberValue(header, 'author_duration_ms') }),
       timeUnit: stringValue(header, 'time_unit') as EditorScene['meta']['timeUnit'],
       capsuleOrder: stringValue(header, 'capsule_order') as EditorScene['meta']['capsuleOrder'],
       ...optionalJsonProperty(header, 'scene_state_json', 'sceneState'),
@@ -458,6 +463,7 @@ async function readScene(database: SceneDatabase, sceneId: string): Promise<Stor
     markerTracks: parseJsonColumn<EditorScene['markerTracks']>(header, 'marker_tracks_json'),
     ...optionalJsonProperty(header, 'root_capsule_json', 'rootCapsule'),
     ...optionalJsonProperty(header, 'stories_json', 'stories'),
+    ...optionalJsonProperty(header, 'master_track_json', 'masterTrack'),
     ...(nullableText(header, 'root_decor_id') === null ? {} : { rootDecorId: nullableText(header, 'root_decor_id')! }),
     ...(nullableText(header, 'master_item_id') === null ? {} : { masterItemId: nullableText(header, 'master_item_id')! }),
   }
@@ -476,7 +482,6 @@ function contentFromRow(row: SqlRow): Content {
     ...(nullableText(row, 'text') === null ? {} : { text: nullableText(row, 'text')! }),
     ...optionalJsonProperty(row, 'text_auto_size_json', 'textAutoSize'),
     ...(nullableText(row, 'lang') === null ? {} : { lang: nullableText(row, 'lang')! }),
-    ...optionalJsonProperty(row, 'waveform_json', 'waveform'),
     ...optionalJsonProperty(row, 'cues_json', 'cues'),
   }
 }

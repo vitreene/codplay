@@ -1,8 +1,8 @@
-import { requestElevenLabs } from './request'
+import type { ElevenLabsSend } from './request'
 
 /** Converts a recording to the selected ElevenLabs voice without replacing the source. */
 export async function transformVoice(
-  apiKey: string,
+  send: ElevenLabsSend,
   voiceId: string,
   audio: Blob,
   fileName: string,
@@ -11,9 +11,8 @@ export async function transformVoice(
   form.append('audio', audio, fileName)
   form.append('model_id', 'eleven_multilingual_sts_v2')
 
-  const response = await requestElevenLabs(
+  const response = await send(
     `https://api.elevenlabs.io/v1/voice-changer/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
-    apiKey,
     'transformer la voix',
     { method: 'POST', body: form },
   )

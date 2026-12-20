@@ -69,6 +69,8 @@ export function createEditorSceneApiRouter(persistence: SqliteEditorScenePersist
   if (media !== undefined) {
     router.get('/api/media', () => media.list())
     router.post('/api/scenes/:sceneId/media', ({ params, request }) => media.importMedia(request, params.sceneId!))
+    router.get('/api/media-analysis/:mediaId', ({ params }) => media.readAnalysis(params.mediaId!))
+    router.put('/api/media-analysis/:mediaId', ({ params, request }) => media.writeAnalysis(request, params.mediaId!))
     // A variable stops at the dot of the file name: a wildcard keeps it whole.
     router.get('/api/media/*fileName', ({ params, request }) => media.read(request, params.fileName!))
   }

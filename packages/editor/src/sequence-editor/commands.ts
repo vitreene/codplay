@@ -21,7 +21,7 @@
  * frontières V2 ; ce sont les premier/dernier keyframes selon `timeMs`.
  */
 
-import type { EditorScene, Item, Keyframe, KeyframeChannel, MarkerTrack, Marker, Transition, Waveform } from './types'
+import type { EditorScene, Item, Keyframe, KeyframeChannel, MarkerTrack, Marker, Transition } from './types'
 import type { SegmentCutArgs, SegmentMergeArgs } from '../segment-model/segment-operations'
 
 function updateItemInScene(scene: EditorScene, itemId: string, updater: (item: Item) => Item): EditorScene {
@@ -285,25 +285,6 @@ export function removeMarker(scene: EditorScene, args: { markerId: string }): Ed
   return { ...scene, markerTracks, items }
 }
 
-// ─── Audio (item média désigné par masterItemId — document-model §"Le son master") ─
-
-export function setMasterWaveform(scene: EditorScene, args: { waveform: Waveform }): EditorScene {
-  const masterItem = scene.masterItemId ? scene.items.find((i) => i.id === scene.masterItemId) : undefined
-  if (!masterItem?.contentId) return scene
-  const content = scene.contents[masterItem.contentId]
-  if (!content) return scene
-  return { ...scene, contents: { ...scene.contents, [content.id]: { ...content, waveform: args.waveform } } }
-}
-
-// ─── Scene meta ───────────────────────────────────────────────────────────────
-
-export function setSceneDuration(scene: EditorScene, args: { durationMs: number; source?: EditorScene['meta']['durationSource'] }): EditorScene {
-  return {
-    ...scene,
-    meta: { ...scene.meta, durationMs: args.durationMs, durationSource: args.source ?? scene.meta.durationSource },
-  }
-}
-
 // ─── Command union — composée dans app/controller/types.ts::Command ─────────
 
 export type SequenceEditorCommand =
@@ -331,5 +312,3 @@ export type SequenceEditorCommand =
   | { name: 'addMarker'; args: Parameters<typeof addMarker>[1] }
   | { name: 'moveMarker'; args: Parameters<typeof moveMarker>[1] }
   | { name: 'removeMarker'; args: Parameters<typeof removeMarker>[1] }
-  | { name: 'setMasterWaveform'; args: Parameters<typeof setMasterWaveform>[1] }
-  | { name: 'setSceneDuration'; args: Parameters<typeof setSceneDuration>[1] }

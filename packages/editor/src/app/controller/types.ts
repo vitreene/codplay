@@ -4,7 +4,7 @@ import type { InspectorPanel, InspectorState } from './inspector-panel'
  * Contexte et événements du contrôleur central — `specs/editor-v2-integration-spec.md`.
  */
 
-import type { CapsuleDef, Content, Decor, EditorScene, FreePose, ItemType, OffsetData, Orientation, RootPlacementMode, ZoneRect } from '../commands/types'
+import type { CapsuleDef, Content, Decor, EditorScene, FreePose, ItemType, MasterRange, OffsetData, Orientation, RootPlacementMode, ZoneRect } from '../commands/types'
 import type { SequenceEditorCommand } from '../../sequence-editor/commands'
 
 // ─── Sélection ──────────────────────────────────────────────────────────────
@@ -124,6 +124,9 @@ export type Command =
   | { name: 'detachStory'; args: { blockId: string } }
   | { name: 'duplicateStory'; args: { storyId: string; newStoryId: string; label: string } }
   | { name: 'moveItemsToStory'; args: { itemIds: string[]; storyId: string; deltaMs: number } }
+  | { name: 'placeMaster'; args: Pick<MasterRange, 'id' | 'mediaId' | 'source' | 'durationMs'> }
+  | { name: 'clearMaster'; args: { rangeId: string } }
+  | { name: 'setSceneDuration'; args: { durationMs: number } }
   | SequenceEditorCommand
 
 // ─── Événements ─────────────────────────────────────────────────────────────

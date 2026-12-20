@@ -3,7 +3,7 @@ import './media-bin.css'
 import { MEDIA_BIN_SCOPE } from '../config/media-defaults'
 import { mediaBinGroups } from './media-bin-view'
 import type { MediaCatalogue } from './media-catalogue'
-import { MEDIA_ACCEPT, MEDIA_DRAG_TYPE, PLACEABLE_MEDIA_KINDS } from './media-config'
+import { MEDIA_ACCEPT, MEDIA_DRAG_TYPE, PLACEABLE_MEDIA_KINDS, SOUND_DRAG_TYPE } from './media-config'
 import { iconSvg } from '../../ui/icons'
 import type { StoredMedia } from './media-types'
 
@@ -92,18 +92,18 @@ function mediaMeta(item: StoredMedia): string {
   return ''
 }
 
-/** One media of the list: its thumbnail and name, to drag onto the scene when it can be placed there. */
+/** One media of the list: its thumbnail and name, to drag onto the scene, or onto the master track for a sound. */
 function mediaRow(item: StoredMedia, missing: boolean): RemixNode {
   const placeable = PLACEABLE_MEDIA_KINDS.includes(item.kind)
   return <li
     id={`editor-media-item-${item.id}`}
     key={item.id}
     className={missing ? 'editor-media-item editor-media-item--missing' : 'editor-media-item'}
-    draggable={placeable}
+    draggable={placeable || item.kind === 'audio'}
     title={item.name}
     mix={on<HTMLLIElement, 'dragstart'>('dragstart', (event) => {
       if (event.dataTransfer === null) return
-      event.dataTransfer.setData(MEDIA_DRAG_TYPE, item.id)
+      event.dataTransfer.setData(item.kind === 'audio' ? SOUND_DRAG_TYPE : MEDIA_DRAG_TYPE, item.id)
       event.dataTransfer.effectAllowed = 'copy'
     })}
   >

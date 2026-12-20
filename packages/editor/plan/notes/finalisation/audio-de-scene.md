@@ -2,10 +2,9 @@
 
 ## Son partagé avec les stories filles
 
-L'utilisateur envisage de regrouper les sons master sur la story `scene-layout`
-et de confier à celle-ci la distribution de leurs événements vers les stories
-filles. Ces stories filles ne porteraient alors pas elles-mêmes les médias
-sonores.
+Les sons master sont regroupés sur la story `scene-layout`, qui distribue
+leurs événements vers les stories filles. Ces stories filles ne portent pas
+elles-mêmes les médias sonores.
 
 Pendant l'édition d'une story fille, le même son devrait être accessible
 dans la timeline pour permettre le réglage de ses déclencheurs. Cette demande
@@ -14,15 +13,15 @@ dans le contexte d'édition d'une story fille. La forme de cette présentation
 (référence, projection ou autre) et le lieu où sont enregistrés les réglages de
 déclenchement restent à définir.
 
-Cette piste reste à rapprocher du modèle actuel : un son est un item média,
-ses cues sont dans son `Content`, et `masterItemId` est une référence
-provisoire unique. La forme multi-son et la distribution vers les stories
+Le code actuel diffère : un son y est un item média, ses cues sont dans son
+`Content`, et `masterItemId` est une référence provisoire unique ; le
+[plan du son minimal](../../2026-12-09-son-minimal-plan.md) décide le modèle cible. La forme multi-son et la distribution vers les stories
 filles ne sont pas encore décrites par le modèle.
 
 ## Faisabilité du son master visible en éditant une story fille
 
 La séparation entre propriété documentaire et présentation dans l'interface
-est réalisable sans dupliquer le média : l'item sonore et son `Content`
+est réalisable sans dupliquer le média : le master et l'analyse de son média
 resteraient dans `scene-layout`, tandis que l'éditeur de la story fille
 afficherait une référence à cette source pour régler les liaisons de ses cues.
 Dans cette approche, cette projection ne serait pas un item supplémentaire de
@@ -59,6 +58,36 @@ La timeline sert à préparer le placement et les déclencheurs.
 [Modèle média d'Editor](../../../specs/editor-document-model-spec.md),
 [synchronisation des médias CodPlay](../../../../codplay/specs/media-sync-v2-spec.md).
 
+## Une cue par mot
+
+Deux définitions coexistent. Le modèle Editor (`Cue { id, timeMs, text }`) stocke
+un instant et deux cues par mot, un début et une fin, sans lien entre elles. Le
+prototype Eddy (`TextTime`) stocke le mot : un nom à index d'ordre stable, le
+texte, un début, une fin, et une position de rattachement (début, milieu ou fin)
+portée par l'événement qui s'y accroche.
+
+Comparaison :
+
+- Identité et fenêtre d'un mot : natives dans Eddy. Absentes du modèle Editor, où
+  la fin d'un mot ne se déduit pas du début du suivant et où un mot répété est
+  ambigu. Sous-titres, reconstruction des visèmes, calage par variante et
+  référence `cue.word` d'Elcé reposent sur le mot et sa fenêtre.
+- Fournisseurs : Whisper, ElevenLabs et Apple rendent un mot avec ses deux bornes ;
+  le modèle Editor oblige à le scinder en perdant le lien.
+- Aimantation et référence : le modèle Editor offre un point et un identifiant par
+  instant ; avec le modèle Eddy, ils se dérivent du mot (`<cue>:début`,
+  `<cue>:fin`), ce qui garde la référence unique de `Keyframe.referenceId`.
+- Rendu : la ligne des cues d'Editor trace un trait et un libellé par cue, donc un
+  mot paraîtrait deux fois. La grille d'aimantation étiquette déjà tous ses
+  points `cue-start`.
+- Coût : nul aujourd'hui. Aucun code ne crée de cue, et les documents sont jetables
+  jusqu'à la RC.
+
+Décision (utilisateur, 19 déc.) : le modèle Eddy est retenu. Le `Cue` d'Editor est
+aligné sur lui, en millisecondes, la position de rattachement restant dans la
+référence ; un instant isolé s'écrit début = fin. Détail dans le
+[plan du son minimal](../../2026-12-09-son-minimal-plan.md).
+
 ## Pistes et règle de lecture
 
 Les plages des sons master sont disponibles sur l'ensemble de la scène,
@@ -86,8 +115,8 @@ piste ou à une plage reste à définir.
 
 Une forme relationnelle à examiner sépare les pistes de scène, qui portent
 leur identité et le rôle master, des plages audio, qui référencent leur piste
-et leur source. Le modèle existant relie déjà un item média à son `Content`.
-Les cues et la langue de l'enregistrement sont des données de ce `Content`.
+et leur source. Les cues et la langue de l'enregistrement sont des données de l'analyse du
+média.
 La piste master doit permettre de choisir les sources correspondant à la
 langue sélectionnée.
 

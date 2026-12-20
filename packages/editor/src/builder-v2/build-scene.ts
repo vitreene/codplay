@@ -16,6 +16,7 @@ import { buildStoryBlockElement, buildStoryCanvasElement, buildStoryVeilElement,
 import { canvasFitOf } from '../story-model/story-frame'
 import { asStoryInstance, instanceSuffix, storyDocId } from './story-docs'
 import { error, failure } from './diagnostics'
+import { buildMasterPersos } from './master-persos'
 
 /**
  * One instance of a story in the build, with its single-root view: the layout (placed at the scene root), or the
@@ -100,6 +101,11 @@ export function buildSceneDocV2(
     // What this instance writes: its persos and times, which a copy of a story gives ids of its own.
     const persos: V2Perso[] = level === layout ? [buildRootPerso(layout.view, layoutResolution.rootArtifact.className)] : []
     const eventimes: Array<{ name: string; startAt: number }> = []
+    if (level === layout) {
+      const master = buildMasterPersos(layout.view, preRollMs)
+      persos.push(...master.persos)
+      eventimes.push(...master.eventimes)
+    }
     const requestsBefore = styleDefaultRequests.length
     if (level !== layout && level.instance === 0) styleSheets.push(rootResolution.styleSheet)
     const worklist: WorkItem[] = [{ items: childrenOf(view.items, null), capsuleId: null, parentPersoId: level.parentPersoId, resolution: rootResolution }]

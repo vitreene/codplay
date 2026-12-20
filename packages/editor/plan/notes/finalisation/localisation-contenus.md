@@ -4,7 +4,9 @@ Le choix d'une langue peut changer le texte, la voix et, selon les besoins,
 les images et les vidéos. Une table commune `content_variants` est à étudier.
 Elle associerait un identifiant de contenu stable et une langue de sélection
 à une entrée de `contents`. Cette entrée porterait le texte ou la référence
-au média, ainsi que les cues propres à l'enregistrement quand il en a. Un item
+au média, ainsi que les cues propres à l'enregistrement quand il en a. Chaque
+langue est un enregistrement distinct : un média avec sa propre analyse, langue
+détectée comprise ([préparation des voix](./preparation-voix.md)). Un item
 ou une plage audio garderait la même référence de contenu d'une langue à
 l'autre. Le choix du contenu en l'absence de variante reste à définir.
 

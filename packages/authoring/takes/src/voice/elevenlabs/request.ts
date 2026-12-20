@@ -1,11 +1,15 @@
 import { isRecord } from './response'
 
+/** Sends one request for a named operation with the provider's key; provider errors are already worded. */
+export type ElevenLabsSend = (url: string, operation: string, init: RequestInit) => Promise<Response>
+
 /** Sends one authenticated request and turns provider errors into operation-specific messages. */
 export async function requestElevenLabs(
   url: string,
   apiKey: string,
   operation: string,
   init: RequestInit,
+  fetchFn: typeof fetch,
 ): Promise<Response> {
   const normalizedApiKey = apiKey.trim()
   if (normalizedApiKey === '') throw new Error('Saisissez une clé API ElevenLabs.')
@@ -14,7 +18,7 @@ export async function requestElevenLabs(
   try {
     const headers = new Headers(init.headers)
     headers.set('xi-api-key', normalizedApiKey)
-    response = await fetch(url, {
+    response = await fetchFn(url, {
       ...init,
       headers,
       credentials: 'omit',

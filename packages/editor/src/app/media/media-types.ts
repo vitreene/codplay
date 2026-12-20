@@ -12,6 +12,8 @@ export type StoredMedia = Readonly<{
   height: number | null
   /** Same-origin URL; it ends with the file extension, which CodPlay needs to type the resource. */
   url: string
+  /** True once the analysis of the file (waveform, ...) is attached to the media. */
+  analyzed: boolean
   /** Scenes that imported it or whose document uses it. */
   sceneIds: string[]
 }>

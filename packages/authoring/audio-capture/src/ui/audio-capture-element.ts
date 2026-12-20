@@ -1,18 +1,17 @@
 import {
+  alignAudioToText,
   clearRememberedElevenLabsApiKey,
-  loadRememberedElevenLabsApiKey,
-  rememberElevenLabsApiKey,
-} from '../elevenlabs/api-key-storage'
-import {
   DEFAULT_ELEVENLABS_VOICE_ID,
   DEFAULT_ELEVENLABS_VOICES,
+  generateSpeechWithTimestamps,
   loadElevenLabsVoices,
+  loadRememberedElevenLabsApiKey,
+  rememberElevenLabsApiKey,
+  transformVoice,
+  type AudioCharacter,
+  type AudioWord,
   type ElevenLabsVoice,
-} from '../elevenlabs/voices'
-import type { AudioCharacter, AudioWord } from '../audio/types'
-import { alignAudioToText } from '../elevenlabs/forced-alignment'
-import { generateSpeechWithTimestamps } from '../elevenlabs/text-to-speech'
-import { transformVoice } from '../elevenlabs/voice-transformation'
+} from '../takes-compat'
 import { createMp3WithComment } from '../audio/mp3-comment'
 import { buildFrenchAzureVisemes } from '../timeline/french-azure-viseme-timeline'
 import {

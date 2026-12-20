@@ -11,6 +11,7 @@ import { createDecorEditorBridge } from '../src/app/bridges/decor-editor-bridge'
 import { EditorPlayerCommandFacade } from '../src/app/commands/editor-player-command-facade'
 import type { EditorPlayerCommand } from '../src/app/commands/editor-player-command-facade'
 import { setRootPlacementMode } from '../src/app/commands/root-placement-commands'
+import { emptyCatalogue } from './app/media/empty-catalogue-fixture'
 
 /** Creates the V2 position scene used by the real bridge integration. */
 function scene() {
@@ -376,7 +377,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(32)
 
@@ -480,7 +481,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(32)
 
@@ -592,7 +593,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(32)
 
@@ -896,7 +897,7 @@ describe('V2 editor position seek integration', () => {
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
       const timelineRoot = document.createElement('div')
       document.body.append(timelineRoot)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       const panelRoot = document.createElement('div')
       document.body.append(panelRoot)
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
@@ -979,7 +980,7 @@ describe('V2 editor position seek integration', () => {
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
       const timelineRoot = document.createElement('div')
       document.body.append(timelineRoot)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       await waitTurns(24)
       const controller = (sequence as unknown as { setPlayRange(inMs: number, outMs: number): void; seek(timeMs: number): void; getPlayheadMs(): number })
       controller.setPlayRange(1_000, 2_000)
@@ -1047,7 +1048,7 @@ describe('V2 editor position seek integration', () => {
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
       const timelineRoot = document.createElement('div')
       document.body.append(timelineRoot)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       await waitTurns(24)
       const controller = (sequence as unknown as { setPlayRange(inMs: number, outMs: number): void; toggleLoopPlayRange(): void; seek(timeMs: number): void })
       controller.setPlayRange(1_000, 2_000)
@@ -1111,7 +1112,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(24)
 
@@ -1267,7 +1268,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(24)
 
@@ -1338,7 +1339,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(24)
 
