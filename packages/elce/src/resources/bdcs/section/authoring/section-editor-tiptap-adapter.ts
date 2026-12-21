@@ -20,7 +20,7 @@ import type { SectionSelection } from './section-selection-types'
 import type { ElceTextValue } from '../../../document/rich-text-types'
 import type { ListContent } from '../../../list/domain/list-types'
 import { createListBdcReferenceNode } from '../../../list/authoring/list-bdc-extension'
-import { ListService } from '../../../list/domain/list-service'
+import type { ListEditorActions } from '../../../list/authoring/list-editor-actions'
 import { createStableId } from '../../../../core/document/stable-id'
 
 export interface SectionTextFeature {
@@ -28,6 +28,8 @@ export interface SectionTextFeature {
   readonly attributes: Readonly<Record<string, string>>
   readonly onInsertListBdc?: (bdcId: string, content: RichTextDocument, markup: string, list: ListContent) => void
   readonly onUpdateListBdc?: (bdcId: string, list: ListContent) => void
+  readonly createDefaultList?: () => ListContent
+  readonly listEditorActions?: ListEditorActions
   attach(editor: Editor): () => void
 }
 
@@ -107,10 +109,12 @@ export class SectionTiptapAdapter {
       extensions: [
         ...SECTION_EDITOR_EXTENSIONS,
         ...(options.textFeature?.extensions ?? []),
-        ...(options.textFeature?.onInsertListBdc === undefined || options.textFeature.onUpdateListBdc === undefined ? [] : [createListBdcReferenceNode({
+        ...(options.textFeature?.onInsertListBdc === undefined || options.textFeature.onUpdateListBdc === undefined
+          || options.textFeature.createDefaultList === undefined || options.textFeature.listEditorActions === undefined ? [] : [createListBdcReferenceNode({
           getListContent: (listBdcId) => this.listBdcContents.get(listBdcId) ?? null,
           onUpdateList: (listBdcId, list) => this.textFeature?.onUpdateListBdc?.(listBdcId, list),
           createRowId: () => createStableId('list-row'),
+          actions: options.textFeature.listEditorActions,
           registerNodeViewRefresh: (refresh) => {
             this.listNodeViewRefreshers.add(refresh)
             return () => this.listNodeViewRefreshers.delete(refresh)
@@ -180,10 +184,10 @@ export class SectionTiptapAdapter {
   /** Inserts a List BDC after the current Section text block through the Learning command. */
   public insertListBdc(): void {
     const onInsertListBdc = this.textFeature?.onInsertListBdc
-    if (onInsertListBdc === undefined) return
+    const createDefaultList = this.textFeature?.createDefaultList
+    if (onInsertListBdc === undefined || createDefaultList === undefined) return
     const bdcId = createStableId('bdc-list')
-    const rowId = createStableId('list-row')
-    const list = new ListService().createDefault(rowId)
+    const list = createDefaultList()
     const { state } = this.editor
     const position = state.selection.$from.depth > 0 ? state.selection.$from.after(1) : state.selection.to
     const node = this.editor.schema.nodes.listBdc?.create({ bdcId })

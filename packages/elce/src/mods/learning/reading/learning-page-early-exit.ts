@@ -2,12 +2,12 @@ import type { LearningDocument } from '../document/learning-document'
 import type { LearningPage } from '../document/learning-document-types'
 
 /** Resolves the page setting, using inline links as its default value. */
-export function pageAllowsEarlyExit(document: LearningDocument, page: LearningPage): boolean {
+export function pageAllowsEarlyExit(document: Pick<LearningDocument, 'bdcs'>, page: LearningPage): boolean {
   return page.allowEarlyExit ?? pageContainsInlinePageLink(document, page)
 }
 
 /** Checks page BDCs and their nested BDC children for an internal page link. */
-export function pageContainsInlinePageLink(document: LearningDocument, page: LearningPage): boolean {
+export function pageContainsInlinePageLink(document: Pick<LearningDocument, 'bdcs'>, page: LearningPage): boolean {
   return new InlinePageLinkIndex(document).pageContains(page)
 }
 
@@ -30,7 +30,7 @@ class InlinePageLinkIndex {
   private readonly childrenByParent = new Map<string, string[]>()
 
   /** Indexes every BDC of the document once. */
-  public constructor(document: LearningDocument) {
+  public constructor(document: Pick<LearningDocument, 'bdcs'>) {
     for (const bdc of document.bdcs) {
       this.bdcById.set(bdc.id, bdc)
       if (bdc.parentBdcId === null) continue

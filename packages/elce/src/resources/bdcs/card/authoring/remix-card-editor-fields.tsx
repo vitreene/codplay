@@ -28,11 +28,9 @@ import { renderLucideIcon } from '../../../../core/authoring/lucide-static-icon'
 import { countAuthoredTextCharacters } from '../../../../core/document/rich-text-utils'
 import { renderListEditor } from '../../../list/authoring/list-editor'
 import { createStableId } from '../../../../core/document/stable-id'
-import { ListService } from '../../../list/domain/list-service'
 import type { ListContent } from '../../../list/domain/list-types'
-
-const listService = new ListService()
-type CardTextFieldActions = Pick<ElceCardEditorActions, 'setCardText' | 'insertListBdc' | 'updateListBdc'>
+type CardTextFieldActions = Pick<ElceCardEditorActions, 'setCardText'>
+  & Partial<Pick<ElceCardEditorActions, 'insertListBdc' | 'updateListBdc' | 'listEditorActions' | 'createDefaultList'>>
 
 export interface RemixShortTextCardFieldsOptions {
   readonly bdcId: BdcId
@@ -386,6 +384,7 @@ function renderCardContent(
           list: card.list,
           idPrefix: `${idPrefix}-card-list-${bdcId}`,
           createId: () => createStableId('list-row'),
+          actions: actions.listEditorActions,
           onChange: (list) => actions.setList(bdcId, list),
         }), listBdcContents, false)}
       </div>
@@ -507,6 +506,8 @@ function renderCardTextField(
 ): RemixNode {
   const id = `${idPrefix}-${field}-${bdcId}`
   const maxLength = field === 'message' ? CAROUSEL_CONFIG.textShortMessageMaxLength : undefined
+  const createDefaultList = actions.createDefaultList
+  const listEditorActions = actions.listEditorActions
   const update = (next: import('../../../document/rich-text-types').ElceTextValue): void => actions.setCardText(bdcId, field, next)
   if (feature !== undefined) {
     const options: ResourceTextFieldOptions = {
@@ -516,17 +517,19 @@ function renderCardTextField(
       placeholder: label,
       multiline,
       allowBoldItalic: field === 'message',
-      allowListBdc: allowListBdc && field === 'message' && actions.insertListBdc !== undefined,
-      ...(allowListBdc && field === 'message' && actions.insertListBdc !== undefined ? {
+      allowListBdc: allowListBdc && field === 'message'
+        && actions.insertListBdc !== undefined && createDefaultList !== undefined && listEditorActions !== undefined,
+      ...(allowListBdc && field === 'message' && actions.insertListBdc !== undefined && createDefaultList !== undefined ? {
         onInsertListBdc: (listBdcId, message) => actions.insertListBdc?.(
           bdcId,
           listBdcId,
           message,
-          listService.createDefault(createStableId('list-row')),
+          createDefaultList(),
         ),
       } : {}),
-      ...(allowListBdc && field === 'message' && listBdcContents !== undefined ? {
+      ...(allowListBdc && field === 'message' && listBdcContents !== undefined && listEditorActions !== undefined ? {
         listBdcContents,
+        listEditorActions,
         onUpdateListBdc: (listBdcId, list) => actions.updateListBdc?.(listBdcId, list),
       } : {}),
       maxLength,

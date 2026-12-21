@@ -1,7 +1,7 @@
 import type { AppearanceTarget } from '../commands/learning-document-command-types'
 import type { PagePlacement } from '../organization/learning-page-placement'
 import type { ScormVersion } from '../../../scorm/scorm-types'
-import type { EditorViewModel } from './learning-authoring-service'
+import type { EditorWorkspaceViewModel } from './learning-authoring-service'
 import type { LearningAppContext } from './learning-controller-types'
 import type {
   DraggedScenarioEntry,
@@ -15,13 +15,15 @@ import type { ProfileDefinition } from '../profile/domain/learning-profile-types
 import type { ClipboardTab } from './learning-authoring-config'
 import type { LearningAdminThemePanelProps } from './learning-admin-theme-panel'
 import type { ScenarioUnitRegion } from './scenario-panel-types'
+import type { LearningWorkspaceStateReader } from './learning-workspace-types'
 
 export type ProjectApplicationView = Pick<
   LearningAppContext,
-  'projects' | 'activeProject' | 'projectStatus' | 'projectError' | 'accessRecoveryAvailable' | 'recoverableLocalCopy' | 'editAccess' | 'document' | 'syncStatus' | 'history'
-> & Readonly<{ editor: EditorViewModel; importPending: boolean }>
+  'projects' | 'activeProject' | 'projectStatus' | 'projectError' | 'accessRecoveryAvailable' | 'recoverableLocalCopy' | 'editAccess' | 'syncStatus' | 'history'
+> & Readonly<{ projectName: string; workspace: EditorWorkspaceViewModel; importPending: boolean }>
 
 export interface ProjectApplicationWorkspaceState {
+  readonly workspaceState: LearningWorkspaceStateReader
   /** Lets the scenario list read the document itself and ignore gestures that do not concern it. */
   readonly unitRegion: ScenarioUnitRegion
   readonly responsivePanel: ResponsivePanel

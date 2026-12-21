@@ -2,6 +2,7 @@ import type { AppearanceTarget } from '../mods/learning/commands/learning-docume
 import type { AppearanceDensity } from '../config/appearance/appearance-types'
 import type { LearningBdc, LearningPage } from '../mods/learning/document/learning-document-types'
 import type { LearningDocument } from '../mods/learning/document/learning-document'
+import type { ResourceDocumentData } from '../resources/document/resource-document-types'
 import { BDC_TYPE } from '../mods/learning/learning-definition'
 import { LIST_BDC_TYPE } from '../resources/list/list-config'
 import {
@@ -46,8 +47,9 @@ export function createDocumentAppearanceStyleSheet(document: LearningDocument, f
 }
 
 /** Builds only one target's generated color rules for a scoped author preview. */
-export function createAppearanceTargetStyleSheet(document: LearningDocument, target: AppearanceTarget): string {
-  return `@layer elce.author {\n${generatedAppearanceStyleSheet(document, [target], false)}\n}`
+export function createAppearanceTargetStyleSheet(document: LearningDocument | ResourceDocumentData, target: AppearanceTarget): string {
+  const data = 'data' in document ? document.data : document
+  return `@layer elce.author {\n${generatedAppearanceStyleSheet({ id: data.id, data }, [target], false)}\n}`
 }
 
 /** Returns each used project, page and BDC theme stylesheet once. */
@@ -105,7 +107,7 @@ function pageAppearanceTargets(page: LearningPage, bdcs: readonly LearningBdc[])
 
 /** Maps generated semantic colors to CSS variables and paints each effective background. */
 function generatedAppearanceStyleSheet(
-  document: LearningDocument,
+  document: Readonly<{ id: string; data: ResourceDocumentData }>,
   targets: readonly AppearanceTarget[],
   includeStage = true,
 ): string {

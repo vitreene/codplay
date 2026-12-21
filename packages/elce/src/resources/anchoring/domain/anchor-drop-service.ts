@@ -19,7 +19,7 @@ import type {
 } from '../../../core/catalog/catalog-types'
 import type { ElceAnchorDropTarget, ElceSectionChange } from './anchor-types'
 import type { ResourceBdc, ResourceDocumentData } from '../../document/resource-document-types'
-import type { MediaMetadata, PageId } from '../../../core/document/content-document-types'
+import type { ContentPage, MediaMetadata, PageId } from '../../../core/document/content-document-types'
 import { authoredTextToPlainText } from '../../../core/document/rich-text-utils'
 import { statisticalGraphAnchorPaddingBottom } from './anchor-position'
 
@@ -27,6 +27,15 @@ const mediaResourceService = new ElceMediaResourceService()
 
 export interface ElceAnchorDropServiceOptions {
   readonly resolveAdditionalCatalogBdcName?: (bdc: ResourceBdc) => string | undefined
+}
+
+/** Supplies only the catalogue, page, BDC and media records needed for one Section drop. */
+export interface ElceAnchorCatalogDropContext {
+  readonly page: ContentPage | undefined
+  readonly section: ResourceBdc | undefined
+  readonly catalogBdcIds: readonly string[]
+  readonly bdc: ResourceBdc | undefined
+  readonly media: MediaMetadata | undefined
 }
 
 /** Builds métier targets and commands for file and catalogue anchor drops. */
@@ -98,24 +107,27 @@ export class ElceAnchorDropService {
 
   /** Resolves a catalogue reference only for the current Flux Section editor. */
   public createCatalogDropTarget(
-    document: ResourceDocumentData,
+    contextOrDocument: ElceAnchorCatalogDropContext | ResourceDocumentData,
     reference: ElceCatalogReference,
     pageId: PageId | null,
     sectionBdcId: string,
   ): ElceCatalogDropTarget | null {
+    const context = 'bdc' in contextOrDocument
+      ? contextOrDocument
+      : catalogDropContextFromDocument(contextOrDocument, reference, pageId, sectionBdcId)
     switch (pageId) {
       case null:
         return null
       default:
-        switch (isFluxSection(document, pageId, sectionBdcId)) {
+        switch (isFluxSection(context.page, context.section, pageId, sectionBdcId)) {
           case false:
             return null
           case true:
             switch (reference.kind) {
               case CATALOG_REFERENCE.BDC:
-                return createCatalogBdcDropTarget(document, reference, pageId)
+                return createCatalogBdcDropTarget(context, reference, pageId)
               case CATALOG_REFERENCE.MEDIA:
-                return createReusableMediaDropTarget(document, reference, pageId)
+                return createReusableMediaDropTarget(context.media, reference, pageId)
             }
         }
     }
@@ -198,22 +210,42 @@ export class ElceAnchorDropService {
   }
 }
 
+/** Projects the records required by the shared drop logic from a document caller. */
+function catalogDropContextFromDocument(
+  document: ResourceDocumentData,
+  reference: ElceCatalogReference,
+  pageId: PageId | null,
+  sectionBdcId: string,
+): ElceAnchorCatalogDropContext {
+  const bdc = reference.kind === CATALOG_REFERENCE.BDC
+    ? document.bdcs.find((candidate) => candidate.id === reference.bdcId)
+    : undefined
+  const mediaId = reference.kind === CATALOG_REFERENCE.MEDIA
+    ? reference.mediaId
+    : bdc?.type === CARD_BDC_TYPE ? bdc.card?.mediaId ?? null : null
+  return {
+    page: pageId === null ? undefined : document.pages.find((candidate) => candidate.id === pageId),
+    section: document.bdcs.find((candidate) => candidate.id === sectionBdcId),
+    catalogBdcIds: document.catalogBdcIds,
+    bdc,
+    media: mediaId === null ? undefined : document.medias.find((candidate) => candidate.id === mediaId),
+  }
+}
+
 /** Maps supported file MIME types to their configured media categories. */
 /** Checks that a catalogue reference still belongs to this Flux Section. */
-function isFluxSection(document: ResourceDocumentData, pageId: PageId, sectionBdcId: string): boolean {
-  const page = document.pages.find((candidate) => candidate.id === pageId)
+function isFluxSection(page: ContentPage | undefined, section: ResourceBdc | undefined, pageId: PageId, sectionBdcId: string): boolean {
   switch (page?.type) {
     case FLUX_PAGE_TYPE:
       break
     default:
       return false
   }
-  const section = document.bdcs.find((candidate) => candidate.id === sectionBdcId)
   switch (section?.type) {
     case SECTION_BDC_TYPE:
       switch (section.pageId) {
         case pageId:
-          return section.section !== null
+          return section.id === sectionBdcId && section.section !== null
         default:
           return false
       }
@@ -222,11 +254,8 @@ function isFluxSection(document: ResourceDocumentData, pageId: PageId, sectionBd
   }
 }
 
-/** Finds one available illustration BDC and derives its inline reservation. */
-function readCatalogIllustration(document: ResourceDocumentData, bdcId: string): Readonly<{ bdc: ResourceBdc; paddingBottom: string }> | null {
-  if (!document.catalogBdcIds.includes(bdcId)) return null
-  const bdc = document.bdcs.find((candidate) => candidate.id === bdcId)
-  if (bdc === undefined || bdc.pageId !== null || bdc.parentBdcId !== null) return null
+/** Derives the inline reservation for one available catalogue illustration. */
+function readCatalogBdcIllustration(bdc: ResourceBdc, media: MediaMetadata | undefined): Readonly<{ bdc: ResourceBdc; paddingBottom: string }> | null {
   if (bdc.type === STATISTICAL_GRAPH_BDC_TYPE) {
     return bdc.statisticalGraph == null
       ? null
@@ -236,9 +265,7 @@ function readCatalogIllustration(document: ResourceDocumentData, bdcId: string):
   if (bdc.presetId !== CARD_PRESET_ID.PHOTO) {
     return { bdc, paddingBottom: ANCHOR.DEFAULT_PADDING_BOTTOM }
   }
-  const media = bdc.card.mediaId === null
-    ? undefined
-    : document.medias.find((candidate) => candidate.id === bdc.card?.mediaId)
+  if (bdc.card.mediaId !== null && media?.id !== bdc.card.mediaId) return null
   const mediaType = media === undefined ? null : mediaTypeFromMimeType(media.mimeType)
   if (mediaType !== MEDIA_TYPE.IMAGE && mediaType !== MEDIA_TYPE.VIDEO) return null
   return { bdc, paddingBottom: ANCHOR_MEDIA_PRESETS[mediaType].blockSize }
@@ -246,11 +273,17 @@ function readCatalogIllustration(document: ResourceDocumentData, bdcId: string):
 
 /** Builds a target that moves one available bdc into this page's text. */
 function createCatalogBdcDropTarget(
-  document: ResourceDocumentData,
+  context: ElceAnchorCatalogDropContext,
   reference: Extract<ElceCatalogReference, { kind: typeof CATALOG_REFERENCE.BDC }>,
   pageId: PageId,
 ): ElceCatalogDropTarget | null {
-  const item = readCatalogIllustration(document, reference.bdcId)
+  const bdc = context.catalogBdcIds.includes(reference.bdcId)
+    && context.bdc?.id === reference.bdcId
+    && context.bdc.pageId === null
+    && context.bdc.parentBdcId === null
+    ? context.bdc
+    : undefined
+  const item = bdc === undefined ? null : readCatalogBdcIllustration(bdc, context.media)
   switch (item) {
     case null:
       return null
@@ -307,12 +340,11 @@ function catalogBdcName(
 
 /** Builds a unique Card target while retaining the referenced media resource. */
 function createReusableMediaDropTarget(
-  document: ResourceDocumentData,
+  media: MediaMetadata | undefined,
   reference: Extract<ElceCatalogReference, { kind: typeof CATALOG_REFERENCE.MEDIA }>,
   pageId: PageId,
 ): ElceCatalogDropTarget | null {
-  const media = document.medias.find((candidate) => candidate.id === reference.mediaId)
-  if (media === undefined) return null
+  if (media === undefined || media.id !== reference.mediaId) return null
   const mediaType = mediaTypeFromMimeType(media.mimeType)
   switch (mediaType) {
     case MEDIA_TYPE.IMAGE:

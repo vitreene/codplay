@@ -7,8 +7,7 @@ import type {
   EvaluationResultAction,
   EvaluationResultBranch,
 } from '../evaluation/learning-evaluation-config'
-import { ElceEvaluationResultService } from '../evaluation/domain/learning-evaluation-result-service'
-import type { EvaluationResultContent } from '../evaluation/domain/learning-evaluation-result-types'
+import type { EvaluationResultContent, EvaluationResultEditorActions } from '../evaluation/domain/learning-evaluation-result-types'
 import type { AppearanceTarget } from '../../../domain/appearance/appearance-target-types'
 import { on, type RemixNode } from 'remix/component'
 
@@ -17,8 +16,6 @@ import { renderRemixShortTextCardFields } from '../../../resources/bdcs/card/aut
 import type { CardContent, CardTextField } from '../../../resources/bdcs/card/domain/card-types'
 import type { ResourceBdc } from '../../../resources/document/resource-document-types'
 import type { LearningTextFieldFeature } from '../inline-text/learning-inline-text-field'
-
-const resultService = new ElceEvaluationResultService()
 
 type ShortTextCardField = Exclude<CardTextField, 'caption'>
 
@@ -32,6 +29,7 @@ export function renderRemixEvaluationResultEditor(
   onOpenAppearanceTarget: (target: AppearanceTarget, triggerId: string) => void,
   textFieldFeature: LearningTextFieldFeature,
   summaryPageAvailable: boolean,
+  resultActions: EvaluationResultEditorActions,
 ): RemixNode {
   return <section
     id={`elce-evaluation-result-editor-${bdcId}`}
@@ -57,6 +55,7 @@ export function renderRemixEvaluationResultEditor(
         onOpenAppearanceTarget,
         textFieldFeature,
         summaryPageAvailable,
+        resultActions,
       )),
     ]}
   </section>
@@ -73,6 +72,7 @@ function renderResultBranch(
   onOpenAppearanceTarget: (target: AppearanceTarget, triggerId: string) => void,
   textFieldFeature: LearningTextFieldFeature,
   summaryPageAvailable: boolean,
+  resultActions: EvaluationResultEditorActions,
 ): RemixNode {
   const branchConfig = EVALUATION_RESULT_CONFIG[branch]
   const branchContent = content[branch]
@@ -115,7 +115,7 @@ function renderResultBranch(
       onChangeText: (field, value) => onCardTextChange(cardBdc.id, field, value),
       renderMessageField: (options) => textFieldFeature.renderEvaluationResult(options),
     })}
-    {renderActionSettings(resultBdcId, branch, branchContent.action, content, onChange, summaryPageAvailable)}
+    {renderActionSettings(resultBdcId, branch, branchContent.action, content, onChange, summaryPageAvailable, resultActions)}
   </section>
 }
 
@@ -127,6 +127,7 @@ function renderActionSettings(
   content: EvaluationResultContent,
   onChange: (content: EvaluationResultContent) => void,
   summaryPageAvailable: boolean,
+  resultActions: EvaluationResultEditorActions,
 ): RemixNode {
   const branchConfig = EVALUATION_RESULT_CONFIG[branch]
   const selectedAction = action?.type ?? ''
@@ -145,7 +146,7 @@ function renderActionSettings(
       <select
         id={`elce-evaluation-result-action-${resultBdcId}-${branch}`}
         aria-label={`${branchConfig.label} : ${branchConfig.actionLabel}`}
-        mix={on<HTMLSelectElement, 'change'>('change', (event) => updateAction(content, branch, event.currentTarget.value, onChange))}
+        mix={on<HTMLSelectElement, 'change'>('change', (event) => updateAction(content, branch, event.currentTarget.value, onChange, resultActions))}
       >
         {[
           <option
@@ -165,7 +166,7 @@ function renderActionSettings(
           >
             Retour au menu (Sommaire non affiché)
           </option>] : []),
-          ...resultService.actionsFor(branch)
+          ...resultActions.actionsFor(branch)
             .filter((option) => summaryPageAvailable || option.value !== EVALUATION_RESULT_ACTION.MENU)
             .map((option) => <option
             id={`elce-evaluation-result-action-option-${resultBdcId}-${branch}-${option.value}`}
@@ -189,7 +190,7 @@ function renderActionSettings(
         id={`elce-evaluation-result-action-label-${resultBdcId}-${branch}`}
         aria-label={`${branchConfig.label} : libellé du bouton`}
         value={action.label}
-        mix={on<HTMLInputElement, 'input'>('input', (event) => updateActionLabel(content, branch, event.currentTarget.value, onChange))}
+        mix={on<HTMLInputElement, 'input'>('input', (event) => updateActionLabel(content, branch, event.currentTarget.value, onChange, resultActions))}
       />
     </label>}
   </div>
@@ -201,11 +202,12 @@ function updateAction(
   branch: EvaluationResultBranch,
   value: string,
   onChange: (content: EvaluationResultContent) => void,
+  resultActions: EvaluationResultEditorActions,
 ): void {
   const action = value === ''
     ? null
-    : { type: value as EvaluationResultAction, label: resultService.actionLabelFor(branch, value as EvaluationResultAction) }
-  onChange(resultService.updateBranch(content, branch, { ...content[branch], action }))
+    : { type: value as EvaluationResultAction, label: resultActions.actionLabelFor(branch, value as EvaluationResultAction) }
+  onChange(resultActions.updateBranch(content, branch, { ...content[branch], action }))
 }
 
 /** Keeps the selected Result action while changing its visible button label. */
@@ -214,8 +216,9 @@ function updateActionLabel(
   branch: EvaluationResultBranch,
   label: string,
   onChange: (content: EvaluationResultContent) => void,
+  resultActions: EvaluationResultEditorActions,
 ): void {
   const action = content[branch].action
   if (action === null) return
-  onChange(resultService.updateBranch(content, branch, { ...content[branch], action: { ...action, label } }))
+  onChange(resultActions.updateBranch(content, branch, { ...content[branch], action: { ...action, label } }))
 }

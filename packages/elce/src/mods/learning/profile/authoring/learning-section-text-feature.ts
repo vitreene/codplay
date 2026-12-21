@@ -4,6 +4,7 @@ import type { LearningPage } from '../../document/learning-document-types'
 import type { SectionTextFeature } from '../../../../resources/bdcs/section/authoring/section-editor-tiptap-adapter'
 import type { RichTextDocument } from '../../../../resources/document/rich-text-types'
 import type { ListContent } from '../../../../resources/list/domain/list-types'
+import type { ListEditorActions } from '../../../../resources/list/authoring/list-editor-actions'
 import { createProfileLabelExtension } from './profile-label-extension'
 import { createLocalDateLabelExtension, createPageLinkLabelExtension } from '../../inline-text/learning-inline-label-extensions'
 import {
@@ -25,6 +26,8 @@ export function createLearningSectionTextFeature(
   properties: readonly ProfileProperty[],
   pages: readonly LearningPage[] = [],
   listActions?: Readonly<{
+    createDefaultList: () => ListContent
+    listEditorActions: ListEditorActions
     onInsertListBdc: (bdcId: string, content: RichTextDocument, markup: string, list: ListContent) => void
     onUpdateListBdc: (bdcId: string, list: ListContent) => void
   }>,

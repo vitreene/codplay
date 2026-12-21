@@ -61,6 +61,11 @@ export function menuPresentationEvent(pageId: string): string {
   return `${ELCE_EVENTS.PRESENTATION_MENU_PAGE_PREFIX}${pageId}`
 }
 
+/** Formats the private presentation event that updates one chapter title in place. */
+export function chapterTitlePresentationEvent(chapterId: string): string {
+  return `${ELCE_EVENTS.PRESENTATION_CHAPTER_TITLE_PREFIX}${chapterId}`
+}
+
 /** Reads a page identifier from a generated scene key. */
 export function pageIdFromSceneKey(sceneKey: string | undefined): string | undefined {
   if (sceneKey === undefined || !sceneKey.startsWith('scene-')) return undefined

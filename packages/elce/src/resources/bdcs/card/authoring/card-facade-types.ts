@@ -9,6 +9,7 @@ import type { ElceTextValue } from '../../../document/rich-text-types'
 import type { RevelationTransitionOverrides } from '../../../revelation/revelation-types'
 import type { ListContent } from '../../../list/domain/list-types'
 import type { ListCommand } from '../../../list/authoring/list-command-types'
+import type { ListEditorActions } from '../../../list/authoring/list-editor-actions'
 
 export interface ElceCardFacadeOptions {
   readonly dispatch: (command: CardEditCommand) => void
@@ -25,6 +26,8 @@ export interface ElceCardEditorActions {
   readonly setImageFit: (bdcId: BdcId, imageFit: CardImageFit) => void
   readonly setRevelation: (bdcId: BdcId, revelation: RevelationTransitionOverrides) => void
   readonly setList: (bdcId: BdcId, list: ListContent) => void
+  readonly listEditorActions: ListEditorActions
+  readonly createDefaultList: () => ListContent
   readonly insertListBdc?: (bdcId: BdcId, listBdcId: BdcId, message: import('../../../document/rich-text-types').RichTextDocument, list: ListContent) => void
   readonly updateListBdc?: (bdcId: BdcId, list: ListContent) => void
   readonly attachCatalogReference: (bdcId: BdcId, reference: ElceCatalogReference) => void

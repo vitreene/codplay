@@ -16,6 +16,8 @@ import { createAnchorHandlers } from './handlers/anchor-handlers'
 import { MEDIA_HANDLERS } from './handlers/media-handlers'
 import { createContentHandlers } from './handlers/content-handlers'
 import { createAvatarHandlers } from './handlers/avatar-handlers'
+import { childBdcIdsOf } from './rules/bdc-relation-checks'
+import type { LearningBdc } from '../document/learning-document-types'
 
 /** Dispatches Learning document commands through their owning domain services. */
 export class LearningDocumentCommandService {
@@ -52,6 +54,11 @@ export class LearningDocumentCommandService {
   /** Verifies the full invariant chain with the resource services in this composition. */
   public assertDocumentInvariants(document: LearningDocument): void {
     this.documentService.assertDocumentInvariants(document, this.resources)
+  }
+
+  /** Reads the direct BDC children named by one BDC's authored content. */
+  public childBdcIdsOf(bdc: LearningBdc): readonly string[] {
+    return childBdcIdsOf(bdc, this.resources)
   }
 
   /** Checks whether the authoritative move command accepts a destination page. */

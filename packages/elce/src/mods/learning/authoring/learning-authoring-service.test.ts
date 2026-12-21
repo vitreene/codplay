@@ -1,28 +1,82 @@
 import { createActor } from 'xstate'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { BDC_TYPE, DEFAULT_PRESET_ID } from '../learning-definition'
-import { CATALOG_TAB } from './learning-authoring-config'
 import { CATALOG_REFERENCE } from '../../../core/catalog/catalog-config'
 import { BDC_LOCATION } from '../../../core/document/content-location'
 import { learningControllerMachine as controllerMachine } from './learning-controller-machine'
 import { learningDocumentCommandService } from '../commands/learning-command-composition'
-import { editorViewModelEqual, LearningAuthoringService } from './learning-authoring-service'
+import { LearningAuthoringService } from './learning-authoring-service'
 
 describe('editor view model selector', () => {
-  it('derives ordered page BDCs and catalogue entries without mutating the document', () => {
+  it('selects Scenario rows from their owning units without reading BDC units or assembling the document', () => {
     const authoring = new LearningAuthoringService(learningDocumentCommandService)
     const actor = createActor(controllerMachine, { input: {} })
     actor.start()
     actor.send({ type: 'editor.access.activate' })
-    const initialSnapshot = actor.getSnapshot()
-    const initialDocument = initialSnapshot.context.document
-    const initialView = authoring.selectEditorViewModel(initialSnapshot)
+    const snapshot = actor.getSnapshot()
+    const read = vi.spyOn(snapshot.context.units.units, 'read')
+    const assemble = vi.spyOn(snapshot.context.units, 'view')
 
-    expect(initialView.selectedPage?.id).toBe('page-a')
-    expect(initialView.selectedPageBdcs.map((bdc) => bdc.id)).toEqual(['bdc-section-1'])
-    expect(initialView.catalogContents).toEqual({ bdcs: [], media: [] })
-    expect(actor.getSnapshot().context.document).toBe(initialDocument)
+    const view = authoring.selectScenarioViewModel(snapshot)
 
+    expect(view.documentName).toBe(snapshot.context.document.data.name)
+    expect(view.scenarioPageIds).toEqual(['page-a'])
+    expect(view.pageById.get('page-a')?.name).toEqual(snapshot.context.document.pages[0]?.name)
+    expect(view.scenarioTree.scenarioEntries).toEqual(snapshot.context.document.data.scenarioEntries)
+    expect(read.mock.calls.some(([key]) => key.startsWith('bdc:'))).toBe(false)
+    expect(assemble).not.toHaveBeenCalled()
+
+    actor.stop()
+  })
+
+  it('selects the page editor from selected units without reading the assembled document or unrelated BDCs', () => {
+    const authoring = new LearningAuthoringService(learningDocumentCommandService)
+    const actor = createActor(controllerMachine, { input: {} })
+    actor.start()
+    actor.send({ type: 'editor.access.activate' })
+    actor.send({
+      type: 'document.apply',
+      command: {
+        type: 'bdc.create',
+        bdcId: 'bdc-catalog-only',
+        bdcType: BDC_TYPE.CARD,
+        presetId: DEFAULT_PRESET_ID.PHOTO,
+        placement: { kind: BDC_LOCATION.CATALOG },
+      },
+    })
+    const snapshot = actor.getSnapshot()
+    const read = vi.spyOn(snapshot.context.units.units, 'read')
+    const assemble = vi.spyOn(snapshot.context.units, 'view')
+    const guardedSnapshot = new Proxy(snapshot, {
+      get: (target, property, receiver) => {
+        if (property !== 'context') return Reflect.get(target, property, receiver)
+        return new Proxy(target.context, {
+          get: (context, contextProperty, contextReceiver) => {
+            if (contextProperty === 'document') throw new Error('The page selector must not read the assembled document.')
+            return Reflect.get(context, contextProperty, contextReceiver)
+          },
+        })
+      },
+    })
+
+    const view = authoring.selectPageEditorViewModel(guardedSnapshot)
+
+    expect(view.selectedPage?.id).toBe('page-a')
+    expect(view.selectedPageBdcs.map((bdc) => bdc.id)).toEqual(['bdc-section-1'])
+    expect(view.bdcById.get('bdc-section-1')?.section).not.toBeNull()
+    expect(view.unitKeys).toContain('bdc:bdc-section-1')
+    expect(view.unitKeys).not.toContain('bdc:bdc-catalog-only')
+    expect(read.mock.calls.some(([key]) => key === 'bdc:bdc-catalog-only')).toBe(false)
+    expect(assemble).not.toHaveBeenCalled()
+
+    actor.stop()
+  })
+
+  it('selects catalogue, appearance and profile panels from exact unit values', () => {
+    const authoring = new LearningAuthoringService(learningDocumentCommandService)
+    const actor = createActor(controllerMachine, { input: {} })
+    actor.start()
+    actor.send({ type: 'editor.access.activate' })
     actor.send({
       type: 'document.apply',
       command: {
@@ -44,29 +98,46 @@ describe('editor view model selector', () => {
       type: 'document.apply',
       command: { type: 'bdc.card.media.set', bdcId: 'bdc-photo', mediaId: 'media-photo' },
     })
-    actor.send({ type: 'catalog.tab.select', tabId: CATALOG_TAB.MEDIA })
+    const snapshot = actor.getSnapshot()
+    const read = vi.spyOn(snapshot.context.units.units, 'read')
+    const assemble = vi.spyOn(snapshot.context.units, 'view')
+    const guardedSnapshot = new Proxy(snapshot, {
+      get: (target, property, receiver) => {
+        if (property !== 'context') return Reflect.get(target, property, receiver)
+        return new Proxy(target.context, {
+          get: (context, contextProperty, contextReceiver) => {
+            if (contextProperty === 'document') throw new Error('Panel selectors must not read the assembled document.')
+            return Reflect.get(context, contextProperty, contextReceiver)
+          },
+        })
+      },
+    })
+    const catalogView = authoring.selectCatalogViewModel(guardedSnapshot)
 
-    const updatedSnapshot = actor.getSnapshot()
-    const view = authoring.selectEditorViewModel(updatedSnapshot)
-    expect(view.catalogContents.bdcs).toEqual([{
+    expect(catalogView.catalogContents.bdcs).toEqual([{
       key: `${CATALOG_REFERENCE.BDC}:bdc-photo`,
       name: 'photo.jpg',
       bdcType: BDC_TYPE.CARD,
       reference: { kind: CATALOG_REFERENCE.BDC, bdcId: 'bdc-photo' },
     }])
-    expect(view.catalogContents.media.map((entry) => entry.reference)).toEqual([
+    expect(catalogView.catalogContents.media.map((entry) => entry.reference)).toEqual([
       { kind: CATALOG_REFERENCE.MEDIA, mediaId: 'media-photo' },
     ])
-    expect(view.mediaById['media-photo']).toMatchObject({ name: 'photo.jpg', type: 'image', source: null })
-    expect(view.catalogTab).toBe(CATALOG_TAB.MEDIA)
-    expect(editorViewModelEqual(view, authoring.selectEditorViewModel(updatedSnapshot))).toBe(true)
+    expect(catalogView.selectedPageBdcIds).toEqual(['bdc-section-1'])
+    expect(catalogView.unitKeys).toContain('bdc:bdc-photo')
+    expect(catalogView.unitKeys).not.toContain('bdc:bdc-section-1')
 
-    actor.send({ type: 'media.source.register', mediaId: 'media-photo', source: 'https://media.test/photo.png' })
-    const registeredView = authoring.selectEditorViewModel(actor.getSnapshot())
-    actor.send({ type: 'media.source.register', mediaId: 'media-photo', source: 'https://media.test/photo.png' })
-    const repeatedSourceView = authoring.selectEditorViewModel(actor.getSnapshot())
-    expect(repeatedSourceView.mediaSources).not.toBe(registeredView.mediaSources)
-    expect(editorViewModelEqual(registeredView, repeatedSourceView)).toBe(true)
+    const appearanceView = authoring.selectAppearanceViewModel(guardedSnapshot, { kind: 'bdc', bdcId: 'bdc-section-1' })
+    expect(appearanceView.targetBdc?.id).toBe('bdc-section-1')
+    expect(appearanceView.unitKeys).toContain('bdc:bdc-section-1')
+    expect(appearanceView.unitKeys).not.toContain('bdc:bdc-photo')
+
+    const summaryView = authoring.selectSummaryProfileViewModel(guardedSnapshot)
+    expect(summaryView.scenarioPages.map((page) => page.id)).toEqual(['page-a'])
+    expect(summaryView.unitKeys).toContain('bdc:bdc-section-1')
+    expect(summaryView.unitKeys).toContain('media:media-photo')
+    expect(assemble).not.toHaveBeenCalled()
+    expect(read.mock.calls.some(([key]) => key === 'bdc:bdc-photo')).toBe(true)
 
     actor.stop()
   })

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { Editor } from '@tiptap/core'
 import { createActor } from 'xstate'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { render } from 'remix/component/test'
 import { BDC_TYPE, PAGE_TYPE } from '../learning-definition'
@@ -69,11 +69,32 @@ class PendingMediaStore implements ElceDocumentStore {
 
 describe('Remix production Section editor', () => {
   let originalScrollIntoView: PropertyDescriptor | undefined
+  let originalRangeGetClientRects: PropertyDescriptor | undefined
+  let originalRangeGetBoundingClientRect: PropertyDescriptor | undefined
+
+  beforeEach(() => {
+    originalRangeGetClientRects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects')
+    originalRangeGetBoundingClientRect = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect')
+    Object.defineProperty(Range.prototype, 'getClientRects', {
+      configurable: true,
+      value: () => [],
+    })
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => new DOMRect(),
+    })
+  })
 
   afterEach(() => {
     if (originalScrollIntoView === undefined) Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
     else Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView)
     originalScrollIntoView = undefined
+    if (originalRangeGetClientRects === undefined) Reflect.deleteProperty(Range.prototype, 'getClientRects')
+    else Object.defineProperty(Range.prototype, 'getClientRects', originalRangeGetClientRects)
+    if (originalRangeGetBoundingClientRect === undefined) Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect')
+    else Object.defineProperty(Range.prototype, 'getBoundingClientRect', originalRangeGetBoundingClientRect)
+    originalRangeGetClientRects = undefined
+    originalRangeGetBoundingClientRect = undefined
     vi.restoreAllMocks()
   })
 
@@ -91,7 +112,7 @@ describe('Remix production Section editor', () => {
     controller.send({ type: 'document.replace', document: initial })
     const actions = new LearningEditorFacade(controller)
     const rendered = render(<LearningEditorContextProvider controller={controller} actions={actions}>
-      <LearningPageEditor canMoveBdcToPage={actions.authoring.canMoveBdcToPage.bind(actions.authoring)} onOpenAppearanceTarget={() => undefined} />
+      <LearningPageEditor onOpenAppearanceTarget={() => undefined} />
     </LearningEditorContextProvider>)
     onTestFinished(() => rendered.cleanup())
     const editor = getEditor(rendered.$('.ProseMirror'))
@@ -195,7 +216,7 @@ describe('Remix production Section editor', () => {
     /** Mounts the production page editor from the same controller snapshot. */
     function renderEditor() {
       return render(<LearningEditorContextProvider controller={controller} actions={actions}>
-        <LearningPageEditor canMoveBdcToPage={actions.authoring.canMoveBdcToPage.bind(actions.authoring)} onOpenAppearanceTarget={() => undefined} />
+        <LearningPageEditor onOpenAppearanceTarget={() => undefined} />
       </LearningEditorContextProvider>)
     }
 
@@ -313,7 +334,7 @@ describe('Remix production Section editor', () => {
         controller={controller}
         actions={actions}
       >
-        <LearningPageEditor canMoveBdcToPage={actions.authoring.canMoveBdcToPage.bind(actions.authoring)} onOpenAppearanceTarget={() => undefined} />
+        <LearningPageEditor onOpenAppearanceTarget={() => undefined} />
       </LearningEditorContextProvider>
     </div>)
 
@@ -533,7 +554,7 @@ describe('Remix production Section editor', () => {
     expect(rendered.$(`#elce-anchor-card-editor-close-icon-${anchorCard.id}`)?.classList.contains('lucide-settings-2')).toBe(true)
     expect(rendered.$(`#elce-anchor-card-media-clear-icon-${anchorCard.id}`)?.classList.contains('lucide-trash')).toBe(true)
 
-    const subscription = subscribeSpy.mock.results[0]?.value
+    const subscription = subscribeSpy.mock.results[2]?.value
     expect(subscription).toBeDefined()
     if (subscription === undefined) throw new Error('La page Remix doit s’abonner à l’acteur.')
     const unsubscribeSpy = vi.spyOn(subscription, 'unsubscribe')

@@ -564,9 +564,10 @@ faire.
 `scene/functions.mjs`, référencées par `{ ref, path }` depuis le JSON. Le paquet ne
 contient aucune définition de composant : le site les fournit par son engine
 (`--engine-config` à l'export), sous la clé `component.type`. La scène produite
-par `createPluginScene` ne contient que des données. Le module engine-config du
-site (pour Elcé `packages/elce/src/player/elce-player-engine.ts`) exporte deux
-choses : `engineCapabilities`, qui contient, pour chaque plugin, une définition
+par `createPluginScene` ne contient que des données. Le module engine-config
+Learning (`packages/elce/src/mods/learning/reading/learning-player-engine.ts`)
+compose l'engine partagé `packages/elce/src/player/elce-player-engine.ts` et
+exporte deux choses : `engineCapabilities`, qui contient, pour chaque plugin, une définition
 de composant de compilation seule (type et `validateInitial`, classe jamais
 instanciée) produite par la fonction de Sighty décrite en A3 ; et
 `runtimeOptions = { plugins: { register: [...] } }`, que le chargeur autonome
@@ -605,8 +606,9 @@ règles du dépôt.
 4. [`sighty-export-spec.md`](../../elce/specs/sighty-export-spec.md) et
    [`scorm-export-spec.md`](../../elce/specs/scorm-export-spec.md).
 5. Circuit de définitions enregistrées par l'application :
-   `packages/sighty/tests/runtime-features.spec.ts` (`components: { register: [...] }`)
-   et `packages/elce/src/player/elce-player-engine.ts` (`ELCE_ENGINE_CAPABILITIES`).
+   `packages/sighty/tests/runtime-features.spec.ts` (`components: { register: [...] }`),
+   `packages/elce/src/player/elce-player-engine.ts` (engine partagé) et
+   `packages/elce/src/mods/learning/reading/learning-player-engine.ts` (plugins Learning).
    Code de Sighty que le lot A modifie, à lire avant A3 et A4 :
    `runtime/scene-event-gateway.ts`, `runtime/binding-manager.ts`,
    `runtime/scene-occurrences.ts` (création et remplacement des occurrences),
@@ -843,20 +845,22 @@ Contraintes, vérifiées par tests :
   éléments, sans bibliothèque ni API de lecture. Traduire les noms
   d'accélération en `cubic-bezier` (`outCubic` = `0.215, 0.61, 0.355, 1`,
   `inCubic` = `0.55, 0.055, 0.675, 0.19`) ; un nom inconnu lève une erreur à
-  `setModel` (validation à la frontière). L'état final (`data-open`,
-  `aria-hidden`) est posé dès la demande ; la transition ne conditionne aucun
-  état.
+  `setModel` (validation à la frontière). L'état final `data-open` est posé dès
+  la demande ; la transition ne conditionne aucun état. `aria-hidden` et
+  `inert` restent pilotés par le binder existant.
 - **Sans reconstruction.** Registre `pageId → bouton`. `receive` d'un état ne
   touche que l'entrée visée et seulement si une valeur change. `setModel`
   réconcilie par `id` de nœud. La croix SVG est définie une fois
   (`<symbol>` du rendu, référencée par `<use>`), jamais recréée à une mise à
   jour. Aucun nœud créé pour un message d'état.
-- **Accessibilité.** Portage en classe de `learning-menu-drawer.ts` : rôle et
-  `aria-modal` en mobile, `inert` fermé, focus sur la croix à l'ouverture,
-  piège Tab/Maj+Tab sur croix, boutons chapitre et page non désactivés, Échap
-  ferme. L'état mobile vient de `matchMedia('(max-width: 800px)')` du document
-  du rendu (`host.ownerDocument.defaultView`), repli sur `innerWidth`.
-  État dans des champs de la classe, pas de fermeture.
+- **Accessibilité.** `bindLearningMenuDrawer` reste l'unique propriétaire de
+  `aria-expanded`, du rôle et `aria-modal` en mobile, de `aria-hidden` et `inert`, du focus sur la
+  croix à l'ouverture, du piège Tab/Maj+Tab, du changement de breakpoint et de
+  la fermeture par Échap et après la sélection du Sommaire. Le binder traite
+  aussi `elce:menu:summary` comme une fermeture accessible. Le renderer garde les mêmes sélecteurs DOM
+  (`.elce-player-menu-drawer`, `.elce-player-menu-close` et les classes des
+  boutons) et ne pose pas ces attributs ni ces écouteurs. Les tests exercent le
+  binder existant sur le DOM du plugin.
 - **Texte.** Titre, description et titres de groupe construits en nœuds à partir
   des segments : le `html` des segments texte passe par la liste blanche
   `strong`, `em`, `br` (marques que `inlineSegments` produit aujourd'hui) ; liens de page : bouton ou lien
@@ -948,11 +952,13 @@ Chemins relatifs à `packages/`. Tout ce qui suit a été relevé dans le code ;
   construction du runtime vers les lignes 104-128) fournit `codplay.engine = {
   ...ELCE_ENGINE_CAPABILITIES, idle: false, diagnosticOutput }`. La liste de
   plugins s'ajoute à ces options `runtime` (clé `plugins`).
-- `player/elce-player-engine.ts` exporte `ELCE_ENGINE_CAPABILITIES`,
-  `engineCapabilities` (lu par le compilateur d'export et par l'`engine-builder` de
-  CodPlay) et `codplayOptions`. Il exportera aussi `runtimeOptions`. Les exports
-  `learning-scenario-exporter.ts` et `quiz-hunt-sighty-exporter.ts` passent ce
-  module par `--engine-config` ; le jeu quiz-hunt n'est pas touché.
+- `player/elce-player-engine.ts` reste l'engine partagé Rive/HTML et exporte
+  `ELCE_ENGINE_CAPABILITIES`, `engineCapabilities` et `codplayOptions`.
+  `mods/learning/reading/learning-player-engine.ts` ajoute les capacités de
+  compilation du plugin Learning, `runtimeOptions` et le même `codplayOptions`.
+  `LearningPlayer` et `learning-scenario-exporter.ts` utilisent cette config
+  Learning ; `QuizHuntPlayer` et `quiz-hunt-sighty-exporter.ts` gardent l'engine
+  partagé sans dépendance au mod Learning.
 - Messages vers la scène menu : `openMenuDrawer` et `closeMenuDrawer`
   (`reading/learning-scenario-actions.ts`, ≈ l.92-122) envoient avec le `target`
   `{ scope: 'story', storyId: 'main' }` ; `sendMenuStates` (≈ l.665-715) envoie
@@ -1075,11 +1081,13 @@ second contrat n'est créé.
 
 #### Lot B — Sommaire d'Elcé (`packages/elce`)
 
-**B1 — Rendu pur** (aucun import Elcé, CodPlay ni Sighty ; peut commencer dès
-maintenant). Dossier
+**B1 — Rendu pur — Fini.** (aucun import Elcé, CodPlay ni Sighty). Dossier
 `packages/elce/src/mods/learning/organization/reading/summary-menu/` : fichiers
 `summary-menu-model.ts`, `summary-menu-renderer.ts`, `summary-menu-drawer.ts`
-(tiroir, transition CSS, focus, seuil mobile), `summary-menu-icons.ts`. Avant de
+(tiroir et transition CSS), `summary-menu-icons.ts`. Le binder existant reste
+l'unique propriétaire du focus, de l'ARIA et du breakpoint ; le bouton du layout
+émet l'ouverture sans écrire lui-même `aria-expanded`. Le renderer conserve
+ses sélecteurs DOM et ne crée pas de second circuit. Avant de
 coder, relever le DOM de la scène menu actuelle sur un document de test (tiroir,
 panneau, titre, description, bouton Sommaire, une entrée par type, un chapitre non
 cliquable, une entrée verrouillée, une active) et le consigner, normalisé, dans le
@@ -1093,20 +1101,21 @@ Le rendu produit les mêmes classes et identifiants que la scène, y compris ceu
 structure et d'attributs avec la référence ; clic → message ; messages d'état →
 attributs sans création de nœud ; un message reçu n'émet jamais (l'émission suit
 seulement un geste de l'utilisateur, y compris pour `elce:menu:drawer:close` reçu
-alors que le tiroir est déjà fermé) ; tiroir ouvert/fermé, Échap, piège de focus, seuil
-800 px ; 1500 nœuds : une mise à jour de cinq entrées modifie cinq entrées
+alors que le tiroir est déjà fermé) ; tiroir ouvert/fermé, Échap, piège de focus et
+seuil 800 px sont exercés avec `bindLearningMenuDrawer` sur le DOM du plugin ;
+1500 nœuds : une mise à jour de cinq entrées modifie cinq entrées
 (`MutationObserver`) et ne recrée ni l'icône ni les entrées inchangées.
 
-**B2 — Fournisseur Elcé** (après A1 à A4 ; D5 confirmée, car elle fixe le modèle).
+**B2 — Fournisseur Elcé — Fini.** (A1 à A4 réalisées ; D5 appliquée).
 `summary-menu-provider.ts` : `createPort(host, options, id)` qui monte le rendu de
 B1 dans l'hôte et le relie au port ; définition de plugin `elce-summary-menu`
 (`createPluginDefinition`, avec l'interface du Sommaire de la section 5 et son
-`validateInitial`). Dans `player/elce-player-engine.ts` : `ELCE_PLUGINS`
-(liste des définitions de plugin d'Elcé), `ELCE_ENGINE_CAPABILITIES.components`
-complété par `createPluginComponents(ELCE_PLUGINS)` (définitions de compilation
-seule), et `runtimeOptions = { plugins: { register: ELCE_PLUGINS } }`.
-`LearningPlayer` ajoute `plugins: { register: ELCE_PLUGINS }` aux options de
-`ReadingRuntime`.
+`validateInitial`). Dans `mods/learning/reading/learning-player-engine.ts` :
+`LEARNING_PLUGINS`, `LEARNING_ENGINE_CAPABILITIES.components` complété par
+`createPluginComponents(LEARNING_PLUGINS)` (définitions de compilation seule) et
+`runtimeOptions = { plugins: { register: LEARNING_PLUGINS } }`. Cet engine
+compose les capacités de `player/elce-player-engine.ts` sans ajouter de
+dépendance Learning à Quiz Hunt. `LearningPlayer` utilise les deux options.
 `summary-menu-scene.ts` : `createSummaryMenuScene(document, motion)`, qui appelle
 `createPluginScene` avec les options du modèle. `summary-menu-model-builder.ts` :
 document → options du plugin (D3, D5) : un nœud `page` par
@@ -1119,8 +1128,8 @@ le chapitre est cliquable ; `children`), `title` et `description` de
 `summary.showAtRoot`, `motion` = `summaryDrawerMotion`. Exporter
 `createSummaryTree`, `SummaryTreeEntry` et `inlineSegments` sans changer leur code.
 
-**B3 — Remplacement de la source de scène** (après B2 ; gate : A1 à A6 réalisées et
-vérifiées).
+**B3 — Remplacement de la source de scène — Fini.** (après B2 ; A1 à A6
+réalisées et vérifiées).
 1. `learning-scenario-builder.ts` : l'entrée `SUMMARY_MENU_SCENE` de
    `summaryScenes()` vient de `createSummaryMenuScene` ; `SUMMARY_SCENE` garde
    `buildSummaryScene(document, 'root', …)`.
@@ -1133,29 +1142,37 @@ vérifiées).
    `learning-player.test.ts`, `learning-scenario-builder.test.ts`,
    `learning-player-document-change.test.ts`, `learning-preview-session.test.tsx`,
    `popup-player-auto-sync.test.tsx` ; `learning-presentation-dispatcher.test.ts`
-   reste. `bindLearningMenuDrawer`, `learning-scenario-actions.ts`,
-   `learning-presentation-service.ts`, le planificateur et le répartiteur ne sont
-   pas modifiés.
+   reste. `bindLearningMenuDrawer` garde l'unique propriété du focus, de l'ARIA
+   et du breakpoint ; il traite aussi `MENU_SUMMARY` comme une fermeture.
+   `learning-layout-scene-builder.ts` ne projette pas `aria-expanded`, pour éviter
+   un second propriétaire lors des messages responsive.
+   `learning-scenario-actions.ts`, `learning-presentation-service.ts`, le
+   planificateur et le répartiteur ne sont pas modifiés.
 
-**B4 — Parité et mesure.** Rejouer les tests de B1 contre le lecteur réel. Mesurer
-à 1500 pages (projet « Histoire de l’amiante », serveur `npm run dev:elce` lancé
-depuis la racine) : ouverture du tiroir, rafraîchissement avec quelques entrées
-modifiées, coût d'un rafraîchissement ;
-consigner les valeurs avant/après dans le plan de réalignement, étape 8, en
-remplacement de la mesure « 1501 entrées, 1499 verrouillées ». Si la mesure le
-justifie, ouvrir un lot distinct pour alléger le circuit d'envoi des états ; il
-n'est pas dans ce plan. Exécuter `npm run check:architecture`.
+**B4 — Parité et mesure — En cours.** Les tests de B1 couvrent 1500 nœuds et le
+lecteur réel a été exercé sur le document « Histoire de l’amiante », qui contient
+12 pages. La mesure navigateur à 1500 pages (ouverture, rafraîchissement de
+quelques entrées et coût) manque ; l’ancienne mesure « 1501 entrées, 1499
+verrouillées » reste à remplacer dans le plan de réalignement, étape 8. Ne pas
+déduire cette mesure du test de renderer. `npm run check:architecture` passe.
+Si la mesure le justifie, ouvrir un lot distinct pour alléger le circuit d'envoi
+des états ; il n'est pas dans ce plan.
 
-**B5 — Repliement (D4 : déplié par défaut).** Spécifier l'option dans
-`summary-profile-spec.md` et `organization-editor-spec.md`, ajouter la case dans
-les réglages du Sommaire d'Elcé par le circuit de commandes et d'unités existant
-(unité `document`), passer l'indicateur dans les options du plugin, tests d'état
-replié/déplié, focus et 1500 pages.
+**B5 — Repliement (D4 : déplié par défaut) — A relire.** D4 retient la case de
+configuration, mais ne précise pas le geste dans le menu qui replie un chapitre
+ni si l'état est indépendant pour chaque chapitre. Clarifier ce comportement
+avant de modifier le profil, l'éditeur, le modèle du plugin ou leurs tests.
+Après clarification : spécifier l'option dans `summary-profile-spec.md` et
+`organization-editor-spec.md`, ajouter la case par le circuit de commandes et
+d'unités existant (unité `document`), passer l'indicateur dans les options du
+plugin et tester les états replié/déplié, le focus et 1500 pages.
 
-**B6 — Spécifications et plans.** Mettre à jour `summary-profile-spec.md`,
-`player-preview-spec.md`, `sighty-export-spec.md`, le plan de réalignement et ce
-plan (décisions arrêtées transférées, étapes faites retirées). Une spécification ne
-décrit que le comportement implémenté et vérifié.
+**B6 — Spécifications et plans — En cours.** Les contrats vérifiés sont à jour
+dans `summary-profile-spec.md`, `player-preview-spec.md` et `sighty-export-spec.md`.
+Après B4, mettre à jour le plan de réalignement ; après B5, compléter
+`organization-editor-spec.md`. Retirer ce plan seulement quand ces étapes et
+leurs critères d'acceptation sont clos. Une spécification ne décrit que le
+comportement implémenté et vérifié.
 
 ### 8. Validation
 

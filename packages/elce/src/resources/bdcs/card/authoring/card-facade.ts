@@ -9,6 +9,9 @@ import { ElceCardService } from '../domain/card-service'
 import type { ElceTextValue } from '../../../document/rich-text-types'
 import type { RevelationTransitionOverrides } from '../../../revelation/revelation-types'
 import type { ListContent } from '../../../list/domain/list-types'
+import { ListService } from '../../../list/domain/list-service'
+import { createListEditorActions } from '../../../list/authoring/list-editor-actions'
+import { createStableId } from '../../../../core/document/stable-id'
 
 /** Routes shared standalone and Carousel Card edits through document commands. */
 export class ElceCardFacade {
@@ -18,6 +21,8 @@ export class ElceCardFacade {
   private readonly importMedia: ElceCardFacadeOptions['importMedia']
   private readonly mediaService = new ElceMediaResourceService()
   private readonly cardService = new ElceCardService()
+  private readonly listService = new ListService()
+  private readonly listEditorActions = createListEditorActions(this.listService)
 
   public constructor(options: ElceCardFacadeOptions) {
     this.dispatch = options.dispatch
@@ -54,6 +59,8 @@ export class ElceCardFacade {
       setList: (targetBdcId, list: ListContent) => {
         updateCard(targetBdcId, (current) => this.cardService.setList(current, list))
       },
+      listEditorActions: this.listEditorActions,
+      createDefaultList: () => this.listService.createDefault(createStableId('list-row')),
       ...(this.insertListBdcCommand === undefined ? {} : {
         insertListBdc: (targetBdcId: BdcId, listBdcId: BdcId, message: import('../../../document/rich-text-types').RichTextDocument, list: ListContent) => {
           this.insertListBdcCommand?.({ type: 'bdc.list.insert', bdcId: listBdcId, ownerBdcId: targetBdcId, content: message, list })

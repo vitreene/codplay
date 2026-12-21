@@ -334,8 +334,10 @@ suivant :
   patchs, applique le geste de contenu à la seule scène concernée par l'index
   des dépendances.
 - **8b. Structure.** Réalisé et vérifié. `ViewGraphDiff` exprime : ajout, retrait
-  et déplacement de page, renommage de page et de chapitre, routes des voisines,
-  scènes de menu et de sommaire. Le retrait de la page affichée navigue d'abord
+  et déplacement de page, routes des voisines, scènes de menu et de sommaire.
+  Un renommage de page ou de chapitre ne change que le nom : le contexte et les
+  libellés de présentation sont actualisés sans opération de scène ou de vue.
+  Le retrait de la page affichée navigue d'abord
   vers la page survivante la plus proche ; la sélection de l'éditeur déplace le
   lecteur par `showPage`, sans reconstruction. Les replis qui subsistent sont
   des décisions de contrat, listés dans la [spec](../specs/player-preview-spec.md#mises-à-jour-par-unités) :
@@ -399,15 +401,17 @@ Reste, mesuré à 1500 pages : recalcul des données runtime ≈ 35 ms, projecti
 lecteur ≈ 11 ms, éditeur de page ≈ 44 à 57 ms (constant), tick du moteur
 ≈ 53 ms.
 
-Décisions ouvertes sur C7 :
+Décisions retenues pour C7 :
 
-- Sighty : une mutation de portée de graphe (page de départ d'un chapitre ou du
-  scénario, conditions d'accès) supprimerait le repli sur reconstruction pour le
-  retrait ou le déplacement de la première page d'un chapitre. À décider dans le
-  [plan des scènes modifiables](../../sighty/plan/2026-12-16-sighty-scenes-modifiables-plan.md).
-- Rendre le calcul d'accès du menu incrémental (seules les entrées dont l'accès
-  peut avoir changé) : à décider avec le périmètre exact du contexte qui
-  l'invalide.
+- La portée d'un graphe Sighty reste immuable en cours de lecture. Quand un
+  déplacement ou un retrait change la vue de départ ou les conditions d'accès,
+  Elcé garde le repli existant sur la reconstruction de preview ; C7 n'ajoute
+  pas d'opération de mutation de graphe.
+- Le calcul de présentation garde les gardes d'accès Sighty comme source de
+  vérité. `LearningPresentationDispatcher` ne transmet que les entrées dont
+  l'état ou le titre a changé. Le calcul incrémental des gardes n'est pas requis
+  pour fermer C7 : l'INP mesurée sur 1500 pages reste à 142 ms, et le coût
+  résiduel mesuré est documenté ci-dessus.
 
 Invariant : `runtime.reset` restaure le contexte initial fourni à la
 construction ; la preview reconstruit déjà le lecteur pour une remise à zéro de
@@ -415,7 +419,8 @@ la progression, de sorte que le contexte restauré est celui du document courant
 
 Acceptation : un geste sur une page reconstruit la seule scène de cette page
 (et celles qui en dépendent déclarativement) ; un changement de titre met à
-jour le contexte sans recréer ni remplacer de scène.
+jour le contexte et les libellés sans recréer ni remplacer de scène. Les
+replis de portée de graphe et le calcul des gardes restent ceux décrits ici.
 
 ### 9. Rendu par unité et respect des façades
 
@@ -445,6 +450,70 @@ jour le contexte sans recréer ni remplacer de scène.
 
 Acceptation : une mise à jour de Section ne relance que le rendu de cette
 Section et des vues abonnées à son unité.
+
+Tranches C8, dans l'ordre :
+
+1. **Rendu par unité.** Les régions peuvent s'abonner aux familles d'unités
+   affichées et aux clés exactes des ressources sélectionnées. Dans
+   `learning-project-application.tsx`,
+   `learning-authoring-service.ts`, les types de vue et d'espace de travail,
+   `learning-page-editor.tsx`, `learning-content-catalog-panel.tsx` et
+   `learning-appearance-panel.tsx`, retirer le document assemblé des props de
+   rendu. Les vues lisent et suivent les seules unités utilisées ; la racine,
+   `ScenarioUnitRegion`, le catalogue, la page et l'apparence ne recalculent pas
+   un modèle complet. Acceptation : dans la composition auteur réelle, une
+   mise à jour `bdc:<id>` de Section conserve les autres lignes et ne redessine
+   que cette Section et les vues abonnées à sa clé. Le test
+   `isolated-region.test.tsx` seul ne suffit pas.
+2. **Façades des éditeurs de ressources.** Dans
+   `resources/list/authoring/list-editor.tsx`,
+   `resources/bdcs/card/authoring/remix-card-editor-fields.tsx` et
+   `mods/learning/authoring/learning-evaluation-result-editor.tsx`, retirer les
+   constructions directes de `ListService` et
+   `ElceEvaluationResultService`. Les opérations Liste et Résultat passent par
+   les propriétaires existants ; les opérations Carte restent dans
+   `CardFacade`. Acceptation : les parcours d'édition gardent leurs résultats
+   et écrivent via les façades, sans service métier construit par un composant.
+3. **Propriétaires des états métier.** Sortir les états d'export, l'état et la
+   souscription CSS d'administration des thèmes, ainsi que les erreurs auteur
+   et preview, de `LearningProjectApplication` vers leurs propriétaires.
+   Supprimer les copies `appearanceProjectId` et `themeProjectId` au profit des
+   identifiants du contrôleur. Acceptation : export et administration gardent
+   leurs états de chargement, résultat et erreur pendant les changements de
+   projet, sans état métier tenu par la fermeture du composant.
+4. **État d'interface.** Ajouter `core/state/Store` et `Emitter`, puis remplacer
+   les états locaux de contrôles qui doivent notifier un sous-arbre sans
+   redessiner toute l'application. Acceptation : tests de notification et
+   d'abonnement ciblé, puis validation sur les contrôles raccordés.
+
+État : **Fini**. Les projections de workspace, catalogue, page et apparence
+sont par unité ; `IsolatedRegion` suit aussi les clés exactes et l'état UI
+sélectionné. Les vues Liste et Résultat appellent les opérations fournies par
+leurs façades, y compris les Listes de Section et de Carte. Les états d'export,
+d'administration des thèmes, d'auteur et de preview ont un propriétaire dédié.
+Le Store et l'Emitter notifient les abonnés raccordés.
+
+Acceptation vérifiée :
+
+1. `learning-workspace.test.tsx` modifie une Section dans le workspace assemblé
+   et vérifie que le Scénario, la Section et le BDC frère gardent leurs nœuds,
+   tandis que la vue Style abonnée à `bdc:<id>` lit le nouveau titre.
+2. `learning-editor-facade.test.ts` vérifie les commandes Liste et le passage
+   des actions de Liste intégrée à une Carte par `CardFacade` ;
+   `learning-page-editor.test.tsx` vérifie l'édition Résultat dans la page
+   auteur réelle. Les constructions de services métier restent dans leurs
+   façades, pas dans les composants de rendu.
+3. `learning-admin-theme-facade.test.ts` vérifie qu'une réponse d'un ancien
+   projet est écartée ; `learning-project-application.test.tsx` vérifie
+   l'export depuis le snapshot capturé pendant que l'éditeur reste accessible.
+4. `core/state/store.test.ts` couvre les notifications de Store et Emitter ;
+   `learning-workspace.test.tsx` vérifie que l'erreur Sommaire/Profil redessine
+   sa région sans remplacer le Scénario.
+
+Le typecheck Elcé et le lot ciblé de 11 fichiers (65 tests) passent, ainsi que
+le build Elcé. La preuve
+intégrée est dans `learning-workspace.test.tsx` ; le test isolé de région ne
+sert qu'aux invariants de son mécanisme.
 
 ### 10. Cycles de vie en machines
 

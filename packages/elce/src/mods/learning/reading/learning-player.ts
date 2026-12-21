@@ -33,7 +33,8 @@ import { bindLearningMenuDrawer } from './learning-menu-drawer'
 import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
 import { learningTestStateService } from './learning-test-state-service'
 import { ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY } from '../../../scorm/scorm-types'
-import { codplayOptions, ELCE_ENGINE_CAPABILITIES } from '../../../player/elce-player-engine'
+import { codplayOptions } from '../../../player/elce-player-engine'
+import { LEARNING_ENGINE_CAPABILITIES, runtimeOptions } from './learning-player-engine'
 import { ElceEditorSettingsResolver } from '../../../domain/editor-settings/editor-settings-resolver'
 import { learningProfileService } from '../profile/domain/learning-profile-service'
 import { learningReaderProjectionService } from '../profile/reading/learning-reader-projection-service'
@@ -102,6 +103,7 @@ export class LearningPlayer {
     }
     const instanceIds = createInstanceIds(scenario)
     this.runtime = new ReadingRuntime(scenario, {
+        ...runtimeOptions,
         root: options.stage,
         context: {
           ...learningTestStateService.initialScenarioContext(scenario.data ?? {}, testState),
@@ -115,7 +117,7 @@ export class LearningPlayer {
         codplay: {
           ...codplayOptions,
           engine: {
-            ...ELCE_ENGINE_CAPABILITIES,
+            ...LEARNING_ENGINE_CAPABILITIES,
             idle: false,
             diagnosticOutput: (diagnostic) => {
               options.onLog?.(diagnostic.message, diagnostic.severity === 'warning' ? 'warn' : 'error')

@@ -93,6 +93,7 @@ describe('Elcé player composition', () => {
     document.body.replaceChildren()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1024 })
   })
 
   it('contains vertical scroll chaining at the Flux scrollport boundary', () => {
@@ -527,6 +528,69 @@ describe('Elcé player composition', () => {
     await waitForPlayerActions()
 
     expect(stage.querySelector('.elce-summary--root')).not.toBeNull()
+  })
+
+  it('uses the existing menu binder for plugin focus, ARIA, summary close, and breakpoint changes', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
+    const initial = learningDocumentService.createInitialDocument()
+    const documentModel = applyDocumentCommand(initial, {
+      type: 'summary.settings.update',
+      summary: { ...initial.data.summary, showAtRoot: true, showInMenu: true, permanentAccess: true },
+    })
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    composition = new LearningPlayer({ stage, document: documentModel })
+    await composition.initialize()
+
+    const drawer = stage.querySelector<HTMLElement>('.elce-player-menu-drawer')
+    const toggle = stage.querySelector<HTMLButtonElement>('.elce-player-menu-toggle')
+    const close = stage.querySelector<HTMLButtonElement>('.elce-player-menu-close')
+    expect(drawer?.getAttribute('role')).toBe('dialog')
+    expect(drawer?.getAttribute('aria-hidden')).toBe('true')
+    expect(drawer?.hasAttribute('inert')).toBe(true)
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false')
+
+    toggle?.click()
+    await vi.waitFor(() => expect(drawer?.dataset.open).toBe('true'))
+    await vi.waitFor(() => expect(drawer?.getAttribute('aria-hidden')).toBe('false'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(close))
+    const focusable = Array.from(drawer?.querySelectorAll<HTMLButtonElement>(
+      '.elce-player-menu-close, .elce-player-menu__chapter-button, .elce-player-menu__page-button',
+    ) ?? []).filter((button) => !button.disabled)
+    const last = focusable.at(-1)
+    if (last === undefined) throw new Error('Le menu doit fournir une dernière cible de focus.')
+    last.focus()
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    last.dispatchEvent(tab)
+    expect(tab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(close)
+
+    close?.click()
+    await vi.waitFor(() => expect(drawer?.getAttribute('aria-hidden')).toBe('true'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(toggle))
+    expect(drawer?.hasAttribute('inert')).toBe(true)
+
+    toggle?.click()
+    await vi.waitFor(() => expect(drawer?.dataset.open).toBe('true'))
+    drawer?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await vi.waitFor(() => expect(drawer?.getAttribute('aria-hidden')).toBe('true'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(toggle))
+
+    toggle?.click()
+    await vi.waitFor(() => expect(drawer?.dataset.open).toBe('true'))
+    stage.querySelector<HTMLButtonElement>('[data-menu-summary="true"]')?.click()
+    await vi.waitFor(() => expect(stage.querySelector('.elce-summary--root')).not.toBeNull())
+    await vi.waitFor(() => expect(drawer?.getAttribute('aria-hidden')).toBe('true'))
+
+    toggle?.click()
+    await vi.waitFor(() => expect(drawer?.dataset.open).toBe('true'))
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1024 })
+    window.dispatchEvent(new Event('resize'))
+    await vi.waitFor(() => expect(drawer?.dataset.open).toBe('false'))
+    expect(drawer?.hasAttribute('role')).toBe(false)
+    expect(drawer?.getAttribute('aria-hidden')).toBe('false')
+    expect(drawer?.hasAttribute('inert')).toBe(false)
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('opens a sequentially locked destination from a Section page link', async () => {

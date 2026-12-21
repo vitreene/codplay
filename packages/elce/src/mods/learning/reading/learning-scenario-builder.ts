@@ -23,6 +23,7 @@ import { findChapter, findPage } from '../../../core/document/content-placement-
 import { learningProfileService } from '../profile/domain/learning-profile-service'
 import { buildProfileFormScene } from '../profile/reading/learning-profile-form-scene-builder'
 import { buildSummaryEntries, buildSummaryScene } from '../organization/reading/learning-summary-scene-builder'
+import { createSummaryMenuScene } from '../organization/reading/summary-menu/summary-menu-scene'
 import type { ElceRuntimeData, ElceSceneKey, ElceSlotName, ScenarioBuildOptions } from './learning-scenario-types'
 import { learningTestStateService } from './learning-test-state-service'
 import { learningProgressionService } from './learning-progression-service'
@@ -229,8 +230,8 @@ export class LearningScenarioBuilder {
   ): Readonly<Record<typeof ELCE_SCENARIO.SUMMARY_SCENE | typeof ELCE_SCENARIO.SUMMARY_MENU_SCENE, SightySceneSourceValue>> {
     const { summaryDrawerMotion } = editorSettingsResolver.resolvePlayer().navigation
     return {
-      [ELCE_SCENARIO.SUMMARY_SCENE]: buildSummaryScene(document, 'root', summaryDrawerMotion, mediaSources),
-      [ELCE_SCENARIO.SUMMARY_MENU_SCENE]: buildSummaryScene(document, 'menu', summaryDrawerMotion, mediaSources),
+      [ELCE_SCENARIO.SUMMARY_SCENE]: buildSummaryScene(document, mediaSources),
+      [ELCE_SCENARIO.SUMMARY_MENU_SCENE]: createSummaryMenuScene(document, summaryDrawerMotion),
     }
   }
 

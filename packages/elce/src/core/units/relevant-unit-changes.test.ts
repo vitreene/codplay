@@ -47,6 +47,17 @@ describe('RelevantUnitChanges', () => {
     expect(calls).toBe(1)
   })
 
+  it('calls back for an exact followed key without notifying for other keys of that kind', () => {
+    const controller = new TestController()
+    let calls = 0
+    new RelevantUnitChanges(controller, [], () => { calls += 1 }, ['bdc:b1'])
+
+    controller.write('bdc:b2', 'other section')
+    expect(calls).toBe(0)
+    controller.write('bdc:b1', 'selected section')
+    expect(calls).toBe(1)
+  })
+
   it('calls back when the store is replaced and stops when asked', () => {
     const controller = new TestController()
     let calls = 0

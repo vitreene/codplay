@@ -61,6 +61,16 @@ ouvre le menu dans un tiroir superposé et le contenu Flux occupe toute la
 largeur, sans colonne latérale réservée. Au-dessus de 800 px, le menu et le
 contenu reprennent leurs colonnes latérales et le bouton mobile est masqué.
 
+Le contenu de la scène persistante du menu, installée dans le slot de l’aside,
+est le plugin `elce-summary-menu` fourni par Learning. Il reçoit le graphe du
+Sommaire et les états calculés par le circuit de présentation existant, et émet
+les mêmes routes vers les actions de scénario. Son renderer tient le DOM du
+tiroir et sa transition CSS ; `bindLearningMenuDrawer` tient seul
+`aria-expanded`, le dialogue modal mobile, `aria-hidden`, `inert`, le focus, le
+piège de tabulation, le breakpoint et la fermeture après Échap, sélection ou
+route Sommaire. Le remplacement de la scène menu pendant la synchronisation
+conserve cette même source de scène plugin en preview.
+
 Le document de preview reste à la taille du viewport et ne défile pas lui-même.
 La racine flex `.elce-popup-reader` porte `height: 100vh` et `min-height: 0` :
 elle peut se contracter lorsque la fenêtre devient moins haute que 20 rem,
@@ -319,8 +329,16 @@ arrêté, aucun patch n'est appliqué.
 - une unité `chapter:`, `scenario:` ou `catalog`, ou un changement de l'ordre
   ou de l'ensemble des pages du scénario, est structurel : les scènes
   Sommaire et menu sont remplacées, ainsi que celles des pages qui montrent un
-  Sommaire ;
-- un changement de nom de page remplace aussi les scènes Sommaire et menu.
+  Sommaire ; un changement qui touche seulement le nom d'une page ou d'un
+  chapitre ne change pas le graphe ni les scènes.
+
+`page.rename` et `chapter.rename` mettent à jour les noms dans `elceRuntime`
+et transmettent le nouveau titre aux éléments déjà montés : titre courant,
+entrées du menu, du Sommaire racine et des BDC Sommaire actifs. Le répartiteur
+de présentation recalcule les états d'accès avec les gardes existantes, puis
+transmet les seuls états ou libellés modifiés sans reconstruire de scène. Le
+renommage ne modifie ni les identifiants,
+ni l'ordre ou l'affectation des pages, ni les BDC.
 
 Le lecteur remplace les scènes par `runtime.mutate(..., 'preserve')` :
 `add-scene` avant les vues, opérations de vue, `remove-scene` après, puis
@@ -452,8 +470,10 @@ détruit les ressources du lecteur.
 - [`learning-player-document-change.test.ts`](../src/mods/learning/reading/learning-player-document-change.test.ts)
   monte la composition réelle : une édition de BDC ne remplace que la scène de
   sa page et actualise le DOM ; une édition d'une page non affichée ne touche ni
-  le contexte ni la présentation ; un renommage met à jour le contexte et
-  remplace les scènes Sommaire et menu sans remplacer de scène de page ;
+  le contexte ni la présentation ; un renommage de page met à jour le contexte,
+  le titre courant, le menu et l'entrée du Sommaire racine sans mutation de
+  scène ; un renommage de chapitre met à jour les titres du menu et du Sommaire
+  racine sans mutation de scène ;
   l'ajout, le retrait et le déplacement d'une page passent par `add-scene`,
   `add-view`, `update-view`, `remove-view` et `remove-scene` dans l'ordre
   attendu et mettent le menu à jour ; l'unité `document` est refusée sans rien
@@ -485,8 +505,9 @@ détruit les ressources du lecteur.
 - Dans le navigateur, une frappe dans une Section envoie un message `units`
   qui ne porte que l'unité `bdc:` éditée (rangs 1, 2, 3, sans `snapshot`), le
   texte de la preview suit et la racine DOM du lecteur est conservée ; un
-  renommage de page et un renommage de chapitre envoient une seule unité et
-  mettent le menu à jour ; sélectionner une autre page dans l'éditeur envoie un message `selection` seul
+  renommage de page et un renommage de chapitre envoient chacun une seule unité,
+  mettent les libellés correspondants à jour et ne remplacent aucune scène ;
+  sélectionner une autre page dans l'éditeur envoie un message `selection` seul
   et déplace la preview sans changer son nœud racine ni demander d'instantané ;
   le suivi reste actif.
 

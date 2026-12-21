@@ -53,6 +53,7 @@ export const ELCE_EVENTS = {
   PRESENTATION_REFRESH: 'elce:presentation:refresh',
   PRESENTATION_MENU: 'elce:presentation:menu',
   PRESENTATION_MENU_PAGE_PREFIX: 'elce:presentation:menu-page:',
+  PRESENTATION_CHAPTER_TITLE_PREFIX: 'elce:presentation:chapter-title:',
   /** Puts every summary entry in its locked state with one event instead of one event per entry. */
   PRESENTATION_MENU_ALL_LOCKED: 'elce:presentation:menu-all-locked',
   /** Puts every summary entry back in the state its scene is authored with. */

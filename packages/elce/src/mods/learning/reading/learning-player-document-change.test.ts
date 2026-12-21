@@ -7,22 +7,26 @@ import { applyDocumentCommand, createDefaultPageCommand } from '../../../domain/
 import { createQuestionBdcCommand } from '../../../resources/bdcs/question/authoring/question-command-factory'
 import { learningDocumentService } from '../document/learning-document-service'
 import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
-import { ELCE_RUNTIME_DATA_CONTEXT_KEY, ELCE_SCENARIO } from './learning-reading-events'
+import { ELCE_EVENTS, ELCE_RUNTIME_DATA_CONTEXT_KEY } from './learning-reading-events'
 import { LearningPlayer } from './learning-player'
 import type { PageSceneCache } from '../../../core/reading/page-scene-cache'
 
 /** Opens a player on a two-page document with a shared scene cache; `free` lets the reader leave a page unfinished. */
-async function openPlayer(options: Readonly<{ free?: boolean; question?: boolean; onPageChange?: (pageId: string) => void }> = {}) {
+async function openPlayer(options: Readonly<{ free?: boolean; question?: boolean; showAtRoot?: boolean; onPageChange?: (pageId: string) => void }> = {}) {
   const initial = learningDocumentService.createInitialDocument()
   const second = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, 'Page B')
   const withSecond = applyDocumentCommand(initial, second)
   const created = options.question === true
     ? applyDocumentCommand(withSecond, createQuestionBdcCommand('bdc-question-a', 'page-a', 1))
     : withSecond
-  const model = options.free === true
+  const model = options.free === true || options.showAtRoot === true
     ? applyDocumentCommand(created, {
       type: 'summary.settings.update',
-      summary: { ...created.data.summary, pageContinuationMode: 'free' },
+      summary: {
+        ...created.data.summary,
+        ...(options.free === true ? { pageContinuationMode: 'free' as const } : {}),
+        ...(options.showAtRoot === true ? { showAtRoot: true } : {}),
+      },
     })
     : created
   const stage = document.createElement('div')
@@ -110,22 +114,58 @@ describe('LearningPlayer document change', () => {
     expect(dispatch).not.toHaveBeenCalled()
   })
 
-  it('updates the runtime data in the Sighty context for a rename, without replacing a page scene', async () => {
+  it('updates a page title in place without replacing any scene', async () => {
     const opened = await openPlayer()
     player = opened.player
     const mutate = vi.spyOn(opened.api, 'mutate')
     const updateContext = vi.spyOn(opened.api, 'updateContext')
-    const renamed = applyDocumentCommand(opened.model, { type: 'page.rename', pageId: opened.secondPageId, name: 'Autre nom' })
+    const dispatch = vi.spyOn(opened.api, 'dispatch')
+    const menuButton = opened.stage.querySelector<HTMLButtonElement>('[data-page-id="page-a"]')!
+    const menuLabel = menuButton.firstChild
+    const title = opened.stage.querySelector<HTMLElement>('.elce-player-title')!
+    const renamed = applyDocumentCommand(opened.model, { type: 'page.rename', pageId: 'page-a', name: 'Titre renommé' })
 
-    const applied = await player.applyDocumentChange(renamed, [`page:${opened.secondPageId}`], {})
+    const applied = await player.applyDocumentChange(renamed, ['page:page-a'], {})
 
     expect(applied).toBe(true)
-    const replaced = (mutate.mock.calls[0]?.[0] as readonly { sceneKey: string }[] | undefined)?.map((mutation) => mutation.sceneKey) ?? []
-    expect(replaced).toEqual(expect.arrayContaining([ELCE_SCENARIO.SUMMARY_SCENE, ELCE_SCENARIO.SUMMARY_MENU_SCENE]))
-    expect(replaced).not.toContain(`scene-${opened.secondPageId}`)
-    expect(replaced).not.toContain('scene-page-a')
+    expect(mutate).not.toHaveBeenCalled()
+    expect(menuButton.textContent).toBe('Titre renommé')
+    expect(menuButton.firstChild).toBe(menuLabel)
+    expect(title.textContent).toBe('Titre renommé')
+    expect(opened.stage.querySelector('.elce-player-title')).toBe(title)
+    expect(dispatch.mock.calls.map(([event]) => event.name)).toContain(ELCE_EVENTS.PRESENTATION_REFRESH)
     const patch = updateContext.mock.calls[0]![0] as Record<string, { pageNames: Record<string, string> }>
-    expect(patch[ELCE_RUNTIME_DATA_CONTEXT_KEY]!.pageNames[opened.secondPageId]).toBe('Autre nom')
+    expect(patch[ELCE_RUNTIME_DATA_CONTEXT_KEY]!.pageNames['page-a']).toBe('Titre renommé')
+  })
+
+  it('updates a chapter title in place without replacing any scene', async () => {
+    const opened = await openPlayer({ showAtRoot: true })
+    player = opened.player
+    const mutate = vi.spyOn(opened.api, 'mutate')
+    const heading = opened.stage.querySelector<HTMLElement>('.elce-player-menu__group-title')!
+    const rootHeading = opened.stage.querySelector<HTMLElement>('.elce-summary__chapter-title')!
+    const chapterId = opened.model.chapters[0]!.id
+    const renamed = applyDocumentCommand(opened.model, { type: 'chapter.rename', chapterId, name: 'Chapitre renommé' })
+
+    expect(await player.applyDocumentChange(renamed, [`chapter:${chapterId}`], {})).toBe(true)
+    expect(mutate).not.toHaveBeenCalled()
+    expect(opened.stage.querySelector('.elce-player-menu__group-title')).toBe(heading)
+    expect(heading.textContent).toBe('Chapitre renommé')
+    expect(opened.stage.querySelector('.elce-summary__chapter-title')).toBe(rootHeading)
+    expect(rootHeading.textContent).toContain('Chapitre renommé')
+  })
+
+  it('updates a root Summary page label in place without replacing any scene', async () => {
+    const opened = await openPlayer({ showAtRoot: true })
+    player = opened.player
+    const mutate = vi.spyOn(opened.api, 'mutate')
+    const rootLink = opened.stage.querySelector<HTMLAnchorElement>('.elce-summary__entry-link[data-page-id="page-a"]')!
+    const renamed = applyDocumentCommand(opened.model, { type: 'page.rename', pageId: 'page-a', name: 'Titre du Sommaire' })
+
+    expect(await player.applyDocumentChange(renamed, ['page:page-a'], {})).toBe(true)
+    expect(mutate).not.toHaveBeenCalled()
+    expect(opened.stage.querySelector('.elce-summary__entry-link[data-page-id="page-a"]')).toBe(rootLink)
+    expect(rootLink.textContent).toBe('Titre du Sommaire')
   })
 
   it('declines a change of the document unit and leaves the running player untouched', async () => {

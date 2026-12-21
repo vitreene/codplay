@@ -124,6 +124,12 @@ la source d’un média ancré devient disponible après sa persistance, l’ada
 rafraîchit les NodeViews concernées en place : le même Editor et le même DOM
 ProseMirror sont conservés pour un changement de source média.
 
+Une Liste insérée dans le texte de Section est éditée par le même
+`renderListEditor` que les autres Listes. Le NodeView reçoit les actions Liste
+et le contenu courant depuis `LearningSectionTextFeature` ; l’adaptateur
+transmet les changements par la commande BDC du contrôleur. La vue Liste ne
+construit pas de service métier.
+
 Le plugin intercepte les événements DOM de dépôt de fichiers dans cette même
 surface. Sur l’aperçu image d’une Carte ancrée, la vue transmet l’identifiant
 de ce BDC à `cardActions.importMediaFile` : le média est remplacé dans le Card

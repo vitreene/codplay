@@ -16,7 +16,7 @@ import type { ScormReaderState } from './scorm-types'
 import { applyDocumentCommand, createPageCommand } from '../domain/commands/document-commands'
 import { learningDocumentService } from '../mods/learning/document/learning-document-service'
 import { createElcePlayerScenario } from '../mods/learning/reading/learning-player'
-import { ELCE_ENGINE_CAPABILITIES } from '../player/elce-player-engine'
+import { LEARNING_ENGINE_CAPABILITIES, runtimeOptions } from '../mods/learning/reading/learning-player-engine'
 import {
   ELCE_SCORM_CHAPTER_CONTEXT_KEY,
   ELCE_SCORM_CHAPTER_SCO_IDENTIFIERS_CONTEXT_KEY,
@@ -501,11 +501,12 @@ describe('SCORM package state restoration', () => {
       sighty = new Sighty({
         scenario,
         runtime: {
+          ...runtimeOptions,
           root: options.root,
           context: options.runtime.context,
           instanceIds: Object.fromEntries(sceneKeys.map((sceneKey) => [sceneKey, `test-${sceneKey}`])) as Record<ElceSceneKey, string>,
           codplay: {
-            engine: ELCE_ENGINE_CAPABILITIES,
+            engine: LEARNING_ENGINE_CAPABILITIES,
           },
         },
       })

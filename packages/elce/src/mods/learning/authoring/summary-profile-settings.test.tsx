@@ -18,7 +18,7 @@ describe('Sommaire et profils auteur', () => {
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
     const rendered = render(renderSummaryProfileSettings({
-      document: controller.getSnapshot().context.document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -44,7 +44,7 @@ describe('Sommaire et profils auteur', () => {
     const actions = new LearningEditorFacade(controller)
     const summary = controller.getSnapshot().context.document.data.summary
     const rendered = render(renderSummaryProfileSettings({
-      document: controller.getSnapshot().context.document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -90,7 +90,7 @@ describe('Sommaire et profils auteur', () => {
     actions.updateProfileDefinition({ ...initialProfile, properties: [property], constraints: [constraint] })
     const onClose = vi.fn()
     const rendered = render(renderSummaryProfileSettings({
-      document: controller.getSnapshot().context.document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -129,7 +129,7 @@ describe('Sommaire et profils auteur', () => {
     const importBackground = vi.spyOn(actions, 'importSummaryBackgroundFile').mockImplementation(() => undefined)
     let document = controller.getSnapshot().context.document
     let rendered = render(renderSummaryProfileSettings({
-      document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -162,7 +162,7 @@ describe('Sommaire et profils auteur', () => {
     controller.send({ type: 'document.apply', command: { type: 'media.add', media: alternativeBackground } })
     document = controller.getSnapshot().context.document
     rendered = render(renderSummaryProfileSettings({
-      document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {
         [background.id]: 'blob:summary-background',
         [alternativeBackground.id]: 'blob:summary-background-alternative',
@@ -191,7 +191,7 @@ describe('Sommaire et profils auteur', () => {
     rendered.cleanup()
     document = controller.getSnapshot().context.document
     rendered = render(renderSummaryProfileSettings({
-      document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: { [alternativeBackground.id]: 'blob:summary-background-alternative' },
       actions,
       error: null,
@@ -213,7 +213,7 @@ describe('Sommaire et profils auteur', () => {
     actions.updateSummarySettings({ ...initial.data.summary, permanentAccess: true })
     let document = controller.getSnapshot().context.document
     let rendered = render(renderSummaryProfileSettings({
-      document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -228,7 +228,7 @@ describe('Sommaire et profils auteur', () => {
       actions.updateSummarySettings({ ...document.data.summary, showAtRoot: true })
       document = controller.getSnapshot().context.document
       rendered = render(renderSummaryProfileSettings({
-        document,
+        view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
         mediaSources: {},
         actions,
         error: null,
@@ -247,9 +247,8 @@ describe('Sommaire et profils auteur', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    const document = controller.getSnapshot().context.document
     const rendered = render(renderSummaryProfileSettings({
-      document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -286,9 +285,8 @@ describe('Sommaire et profils auteur', () => {
       choices: [],
     }
     actions.updateProfileDefinition({ ...currentProfile, properties: [property] })
-    const document = controller.getSnapshot().context.document
     const rendered = render(renderSummaryProfileSettings({
-      document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -379,7 +377,7 @@ describe('Sommaire et profils auteur', () => {
     actions.updateProfileDefinition({ ...initialProfile, properties: [property] })
     const onClose = vi.fn()
     const rendered = render(renderSummaryProfileSettings({
-      document: controller.getSnapshot().context.document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -456,7 +454,7 @@ describe('Sommaire et profils auteur', () => {
     actions.updateProfileDefinition({ ...initialProfile, properties: [property], constraints: [chapterRule] })
     const onClose = vi.fn()
     const rendered = render(renderSummaryProfileSettings({
-      document: controller.getSnapshot().context.document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -532,7 +530,7 @@ describe('Sommaire et profils auteur', () => {
     })
     const onClose = vi.fn()
     const rendered = render(renderSummaryProfileSettings({
-      document: controller.getSnapshot().context.document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -618,7 +616,7 @@ describe('Sommaire et profils auteur', () => {
       constraints: [chapterVisibility, pageVisibility],
     })
     const rendered = render(renderSummaryProfileSettings({
-      document: controller.getSnapshot().context.document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -651,7 +649,7 @@ describe('Sommaire et profils auteur', () => {
     const onClose = vi.fn()
     const onError = vi.fn()
     const rendered = render(renderSummaryProfileSettings({
-      document: controller.getSnapshot().context.document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -677,7 +675,7 @@ describe('Sommaire et profils auteur', () => {
     const actions = new LearningEditorFacade(controller)
     const onClose = vi.fn()
     const rendered = render(renderSummaryProfileSettings({
-      document: controller.getSnapshot().context.document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: 'Corrigez la valeur par défaut avant de continuer.',
@@ -743,10 +741,9 @@ describe('Sommaire et profils auteur', () => {
       ],
     }
     actions.updateProfileDefinition(profile)
-    const document = controller.getSnapshot().context.document
     const onClose = vi.fn()
     const rendered = render(renderSummaryProfileSettings({
-      document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,
@@ -861,9 +858,8 @@ describe('Sommaire et profils auteur', () => {
     actions.createChapter(controller.getSnapshot().context.document)
     const secondChapter = controller.getSnapshot().context.document.chapters[1]
     if (secondChapter === undefined) throw new Error('Le second chapitre fixture est absent.')
-    const document = controller.getSnapshot().context.document
     const rendered = render(renderSummaryProfileSettings({
-      document,
+      view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
       actions,
       error: null,

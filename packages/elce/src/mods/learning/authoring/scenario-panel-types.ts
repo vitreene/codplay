@@ -2,7 +2,13 @@ import type { PageId, ChapterId } from '../../../core/document/content-document-
 import type { PagePlacement } from '../organization/learning-page-placement'
 import type { ScenarioEntryPlacement } from '../organization/learning-scenario-entry-types'
 import type { DraggedScenarioEntry } from './learning-workspace-types'
-import type { EditorViewModel } from './learning-authoring-service'
+import type { ScenarioViewModel } from './learning-authoring-service'
+import type {
+  ChapterSettingsViewModel,
+  LearningAppearanceViewModel,
+  LearningCatalogViewModel,
+  LearningSummaryProfileViewModel,
+} from './learning-authoring-service'
 import type { LearningEditorFacade } from './learning-editor-facade'
 import type { UnitControllerLike } from '../../../core/units/controller-unit-change-source'
 import type { AppearanceTarget } from '../../../domain/appearance/appearance-target-types'
@@ -14,12 +20,21 @@ export type LearningResponsivePanel = 'outline' | 'properties' | null
 export interface ScenarioUnitRegion {
   /** The controller whose commits redraw the list. */
   readonly controller: UnitControllerLike
-  /** Builds the editor view from the controller's current snapshot. */
-  readonly currentView: () => EditorViewModel
+  /** Builds the Scenario rows from the controller's current unit snapshot. */
+  readonly currentView: () => ScenarioViewModel
+  /** Selects catalogue rows from their owning units and the current page placement. */
+  readonly currentCatalogView: () => LearningCatalogViewModel
+  /** Selects one appearance scope and the units it inherits from. */
+  readonly currentAppearanceView: (target: AppearanceTarget) => LearningAppearanceViewModel
+  /** Selects only the unit values shown in Chapter Settings. */
+  readonly currentChapterView: () => ChapterSettingsViewModel
+  /** Selects only the units used by the Summary and profile settings panel. */
+  readonly currentSummaryProfileView: () => LearningSummaryProfileViewModel
 }
 
 export interface LearningScenarioWorkspaceProps {
-  readonly view: EditorViewModel
+  readonly selectedPageId: PageId | null
+  readonly selectedChapterId: ChapterId | null
   readonly actions: Pick<LearningEditorFacade,
     'createChapter' | 'createEvaluationChapter' | 'createPage' | 'selectPage' | 'deletePage' | 'selectChapter' | 'deleteChapter' | 'movePage'
   >

@@ -63,13 +63,32 @@ describe('LearningSceneUpdatePlanner', () => {
     })
   })
 
-  it('adds the summary pages and the summary scenes when a page is renamed', () => {
-    const { base, firstPageId, secondPageId } = createFixture()
+  it('leaves scene sources and structure unchanged when a page title is renamed', () => {
+    const { base, firstPageId } = createFixture()
     const renamed = applyDocumentCommand(base, { type: 'page.rename', pageId: firstPageId, name: 'Autre nom' })
     const plan = planner.plan(base, renamed, [`page:${firstPageId}`])
 
-    expect(plan?.summaryScenesChanged).toBe(true)
-    expect([...plan!.pageIds].sort()).toEqual([firstPageId, secondPageId].sort())
+    expect(plan).toEqual({
+      pageIds: [],
+      addedPageIds: [],
+      removedPageIds: [],
+      summaryScenesChanged: false,
+      structural: false,
+    })
+  })
+
+  it('leaves scene sources and structure unchanged when a chapter title is renamed', () => {
+    const { base } = createFixture()
+    const chapterId = base.chapters[0]!.id
+    const renamed = applyDocumentCommand(base, { type: 'chapter.rename', chapterId, name: 'Autre chapitre' })
+
+    expect(planner.plan(base, renamed, [`chapter:${chapterId}`])).toEqual({
+      pageIds: [],
+      addedPageIds: [],
+      removedPageIds: [],
+      summaryScenesChanged: false,
+      structural: false,
+    })
   })
 
   it('refuses a document unit: the whole player is rebuilt', () => {

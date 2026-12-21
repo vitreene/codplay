@@ -93,4 +93,25 @@ describe('IsolatedRegion', () => {
     await rendered.act(() => parent.update())
     expect(draws.count).toBe(afterMount + 1)
   })
+
+  it('redraws for an exact unit key without redrawing for another key of the same kind', () => {
+    const controller = new TestController()
+    const draws = { count: 0 }
+    const rendered = render(<IsolatedRegion
+      id="selected-unit-region"
+      controller={controller}
+      kinds={[]}
+      keys={['page:p1']}
+      signature={[]}
+      render={() => { draws.count += 1; return <p id="shown">{String(controller.read('page:p1') ?? '')}</p> }}
+    />)
+    onTestFinished(() => rendered.cleanup())
+    const afterMount = draws.count
+
+    controller.write('page:p2', 'other page')
+    expect(draws.count).toBe(afterMount)
+    controller.write('page:p1', 'selected page')
+    expect(draws.count).toBe(afterMount + 1)
+    expect(rendered.$('#shown')?.textContent).toBe('selected page')
+  })
 })

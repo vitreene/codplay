@@ -74,6 +74,12 @@ Carte.
 Dans l’éditeur, les panneaux des deux issues sont disposés l’un sous l’autre,
 Réussite puis Échec.
 
+L’éditeur Résultat reçoit ses opérations de branche depuis
+`LearningEditorFacade`, qui utilise `ElceEvaluationResultService` pour les
+actions disponibles, leur libellé et la mise à jour typée d’une branche. Les
+champs Carte continuent d’utiliser les actions partagées de `ElceCardFacade`.
+Le composant d’édition ne construit pas de service métier.
+
 Les messages des deux branches acceptent les variables `score`,
 `correctCount`, `questionCount`, `passed` et `attempt`. Le panneau Variables ne
 les propose que lorsque le message Résultat est ciblé. Le score est un

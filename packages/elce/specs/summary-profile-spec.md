@@ -92,6 +92,22 @@ routes et le circuit de navigation restent identiques. Le menu conserve ses
 entrées, même lorsqu’il est masqué. Ce scénario et cette feuille sont communs
 à la preview et à l’export.
 
+Le Sommaire global de l’aside est le contenu de la scène persistante du menu,
+montée dans le slot de menu du layout. Elcé le fournit comme plugin Sighty : il
+reçoit le graphe déjà construit par `buildSummaryEntries` et `createSummaryTree`,
+puis les mêmes messages de présentation que le Sommaire précédent. Une
+activation émet les routes existantes de sélection de page ou de Sommaire ; les
+actions et gardes de navigation restent celles du scénario Learning. La page
+Sommaire racine et les BDC Sommaire gardent leur propre présentation.
+
+Le renderer du menu possède son DOM et la transition CSS du tiroir. Le binder
+`bindLearningMenuDrawer` est l’unique propriétaire de `aria-expanded`, du rôle
+de dialogue mobile, de `aria-modal`, `aria-hidden`, `inert`, du focus initial,
+du piège de tabulation, du breakpoint et de la fermeture accessible par Échap,
+sélection de page ou ouverture du Sommaire. Au-dessus de 800 px, le panneau
+reprend la colonne latérale ; à 800 px et moins, son bouton l’ouvre en dialogue
+modal.
+
 La page Profil est une scène Formulaire séparée du BDC Question. Elle collecte
 plusieurs valeurs sur la même page, affiche les erreurs de validation ensemble
 et n’émet ni correction ni score. Les champs texte, nombre, choix unique et
@@ -444,6 +460,9 @@ L’API conserve son compare-and-swap : une modification concurrente refuse un
   suite démarre sur `endpage` et enregistre `free`. Avec le flag d’édition du
   profil désactivé, il vérifie que seuls les réglages du Sommaire restent et
   que les propriétés et règles du document sont conservées.
+- [`learning-workspace.test.tsx`](../src/mods/learning/authoring/learning-workspace.test.tsx)
+  vérifie dans le workspace Learning que l’ajout reste en brouillon jusqu’à
+  « Enregistrer », puis que la propriété stable est écrite par le contrôleur.
 - [`controller-machine.test.ts`](../src/mods/learning/integration/controller-machine.test.ts)
   vérifie l’import et la déduplication d’une image de fond dans la file média.
 - [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)

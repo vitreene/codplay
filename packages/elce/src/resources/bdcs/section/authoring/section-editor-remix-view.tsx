@@ -16,8 +16,8 @@ import {
   cardAnchorWidthFrom,
 } from '../../../anchoring/card-placement/card-anchor-placement'
 import type { CardAnchorPlacement, CardAnchorSide, CardAnchorWidth } from '../../../anchoring/card-placement/card-anchor-placement'
-import type { ResourceBdc, ResourceDocumentData } from '../../../document/resource-document-types'
-import type { ContentPage, PageId } from '../../../../core/document/content-document-types'
+import type { ResourceBdc } from '../../../document/resource-document-types'
+import type { ContentPage, MediaMetadata, PageId } from '../../../../core/document/content-document-types'
 import type { RichTextNode } from '../domain/section-types'
 import type { ElceAnchorCardPreview } from '../../../anchoring/domain/anchor-types'
 import type { ElceSectionChange } from '../../../anchoring/domain/anchor-types'
@@ -48,10 +48,11 @@ import { DOT_LEADER_STYLE_SHEET } from '../dot-leader/dot-leader-style'
 export type SectionEditorMediaById = Readonly<Record<string, Readonly<{ name: string; type: MediaType; source: string | null }>>>
 
 export interface SectionEditorData {
-  readonly document: ResourceDocumentData
+  readonly bdcById: ReadonlyMap<string, ResourceBdc>
   readonly selectedPageId: PageId | null
   readonly historySelection: SectionSelection | null
   readonly mediaSources: Readonly<Record<string, string>>
+  readonly mediaMetadataById: ReadonlyMap<string, MediaMetadata>
   readonly mediaById: SectionEditorMediaById
 }
 
@@ -68,7 +69,6 @@ export interface SectionEditorActions {
     pageId: PageId,
   ) => import('../../../anchoring/domain/anchor-types').ElceAnchorDropTarget | null
   readonly createSectionCatalogDropTarget: (
-    document: ResourceDocumentData,
     reference: ElceCatalogReference,
     pageId: PageId | null,
     sectionBdcId: string,
@@ -105,13 +105,13 @@ export function renderRemixSectionEditor(
 ): RemixNode {
   const section = bdc.section
   if (bdc.type !== SECTION_BDC_TYPE || section === null) return null
-  const anchorIllustrations = data.document.bdcs.filter((candidate) => candidate.parentBdcId === bdc.id
+  const anchorIllustrations = [...data.bdcById.values()].filter((candidate) => candidate.parentBdcId === bdc.id
     && (candidate.type === CARD_BDC_TYPE || candidate.type === STATISTICAL_GRAPH_BDC_TYPE))
   const editingAnchorBdc = anchorIllustrations.find((illustration) => illustration.id === state.selectedAnchorBdcId)
   const editingAnchor = editingAnchorBdc === undefined
     ? null
     : findAnchorData(section.content.content, editingAnchorBdc.id)
-  const listBdcContents = new Map(data.document.bdcs.flatMap((candidate) =>
+  const listBdcContents = new Map([...data.bdcById.values()].flatMap((candidate) =>
     candidate.type === 'list' && candidate.list != null && candidate.parentBdcId === bdc.id
       ? [[candidate.id, candidate.list] as const]
       : []))
@@ -175,7 +175,6 @@ export function renderRemixSectionEditor(
             createFileDropTarget: (file) => actions.createSectionFileDropTarget(file, current.data.selectedPageId ?? page.id),
             onCardMediaFileDrop: (targetBdcId, file) => cardActions.importMediaFile(targetBdcId, file),
             createCatalogDropTarget: (reference) => actions.createSectionCatalogDropTarget(
-              current.data.document,
               reference,
               current.data.selectedPageId ?? page.id,
               bdc.id,
@@ -546,7 +545,7 @@ function resolveAnchorCard(
   bdcId: string,
   appearanceForBdc: RemixSectionEditorBindings['appearanceForBdc'],
 ): ElceAnchorCardPreview | null {
-  const card = data.document.bdcs.find((candidate) => candidate.id === bdcId)
+  const card = data.bdcById.get(bdcId)
   if (card?.type === STATISTICAL_GRAPH_BDC_TYPE && card.statisticalGraph != null) {
     return {
       kind: 'statistical-graph',
@@ -557,7 +556,7 @@ function resolveAnchorCard(
   if (card?.type !== CARD_BDC_TYPE || card.card == null) return null
   const mediaMetadata = card.card.mediaId === null
     ? undefined
-    : data.document.medias.find((candidate) => candidate.id === card.card?.mediaId)
+    : data.mediaMetadataById.get(card.card.mediaId)
   const source = card.card.mediaId === null ? undefined : data.mediaSources[card.card.mediaId]
   const mediaType = mediaMetadata === undefined ? null : mediaTypeFromMimeType(mediaMetadata.mimeType)
   const usesImageTitle = card.presetId === CARD_PRESET_ID.IMAGE_TITLE

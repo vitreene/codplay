@@ -37,7 +37,7 @@ describe('appearance panel targets', () => {
     const historyLength = controller.getSnapshot().context.history.past.length
     const id = property === 'background' ? 'elce-appearance-background' : 'elce-appearance-text-color'
     const panel = render(<div id="appearance-input-test">
-      {renderAppearancePanel({ view: actions.authoring.selectEditorViewModel(controller.getSnapshot()), actions, target })}
+      {renderAppearancePanel({ view: actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), target), actions, target })}
     </div>)
     const picker = panel.$(`#${id}-picker`) as HTMLInputElement
     await panel.act(() => {
@@ -55,7 +55,7 @@ describe('appearance panel targets', () => {
     panel.cleanup()
 
     const resetPanel = render(<div id="appearance-reset-test">
-      {renderAppearancePanel({ view: actions.authoring.selectEditorViewModel(controller.getSnapshot()), actions, target })}
+      {renderAppearancePanel({ view: actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), target), actions, target })}
     </div>)
     await resetPanel.act(() => resetPanel.$(`#${id}-reset`)?.click())
     const reset = controller.getSnapshot().context.document
@@ -118,7 +118,7 @@ describe('appearance panel targets', () => {
 
     for (const target of targets) {
       const rendered = render(<div id="appearance-panel-test-root">
-        {renderAppearancePanel({ view: actions.authoring.selectEditorViewModel(controller.getSnapshot()), actions, target })}
+        {renderAppearancePanel({ view: actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), target), actions, target })}
       </div>)
 
       expect(rendered.$('#elce-appearance-palette-select')).not.toBeNull()
@@ -150,7 +150,7 @@ describe('appearance panel targets', () => {
 
     const projectPanel = render(<div id="appearance-frame-test-root">
       {renderAppearancePanel({
-        view: actions.authoring.selectEditorViewModel(controller.getSnapshot()),
+        view: actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), { kind: 'document' }),
         actions,
         target: { kind: 'document' },
       })}
@@ -165,7 +165,7 @@ describe('appearance panel targets', () => {
     projectPanel.cleanup()
     const projectResetPanel = render(<div id="appearance-frame-reset-test-root">
       {renderAppearancePanel({
-        view: actions.authoring.selectEditorViewModel(controller.getSnapshot()),
+        view: actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), { kind: 'document' }),
         actions,
         target: { kind: 'document' },
       })}
@@ -178,7 +178,7 @@ describe('appearance panel targets', () => {
 
     const pageReadingPanel = render(<div id="appearance-page-reading-test-root">
       {renderAppearancePanel({
-        view: actions.authoring.selectEditorViewModel(controller.getSnapshot()),
+        view: actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), { kind: 'page', pageId: page.id }),
         actions,
         target: { kind: 'page', pageId: page.id },
       })}
@@ -207,7 +207,7 @@ describe('appearance panel targets', () => {
       .setCardLayout(textCard.id, DEFAULT_PRESET_ID.IMAGE_TITLE)
     const imageTitlePanel = render(<div id="appearance-image-title-test-root">
       {renderAppearancePanel({
-        view: actions.authoring.selectEditorViewModel(controller.getSnapshot()),
+        view: actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), cardTarget),
         actions,
         target: cardTarget,
       })}
@@ -229,7 +229,7 @@ describe('appearance panel targets', () => {
 
     const densityPanel = render(<div id="appearance-density-test-root">
       {renderAppearancePanel({
-        view: actions.authoring.selectEditorViewModel(controller.getSnapshot()),
+        view: actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), cardTarget),
         actions,
         target: cardTarget,
       })}
@@ -258,7 +258,7 @@ describe('appearance panel targets', () => {
 
     const transparentPanel = render(<div id="appearance-transparent-test-root">
       {renderAppearancePanel({
-        view: actions.authoring.selectEditorViewModel(controller.getSnapshot()),
+        view: actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), cardTarget),
         actions,
         target: cardTarget,
       })}

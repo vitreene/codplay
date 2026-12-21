@@ -1,7 +1,7 @@
 import type { RemixNode } from 'remix/component'
 import type { ScenarioEntry } from '../organization/learning-scenario-entry-types'
 import type { LearningEditorFacade } from './learning-editor-facade'
-import type { EditorViewModel } from './learning-authoring-service'
+import type { EditorWorkspaceViewModel } from './learning-authoring-service'
 import type { ChapterId, PageId } from '../../../core/document/content-document-types'
 import type { AppearanceTarget } from '../../../domain/appearance/appearance-target-types'
 import type { PagePlacement } from '../organization/learning-page-placement'
@@ -12,6 +12,22 @@ import type { EditorPanelName, EditorPanelVisibility } from '../../../core/autho
 import type { LearningAdminThemePanelProps } from './learning-admin-theme-panel'
 import type { ScenarioUnitRegion } from './scenario-panel-types'
 
+export interface LearningWorkspaceUiState {
+  readonly summarySettingsOpen: boolean
+  readonly clipboardTab: ClipboardTab
+  readonly profileDraft: ProfileDefinition | null
+  readonly profileTokenTargetId: string | null
+  readonly selectedInlineLabel: InlineTextLabelSelection | null
+  readonly draggedEntry: DraggedScenarioEntry
+  readonly authoringError: string | null
+  readonly previewError: string | null
+}
+
+export interface LearningWorkspaceStateReader {
+  getState(): LearningWorkspaceUiState
+  subscribeToSummaryProfile(listener: () => void): () => void
+}
+
 export type ResponsivePanel = 'outline' | 'properties' | null
 export type WorkspacePanelName = EditorPanelName
 export type WorkspacePanelVisibility = EditorPanelVisibility
@@ -19,7 +35,8 @@ export type SidePanelTab = 'clipboard' | 'variables' | 'style' | 'admin'
 export type DraggedScenarioEntry = ScenarioEntry | null
 
 export interface EditorWorkspaceViewProps {
-  readonly view: EditorViewModel
+  readonly view: EditorWorkspaceViewModel
+  readonly workspaceState: LearningWorkspaceStateReader
   readonly actions: LearningEditorFacade
   readonly pageEditorHost: RemixNode
   readonly responsivePanel: ResponsivePanel

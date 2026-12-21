@@ -31,7 +31,7 @@ import {
   LearningPresentationDispatcher,
   type PresentationBaseline,
 } from './learning-presentation-dispatcher'
-import { menuPresentationEvent, pageIdFromSceneKey } from './learning-scenario-paths'
+import { chapterTitlePresentationEvent, menuPresentationEvent, pageIdFromSceneKey } from './learning-scenario-paths'
 import { menuPageStateAttributes, summaryChapterStatusEvent } from '../organization/reading/learning-summary-scene-builder'
 
 export class LearningScenarioActions {
@@ -673,7 +673,7 @@ export class LearningScenarioActions {
     const dispatcher = context.context[ELCE_PRESENTATION_DISPATCHER_CONTEXT_KEY]
     const pageEvent = (page: ElcePresentation['menuPageStates'][number]) => ({
       name: menuPresentationEvent(page.id),
-      data: { attr: menuPageStateAttributes(page) },
+      data: { content: page.title, attr: menuPageStateAttributes(page) },
     })
     const chapterEvent = (chapter: ElcePresentation['chapterReadingStatuses'][number]) => ({
       name: summaryChapterStatusEvent(chapter.chapterId, chapter.status),
@@ -775,6 +775,19 @@ export class LearningScenarioActions {
     }
     for (const sceneKey of summaryScenes) {
       await this.sendMenuStates(context, sceneKey, 'main', presentation, sceneKey === ELCE_SCENARIO.SUMMARY_SCENE)
+      const target = { scope: 'story', storyId: 'main' } as const
+      const dispatcher = context.context[ELCE_PRESENTATION_DISPATCHER_CONTEXT_KEY]
+      for (const chapterId of runtime.chapterIds) {
+        const chapter = runtime.chapters[chapterId]
+        if (chapter === undefined) continue
+        const eventime = { name: chapterTitlePresentationEvent(chapterId), data: { content: chapter.name } }
+        const send = () => context.send(sceneKey, eventime, target)
+        if (dispatcher instanceof LearningPresentationDispatcher) {
+          await dispatcher.sendIfChanged(sceneKey, 'main', `chapter-title:${chapterId}`, eventime, false, send)
+        } else {
+          await send()
+        }
+      }
     }
     const activeContentSceneKey = context.scenarioState.current
       .find((selection) => selection.slotName === ELCE_SCENARIO.CONTENT_SLOT)?.sceneKey

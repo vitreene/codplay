@@ -5,6 +5,10 @@ import { createViewportExpansionKeyboardSource } from '../resources/viewport-exp
 /** Holds the CodPlay capabilities required to compile every Elcé scene. */
 export const ELCE_ENGINE_CAPABILITIES: Pick<CodPlayEngineOptions, 'components' | 'modules' | 'libraries'> = {
   ...RIVE_ENGINE,
+  components: {
+    ...(RIVE_ENGINE.components ?? {}),
+    register: [...(RIVE_ENGINE.components?.register ?? [])],
+  },
   libraries: {
     register: (RIVE_ENGINE.libraries?.register ?? []).map((library) => ({
       ...library,

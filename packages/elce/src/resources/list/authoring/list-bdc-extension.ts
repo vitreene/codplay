@@ -5,6 +5,7 @@ import { Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import { createRoot } from 'remix/component'
 import type { ListContent } from '../domain/list-types'
+import type { ListEditorActions } from './list-editor-actions'
 import { renderListEditor, renderListView } from './list-editor'
 
 const LIST_BDC_NODE_NAME = 'listBdc'
@@ -16,6 +17,7 @@ export interface ListBdcReferenceNodeOptions {
   readonly getListContent: (bdcId: string) => ListContent | null
   readonly onUpdateList: (bdcId: string, list: ListContent) => void
   readonly createRowId: () => string
+  readonly actions: ListEditorActions
   readonly registerNodeViewRefresh?: (refresh: () => void) => () => void
 }
 
@@ -69,6 +71,7 @@ export function createListBdcReferenceNode(options: ListBdcReferenceNodeOptions)
               list,
               idPrefix,
               createId: options.createRowId,
+              actions: options.actions,
               onChange: (next) => options.onUpdateList(currentBdcId, next),
               onShowView: () => {
                 mode = 'view'

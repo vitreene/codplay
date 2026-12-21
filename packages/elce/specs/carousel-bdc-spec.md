@@ -94,6 +94,10 @@ dispatch et son import média. La façade Carte reçoit un getter du contenu
 courant : deux éditions successives partent ainsi du dernier état du document,
 qu’il s’agisse d’une Carte directe, enfant du Carousel ou de résultat. Les
 commandes de création et de placement restent propres au mod.
+Le `CardFacade` fournit aussi les actions du service Liste aux champs Message
+qui acceptent un BDC Liste. Les Listes du preset Carte et les Listes insérées
+dans un message gardent ainsi leurs commandes propres, tandis que leurs vues
+partagées ne construisent aucun service métier.
 Le champ Message de la Carte affiche les commandes Gras et Italique sous forme
 d’icônes uniquement ; leurs noms accessibles restent « Gras » et « Italique ».
 Le rendu est fourni par le champ texte partagé dans

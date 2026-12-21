@@ -32,14 +32,15 @@ la phase B.
 ### A3. Sighty
 
 [Scènes modifiables](../../sighty/plan/2026-12-16-sighty-scenes-modifiables-plan.md)
-intégrées à `elce` depuis `develop` (`ab265dd4`). Acceptation Elcé en cours.
+intégrées à `elce` depuis `develop` (`ab265dd4`). Acceptation Elcé vérifiée.
 
 - Preview, copie de « Nutrition & Santé » vérifiée dans Brave : un changement
   de titre est synchronisé et enregistré, « Suivant » coupe le suivi et le
   retour à la page éditée le réactive. L'image de la page Flux s'agrandit et
-  se referme avec Échap. L'édition remonte aussi le layout. Le test de
-  conservation du layout et de l'état de lecture se rejoue en acceptation de
-  C7, après le raccordement des mutations dans l'[étape 8 du réalignement](2026-12-16-elce-realignement-domaine-plan.md#8-preview-par-lots).
+  se referme avec Échap. L'édition remonte aussi le layout. C7 vérifie dans
+  l'éditeur et la preview réels que les renommages de page et de chapitre
+  mettent les libellés à jour sans mutation de scène ; les racines layout et
+  contenu gardent leur identité.
 - Zoom après le verrou de transition vérifié dans Brave : un double appui
   rapide laisse une seule vue agrandie, Échap pendant l'ouverture est ignoré,
   Échap après l'ouverture referme et rend l'image d'origine. L'illustration
@@ -104,8 +105,8 @@ la reprise des données existantes. Chantiers, dans l'ordre de la phase C :
 | C4. Historique par lots | Réalignement, étape 5 | Réalisé |
 | C5. Cache local : image, journal, compaction | Réalignement, étape 6 | Réalisé |
 | C6. Synchronisation et serveur | [Enregistrement granulaire](2026-12-16-elce-enregistrement-granulaire-plan.md) | Réalisé |
-| C7. Preview par lots | Réalignement, étape 8 | En cours (8a à 8d réalisés ; reste la décision Sighty sur la portée de graphe et l'accès incrémental du menu) |
-| C8. Rendu par unité et façades | Réalignement, étape 9 | En cours (région isolée réalisée, panneau Scénario premier consommateur ; le reste des vues, des façades et des états à migrer) |
+| C7. Preview par lots | Réalignement, étape 8 | Réalisé |
+| C8. Rendu par unité et façades | Réalignement, étape 9 | En cours — recadré en quatre tranches ; la région isolée actuelle ne valide pas encore la première tranche |
 | C9. Cycles de vie en machines | Réalignement, étape 10 | À faire |
 | C10. Quiz Hunt | Réalignement, étape 11 | À faire |
 | C11. Frontières et tailles | Réalignement, étape 12 | À faire |
@@ -120,8 +121,6 @@ Acceptation de la phase : chaque plan détaillé est validé.
 Points non appliqués à la fermeture, à traiter pendant la phase C sans en
 bloquer les chantiers :
 
-- Test de conservation du layout et de l'état de lecture de Sighty, rejoué en
-  acceptation de C7.
 - Contrôle des identifiants à la lecture du document Quiz Hunt, avec celui de
   Learning (N-E1), dans C10.
 - Écriture de Quiz Hunt par unité (`patchDocument`, `readUnits`), qui retire les

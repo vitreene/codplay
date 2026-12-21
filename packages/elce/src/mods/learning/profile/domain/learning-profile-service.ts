@@ -2,7 +2,7 @@ import type { LearningDocument } from '../../document/learning-document'
 import type { ProjectTestState } from '../../reading/learning-test-state-types'
 import { MEDIA_TYPE } from '../../../../core/media/media-config'
 import { mediaTypeFromMimeType } from '../../../../domain/media/media-resource-service'
-import type { LearningBdc, LearningDocumentData } from '../../document/learning-document-types'
+import type { LearningBdc, LearningChapter, LearningDocumentData, LearningPage } from '../../document/learning-document-types'
 import type { ChapterId, PageId } from '../../../../core/document/content-document-types'
 import type { RichTextNode } from '../../../../resources/bdcs/section/domain/section-types'
 import type { AuthoredTextValue } from '../../../../resources/document/rich-text-types'
@@ -16,6 +16,15 @@ export interface ProfileTargetExistence {
   chapter(id: ChapterId): boolean
   page(id: PageId): boolean
   bdc(id: string): boolean
+}
+
+/** Values the profile editor needs to report where one property is still used. */
+export interface ProfilePropertyUsageSource {
+  readonly summary: Pick<SummarySettings, 'title' | 'description'>
+  readonly profile: Pick<ProfileDefinition, 'fieldPropertyIds' | 'constraints'>
+  readonly chapters: readonly Pick<LearningChapter, 'id' | 'name'>[]
+  readonly pages: readonly Pick<LearningPage, 'id' | 'name'>[]
+  readonly bdcs: readonly LearningBdc[]
 }
 
 export class LearningProfileService {
@@ -46,7 +55,7 @@ export class LearningProfileService {
     for (const propertyId of profile.fieldPropertyIds) {
       if (!propertiesById.has(propertyId)) throw this.missingPropertyError(document, propertyId)
     }
-    for (const [propertyId, usages] of this.collectProfileReferences(document)) {
+    for (const [propertyId, usages] of this.collectProfileReferences(this.profilePropertyUsageSource(document))) {
       if (!propertiesById.has(propertyId)) {
         throw new Error(`Référence à une propriété de profil introuvable : ${propertyId}. Utilisations : ${usages.join(' ; ')}.`)
       }
@@ -163,9 +172,14 @@ export class LearningProfileService {
 
   /** Lists every field, rule and rich-text label that still refers to a property. */
   public profilePropertyUsages(document: LearningDocument, propertyId: string): readonly string[] {
-    const usages = [...(this.collectProfileReferences(document).get(propertyId) ?? [])]
-    if (document.data.profile.fieldPropertyIds.includes(propertyId)) usages.push('champ du Formulaire')
-    for (const constraint of document.data.profile.constraints) {
+    return this.profilePropertyUsagesFromSource(this.profilePropertyUsageSource(document), propertyId)
+  }
+
+  /** Lists property references from the caller's targeted unit projection. */
+  public profilePropertyUsagesFromSource(source: ProfilePropertyUsageSource, propertyId: string): readonly string[] {
+    const usages = [...(this.collectProfileReferences(source).get(propertyId) ?? [])]
+    if (source.profile.fieldPropertyIds.includes(propertyId)) usages.push('champ du Formulaire')
+    for (const constraint of source.profile.constraints) {
       if (constraint.conditions.some((condition) => condition.propertyId === propertyId)) {
         usages.push(`visibilité ${constraint.target.kind} ${constraint.target.id}`)
       }
@@ -401,14 +415,25 @@ export class LearningProfileService {
   }
 
   /** Collects every profile reference of the document, with where each one is used. */
-  private collectProfileReferences(document: LearningDocument): Map<string, string[]> {
+  private collectProfileReferences(source: ProfilePropertyUsageSource): Map<string, string[]> {
     const collector = this.createReferenceCollector()
-    collector.addText(document.data.summary.title, 'titre du Sommaire')
-    collector.addText(document.data.summary.description, 'description du Sommaire')
-    for (const chapter of document.chapters) collector.addText(chapter.name, `titre du chapitre ${chapter.id}`)
-    for (const page of document.pages) collector.addText(page.name, `titre de la page ${page.id}`)
-    for (const bdc of document.bdcs) this.addBdcProfileReferences(bdc, collector.addText, collector.addRichText)
+    collector.addText(source.summary.title, 'titre du Sommaire')
+    collector.addText(source.summary.description, 'description du Sommaire')
+    for (const chapter of source.chapters) collector.addText(chapter.name, `titre du chapitre ${chapter.id}`)
+    for (const page of source.pages) collector.addText(page.name, `titre de la page ${page.id}`)
+    for (const bdc of source.bdcs) this.addBdcProfileReferences(bdc, collector.addText, collector.addRichText)
     return collector.references
+  }
+
+  /** Projects only the values used by profile-property usage reporting. */
+  private profilePropertyUsageSource(document: LearningDocument): ProfilePropertyUsageSource {
+    return {
+      summary: document.data.summary,
+      profile: document.data.profile,
+      chapters: document.chapters,
+      pages: document.pages,
+      bdcs: document.bdcs,
+    }
   }
 
   /** Fails when a text field of this BDC refers to a profile property the profile does not define. */

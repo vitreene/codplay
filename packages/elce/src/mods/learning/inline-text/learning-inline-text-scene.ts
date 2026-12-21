@@ -43,7 +43,8 @@ export function createLearningInlineTextSceneFeature(bdcs: readonly ResourceBdc[
   }
 }
 
-type InlineSegment =
+/** Player-safe rich-text projection reused by the summary-menu plugin. */
+export type InlineSegment =
   | Readonly<{ kind: 'text'; html: string }>
   | Readonly<{ kind: 'link'; pageId: string; label: string; presentation: 'text' | 'button'; marks: readonly string[] }>
   | Readonly<{ kind: 'evaluation-result'; variable: EvaluationResultVariable; eventName: string }>
@@ -138,7 +139,7 @@ export function wrapInlineTextSceneParts(
 }
 
 /** Encodes supported marks and stable page links as ordered player segments. */
-function inlineSegments(
+export function inlineSegments(
   nodes: readonly RichTextNode[],
   resultVariableEventName?: (variable: EvaluationResultVariable) => string,
 ): readonly InlineSegment[] {

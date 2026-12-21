@@ -14,7 +14,7 @@ export type LearningSceneUpdate = Readonly<{
   addedPageIds: readonly string[]
   /** Pages that left the scenario: their view and scene are removed. */
   removedPageIds: readonly string[]
-  /** True when the root summary and menu scenes, which list the pages and chapters, are replaced. */
+  /** True when a structural change requires rebuilding scenes that list the pages and chapters. */
   summaryScenesChanged: boolean
   /** True when pages, chapters or their order changed: the view graph is compared and updated. */
   structural: boolean
@@ -48,7 +48,22 @@ export class LearningSceneUpdatePlanner {
     const kinds = new Set(unitKeys.map((key) => unitKindOf(key)))
     if (kinds.has(LEARNING_UNIT_KIND.DOCUMENT)) return undefined
     const contentKeys = unitKeys.filter((key) => [LEARNING_UNIT_KIND.PAGE, LEARNING_UNIT_KIND.BDC, LEARNING_UNIT_KIND.MEDIA].includes(unitKindOf(key) as 'page'))
-    const organizationKeys = unitKeys.filter((key) => !contentKeys.includes(key))
+    const titleOnlyPageKeys = new Set(contentKeys.filter((key) => {
+      if (unitKindOf(key) !== LEARNING_UNIT_KIND.PAGE) return false
+      const pageId = unitIdOf(key)
+      const before = previous.pages.find((page) => page.id === pageId)
+      const after = next.pages.find((page) => page.id === pageId)
+      return before !== undefined && after !== undefined && before.name !== after.name && sameExceptName(before, after)
+    }))
+    const titleOnlyChapterKeys = new Set(unitKeys.filter((key) => {
+      if (unitKindOf(key) !== LEARNING_UNIT_KIND.CHAPTER) return false
+      const chapterId = unitIdOf(key)
+      const before = previous.chapters.find((chapter) => chapter.id === chapterId)
+      const after = next.chapters.find((chapter) => chapter.id === chapterId)
+      return before !== undefined && after !== undefined && before.name !== after.name && sameExceptName(before, after)
+    }))
+    const sceneContentKeys = contentKeys.filter((key) => !titleOnlyPageKeys.has(key))
+    const organizationKeys = unitKeys.filter((key) => !contentKeys.includes(key) && !titleOnlyChapterKeys.has(key))
     const previousPageIds = previous.scenarioPageIds
     const nextPageIds = next.scenarioPageIds
     const nextPageIdSet = new Set(nextPageIds)
@@ -59,8 +74,8 @@ export class LearningSceneUpdatePlanner {
       || previousPageIds.some((pageId, index) => pageId !== nextPageIds[index])
     const previousIndex = new LearningSceneDependencyIndex(previous)
     const nextIndex = new LearningSceneDependencyIndex(next)
-    const previousAffected = previousIndex.pageIdsOf(contentKeys)
-    const nextAffected = nextIndex.pageIdsOf(contentKeys)
+    const previousAffected = previousIndex.pageIdsOf(sceneContentKeys)
+    const nextAffected = nextIndex.pageIdsOf(sceneContentKeys)
     if (previousAffected === undefined || nextAffected === undefined) return undefined
     const pageIds = new Set([...previousAffected, ...nextAffected, ...addedPageIds].filter((pageId) => nextPageIdSet.has(pageId)))
     for (const key of organizationKeys) {
@@ -68,12 +83,7 @@ export class LearningSceneUpdatePlanner {
       if (chapterId === undefined) continue
       for (const page of next.pages) if (page.chapterId === chapterId && nextPageIdSet.has(page.id)) pageIds.add(page.id)
     }
-    const renamed = [...pageIds].some((pageId) => {
-      const before = previous.pages.find((page) => page.id === pageId)
-      const after = next.pages.find((page) => page.id === pageId)
-      return before !== undefined && after !== undefined && before.name !== after.name
-    })
-    const summaryScenesChanged = structural || renamed
+    const summaryScenesChanged = structural
     if (summaryScenesChanged) {
       for (const pageId of nextIndex.summaryPageIds) pageIds.add(pageId)
     }
@@ -87,4 +97,9 @@ export class LearningSceneUpdatePlanner {
     if (playbackChanged) return undefined
     return { pageIds: [...pageIds], addedPageIds, removedPageIds, summaryScenesChanged, structural }
   }
+}
+
+/** Compares a page or chapter after removing the title field from its shape. */
+function sameExceptName<T extends Readonly<{ name: unknown }>>(before: T, after: T): boolean {
+  return JSON.stringify({ ...before, name: null }) === JSON.stringify({ ...after, name: null })
 }

@@ -3,7 +3,7 @@ import type { SnapshotFrom } from 'xstate'
 import { isImportChange, type controllerMachine } from '../../../app/controller/controller-machine'
 import { LearningEditorContextProvider } from '../composition/learning-editor-context'
 import type { LearningEditorFacade } from './learning-editor-facade'
-import { editorViewModelEqual, type LearningAuthoringService } from './learning-authoring-service'
+import { editorWorkspaceViewModelEqual, type LearningAuthoringService } from './learning-authoring-service'
 import { CATALOG_TAB } from './learning-authoring-config'
 import type { ClipboardTab } from './learning-authoring-config'
 import { PopupPreviewHost } from '../../../core/preview/popup-preview-host'
@@ -13,16 +13,10 @@ import type { LearningDocumentData } from '../document/learning-document-types'
 import { renderCoreProjectApplication } from '../../../core/authoring/layout/project-application'
 import { createEditorPanelController } from '../../../core/authoring/layout/editor-panel-controller'
 import { installOutsideMenuDismissal } from '../../../core/authoring/menus/outside-menu-dismissal'
-import {
-  downloadLearningSightyPackage,
-  requestLearningSightyPackage,
-} from '../persistence/learning-sighty-export-client'
-import {
-  downloadLearningScormPackage,
-  requestLearningScormPackage,
-} from '../persistence/learning-scorm-export-client'
-import type { ScormVersion } from '../../../scorm/scorm-types'
 import { LearningWorkspaceState, renderEditorWorkspace } from './learning-workspace'
+import { LearningAdminThemeFacade } from './learning-admin-theme-facade'
+import { LearningExportFacade } from './learning-export-facade'
+import type { ScormVersion } from '../../../scorm/scorm-types'
 import { LearningPageEditor } from './learning-page-editor'
 import type { DraggedScenarioEntry, SidePanelTab } from './learning-workspace-types'
 import type { ProjectApplicationView, ProjectApplicationWorkspaceState } from './learning-project-application-types'
@@ -30,7 +24,6 @@ import type { AppearanceTarget } from '../commands/learning-document-command-typ
 import { INLINE_TEXT_LABEL_SELECTION_EVENT, type InlineTextLabelSelectionEventDetail } from '../profile/authoring/profile-token-events'
 import type { ProfileDefinition } from '../profile/domain/learning-profile-types'
 import { LearningProjectApiClient } from '../persistence/learning-project-api-client'
-import type { LearningTheme, LearningThemeSettings } from '../themes/theme-types'
 
 const learningPreviewDocumentCodec = {
   encode: (document: LearningDocument) => document.toJSON(),
@@ -55,131 +48,21 @@ export function LearningProjectApplication(handle: Handle) {
   })
   const setResponsivePanel = panelController.setResponsivePanel
   const setPanelVisibility = panelController.setPanelVisibility
+  let popupPreviewHost: PopupPreviewHost<LearningDocument, LearningDocumentData> | null = null
   let sidePanelTab: SidePanelTab = 'clipboard'
   let appearanceTarget: AppearanceTarget = { kind: 'document' }
-  let appearanceProjectId = view.activeProject?.id ?? null
-  let authoringError: string | null = null
   let dropTarget: string | null = null
-  let previewError: string | null = null
-  let exportBusy = false
-  let exportKind: 'sighty' | 'scorm' | null = null
-  let exportError: string | null = null
-  let exportNotice: string | null = null
-  let popupPreviewHost: PopupPreviewHost<LearningDocument, LearningDocumentData> | null = null
   const adminEnabled = window.__ELCE_ADMIN_ENABLED__ === true
   const projectApi = new LearningProjectApiClient()
-  let adminThemes: readonly LearningTheme[] = []
-  let adminThemeSettings: LearningThemeSettings = { assignedThemeIds: [], activeThemeIds: [] }
-  let adminThemeName = ''
-  let adminThemeLoading = false
-  let adminThemeSaving = false
-  let adminThemeError: string | null = null
-  let themeProjectId: string | null = null
-  let themeStylesheetEventRevision = 0
-  let adminStylesheet = ''
-  let stopWatchingThemeStylesheet: (() => void) | null = null
-  const watchProjectThemeStylesheet = (projectId: string | null): void => {
-    stopWatchingThemeStylesheet?.()
-    stopWatchingThemeStylesheet = null
-    themeProjectId = projectId
-    adminStylesheet = ''
-    if (projectId === null) return
-    const readRevision = themeStylesheetEventRevision
-    stopWatchingThemeStylesheet = projectApi.watchProjectStylesheet(projectId, (cssText) => {
-      if (themeProjectId !== projectId) return
-      themeStylesheetEventRevision += 1
-      adminStylesheet = cssText
-      popupPreviewHost?.notifyThemeStylesheet(projectId, cssText)
-    })
-    void projectApi.readProjectStylesheet(projectId).then((cssText) => {
-      if (themeProjectId !== projectId || themeStylesheetEventRevision !== readRevision) return
-      adminStylesheet = cssText
-      popupPreviewHost?.notifyThemeStylesheet(projectId, cssText)
-    }).catch((cause: unknown) => {
-      console.warn('La feuille CSS admin du projet Elcé est indisponible.', cause)
-    })
-  }
-  const loadAdminThemes = async (projectId: string | null): Promise<void> => {
-    adminThemeError = null
-    adminThemes = []
-    adminThemeSettings = { assignedThemeIds: [], activeThemeIds: [] }
-    if (!adminEnabled || projectId === null) {
-      adminThemeLoading = false
-      return
-    }
-    adminThemeLoading = true
-    void handle.update()
-    try {
-      const [themes, settings] = await Promise.all([
-        projectApi.listThemes(),
-        projectApi.readThemeSettings(projectId),
-      ])
-      if (view.activeProject?.id !== projectId) return
-      adminThemes = themes
-      adminThemeSettings = settings
-    } catch (cause: unknown) {
-      if (view.activeProject?.id === projectId) {
-        adminThemeError = cause instanceof Error ? cause.message : 'Le catalogue CSS n’a pas pu être chargé.'
-      }
-    } finally {
-      if (view.activeProject?.id === projectId) {
-        adminThemeLoading = false
-        void handle.update()
-      }
-    }
-  }
-  const saveAdminThemeSettings = async (settings: LearningThemeSettings): Promise<void> => {
-    const projectId = view.activeProject?.id
-    if (projectId === undefined || adminThemeSaving) return
-    adminThemeSaving = true
-    adminThemeSettings = settings
-    adminThemeError = null
-    void handle.update()
-    try {
-      adminThemeSettings = await projectApi.setThemeSettings(projectId, settings)
-    } catch (cause: unknown) {
-      const error = cause instanceof Error ? cause.message : 'Le décor du document n’a pas pu être enregistré.'
-      await loadAdminThemes(projectId)
-      adminThemeError = error
-    } finally {
-      adminThemeSaving = false
-      void handle.update()
-    }
-  }
-  const createAdminTheme = async (): Promise<void> => {
-    const name = adminThemeName.trim()
-    if (name.length === 0 || adminThemeSaving) return
-    adminThemeSaving = true
-    adminThemeError = null
-    void handle.update()
-    try {
-      await projectApi.createTheme(name)
-      adminThemeName = ''
-      await loadAdminThemes(view.activeProject?.id ?? null)
-    } catch (cause: unknown) {
-      adminThemeError = cause instanceof Error ? cause.message : 'Le fichier CSS n’a pas pu être créé.'
-    } finally {
-      adminThemeSaving = false
-      void handle.update()
-    }
-  }
-  const deleteAdminTheme = async (themeId: string): Promise<void> => {
-    if (adminThemeSaving) return
-    adminThemeSaving = true
-    adminThemeError = null
-    void handle.update()
-    try {
-      await projectApi.deleteTheme(themeId)
-      await loadAdminThemes(view.activeProject?.id ?? null)
-    } catch (cause: unknown) {
-      adminThemeError = cause instanceof Error ? cause.message : 'Le fichier CSS n’a pas pu être supprimé.'
-    } finally {
-      adminThemeSaving = false
-      void handle.update()
-    }
-  }
-  void loadAdminThemes(view.activeProject?.id ?? null)
-  watchProjectThemeStylesheet(view.activeProject?.id ?? null)
+  const adminThemes = new LearningAdminThemeFacade(
+    projectApi,
+    () => { void handle.update() },
+  )
+  const stopAdminStylesheetEvents = adminThemes.stylesheetChanged.subscribe(({ projectId, cssText }) => {
+    popupPreviewHost?.notifyThemeStylesheet(projectId, cssText)
+  })
+  const exportFacade = new LearningExportFacade(() => { void handle.update() })
+  adminThemes.setProject(view.activeProject?.id ?? null, adminEnabled)
   const setSidePanelTab = (tab: SidePanelTab): void => {
     if (tab === 'variables') actions.selectCatalogTab(CATALOG_TAB.PROFILE)
     if (sidePanelTab === tab) return
@@ -205,20 +88,19 @@ export function LearningProjectApplication(handle: Handle) {
   const setSummarySettingsOpen = (open: boolean): void => {
     learningWorkspaceState.summarySettingsOpen = open
     learningWorkspaceState.profileDraft = null
-    authoringError = null
+    learningWorkspaceState.authoringError = null
     void handle.update()
   }
   /** Keeps profile-property edits in the Summary panel until its Save action. */
   const setProfileDraft = (profile: ProfileDefinition | null): void => {
     learningWorkspaceState.profileDraft = profile
-    void handle.update()
   }
   /** Keeps profile-variable insertion available only for the active text target. */
   const setProfileTokenTarget = (targetId: string | null): void => {
     const targetIsCurrent = learningWorkspaceState.profileTokenTargetId === targetId
     if (targetId !== null) {
       sidePanelTab = 'variables'
-      if (view.editor.catalogTab !== CATALOG_TAB.PROFILE) actions.selectCatalogTab(CATALOG_TAB.PROFILE)
+      if (view.workspace.catalogTab !== CATALOG_TAB.PROFILE) actions.selectCatalogTab(CATALOG_TAB.PROFILE)
       if (targetIsCurrent) {
         void handle.update()
         return
@@ -226,7 +108,7 @@ export function LearningProjectApplication(handle: Handle) {
     }
     if (targetIsCurrent) return
     learningWorkspaceState.profileTokenTargetId = targetId
-    if (targetId === null && view.editor.catalogTab === CATALOG_TAB.PROFILE) {
+    if (targetId === null && view.workspace.catalogTab === CATALOG_TAB.PROFILE) {
       actions.selectCatalogTab(CATALOG_TAB.AVAILABLE_BDCS)
     }
     void handle.update()
@@ -244,14 +126,13 @@ export function LearningProjectApplication(handle: Handle) {
     void handle.update()
   }
   const setAuthoringError = (error: string | null): void => {
-    authoringError = error
-    void handle.update()
+    learningWorkspaceState.authoringError = error
   }
   const setDraggedEntry = (entry: DraggedScenarioEntry): void => {
     learningWorkspaceState.draggedEntry = entry
   }
   const openPreview = (): void => {
-    previewError = null
+    learningWorkspaceState.previewError = null
     popupPreviewHost ??= new PopupPreviewHost(() => {
       const context = controller.getSnapshot().context
       if (context.activeProject === null) return null
@@ -259,13 +140,13 @@ export function LearningProjectApplication(handle: Handle) {
         projectId: context.activeProject.id,
         document: context.document,
         selectedPageId: context.selection.selectedPageId ?? context.document.pages[0]?.id ?? null,
-        stylesheet: adminStylesheet,
+        stylesheet: adminThemes.stylesheet,
       }
     }, learningPreviewDocumentCodec, (listener) => {
       const subscription = controller.subscribe(() => listener())
       return () => subscription.unsubscribe()
     }, PopupPreviewHost.unitChangesOf(controller))
-    if (!popupPreviewHost.open()) previewError = 'Le navigateur a bloqué la fenêtre de lecture.'
+    if (!popupPreviewHost.open()) learningWorkspaceState.previewError = 'Le navigateur a bloqué la fenêtre de lecture.'
     void handle.update()
   }
   /** Opens the export choices from the project title bar. */
@@ -282,56 +163,15 @@ export function LearningProjectApplication(handle: Handle) {
   const exportScenario = (): void => {
     closeExportDialog()
     const context = controller.getSnapshot().context
-    if (exportBusy || context.activeProject === null || context.projectStatus !== 'active' || context.editAccess !== 'active') return
-    const documentSnapshot = context.document
-    const mediaSources = context.mediaSources
-    exportBusy = true
-    exportKind = 'sighty'
-    exportError = null
-    exportNotice = null
-    void handle.update()
-    void (async () => {
-      try {
-        const packageBlob = await requestLearningSightyPackage(documentSnapshot, mediaSources)
-        const filename = downloadLearningSightyPackage(packageBlob, documentSnapshot.data.name)
-        exportNotice = `Téléchargement de « ${filename} » démarré.`
-      } catch (error) {
-        exportError = error instanceof Error ? error.message : 'L’export du scénario Elcé a échoué.'
-      } finally {
-        exportBusy = false
-        exportKind = null
-        void handle.update()
-      }
-    })()
+    if (context.activeProject === null || context.projectStatus !== 'active' || context.editAccess !== 'active') return
+    exportFacade.exportSighty(context.document, context.mediaSources)
   }
   /** Builds the existing Sighty archive, then lets the dedicated SCORM CLI package it. */
   const exportScorm = (version: ScormVersion, monoSco: boolean): void => {
     closeExportDialog()
     const context = controller.getSnapshot().context
-    if (exportBusy || context.activeProject === null || context.projectStatus !== 'active' || context.editAccess !== 'active') return
-    const documentSnapshot = context.document
-    const mediaSources = context.mediaSources
-    exportBusy = true
-    exportKind = 'scorm'
-    exportError = null
-    exportNotice = null
-    void handle.update()
-    void (async () => {
-      try {
-        const sightyPackage = await requestLearningSightyPackage(documentSnapshot, mediaSources)
-        const scormPackage = await requestLearningScormPackage(sightyPackage, documentSnapshot.data.name, version, monoSco)
-        const filename = downloadLearningScormPackage(scormPackage.archive, scormPackage.filename)
-        exportNotice = monoSco
-          ? `Téléchargement de « ${filename} » démarré. Extrayez cette archive pour importer séparément les packages SCORM qu’elle contient.`
-          : `Téléchargement de « ${filename} » démarré.`
-      } catch (error) {
-        exportError = error instanceof Error ? error.message : 'L’export SCORM du scénario Elcé a échoué.'
-      } finally {
-        exportBusy = false
-        exportKind = null
-        void handle.update()
-      }
-    })()
+    if (context.activeProject === null || context.projectStatus !== 'active' || context.editAccess !== 'active') return
+    exportFacade.exportScorm(context.document, context.mediaSources, version, monoSco)
   }
   /** Routes either button or shortcut through the same controller gesture. */
   const runHistoryAction = (kind: 'undo' | 'redo'): void => {
@@ -345,10 +185,8 @@ export function LearningProjectApplication(handle: Handle) {
       const nextView = selectProjectView(snapshot, actions.authoring)
       if (projectApplicationViewEqual(view, nextView)) return
       const nextProjectId = nextView.activeProject?.id ?? null
-      if (appearanceProjectId !== nextProjectId) {
-        appearanceProjectId = nextProjectId
-        void loadAdminThemes(nextProjectId)
-        watchProjectThemeStylesheet(nextProjectId)
+      if (view.activeProject?.id !== nextProjectId) {
+        adminThemes.setProject(nextProjectId, adminEnabled)
         appearanceTarget = { kind: 'document' }
         learningWorkspaceState.profileDraft = null
       }
@@ -411,7 +249,8 @@ export function LearningProjectApplication(handle: Handle) {
     window.addEventListener('resize', handleResize)
     const dispose = (): void => {
       subscription.unsubscribe()
-      stopWatchingThemeStylesheet?.()
+      stopAdminStylesheetEvents()
+      adminThemes.dispose()
       document.removeEventListener('keydown', handleKeyDown, true)
       document.removeEventListener('input', handleInput)
       document.removeEventListener('focusin', handleProfileTokenFocusIn, true)
@@ -426,9 +265,19 @@ export function LearningProjectApplication(handle: Handle) {
     handle.signal.addEventListener('abort', dispose, { once: true })
   })
 
-  const unitRegion = { controller, currentView: () => actions.authoring.selectEditorViewModel(controller.getSnapshot()) }
+  const unitRegion = {
+    controller,
+    currentView: () => actions.authoring.selectScenarioViewModel(controller.getSnapshot()),
+    currentCatalogView: () => actions.authoring.selectCatalogViewModel(controller.getSnapshot()),
+    currentAppearanceView: (target: AppearanceTarget) => actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), target),
+    currentChapterView: () => actions.authoring.selectChapterSettingsViewModel(controller.getSnapshot()),
+    currentSummaryProfileView: () => actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
+  }
 
-  return () => renderApplication(view, actions, {
+  return () => {
+    const exportView = exportFacade.getView()
+    return renderApplication(view, actions, {
+    workspaceState: learningWorkspaceState,
     unitRegion,
     responsivePanel: panelController.responsivePanel,
     panelVisibility: panelController.visibility,
@@ -436,29 +285,12 @@ export function LearningProjectApplication(handle: Handle) {
     appearanceTarget,
     adminEnabled,
     adminThemePanel: {
-      projectId: view.activeProject?.id ?? '',
-      themes: adminThemes,
-      settings: adminThemeSettings,
-      name: adminThemeName,
-      loading: adminThemeLoading,
-      saving: adminThemeSaving,
-      error: adminThemeError,
-      onNameChange: (name) => { adminThemeName = name; void handle.update() },
-      onCreate: () => { void createAdminTheme() },
-      onDelete: (themeId) => { void deleteAdminTheme(themeId) },
-      onAssign: (themeId, assigned) => {
-        const assignedThemeIds = assigned
-          ? [...new Set([...adminThemeSettings.assignedThemeIds, themeId])]
-          : adminThemeSettings.assignedThemeIds.filter((id) => id !== themeId)
-        const activeThemeIds = adminThemeSettings.activeThemeIds.filter((id) => assignedThemeIds.includes(id))
-        void saveAdminThemeSettings({ assignedThemeIds, activeThemeIds })
-      },
-      onActivate: (themeId, active) => {
-        const activeThemeIds = active
-          ? [...new Set([...adminThemeSettings.activeThemeIds, themeId])]
-          : adminThemeSettings.activeThemeIds.filter((id) => id !== themeId)
-        void saveAdminThemeSettings({ ...adminThemeSettings, activeThemeIds })
-      },
+      ...adminThemes.getView(),
+      onNameChange: (name) => adminThemes.setName(name),
+      onCreate: () => { void adminThemes.create() },
+      onDelete: (themeId) => { void adminThemes.delete(themeId) },
+      onAssign: (themeId, assigned) => adminThemes.assign(themeId, assigned),
+      onActivate: (themeId, active) => adminThemes.activate(themeId, active),
     },
     summarySettingsOpen: learningWorkspaceState.summarySettingsOpen,
     clipboardTab: learningWorkspaceState.clipboardTab,
@@ -466,7 +298,7 @@ export function LearningProjectApplication(handle: Handle) {
     getProfileDraft: () => learningWorkspaceState.profileDraft,
     profileTokenTargetId: learningWorkspaceState.profileTokenTargetId,
     selectedInlineLabel: learningWorkspaceState.selectedInlineLabel,
-    authoringError,
+    authoringError: learningWorkspaceState.authoringError,
     dropTarget,
     visible: view.activeProject !== null && view.projectStatus === 'active' && view.editAccess === 'active',
     setResponsivePanel,
@@ -481,18 +313,19 @@ export function LearningProjectApplication(handle: Handle) {
     setDraggedEntry,
     getDraggedEntry: () => learningWorkspaceState.draggedEntry,
     onPreview: openPreview,
-    previewError,
+    previewError: learningWorkspaceState.previewError,
     onExport: openExportDialog,
     onCloseExportDialog: closeExportDialog,
     onExportSighty: exportScenario,
     onExportScorm: exportScorm,
-    exportBusy,
-    exportKind,
-    exportError,
-    exportNotice,
+    exportBusy: exportView.busy,
+    exportKind: exportView.kind,
+    exportError: exportView.error,
+    exportNotice: exportView.notice,
     movePage: (pageId, placement) => actions.movePage(pageId, placement),
     moveChapter: (chapterId, index, parentChapterId) => actions.moveChapter(chapterId, index, parentChapterId ?? null),
-  }, runHistoryAction)
+    }, runHistoryAction)
+  }
 }
 
 /** Prevents the browser from navigating when no authoring target accepts a file drop. */
@@ -521,11 +354,11 @@ function selectProjectView(snapshot: SnapshotFrom<typeof controllerMachine>, aut
     accessRecoveryAvailable: snapshot.context.accessRecoveryAvailable,
     recoverableLocalCopy: snapshot.context.recoverableLocalCopy,
     editAccess: snapshot.context.editAccess,
-    document: snapshot.context.document,
+    projectName: authoring.selectProjectName(snapshot),
     history: snapshot.context.history,
     importPending: snapshot.matches('processingDocumentChange') && isImportChange(snapshot.context.documentChanges[0]),
     syncStatus: snapshot.context.syncStatus,
-    editor: authoring.selectEditorViewModel(snapshot),
+    workspace: authoring.selectWorkspaceViewModel(snapshot),
   }
 }
 
@@ -538,11 +371,11 @@ function projectApplicationViewEqual(left: ProjectApplicationView, right: Projec
     && left.accessRecoveryAvailable === right.accessRecoveryAvailable
     && left.recoverableLocalCopy === right.recoverableLocalCopy
     && left.editAccess === right.editAccess
-    && left.document === right.document
+    && left.projectName === right.projectName
     && left.history === right.history
     && left.importPending === right.importPending
     && left.syncStatus === right.syncStatus
-    && editorViewModelEqual(left.editor, right.editor)
+    && editorWorkspaceViewModelEqual(left.workspace, right.workspace)
 }
 
 /** Compares the visible project catalogue by its stable row fields. */
@@ -575,7 +408,7 @@ function renderApplication(
     view: {
       projects: view.projects,
       activeProject: view.activeProject,
-      projectName: view.activeProject === null ? null : view.document.data.name,
+      projectName: view.activeProject === null ? null : view.projectName,
       projectStatus: view.projectStatus,
       projectError: view.projectError,
       accessRecoveryAvailable: view.accessRecoveryAvailable,
@@ -587,11 +420,12 @@ function renderApplication(
     },
     actions: actions.core,
     editorWorkspace: renderEditorWorkspace({
-      view: view.editor,
+      view: view.workspace,
+      workspaceState: workspace.workspaceState,
       actions,
       pageEditorHost: view.activeProject !== null && view.projectStatus !== 'loading' && view.projectStatus !== 'busy'
-        && view.editor.selectedChapter === undefined
-        ? <LearningPageEditor canMoveBdcToPage={actions.authoring.canMoveBdcToPage.bind(actions.authoring)} onOpenAppearanceTarget={workspace.openAppearanceTarget} />
+        && view.workspace.selectedChapterId === null
+        ? <LearningPageEditor onOpenAppearanceTarget={workspace.openAppearanceTarget} />
         : null,
       responsivePanel: workspace.responsivePanel,
       panelVisibility: workspace.panelVisibility,

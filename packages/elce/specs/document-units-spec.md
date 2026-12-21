@@ -183,22 +183,27 @@ documents :
   un lot nul signale un remplacement du magasin (ouverture, restauration,
   synchronisation) ;
 - [`RelevantUnitChanges`](../src/core/units/relevant-unit-changes.ts) retient
-  qu'un lot a touché une des familles d'unités suivies (`unitKindOf` de la clé) ou
-  qu'il est nul, puis rappelle son abonné après l'instantané suivant du
-  contrôleur, quand la vue lue est à jour. Un lot qui ne touche aucune famille
-  suivie ne coûte rien.
+  qu'un lot a touché une des familles d'unités suivies (`unitKindOf` de la clé),
+  une clé suivie exactement, ou qu'il est nul, puis rappelle son abonné après
+  l'instantané suivant du contrôleur, quand les unités lues sont à jour. Un lot
+  qui ne touche aucune sélection suivie ne coûte rien.
 
 Une région isolée
 ([`isolated-region.tsx`](../src/core/authoring/layout/isolated-region.tsx),
 [`isolated-region-facade.ts`](../src/core/authoring/layout/isolated-region-facade.ts))
 est un sous-arbre de rendu propre : elle a sa racine Remix, qu'un rendu du
-parent ne redessine pas. Ses propriétés sont les familles d'unités suivies, une
-signature (les valeurs d'interface hors document dont dépend l'affichage) et la
-fonction de rendu, qui lit la vue courante chez son propriétaire. Elle se
-redessine seulement quand un lot touche une famille suivie ou quand la
-signature change. Le panneau Scénario est la première région : il suit
-`document`, `scenario`, `chapter` et `page`, de sorte qu'une frappe dans un BDC
-(lots `bdc:`) ne coûte aucun rendu de la liste.
+parent ne redessine pas. Ses propriétés sont les familles d'unités et les clés
+exactes suivies, une signature (les valeurs d'interface hors document dont
+dépend l'affichage), un abonnement optionnel à un état d'interface sélectionné
+et la fonction de rendu, qui lit la vue courante chez son propriétaire. Une
+famille suit toutes les unités de son type ; une clé, par exemple `bdc:b1`, ne
+suit que cette ressource. La région rebinde ces sélections si ses clés, ses
+types ou son abonnement changent. Elle se redessine seulement quand un lot
+touche une sélection suivie, quand l'état sélectionné change ou quand la
+signature change. Le panneau Scénario suit `document`, `scenario`, `chapter` et
+`page`, de sorte qu'une frappe dans un BDC (lots `bdc:`) ne coûte aucun rendu de
+la liste. Une vue d'une ressource unique peut suivre `bdc:b1` sans suivre les
+autres unités `bdc`.
 
 ## Tests de référence
 
@@ -212,6 +217,13 @@ signature change. Le panneau Scénario est la première région : il suit
   une mise à jour de Section et par la création d'un chapitre et d'une page.
 - [`document-history.test.ts`](../src/mods/learning/integration/document-history.test.ts) :
   regroupement, abandon de Rétablir, Annuler et Rétablir par le magasin.
+- [`isolated-region.test.tsx`](../src/core/authoring/layout/isolated-region.test.tsx)
+  vérifie l'abonnement aux familles et clés exactes, leur rebinding et le rendu
+  d'un état d'interface sélectionné.
+- [`learning-workspace.test.tsx`](../src/mods/learning/authoring/learning-workspace.test.tsx)
+  vérifie dans le workspace assemblé qu'une mise à jour de Section garde le
+  Scénario et les lignes BDC sœurs, tandis que le Style ciblé par la clé de
+  Section reçoit la nouvelle valeur.
 - [`learning-document-settings-units.test.ts`](../src/mods/learning/commands/learning-document-settings-units.test.ts) et
   [`learning-section-units.test.ts`](../src/mods/learning/commands/learning-section-units.test.ts) :
   unités écrites par commande, indépendance de la taille du document, rejet sans écriture.

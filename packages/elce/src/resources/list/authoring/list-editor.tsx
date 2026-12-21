@@ -1,7 +1,7 @@
 import { Clock, GripVertical, Plus, Settings2, Trash2 } from 'lucide-static'
 import { on, type RemixNode } from 'remix/component'
 import type { ListContent, ListPrefix, ListRow } from '../domain/list-types'
-import { ListService } from '../domain/list-service'
+import type { ListEditorActions } from './list-editor-actions'
 import { CAROUSEL_TRANSITION_OPTIONS } from '../../revelation/revelation-config'
 import { parseListPaste } from './list-paste-parser'
 import { renderLucideIcon } from '../../../core/authoring/lucide-static-icon'
@@ -21,13 +21,13 @@ export interface ListEditorProps {
   readonly list: ListContent
   readonly idPrefix: string
   readonly createId: () => string
+  readonly actions: ListEditorActions
   readonly onChange: (list: ListContent) => void
   readonly onShowView?: () => void
 }
 
 /** Renders the reusable List editor without depending on its hosting resource. */
 export function renderListEditor(props: ListEditorProps): RemixNode {
-  const service = new ListService()
   const { list } = props
   const prefixOptions = [
     ...PREFIX_OPTIONS,
@@ -46,7 +46,7 @@ export function renderListEditor(props: ListEditorProps): RemixNode {
         <select
           id={`${props.idPrefix}-list-prefix`}
           aria-label="Préfixe de la liste"
-          mix={on<HTMLSelectElement, 'change'>('change', (event) => props.onChange(service.setPresentation(list, { prefix: event.currentTarget.value as ListPrefix })))}
+          mix={on<HTMLSelectElement, 'change'>('change', (event) => props.onChange(props.actions.setPresentation(list, { prefix: event.currentTarget.value as ListPrefix })))}
         >
           {prefixOptions.map((option) => <option id={`${props.idPrefix}-list-prefix-${option.value}`} key={option.value} value={option.value} selected={option.value === list.prefix}>{option.label}</option>)}
         </select>
@@ -63,7 +63,7 @@ export function renderListEditor(props: ListEditorProps): RemixNode {
             aria-label="Numéro de départ"
             mix={on<HTMLInputElement, 'input'>('input', (event) => {
               const start = Number(event.currentTarget.value)
-              if (Number.isInteger(start) && start >= 1) props.onChange(service.setPresentation(list, { start }))
+              if (Number.isInteger(start) && start >= 1) props.onChange(props.actions.setPresentation(list, { start }))
             })}
           />
         </label>
@@ -84,7 +84,7 @@ export function renderListEditor(props: ListEditorProps): RemixNode {
                   event.currentTarget.value = list.customMarker
                   return
                 }
-                props.onChange(service.setPresentation(list, { customMarker: marker }))
+                props.onChange(props.actions.setPresentation(list, { customMarker: marker }))
               }),
               on<HTMLInputElement, 'blur'>('blur', (event) => {
                 if (event.currentTarget.value.length === 0) event.currentTarget.value = list.customMarker
@@ -98,7 +98,7 @@ export function renderListEditor(props: ListEditorProps): RemixNode {
         <select
           id={`${props.idPrefix}-list-transition`}
           aria-label="Transition d’apparition des items"
-          mix={on<HTMLSelectElement, 'change'>('change', (event) => props.onChange(service.setPresentation(list, { transition: event.currentTarget.value as ListContent['transition'] })))}
+          mix={on<HTMLSelectElement, 'change'>('change', (event) => props.onChange(props.actions.setPresentation(list, { transition: event.currentTarget.value as ListContent['transition'] })))}
         >
           {CAROUSEL_TRANSITION_OPTIONS.map((option) => <option
             id={`${props.idPrefix}-list-transition-option-${option.value}`}
@@ -119,13 +119,13 @@ export function renderListEditor(props: ListEditorProps): RemixNode {
           aria-label="Délai entre les lignes en secondes"
           mix={on<HTMLInputElement, 'input'>('input', (event) => {
             const intervalMs = Number(event.currentTarget.value) * 1000
-            if (Number.isFinite(intervalMs) && intervalMs >= 0) props.onChange(service.setPresentation(list, { intervalMs }))
+            if (Number.isFinite(intervalMs) && intervalMs >= 0) props.onChange(props.actions.setPresentation(list, { intervalMs }))
           })}
         />
       </label>
     </div>
     <ol id={`${props.idPrefix}-list-rows`} className="elce-list-editor__rows">
-      {list.rows.map((row, index) => renderListRow(row, index, props, service))}
+      {list.rows.map((row, index) => renderListRow(row, index, props))}
     </ol>
     <button
       id={`${props.idPrefix}-list-add-row`}
@@ -133,7 +133,7 @@ export function renderListEditor(props: ListEditorProps): RemixNode {
       type="button"
       aria-label="Ajouter une ligne"
       title="Ajouter une ligne"
-      mix={on<HTMLButtonElement, 'click'>('click', () => props.onChange(service.addRow(list, props.createId())))}
+      mix={on<HTMLButtonElement, 'click'>('click', () => props.onChange(props.actions.addRow(list, props.createId())))}
     >
       {renderLucideIcon(Plus, `${props.idPrefix}-list-add-icon`)}
     </button>
@@ -223,7 +223,7 @@ function renderListModeHeader(idPrefix: string, label: string, title: string, on
 }
 
 /** Renders an editable row with stable identity, optional delay and reorder controls. */
-function renderListRow(row: ListRow, index: number, props: ListEditorProps, service: ListService): RemixNode {
+function renderListRow(row: ListRow, index: number, props: ListEditorProps): RemixNode {
   const rowNumber = index + 1
   return <li
     key={row.id}
@@ -245,7 +245,7 @@ function renderListRow(row: ListRow, index: number, props: ListEditorProps, serv
         event.preventDefault()
         const position = getListDropPosition(event.currentTarget, event.clientY)
         clearListDropTargets(event.currentTarget.parentElement)
-        props.onChange(service.moveRow(props.list, sourceId, index + (position === 'after' ? 1 : 0)))
+        props.onChange(props.actions.moveRow(props.list, sourceId, index + (position === 'after' ? 1 : 0)))
       }),
     ]}
   >
@@ -272,14 +272,14 @@ function renderListRow(row: ListRow, index: number, props: ListEditorProps, serv
       placeholder={`Ligne ${rowNumber}`}
       value={row.text}
       mix={[
-        on<HTMLInputElement, 'input'>('input', (event) => props.onChange(service.setRowText(props.list, row.id, event.currentTarget.value))),
+        on<HTMLInputElement, 'input'>('input', (event) => props.onChange(props.actions.setRowText(props.list, row.id, event.currentTarget.value))),
         on<HTMLInputElement, 'paste'>('paste', (event) => {
           const clipboard = event.clipboardData
           if (clipboard === null) return
           const parsed = parseListPaste(clipboard.getData('text/html'), clipboard.getData('text/plain'))
           if (parsed === null) return
           event.preventDefault()
-          props.onChange(service.replaceRowText(props.list, row.id, parsed, props.createId))
+          props.onChange(props.actions.replaceRowText(props.list, row.id, parsed, props.createId))
         }),
       ]}
     />
@@ -305,7 +305,7 @@ function renderListRow(row: ListRow, index: number, props: ListEditorProps, serv
           on<HTMLInputElement, 'input'>('input', (event) => {
             const value = event.currentTarget.value
             const delayMs = value === '' ? null : Number(value) * 1000
-            if (delayMs === null || Number.isFinite(delayMs) && delayMs >= 0) props.onChange(service.setRowDelay(props.list, row.id, delayMs))
+            if (delayMs === null || Number.isFinite(delayMs) && delayMs >= 0) props.onChange(props.actions.setRowDelay(props.list, row.id, delayMs))
           }),
           on<HTMLInputElement, 'blur'>('blur', (event) => closeTimingInputOnBlur(event.currentTarget)),
           on<HTMLInputElement, 'keydown'>('keydown', (event) => {
@@ -322,7 +322,7 @@ function renderListRow(row: ListRow, index: number, props: ListEditorProps, serv
       type="button"
       aria-label={`Supprimer la ligne ${rowNumber}`}
       title="Supprimer la ligne"
-      mix={on<HTMLButtonElement, 'click'>('click', () => props.onChange(service.removeRow(props.list, row.id)))}
+      mix={on<HTMLButtonElement, 'click'>('click', () => props.onChange(props.actions.removeRow(props.list, row.id)))}
     >{renderLucideIcon(Trash2, `${props.idPrefix}-list-row-delete-icon-${row.id}`)}</button>
   </li>
 }

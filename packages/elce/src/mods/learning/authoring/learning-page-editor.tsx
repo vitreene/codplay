@@ -5,11 +5,10 @@ import { BDC_TYPE } from '../learning-definition'
 import { CHAPTER_TYPE_CONFIG } from '../organization/learning-organization-config'
 import { CATALOG_REFERENCE } from '../../../core/catalog/catalog-config'
 import { BDC_ORDER } from '../../../core/document/content-location'
-import type { LearningBdc, LearningChapter, LearningPage } from '../document/learning-document-types'
+import type { LearningBdc, LearningPage } from '../document/learning-document-types'
 import type { LearningEditorFacade } from './learning-editor-facade'
 import type { AppearanceTarget } from '../../../domain/appearance/appearance-target-types'
-import { editorViewModelEqual } from './learning-authoring-service'
-import type { EditorViewModel } from './learning-authoring-service'
+import type { LearningPageEditorViewModel } from './learning-authoring-service'
 import { LearningEditorContextProvider } from '../composition/learning-editor-context'
 import { renderLucideIcon } from '../../../core/authoring/lucide-static-icon'
 import { getLearningPageTypeIcon } from './learning-page-type-icon'
@@ -36,10 +35,12 @@ import { renderPageEditorView } from '../../../core/authoring/page/page-editor-v
 import { installOutsideMenuDismissal } from '../../../core/authoring/menus/outside-menu-dismissal'
 import { createLearningTextFieldFeature } from '../inline-text/learning-inline-text-field'
 import { renderSummaryBdcEditor } from '../../../resources/bdcs/summary/authoring/summary-bdc-editor'
+import { RelevantUnitChanges } from '../../../core/units/relevant-unit-changes'
+import { bdcUnitKey } from '../units/learning-unit-types'
+import type { LearningChapterUnit } from '../units/learning-unit-types'
 
 interface LearningPageEditorProps {
   readonly onOpenAppearanceTarget: (target: AppearanceTarget, triggerId: string) => void
-  readonly canMoveBdcToPage: (document: EditorViewModel['documentModel'], bdcId: string, pageId: string, index: number) => boolean
 }
 
 const chapterTypeIcons = {
@@ -52,7 +53,7 @@ export function LearningPageEditor(handle: Handle<LearningPageEditorProps>) {
   const { controller, actions } = handle.context.get(LearningEditorContextProvider)
   if (controller === null || actions === null) return () => null
 
-  const current = { view: actions.authoring.selectEditorViewModel(controller.getSnapshot()) }
+  const current = { view: actions.authoring.selectPageEditorViewModel(controller.getSnapshot()) }
   const sectionSession = new SectionEditorSession()
   const sectionData = { data: createSectionEditorData(current.view) }
   const presetBuilder = createLearningPresetBuilder()
@@ -62,6 +63,32 @@ export function LearningPageEditor(handle: Handle<LearningPageEditorProps>) {
   let isAddContentMenuOpen = false
   let trashAnimationToken = 0
   let trashAnimationTimer: ReturnType<typeof setTimeout> | undefined
+  let stopRelevantChanges = (): void => undefined
+
+  /** Replaces the page projection and follows only the units used by that page. */
+  const refreshPageView = (snapshot: Parameters<typeof actions.authoring.selectPageEditorViewModel>[0]): void => {
+    const nextView = actions.authoring.selectPageEditorViewModel(snapshot)
+    if (pageEditorViewModelEqual(current.view, nextView)) return
+    const previousRestore = current.view.historyRestore
+    current.view = nextView
+    sectionData.data = createSectionEditorData(nextView)
+    for (const bdc of nextView.selectedPageBdcs) {
+      if (bdc.type === BDC_TYPE.SECTION && bdc.section !== null) {
+        sectionSession.updateSection(bdc.id, bdc.section, new Map([...nextView.bdcById.values()].flatMap((candidate) =>
+          candidate.type === BDC_TYPE.LIST && candidate.list != null && candidate.parentBdcId === bdc.id
+            ? [[candidate.id, candidate.list] as const]
+            : [])))
+      }
+    }
+    stopRelevantChanges()
+    const relevantChanges = new RelevantUnitChanges(controller, [], () => refreshPageView(controller.getSnapshot()), nextView.unitKeys)
+    stopRelevantChanges = () => relevantChanges.stop()
+    if (!handle.signal.aborted) void handle.update().then(() => {
+      const restore = current.view.historyRestore
+      if (restore === null || restore === previousRestore || restore.selection === null) return
+      sectionSession.restoreSelection(restore.selection)
+    })
+  }
 
   /** Updates transient visibility for the selected page's add-content menu. */
   const updateAddContentMenuOpen = (isOpen: boolean): void => {
@@ -103,31 +130,21 @@ export function LearningPageEditor(handle: Handle<LearningPageEditorProps>) {
       isOpen: () => isAddContentMenuOpen,
       onDismiss: () => updateAddContentMenuOpen(false),
     })
+    const relevantChanges = new RelevantUnitChanges(controller, [], () => refreshPageView(controller.getSnapshot()), current.view.unitKeys)
+    stopRelevantChanges = () => relevantChanges.stop()
     const subscription = controller.subscribe((snapshot) => {
-      const nextView = actions.authoring.selectEditorViewModel(snapshot)
-      if (editorViewModelEqual(current.view, nextView)) return
-      const previousRestore = current.view.historyRestore
-      current.view = nextView
-      sectionData.data = createSectionEditorData(nextView)
-      const page = current.view.selectedPage
-      if (page !== undefined) {
-        for (const bdc of current.view.selectedPageBdcs) {
-          if (bdc.type === BDC_TYPE.SECTION && bdc.section !== null) {
-            sectionSession.updateSection(bdc.id, bdc.section, new Map(nextView.documentModel.bdcs.flatMap((candidate) =>
-              candidate.type === BDC_TYPE.LIST && candidate.list != null && candidate.parentBdcId === bdc.id
-                ? [[candidate.id, candidate.list] as const]
-                : [])))
-          }
-        }
-      }
-      if (!handle.signal.aborted) void handle.update().then(() => {
-        const restore = current.view.historyRestore
-        if (restore === null || restore === previousRestore || restore.selection === null) return
-        sectionSession.restoreSelection(restore.selection)
-      })
+      const selection = snapshot.context.selection
+      const historySelection = snapshot.context.historyRestore?.selection.sectionSelection ?? null
+      const previousHistorySelection = current.view.historyRestore?.selection ?? null
+      if (selection.selectedPageId === current.view.selectedPageId
+        && selection.selectedCarouselCardBdcId === current.view.selectedCarouselCardBdcId
+        && historySelection === previousHistorySelection
+        && samePageEditorMediaSources(current.view.mediaSources, snapshot.context.mediaSources)) return
+      refreshPageView(snapshot)
     })
     handle.signal.addEventListener('abort', () => {
       subscription.unsubscribe()
+      stopRelevantChanges()
       removeAddContentMenuDismissal()
       sectionSession.destroy()
       if (trashAnimationTimer !== undefined) clearTimeout(trashAnimationTimer)
@@ -147,20 +164,20 @@ export function LearningPageEditor(handle: Handle<LearningPageEditorProps>) {
     updateDropTarget,
     trashAnimationToken: () => trashAnimationToken,
     animateTrashDropSuccess,
-    hasBdc: (bdcId) => controller.getSnapshot().context.document.bdcs.some((bdc) => bdc.id === bdcId),
+    hasBdc: (bdcId) => controller.getSnapshot().context.units.units.has(bdcUnitKey(bdcId)),
     editingAnchorBdcId,
     setEditingAnchorBdc,
     isAddContentMenuOpen: () => isAddContentMenuOpen,
     updateAddContentMenuOpen,
     onOpenAppearanceTarget: handle.props.onOpenAppearanceTarget,
-    canMoveBdcToPage: handle.props.canMoveBdcToPage,
+    canMoveBdcToPage: (bdcId, pageId, index) => actions.authoring.canMoveBdcToPage(controller.getSnapshot(), bdcId, pageId, index),
   })
 }
 
 interface PageEditorRenderState {
   readonly actions: LearningEditorFacade
   readonly handle: RemixRenderHandle
-  readonly current: { view: EditorViewModel }
+  readonly current: { view: LearningPageEditorViewModel }
   readonly sectionSession: SectionEditorSession
   readonly sectionData: { data: SectionEditorData }
   readonly presetBuilder: ReturnType<typeof createLearningPresetBuilder>
@@ -176,29 +193,27 @@ interface PageEditorRenderState {
   readonly isAddContentMenuOpen: () => boolean
   readonly updateAddContentMenuOpen: (isOpen: boolean) => void
   readonly onOpenAppearanceTarget: (target: AppearanceTarget, triggerId: string) => void
-  readonly canMoveBdcToPage: LearningPageEditorProps['canMoveBdcToPage']
+  readonly canMoveBdcToPage: (bdcId: string, pageId: string, index: number) => boolean
 }
 
 /** Selects only the document and presentation values consumed by the Section editor. */
-function createSectionEditorData(view: EditorViewModel): SectionEditorData {
+function createSectionEditorData(view: LearningPageEditorViewModel): SectionEditorData {
   return {
-    document: view.documentModel.data,
+    bdcById: view.bdcById,
     selectedPageId: view.selectedPage?.id ?? null,
     historySelection: view.historyRestore?.selection ?? null,
     mediaSources: view.mediaSources,
+    mediaMetadataById: view.mediaMetadataById,
     mediaById: view.mediaById,
   }
 }
 
 /** Renders the page title, author commands, and ordered BDC sequence. */
-function renderPageEditor(view: EditorViewModel, actions: LearningEditorFacade, state: PageEditorRenderState): RemixNode {
+function renderPageEditor(view: LearningPageEditorViewModel, actions: LearningEditorFacade, state: PageEditorRenderState): RemixNode {
   const page = view.selectedPage
   const textFieldFeature = createLearningTextFieldFeature(
-    view.documentModel.data.profile.properties,
-    view.documentModel.scenarioPageIds.flatMap((pageId) => {
-      const candidate = view.documentModel.page(pageId)
-      return candidate === undefined ? [] : [candidate]
-    }),
+    view.documentUnit.profile.properties,
+    view.scenarioPages,
   )
   const availability = actions.authoring.pageBdcAvailability(view)
 
@@ -208,7 +223,7 @@ function renderPageEditor(view: EditorViewModel, actions: LearningEditorFacade, 
   }
   const addQuestion = (): void => {
     if (page !== undefined && availability.canCreateQuestion) {
-      actions.createQuestion(view.documentModel, page.id, page.bdcIds.length)
+      actions.createQuestion(page.id, page.bdcIds.length)
     }
     state.updateAddContentMenuOpen(false)
   }
@@ -323,7 +338,7 @@ function renderCreateButton(
 }
 
 /** Renders the containing chapter and selected page titles with inline editing. */
-function renderPageChapterTitle(chapter: LearningChapter, actions: LearningEditorFacade, textFieldFeature: ResourceTextFieldFeature): RemixNode {
+function renderPageChapterTitle(chapter: LearningChapterUnit, actions: LearningEditorFacade, textFieldFeature: ResourceTextFieldFeature): RemixNode {
   return <h2
     id="elce-work-area-chapter-title"
     className="elce-work-area-chapter-title"
@@ -344,7 +359,7 @@ function renderPageChapterTitle(chapter: LearningChapter, actions: LearningEdito
 }
 
 /** Renders a chapter type icon and any configured visible label. */
-function renderChapterTypeMark(chapter: LearningChapter): RemixNode {
+function renderChapterTypeMark(chapter: LearningChapterUnit): RemixNode {
   const presentation = CHAPTER_TYPE_CONFIG[chapter.type]
   const icon = chapterTypeIcons[presentation.icon]
   return <span
@@ -391,17 +406,14 @@ function bdcNavigationPresentation(bdc: LearningBdc): Readonly<{
 function renderBdcEditor(
   bdc: LearningBdc,
   page: LearningPage,
-  view: EditorViewModel,
+  view: LearningPageEditorViewModel,
   actions: LearningEditorFacade,
   state: PageEditorRenderState,
   textFieldFeature: LearningTextFieldFeature,
 ): RemixNode {
-  const linkablePages = view.documentModel.scenarioPageIds.flatMap((pageId) => {
-    const candidate = view.documentModel.page(pageId)
-    return candidate === undefined ? [] : [candidate]
-  })
-  const listBdcs = view.documentModel.bdcs.filter((candidate) => candidate.type === BDC_TYPE.LIST)
-  const listBdcContents = Object.fromEntries(view.documentModel.bdcs.flatMap((candidate) =>
+  const linkablePages = view.scenarioPages
+  const listBdcs = [...view.bdcById.values()].filter((candidate) => candidate.type === BDC_TYPE.LIST)
+  const listBdcContents = Object.fromEntries([...view.bdcById.values()].flatMap((candidate) =>
     candidate.type === BDC_TYPE.LIST && candidate.list != null && candidate.parentBdcId === bdc.id
       ? [[candidate.id, candidate.list] as const]
       : []))
@@ -421,7 +433,9 @@ function renderBdcEditor(
         onEditAnchorBdc: state.setEditingAnchorBdc,
         onCloseAnchorBdc: () => state.setEditingAnchorBdc(null),
         onOpenAppearanceTarget: state.onOpenAppearanceTarget,
-        textFeature: createLearningSectionTextFeature(view.documentModel.data.profile.properties, linkablePages, {
+        textFeature: createLearningSectionTextFeature(view.documentUnit.profile.properties, linkablePages, {
+          createDefaultList: () => actions.createDefaultList(),
+          listEditorActions: actions.createListEditorActions(),
           onInsertListBdc: (listBdcId, content, markup, list) => actions.insertListBdc(bdc.id, listBdcId, content, list, markup),
           onUpdateListBdc: (listBdcId, list) => actions.updateListBdc(listBdcId, list),
         }),
@@ -429,12 +443,11 @@ function renderBdcEditor(
         textFieldAttributes: LEARNING_PROFILE_TEXT_FIELD_ATTRIBUTES,
         presetBuilder: state.presetBuilder,
         appearanceForBdc: (anchorBdcId) => {
-          const document = state.current.view.documentModel
           const target = { kind: 'bdc', bdcId: anchorBdcId } as const
           return {
-            className: appearanceClassNameForTarget(document.data, target, (targetBdc) =>
+            className: appearanceClassNameForTarget(state.current.view.appearanceDocument, target, (targetBdc) =>
               targetBdc.type === BDC_TYPE.EVALUATION_RESULT ? 'card-text-short' : undefined),
-            styleSheet: createAppearanceTargetStyleSheet(document, target),
+            styleSheet: createAppearanceTargetStyleSheet(state.current.view.appearanceDocument, target),
           }
         },
         handle: state.handle,
@@ -445,7 +458,7 @@ function renderBdcEditor(
       const mediaId = bdc.question.mediaId
       const media = mediaId === null
         ? null
-        : view.documentModel.medias.find((candidate) => candidate.id === mediaId) ?? null
+        : view.mediaMetadataById.get(mediaId) ?? null
       return renderQuestionEditor({
         bdcId: bdc.id,
         question: bdc.question,
@@ -462,8 +475,8 @@ function renderBdcEditor(
     }
     case BDC_TYPE.EVALUATION_RESULT: {
       if (bdc.evaluationResult === null || bdc.evaluationResult === undefined) return null
-      const successCard = view.documentModel.bdcs.find((candidate) => candidate.id === bdc.evaluationResult?.success.cardBdcId)
-      const failureCard = view.documentModel.bdcs.find((candidate) => candidate.id === bdc.evaluationResult?.failure.cardBdcId)
+      const successCard = view.bdcById.get(bdc.evaluationResult.success.cardBdcId)
+      const failureCard = view.bdcById.get(bdc.evaluationResult.failure.cardBdcId)
       if (successCard === undefined || failureCard === undefined) return null
       const cardEditorActions = actions.createCardEditorActions()
       return renderRemixEvaluationResultEditor(
@@ -474,22 +487,23 @@ function renderBdcEditor(
         (cardBdcId, field, value) => cardEditorActions.setCardText(cardBdcId, field, value),
         state.onOpenAppearanceTarget,
         textFieldFeature,
-        view.documentModel.data.summary.showAtRoot,
+        view.documentUnit.summary.showAtRoot,
+        actions.createEvaluationResultEditorActions(),
       )
     }
     case BDC_TYPE.SUMMARY:
       return renderSummaryBdcEditor({
         bdcId: bdc.id,
-        displayMode: view.documentModel.data.summary.displayMode,
+        displayMode: view.documentUnit.summary.displayMode,
         onDisplayModeChange: (displayMode) => actions.updateSummarySettings({
-          ...view.documentModel.data.summary,
+          ...view.documentUnit.summary,
           displayMode,
         }),
       })
     case BDC_TYPE.CAROUSEL: {
       if (bdc.carousel === null || bdc.carousel === undefined) return null
       const views = bdc.carousel.cards.flatMap((entry) => {
-        const child = view.documentModel.bdcs.find((candidate) => candidate.id === entry.bdcId)
+        const child = view.bdcById.get(entry.bdcId)
         return child === undefined ? [] : [child]
       })
       return <RemixCarouselEditor
@@ -510,7 +524,7 @@ function renderBdcEditor(
           bdc.id,
           bdc.carousel,
           views,
-          view.documentModel.data.revelationDefaults,
+          view.documentUnit.revelationDefaults,
         )}
       />
     }
@@ -585,7 +599,7 @@ function bdcNavigationDropPosition(
     : targetInsertionIndex
   if (sourceIndex === index) return null
   if (draggedBdcId !== null
-    && !state.canMoveBdcToPage(state.current.view.documentModel, draggedBdcId, page.id, index)) return null
+    && !state.canMoveBdcToPage(draggedBdcId, page.id, index)) return null
   return { index, targetId: `elce-page-bdc-navigation-drop-${bdcId}-${position}` }
 }
 
@@ -670,7 +684,6 @@ function dropBdcOnCatalog(event: DragEvent, state: PageEditorRenderState): void 
 
 /** Routes deletion through the same resource command used by each BDC editor. */
 function deletePageBdc(bdc: LearningBdc, state: PageEditorRenderState): boolean {
-  const document = state.current.view.documentModel
   switch (bdc.type) {
     case BDC_TYPE.AVATAR:
       state.actions.deleteAvatar(bdc.id)
@@ -692,10 +705,10 @@ function deletePageBdc(bdc: LearningBdc, state: PageEditorRenderState): boolean 
         bdc.id,
         bdc.carousel,
         bdc.carousel.cards.flatMap((entry) => {
-          const child = document.bdcs.find((candidate) => candidate.id === entry.bdcId)
+          const child = state.current.view.bdcById.get(entry.bdcId)
           return child === undefined ? [] : [child]
         }),
-        document.data.revelationDefaults,
+        state.current.view.documentUnit.revelationDefaults,
       ).deleteCarousel()
       return true
     case BDC_TYPE.CARD:
@@ -722,7 +735,7 @@ function dragOverBdcSeparator(event: DragEvent, targetId: string, index: number,
   if (localBdcId === null && !isCatalogBdc) return
   const page = state.current.view.selectedPage
   if (page === undefined) return
-  if (localBdcId !== null && !state.canMoveBdcToPage(state.current.view.documentModel, localBdcId, page.id, index)) return
+  if (localBdcId !== null && !state.canMoveBdcToPage(localBdcId, page.id, index)) return
   event.preventDefault()
   event.stopPropagation()
   transfer.dropEffect = 'move'
@@ -744,7 +757,7 @@ function dropBdc(event: DragEvent, index: number, state: PageEditorRenderState):
     state.updateDropTarget(null)
     return
   }
-  if (!state.canMoveBdcToPage(state.current.view.documentModel, bdcId, page.id, index)) {
+  if (!state.canMoveBdcToPage(bdcId, page.id, index)) {
     event.preventDefault()
     event.stopPropagation()
     state.updateDropTarget(null)
@@ -773,4 +786,45 @@ function catalogBdcIdFromTransfer(transfer: DataTransfer | null): string | null 
 function endBdcDrag(state: PageEditorRenderState): void {
   state.setDraggedBdcId(null)
   state.updateDropTarget(null)
+}
+
+/** Compares a selected-page projection without comparing or assembling the document. */
+function pageEditorViewModelEqual(left: LearningPageEditorViewModel, right: LearningPageEditorViewModel): boolean {
+  return left.documentUnit === right.documentUnit
+    && left.selectedPageId === right.selectedPageId
+    && left.selectedCarouselCardBdcId === right.selectedCarouselCardBdcId
+    && left.historyRestore?.selection === right.historyRestore?.selection
+    && left.selectedPage === right.selectedPage
+    && left.pageChapter === right.pageChapter
+    && sameReferences(left.selectedPageBdcs, right.selectedPageBdcs)
+    && sameReferences(left.scenarioPages, right.scenarioPages)
+    && sameBdcMap(left.bdcById, right.bdcById)
+    && sameMediaMap(left.mediaMetadataById, right.mediaMetadataById)
+    && samePageEditorMediaSources(left.mediaSources, right.mediaSources)
+    && sameReferences(left.unitKeys, right.unitKeys)
+}
+
+/** Compares each member of two short, stable-reference arrays. */
+function sameReferences<Value>(left: readonly Value[], right: readonly Value[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index])
+}
+
+/** Compares BDC values by their stable IDs and unit-owned references. */
+function sameBdcMap(left: ReadonlyMap<string, LearningBdc>, right: ReadonlyMap<string, LearningBdc>): boolean {
+  return left.size === right.size && [...left].every(([id, bdc]) => right.get(id) === bdc)
+}
+
+/** Compares media metadata by its unit-owned references. */
+function sameMediaMap(left: LearningPageEditorViewModel['mediaMetadataById'], right: LearningPageEditorViewModel['mediaMetadataById']): boolean {
+  return left.size === right.size && [...left].every(([id, media]) => right.get(id) === media)
+}
+
+/** Compares registered media URLs by value. */
+function samePageEditorMediaSources(
+  left: LearningPageEditorViewModel['mediaSources'],
+  right: LearningPageEditorViewModel['mediaSources'],
+): boolean {
+  const leftIds = Object.keys(left)
+  const rightIds = Object.keys(right)
+  return leftIds.length === rightIds.length && leftIds.every((id) => left[id] === right[id])
 }

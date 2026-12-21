@@ -21,6 +21,8 @@ export type PresentationBaseline = 'authored' | 'locked'
 export class LearningPresentationDispatcher {
   /** Last event sent per entry group, by scene key then by scope and group. */
   private readonly sent = new Map<string, Map<string, string>>()
+  /** Last visible title per entry, retained when a broadcast replaces access states. */
+  private readonly titles = new Map<string, Map<string, string>>()
   /** Baseline each scope was last put in, by scene key then by scope. */
   private readonly baselines = new Map<string, Map<string, PresentationBaseline>>()
 
@@ -38,7 +40,10 @@ export class LearningPresentationDispatcher {
     this.baselines.set(sceneKey, baselines)
     const states = this.sent.get(sceneKey)
     if (states === undefined) return
-    for (const group of [...states.keys()]) if (group.startsWith(`${scope}|`)) states.delete(group)
+    const scopePrefix = `${scope}|`
+    for (const group of [...states.keys()]) {
+      if (group.startsWith(scopePrefix) && !group.startsWith(`${scopePrefix}chapter-title:`)) states.delete(group)
+    }
   }
 
   /** Reads the baseline a scope shows. */
@@ -62,16 +67,40 @@ export class LearningPresentationDispatcher {
     const group = `${scope}|${entry}`
     const serialized = JSON.stringify(eventime)
     const states = this.sent.get(sceneKey) ?? new Map<string, string>()
+    const titles = this.titles.get(sceneKey) ?? new Map<string, string>()
+    const title = titleOf(eventime.data)
+    const titleChanged = title !== undefined && titles.has(group) && titles.get(group) !== title
     const previous = states.get(group)
-    if (previous === serialized || (previous === undefined && isBaselineState)) return
+    if (previous === serialized) return
+    if (previous === undefined && isBaselineState && !titleChanged) {
+      states.set(group, serialized)
+      this.sent.set(sceneKey, states)
+      if (title !== undefined) {
+        titles.set(group, title)
+        this.titles.set(sceneKey, titles)
+      }
+      return
+    }
     await send()
     states.set(group, serialized)
     this.sent.set(sceneKey, states)
+    if (title !== undefined) {
+      titles.set(group, title)
+      this.titles.set(sceneKey, titles)
+    }
   }
 
   /** Forgets what a scene shows: its occurrences were replaced and show the authored state again. */
   public forget(sceneKey: string): void {
     this.sent.delete(sceneKey)
+    this.titles.delete(sceneKey)
     this.baselines.delete(sceneKey)
   }
+}
+
+/** Reads the optional plain title carried by one existing presentation event. */
+function titleOf(data: unknown): string | undefined {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return undefined
+  if (!('content' in data) || typeof data.content !== 'string') return undefined
+  return data.content
 }

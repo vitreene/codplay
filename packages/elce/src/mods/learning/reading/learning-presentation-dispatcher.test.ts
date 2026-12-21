@@ -30,6 +30,27 @@ describe('LearningPresentationDispatcher', () => {
     expect(sent).toEqual(['shown', 'reverted'])
   })
 
+  it('sends a renamed title when the entry state remains at the broadcast baseline', async () => {
+    const dispatcher = new LearningPresentationDispatcher()
+    const { sent, send } = recorder()
+
+    await dispatcher.sendIfChanged(
+      'scene-menu', 'main', 'page:a',
+      { name: 'page:a', data: { content: 'Avant', attr: { disabled: false } } },
+      true,
+      send('initial'),
+    )
+    await dispatcher.setBaseline('scene-menu', 'main', 'locked', send('locked'))
+    await dispatcher.sendIfChanged(
+      'scene-menu', 'main', 'page:a',
+      { name: 'page:a', data: { content: 'Après', attr: { disabled: true } } },
+      true,
+      send('renamed'),
+    )
+
+    expect(sent).toEqual(['locked', 'renamed'])
+  })
+
   it('broadcasts a baseline once, and forgets the entries of that scope only', async () => {
     const dispatcher = new LearningPresentationDispatcher()
     const { sent, send } = recorder()

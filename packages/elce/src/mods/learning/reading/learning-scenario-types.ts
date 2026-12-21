@@ -38,9 +38,10 @@ export type ElcePresentation = Readonly<{
   readonly navigationStatus: string
 }>
 
-export type ElceRuntimeChapter = Pick<LearningChapter,
+export type ElceRuntimeChapter = Omit<Pick<LearningChapter,
   'id' | 'name' | 'type' | 'pageIds' | 'entries' | 'evaluationThreshold' | 'evaluationAttemptLimit' | 'evaluationRetryScope'
-> & Readonly<{
+>, 'name'> & Readonly<{
+  name: string
   parentChapterId: string | null
   subtreePageIds: readonly string[]
 }>

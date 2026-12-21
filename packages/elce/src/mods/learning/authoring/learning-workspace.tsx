@@ -8,16 +8,19 @@ import type { ScenarioEntryPlacement } from '../organization/learning-scenario-e
 import { renderChapterSettings } from './chapter-settings'
 import { renderLearningContentCatalogPanel } from './learning-content-catalog-panel'
 import { renderScenarioPanel } from './scenario-panel'
-import type { EditorWorkspaceViewProps, WorkspacePanelName } from './learning-workspace-types'
+import type { EditorWorkspaceViewProps, LearningWorkspaceStateReader, LearningWorkspaceUiState, WorkspacePanelName } from './learning-workspace-types'
 import type { ScenarioPanelProps } from './scenario-panel-types'
 import { renderSummaryProfileSettings } from './summary-profile-settings'
 import { CLIPBOARD_TAB } from './learning-authoring-config'
 import type { ClipboardTab } from './learning-authoring-config'
 import { renderEditorFrame } from '../../../core/authoring/layout/editor-frame'
+import { IsolatedRegion } from '../../../core/authoring/layout/isolated-region'
 import type { DraggedScenarioEntry } from './learning-workspace-types'
 import { editorPanelVisibilityFromResponsiveState } from '../../../core/authoring/layout/editor-panel-state'
 import { createLearningTextFieldFeature } from '../inline-text/learning-inline-text-field'
 import type { ProfileDefinition } from '../profile/domain/learning-profile-types'
+import type { InlineTextLabelSelection } from '../profile/authoring/profile-token-events'
+import { Store } from '../../../core/state/store'
 
 const EMPTY_ADMIN_THEME_PANEL = {
   projectId: '',
@@ -35,13 +38,64 @@ const EMPTY_ADMIN_THEME_PANEL = {
 } as const
 
 /** Holds Learning-only workspace state that the shared project view does not own. */
-export class LearningWorkspaceState {
-  public summarySettingsOpen = false
-  public clipboardTab: ClipboardTab = CLIPBOARD_TAB.PAGES
-  public profileDraft: ProfileDefinition | null = null
-  public profileTokenTargetId: string | null = null
-  public selectedInlineLabel = null as import('../profile/authoring/profile-token-events').InlineTextLabelSelection | null
-  public draggedEntry: DraggedScenarioEntry = null
+export class LearningWorkspaceState implements LearningWorkspaceStateReader {
+  private readonly store = new Store<LearningWorkspaceUiState>({
+    summarySettingsOpen: false,
+    clipboardTab: CLIPBOARD_TAB.PAGES,
+    profileDraft: null,
+    profileTokenTargetId: null,
+    selectedInlineLabel: null,
+    draggedEntry: null,
+    authoringError: null,
+    previewError: null,
+  })
+
+  /** Returns the current Learning-only workspace state. */
+  public getState(): LearningWorkspaceUiState {
+    return this.store.getState()
+  }
+
+  /** Subscribes only to draft and error changes used by Summary/Profile settings. */
+  public subscribeToSummaryProfile(listener: () => void): () => void {
+    return this.store.subscribeTo(
+      (state) => [state.profileDraft, state.authoringError] as const,
+      listener,
+      (left, right) => left[0] === right[0] && left[1] === right[1],
+    )
+  }
+
+  /** Reads whether the Summary settings scene is open. */
+  public get summarySettingsOpen(): boolean { return this.store.getState().summarySettingsOpen }
+  /** Sets whether the Summary settings scene is open. */
+  public set summarySettingsOpen(value: boolean) { this.store.setState({ summarySettingsOpen: value }) }
+  /** Reads the selected clipboard tab. */
+  public get clipboardTab(): ClipboardTab { return this.store.getState().clipboardTab }
+  /** Selects a clipboard tab. */
+  public set clipboardTab(value: ClipboardTab) { this.store.setState({ clipboardTab: value }) }
+  /** Reads the profile definition draft. */
+  public get profileDraft(): ProfileDefinition | null { return this.store.getState().profileDraft }
+  /** Stores an unsaved profile definition draft. */
+  public set profileDraft(value: ProfileDefinition | null) { this.store.setState({ profileDraft: value }) }
+  /** Reads the inline field that accepts profile tokens. */
+  public get profileTokenTargetId(): string | null { return this.store.getState().profileTokenTargetId }
+  /** Selects the inline field that accepts profile tokens. */
+  public set profileTokenTargetId(value: string | null) { this.store.setState({ profileTokenTargetId: value }) }
+  /** Reads the currently selected inline label. */
+  public get selectedInlineLabel(): InlineTextLabelSelection | null { return this.store.getState().selectedInlineLabel }
+  /** Stores the currently selected inline label. */
+  public set selectedInlineLabel(value: InlineTextLabelSelection | null) { this.store.setState({ selectedInlineLabel: value }) }
+  /** Reads the dragged scenario entry. */
+  public get draggedEntry(): DraggedScenarioEntry { return this.store.getState().draggedEntry }
+  /** Stores the dragged scenario entry. */
+  public set draggedEntry(value: DraggedScenarioEntry) { this.store.setState({ draggedEntry: value }) }
+  /** Reads the current authoring form error. */
+  public get authoringError(): string | null { return this.store.getState().authoringError }
+  /** Stores the current authoring form error. */
+  public set authoringError(value: string | null) { this.store.setState({ authoringError: value }) }
+  /** Reads the current popup preview error. */
+  public get previewError(): string | null { return this.store.getState().previewError }
+  /** Stores the current popup preview error. */
+  public set previewError(value: string | null) { this.store.setState({ previewError: value }) }
 }
 
 /** Composes the native Remix scenario, chapter-settings and catalog surfaces. */
@@ -50,8 +104,15 @@ export function renderEditorWorkspace(props: EditorWorkspaceViewProps): RemixNod
   const setClipboardTab = props.onSetClipboardTab ?? (() => {})
   const panelVisibility = props.panelVisibility
     ?? editorPanelVisibilityFromResponsiveState(props.responsivePanel, typeof window === 'undefined' ? 1280 : window.innerWidth)
+  const chapterView = props.view.selectedChapterId === null
+    ? null
+    : props.unitRegion.currentChapterView()
   const scenarioProps: ScenarioPanelProps = {
-    workspace: props,
+    workspace: {
+      ...props,
+      selectedPageId: props.view.selectedPageId,
+      selectedChapterId: props.view.selectedChapterId,
+    },
     getDraggedEntry: props.getDraggedEntry,
     onSetDropTarget: props.onSetDropTarget,
     onDragStartPage: (event, pageId) => beginPageDrag(event, { kind: SCENARIO_ENTRY_KIND.PAGE, pageId }, props.onSetDraggedEntry),
@@ -65,45 +126,70 @@ export function renderEditorWorkspace(props: EditorWorkspaceViewProps): RemixNod
   }
   const center = props.summarySettingsOpen
     ? <div id="elce-summary-profile-settings-host" className="elce-remix-center-column">
-      {renderSummaryProfileSettings({
-        document: props.view.documentModel,
-        mediaSources: props.view.mediaSources,
-        actions: props.actions,
-        profileDraft: props.profileDraft,
-        getProfileDraft: props.getProfileDraft,
-        onProfileDraftChange: props.onSetProfileDraft,
-        error: props.authoringError,
-        onClose: () => props.onSetSummarySettingsOpen(false),
-        onError: props.onSetAuthoringError,
-      })}
+      <IsolatedRegion
+        id="elce-summary-profile-settings-content-region"
+        controller={props.unitRegion.controller}
+        kinds={['catalog']}
+        keys={() => props.unitRegion.currentSummaryProfileView().unitKeys}
+        subscribeTo={(listener) => props.workspaceState.subscribeToSummaryProfile(listener)}
+        signature={[props.view.mediaSourceKey]}
+        render={() => {
+          const state = props.workspaceState.getState()
+          return renderSummaryProfileSettings({
+            view: props.unitRegion.currentSummaryProfileView(),
+            mediaSources: props.view.mediaSources,
+            actions: props.actions,
+            profileDraft: state.profileDraft,
+            getProfileDraft: props.getProfileDraft,
+            onProfileDraftChange: props.onSetProfileDraft,
+            error: state.authoringError,
+            onClose: () => props.onSetSummarySettingsOpen(false),
+            onError: props.onSetAuthoringError,
+          })
+        }}
+      />
     </div>
-    : props.view.selectedChapter === undefined
+    : props.view.selectedChapterId === null
     ? <div
       id="elce-remix-page-editor-host-container"
       className="elce-remix-page-editor-host elce-remix-center-column"
     >
       {props.pageEditorHost}
     </div>
-    : <div
+    : chapterView?.chapter === undefined ? null : <div
       id="elce-remix-chapter-settings-host"
       className="elce-remix-center-column"
     >
       {renderChapterSettings({
-        chapter: props.view.selectedChapter,
+        chapter: chapterView.chapter,
         actions: props.actions,
         textFieldFeature: createLearningTextFieldFeature(
-          props.view.documentModel.data.profile.properties,
-          props.view.documentModel.pages.filter((page) => props.view.documentModel.scenarioPageIds.includes(page.id)),
+          chapterView.profileProperties,
+          chapterView.scenarioPages,
         ),
       })}
     </div>
 
-  return renderEditorFrame({
-    leftPanel: renderScenarioPanel(scenarioProps),
-    center,
-    rightPanel: renderLearningContentCatalogPanel({
-      view: props.view,
+  const properties = <IsolatedRegion
+    id="elce-properties-content-region"
+    controller={props.unitRegion.controller}
+    kinds={[]}
+    signature={[
+      props.view.selectedPageId,
+      props.view.selectedChapterId,
+      props.view.catalogTab,
+      props.sidePanelTab,
+      props.appearanceTarget.kind,
+      props.appearanceTarget.kind === 'page' ? props.appearanceTarget.pageId : null,
+      props.appearanceTarget.kind === 'bdc' ? props.appearanceTarget.bdcId : null,
+      props.clipboardTab,
+      props.profileTokenTargetId,
+      props.selectedInlineLabel,
+    ]}
+    render={() => renderLearningContentCatalogPanel({
       actions: props.actions,
+      unitRegion: props.unitRegion,
+      selectedPageId: props.view.selectedPageId,
       responsivePanel: props.responsivePanel,
       panelOpen: panelVisibility.properties,
       onSetPanelVisibility: props.onSetPanelVisibility,
@@ -123,7 +209,13 @@ export function renderEditorWorkspace(props: EditorWorkspaceViewProps): RemixNod
       onSetDropTarget: props.onSetDropTarget,
       onSetDraggedEntry: props.onSetDraggedEntry,
       onOpenAppearanceTarget: props.onOpenAppearanceTarget,
-    }),
+    })}
+  />
+
+  return renderEditorFrame({
+    leftPanel: renderScenarioPanel(scenarioProps),
+    center,
+    rightPanel: properties,
     workspaceAction: null,
     workspaceOverlay: null,
     panelVisibility,

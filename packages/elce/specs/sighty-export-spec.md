@@ -52,6 +52,14 @@ lecteur pour raccorder la [source clavier Elcé](../src/resources/viewport-expan
 de l’agrandissement. `scroll-container`, sa progression et ses observations
 font partie du cœur embarqué par `codplay.js`.
 
+L’export Learning désigne le module engine-config
+[`learning-player-engine.ts`](../src/mods/learning/reading/learning-player-engine.ts).
+Il compose les capacités partagées de `player/elce-player-engine.ts` avec la
+définition de plugin du Sommaire : `engineCapabilities` fournit le composant de
+compilation et `runtimeOptions` fournit le port au loader. Le lecteur de preview
+utilise les mêmes deux configurations. L’engine partagé reste indépendant des
+mods et sert notamment à Quiz Hunt ; le plugin Learning n’y est pas enregistré.
+
 La diffusion Elcé utilise le format compact Sighty V2. `scenario.mjs` contient
 le graphe et les données nécessaires à l’exécution ainsi que les seuls
 callbacks Sighty référencés ; il ne contient ni `ElceDocument`, ni `SceneDoc`,

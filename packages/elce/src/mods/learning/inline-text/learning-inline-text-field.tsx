@@ -23,6 +23,7 @@ import type { ResourceTextFieldOptions } from '../../../core/authoring/resource-
 import { createListBdcReferenceNode } from '../../../resources/list/authoring/list-bdc-extension'
 import { createStableId } from '../../../core/document/stable-id'
 import type { ListContent } from '../../../resources/list/domain/list-types'
+import type { ListEditorActions } from '../../../resources/list/authoring/list-editor-actions'
 import {
   INLINE_TEXT_DRAG_TYPE,
   INLINE_TEXT_LABEL_UPDATE_EVENT,
@@ -57,6 +58,7 @@ export interface InlineTextFieldOptions {
   readonly allowListBdc?: boolean
   readonly onInsertListBdc?: (bdcId: string, message: RichTextDocument) => void
   readonly listBdcContents?: Readonly<Record<string, ListContent>>
+  readonly listEditorActions?: ListEditorActions
   readonly onUpdateListBdc?: (bdcId: string, list: ListContent) => void
   readonly maxLength?: number
   readonly onFocus?: () => void
@@ -413,10 +415,11 @@ class InlineTextFieldAdapter {
         createPageLinkLabelExtension(options.pages ?? []),
         createLocalDateLabelExtension(),
         ...(this.allowEvaluationResultVariables ? [createEvaluationResultLabelExtension()] : []),
-        ...(this.allowListBdc ? [createListBdcReferenceNode({
+        ...(this.allowListBdc && options.listEditorActions !== undefined ? [createListBdcReferenceNode({
           getListContent: (bdcId) => this.listBdcContents.get(bdcId) ?? null,
           onUpdateList: (bdcId, list) => this.onUpdateListBdc?.(bdcId, list),
           createRowId: () => createStableId('list-row'),
+          actions: options.listEditorActions,
           registerNodeViewRefresh: (refresh) => {
             this.listNodeViewRefreshers.add(refresh)
             return () => this.listNodeViewRefreshers.delete(refresh)

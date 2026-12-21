@@ -155,6 +155,45 @@ de celui du paquet `remix`. La branche RC4 et ses anciens runtimes `ui` et
   Le chargeur de composants est `componentHmr()` depuis
   `remix/component-hmr/assets` ; il complète le chargeur JSON existant.
 
+## Rendu par unité et état de l’application
+
+Les régions d’édition reçoivent les familles d’unités ou les clés exactes
+qu’elles affichent, et lisent leur projection courante auprès de la façade
+Learning. Le détail des lots et des abonnements est décrit dans la
+[spécification des unités](./document-units-spec.md#abonnement-aux-lots-et-rendu-par-région).
+Le workspace raccorde également une sélection d’état d’interface aux régions
+qui en ont besoin. `LearningWorkspaceState` possède notamment le brouillon de
+profil, l’erreur auteur, l’erreur de preview, la cible de variables et les
+sélections locales du workspace.
+
+Le `Store` de `core/state/` tient un objet d’état d’interface : `getState` le
+lit, `setState` fusionne un changement et ne notifie pas pour une valeur
+identique, `subscribe` observe tout changement, et `subscribeTo` observe une
+projection avec égalité configurable. `Emitter` publie des événements
+ponctuels sans retenir d’état. Une région isolée peut s’abonner à une
+projection du Store et redessiner son propre sous-arbre, sans rendre le
+workspace parent. Les modifications de brouillon ou d’erreur du panneau
+Sommaire/Profil suivent ce chemin.
+
+`LearningAdminThemeFacade` possède le projet actif pour l’administration des
+thèmes, ses données asynchrones et l’observation du CSS. Il rejette les
+réponses d’un projet devenu inactif et publie les changements CSS par
+`Emitter` pour la preview déjà ouverte. `LearningExportFacade` possède l’état
+de traitement, le type d’export, le résultat et l’erreur, en réutilisant les
+clients d’export existants. Chaque export reçoit le document et les sources
+média capturés au lancement ; l’édition reste disponible pendant la
+préparation.
+
+[`store.test.ts`](../src/core/state/store.test.ts) vérifie les notifications
+globales et ciblées ainsi que le retrait d’un abonné. Les tests de
+[`LearningWorkspace`](../src/mods/learning/authoring/learning-workspace.test.tsx)
+vérifient le rendu ciblé du Sommaire/Profil et la mise à jour par unité dans
+la composition auteur. Le test
+[`learning-admin-theme-facade.test.ts`](../src/mods/learning/authoring/learning-admin-theme-facade.test.ts)
+vérifie le rejet d’une réponse de thème périmée ;
+[`learning-project-application.test.tsx`](../src/mods/learning/authoring/learning-project-application.test.tsx)
+vérifie l’export depuis un snapshot stable pendant que l’éditeur reste actif.
+
 ## Imports JSON locaux
 
 Le serveur d'assets Elcé accepte les imports de fichiers `.json` locaux dans

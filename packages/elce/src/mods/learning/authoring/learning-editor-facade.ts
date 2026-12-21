@@ -4,13 +4,15 @@ import { readAvatarAudioDuration } from '../../../resources/bdcs/avatar/authorin
 import type { AvatarContent } from '../../../resources/bdcs/avatar/domain/avatar-types'
 import type { Actor } from 'xstate'
 import { CHAPTER_TYPE } from '../organization/learning-organization-config'
-import { PAGE_TYPE } from '../learning-definition'
+import { BDC_TYPE, PAGE_TYPE } from '../learning-definition'
+import { CATALOG_REFERENCE } from '../../../core/catalog/catalog-config'
 import { MEDIA_TYPE } from '../../../core/media/media-config'
 import { BDC_LOCATION } from '../../../core/document/content-location'
 import type { CatalogTabType } from './learning-authoring-config'
 import type { EvaluationRetryScope } from '../evaluation/learning-evaluation-config'
 import type { PageType } from '../learning-definition'
 import {
+  applyDocumentCommand,
   createChapterMoveCommand,
   createPageDeleteCommand,
   createPageMoveCommand,
@@ -25,14 +27,15 @@ import {
 } from '../../../resources/bdcs/statistical-graph/authoring/statistical-graph-command-factory'
 import type { AppearanceProperty, AppearanceTarget, AppearanceTargetForProperty, LearningDocumentCommand } from '../commands/learning-document-command-types'
 import type { PagePlacement } from '../organization/learning-page-placement'
-import type { EvaluationResultContent } from '../evaluation/domain/learning-evaluation-result-types'
+import type { EvaluationResultContent, EvaluationResultEditorActions } from '../evaluation/domain/learning-evaluation-result-types'
+import { ElceEvaluationResultService } from '../evaluation/domain/learning-evaluation-result-service'
 import { createStableId } from '../../../core/document/stable-id'
 import type { LearningDocument } from '../document/learning-document'
 import { learningDocumentService } from '../document/learning-document-service'
 import { learningDocumentCommandService } from '../commands/learning-command-composition'
-import type { LearningBdc } from '../document/learning-document-types'
-import type { ResourceBdc, ResourceDocumentData } from '../../../resources/document/resource-document-types'
-import type { BdcId, ChapterId, PageId } from '../../../core/document/content-document-types'
+import type { LearningBdc, LearningPage } from '../document/learning-document-types'
+import type { ResourceBdc } from '../../../resources/document/resource-document-types'
+import type { BdcId, ChapterId, MediaMetadata, PageId } from '../../../core/document/content-document-types'
 import type { RevelationTransitionDefaults } from '../../../resources/revelation/revelation-types'
 import type { ElceSectionChange, ElceAnchorDropTarget } from '../../../resources/anchoring/domain/anchor-types'
 import type { ElceCatalogDropTarget, ElceCatalogReference } from '../../../core/catalog/catalog-types'
@@ -62,6 +65,12 @@ import { LearningAuthoringService } from './learning-authoring-service'
 import type { ElceTextValue } from '../../../resources/document/rich-text-types'
 import type { RichTextDocument } from '../../../resources/document/rich-text-types'
 import type { ListContent } from '../../../resources/list/domain/list-types'
+import { ListService } from '../../../resources/list/domain/list-service'
+import { createListEditorActions } from '../../../resources/list/authoring/list-editor-actions'
+import type { ListEditorActions } from '../../../resources/list/authoring/list-editor-actions'
+import { pageUnitKey, bdcUnitKey, CATALOG_UNIT_KEY, DOCUMENT_UNIT_KEY, LEARNING_UNIT_KIND, mediaUnitKey } from '../units/learning-unit-types'
+import type { LearningCatalogUnit, LearningChapterUnit, LearningDocumentUnit } from '../units/learning-unit-types'
+import { learningProfileService } from '../profile/domain/learning-profile-service'
 
 /** Composes Learning document intentions with reusable resource authoring facades. */
 export class LearningEditorFacade {
@@ -74,6 +83,8 @@ export class LearningEditorFacade {
   private readonly questionFacade: ElceQuestionFacade
   private readonly statisticalGraphFacade: StatisticalGraphFacade
   private readonly mediaResourceService = new ElceMediaResourceService()
+  private readonly listService = new ListService()
+  private readonly evaluationResultService = new ElceEvaluationResultService()
 
   public constructor(
     controller: Actor<typeof learningControllerMachine>,
@@ -136,18 +147,44 @@ export class LearningEditorFacade {
     this.statisticalGraphFacade = new StatisticalGraphFacade({ dispatch }, new ElceStatisticalGraphService())
   }
 
+  /** Creates List editor actions backed by the shared List domain service. */
+  public createListEditorActions(): ListEditorActions {
+    return createListEditorActions(this.listService)
+  }
+
+  /** Creates the default List payload through the owning List service. */
+  public createDefaultList(): ListContent {
+    return this.listService.createDefault(createStableId('list-row'))
+  }
+
+  /** Creates author-facing Result operations backed by the Result domain service. */
+  public createEvaluationResultEditorActions(): EvaluationResultEditorActions {
+    return {
+      actionsFor: (branch) => this.evaluationResultService.actionsFor(branch),
+      actionLabelFor: (branch, action) => this.evaluationResultService.actionLabelFor(branch, action),
+      updateBranch: (content, branch, value) => this.evaluationResultService.updateBranch(content, branch, value),
+    }
+  }
+
   /** Creates a page at the explicit scenario or chapter placement. */
   public createPage(placement: PagePlacement, pageType: PageType = PAGE_TYPE.FLUX): void {
     this.controller.send({ type: 'page.create', placement, pageType })
   }
 
   /** Creates a standard chapter using the current document command factory. */
-  public createChapter(document: LearningDocument, parentChapterId?: ChapterId): void {
+  public createChapter(parentChapterId?: ChapterId): void
+  public createChapter(document: LearningDocument, parentChapterId?: ChapterId): void
+  public createChapter(documentOrParent?: LearningDocument | ChapterId, requestedParentChapterId?: ChapterId): void {
+    const document = typeof documentOrParent === 'string' || documentOrParent === undefined
+      ? this.controller.getSnapshot().context.document
+      : documentOrParent
+    const parentChapterId = typeof documentOrParent === 'string' ? documentOrParent : requestedParentChapterId
     this.apply(learningDocumentService.createChapterCommand(document, undefined, CHAPTER_TYPE.STANDARD, parentChapterId))
   }
 
   /** Creates an Evaluation chapter using the current document command factory. */
-  public createEvaluationChapter(document: LearningDocument): void {
+  public createEvaluationChapter(document?: LearningDocument): void {
+    document ??= this.controller.getSnapshot().context.document
     this.apply(learningDocumentService.createChapterCommand(document, undefined, CHAPTER_TYPE.EVALUATION))
   }
 
@@ -262,10 +299,19 @@ export class LearningEditorFacade {
   }
 
   /** Creates the unique Question BDC under Learning's per-page rule. */
-  public createQuestion(document: LearningDocument, pageId: PageId, index: number): void {
-    const page = document.pages.find((candidate) => candidate.id === pageId)
-    if (page === undefined || page.bdcIds.some((bdcId) => document.bdcs.find((bdc) => bdc.id === bdcId)?.type === QUESTION_BDC_TYPE)) return
-    this.apply(createQuestionBdcCommand(createStableId('bdc-question'), pageId, index))
+  public createQuestion(pageId: PageId, index: number): void
+  public createQuestion(document: LearningDocument, pageId: PageId, index: number): void
+  public createQuestion(documentOrPageId: LearningDocument | PageId, pageIdOrIndex: PageId | number, requestedIndex?: number): void {
+    const pageId = typeof documentOrPageId === 'string' ? documentOrPageId : pageIdOrIndex as PageId
+    const index = typeof documentOrPageId === 'string' ? pageIdOrIndex as number : requestedIndex
+    const page = typeof documentOrPageId === 'string'
+      ? this.controller.getSnapshot().context.units.units.read(pageUnitKey(pageId)) as LearningPage | undefined
+      : documentOrPageId.pages.find((candidate) => candidate.id === pageId)
+    if (page === undefined || page.bdcIds.some((bdcId) => {
+      if (typeof documentOrPageId !== 'string') return documentOrPageId.bdcs.find((bdc) => bdc.id === bdcId)?.type === QUESTION_BDC_TYPE
+      return (this.controller.getSnapshot().context.units.units.read(bdcUnitKey(bdcId)) as LearningBdc | undefined)?.type === QUESTION_BDC_TYPE
+    })) return
+    this.apply(createQuestionBdcCommand(createStableId('bdc-question'), pageId, index as number))
   }
 
   /** Creates a Result BDC at the requested page position. */
@@ -344,6 +390,39 @@ export class LearningEditorFacade {
   /** Saves profile fields and constraints through document history. */
   public updateProfileDefinition(profile: ProfileDefinition): void {
     this.apply({ type: 'profile.definition.update', profile })
+  }
+
+  /** Validates Summary settings through the same command rules before saving. */
+  public validateSummarySettings(summary: SummarySettings): void {
+    applyDocumentCommand(this.controller.getSnapshot().context.document, { type: 'summary.settings.update', summary })
+  }
+
+  /** Validates a profile definition through the same command rules before saving. */
+  public validateProfileDefinition(profile: ProfileDefinition): void {
+    applyDocumentCommand(this.controller.getSnapshot().context.document, { type: 'profile.definition.update', profile })
+  }
+
+  /** Reports property usage from the current units without passing a document to the profile panel. */
+  public profilePropertyUsages(propertyId: string): readonly string[] {
+    const units = this.controller.getSnapshot().context.units.units
+    const document = units.read(DOCUMENT_UNIT_KEY) as LearningDocumentUnit
+    const source = {
+      summary: document.summary,
+      profile: document.profile,
+      chapters: units.keysOfKind(LEARNING_UNIT_KIND.CHAPTER).flatMap((key) => {
+        const chapter = units.read(key) as LearningChapterUnit | undefined
+        return chapter === undefined ? [] : [chapter]
+      }),
+      pages: units.keysOfKind(LEARNING_UNIT_KIND.PAGE).flatMap((key) => {
+        const page = units.read(key) as LearningPage | undefined
+        return page === undefined ? [] : [page]
+      }),
+      bdcs: units.keysOfKind(LEARNING_UNIT_KIND.BDC).flatMap((key) => {
+        const bdc = units.read(key) as LearningBdc | undefined
+        return bdc === undefined ? [] : [bdc]
+      }),
+    }
+    return learningProfileService.profilePropertyUsagesFromSource(source, propertyId)
   }
 
   /** Sets one explicit appearance value through the document history. */
@@ -429,12 +508,23 @@ export class LearningEditorFacade {
 
   /** Resolves a reusable catalogue reference for one Section. */
   public createSectionCatalogDropTarget(
-    document: ResourceDocumentData,
     reference: ElceCatalogReference,
     pageId: PageId | null,
     sectionBdcId: BdcId,
   ): ElceCatalogDropTarget | null {
-    return this.anchorFacade.createCatalogDropTarget(document, reference, pageId, sectionBdcId)
+    if (pageId === null) return null
+    const units = this.controller.getSnapshot().context.units.units
+    const page = units.read(pageUnitKey(pageId)) as LearningPage | undefined
+    const section = units.read(bdcUnitKey(sectionBdcId)) as LearningBdc | undefined
+    const catalog = units.read(CATALOG_UNIT_KEY) as LearningCatalogUnit
+    const bdc = reference.kind === CATALOG_REFERENCE.BDC
+      ? units.read(bdcUnitKey(reference.bdcId)) as ResourceBdc | undefined
+      : undefined
+    const mediaId = reference.kind === CATALOG_REFERENCE.MEDIA
+      ? reference.mediaId
+      : bdc?.type === BDC_TYPE.CARD ? bdc.card?.mediaId ?? null : null
+    const media = mediaId === null ? undefined : units.read(mediaUnitKey(mediaId)) as MediaMetadata | undefined
+    return this.anchorFacade.createCatalogDropTarget({ page, section, catalogBdcIds: catalog.bdcIds, bdc, media }, reference, pageId, sectionBdcId)
   }
 
   /** Sends a Section transaction through the existing XState anchor event. */

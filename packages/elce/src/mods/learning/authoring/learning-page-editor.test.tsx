@@ -38,7 +38,7 @@ describe('Remix production page editor', () => {
     if (page === undefined) throw new Error('The page editor fixture has no initial page.')
     const rendered = render(<div id="elce-summary-bdc-editor-test-host">
       <LearningEditorContextProvider controller={controller} actions={actions}>
-        <LearningPageEditor canMoveBdcToPage={actions.authoring.canMoveBdcToPage.bind(actions)} onOpenAppearanceTarget={() => undefined} />
+        <LearningPageEditor onOpenAppearanceTarget={() => undefined} />
       </LearningEditorContextProvider>
     </div>)
     cleanup = () => {
@@ -115,7 +115,7 @@ describe('Remix production page editor', () => {
         controller={controller}
         actions={actions}
       >
-        <LearningPageEditor canMoveBdcToPage={actions.authoring.canMoveBdcToPage.bind(actions.authoring)} onOpenAppearanceTarget={() => undefined} />
+        <LearningPageEditor onOpenAppearanceTarget={() => undefined} />
       </LearningEditorContextProvider>
     </div>)
     cleanup = () => {
@@ -345,7 +345,7 @@ describe('Remix production page editor', () => {
     expect((rendered.$(`#elce-card-image-position-${directCardId}`) as HTMLSelectElement).value).toBe(CAROUSEL_IMAGE_POSITION.RIGHT)
     expect((rendered.$(`#elce-carousel-playback-${carouselId}`) as HTMLSelectElement).value).toBe(CAROUSEL_PLAYBACK_MODE.MANUAL)
     expect((rendered.$(`#elce-carousel-transition-${carouselId}`) as HTMLSelectElement).value).toBe(CAROUSEL_TRANSITION.SWIPE_RIGHT)
-    const subscription = subscribeSpy.mock.results[0]?.value
+    const subscription = subscribeSpy.mock.results[2]?.value
     if (subscription === undefined) throw new Error('The Remix page editor did not subscribe to the actor.')
     const unsubscribeSpy = vi.spyOn(subscription, 'unsubscribe')
     rendered.cleanup()
@@ -362,7 +362,7 @@ describe('Remix production page editor', () => {
     controller.send({ type: 'page.select', pageId: 'page-avatar' })
     const actions = new LearningEditorFacade(controller)
     const rendered = render(<LearningEditorContextProvider controller={controller} actions={actions}>
-      <LearningPageEditor canMoveBdcToPage={actions.authoring.canMoveBdcToPage.bind(actions)} onOpenAppearanceTarget={() => undefined} />
+      <LearningPageEditor onOpenAppearanceTarget={() => undefined} />
     </LearningEditorContextProvider>)
     cleanup = () => {
       rendered.cleanup()
@@ -469,7 +469,7 @@ describe('Remix production page editor', () => {
       controller={controller}
       actions={actions}
     >
-      <LearningPageEditor canMoveBdcToPage={actions.authoring.canMoveBdcToPage.bind(actions.authoring)} onOpenAppearanceTarget={() => undefined} />
+      <LearningPageEditor onOpenAppearanceTarget={() => undefined} />
     </LearningEditorContextProvider>)
     cleanup = () => {
       rendered.cleanup()
@@ -600,7 +600,7 @@ describe('Remix production page editor', () => {
     if (questionId === undefined) throw new Error('The file-picker fixture has no Question.')
 
     const rendered = render(<LearningEditorContextProvider controller={controller} actions={actions}>
-      <LearningPageEditor canMoveBdcToPage={actions.authoring.canMoveBdcToPage.bind(actions.authoring)} onOpenAppearanceTarget={() => undefined} />
+      <LearningPageEditor onOpenAppearanceTarget={() => undefined} />
     </LearningEditorContextProvider>)
     cleanup = async () => {
       rendered.cleanup()
@@ -654,7 +654,7 @@ describe('Remix production page editor', () => {
       controller={controller}
       actions={actions}
     >
-      <LearningPageEditor canMoveBdcToPage={actions.authoring.canMoveBdcToPage.bind(actions.authoring)} onOpenAppearanceTarget={() => undefined} />
+      <LearningPageEditor onOpenAppearanceTarget={() => undefined} />
     </LearningEditorContextProvider>)
     cleanup = () => {
       rendered.cleanup()
