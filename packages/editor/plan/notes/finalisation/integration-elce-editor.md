@@ -22,6 +22,11 @@ traitées dans Editor, avec des droits spéciaux. Le pont pilote l'injection de
 données. Un document Editor fait partie du projet, comme un article InCopy
 fait partie de la publication ; son lieu de stockage est un détail du pont.
 
+Vocabulaire de cette note : le **client** est tout utilisateur d'Elcé qui
+n'a pas accès à Editor ; un **gabarit** est une story Editor qui déclare des
+champs à remplir par des données ; la **publication** est la scène compilée
+d'un document Editor, seule version montrée au client.
+
 | InDesign / InCopy | Suite Elcé–Editor |
 | --- | --- |
 | InDesign : maquette et gabarits | Editor : séquences et gabarits, par l'éditeur avancé |
@@ -32,22 +37,31 @@ fait partie de la publication ; son lieu de stockage est un détail du pont.
 
 ### Rôles, accès et publication
 
-- **Rôle « éditeur avancé ».** Sur un projet Elcé, ce rôle a le droit
-  d'écriture des documents Editor. L'accès est réservé : la prise en main
-  d'Editor demande une formation et des aptitudes propres. Il peut produire
-  des séquences comme des gabarits, et ce peut être deux éditeurs différents.
+- **Accès au type de contenu Editor.** L'écriture des documents Editor est
+  réservée : la prise en main d'Editor demande une formation et des
+  aptitudes propres. Celui qui y a accès peut produire des séquences comme
+  des gabarits, et ce peut être deux personnes différentes. La forme de cet
+  accès sera fixée à la refonte du projet (utilisateur, 22 déc.) : un mod, ou
+  la capacité pour l'administrateur de mettre à disposition certains types
+  de contenu, dont Editor. Les deux formes existent dans la note ACL d'Elcé
+  (branche `elce`, `packages/elce/notes/2026-12-16-acl-roles-note.md`) :
+  mods, rôles (root, auteur, contributeur), capacités et délégations.
 - **Travail simultané.** Un client édite les pages Elcé qui lui sont
-  ouvertes pendant qu'un éditeur avancé travaille sur les documents Editor.
-  Le document est co-construit, réuni dans un projet cohérent. La
+  ouvertes pendant qu'une autre personne travaille sur les documents Editor.
+  Le document est co-construit, réuni dans un projet cohérent : c'est le
+  principe de co-construction de la note ACL. La
   [spec d'accès d'édition](../../../../elce/specs/editor-window-access-spec.md)
-  décrit encore un seul éditeur actif par projet ; Elcé a évolué sur une autre
-  branche (utilisateur, 22 déc.) : la réserve se fait désormais sur la page,
-  et non sur le document entier. La page Diapo spéciale qui porte un document
-  Editor s'inscrit dans cette réserve par page.
-- **Visibilité.** Éditeur et admin-root voient le travail en cours. Tous les
-  autres rôles, client compris, voient la version publiée, en lecture.
-  L'éditeur décide de publier, pour ne pas montrer prématurément une page en
-  cours d'élaboration.
+  décrit un seul éditeur actif par projet. La réserve par page (« une page,
+  un éditeur », bail par portée) est proposée dans la note ACL et préparée
+  par l'enregistrement granulaire de la branche `elce` ; elle n'est pas
+  encore acquise. La page Diapo spéciale qui porte un document Editor
+  s'inscrira dans cette réserve par page.
+- **Visibilité.** Celui qui édite le document Editor et root voient le
+  travail en cours. Tous les autres, client compris, voient la version
+  publiée, en lecture. L'éditeur décide de publier, pour ne pas montrer
+  prématurément une page en cours d'élaboration. Écart avec la note ACL : son
+  niveau « visionnage » montre une partie telle qu'elle sera lue ; pour une
+  page Editor, il montre la publication, pas le travail en cours.
 - **Publication.** La version publiée est une scène compilée (build du
   SceneDoc), prête à être lue par Sighty ; ce n'est pas un second document
   Editor.
@@ -63,6 +77,12 @@ fait partie de la publication ; son lieu de stockage est un détail du pont.
 - Les pages non publiées ne seraient pas prises en compte par l'export (à
   voir plus tard).
 - Plus tard : des variantes d'une page, soumises à approbation.
+
+Une séquence Editor peut aussi être importée dans un BDC d'une page
+ordinaire, à côté d'autres BDC : par exemple une séquence animée, suivie d'un
+BDC Section qui explique l'animation. La page Diapo spéciale reste le cas
+d'une séquence qui occupe toute la page. Voir « BDC ou mode d'intégration »
+ci-dessous.
 
 ## Au niveau de la scène
 
@@ -141,6 +161,23 @@ enregistrement du publipostage. Elcé en sera le premier et principal
 bénéficiaire. L'idée rejoint aussi le modèle de contenus de
 [Diyapo](../../../../../prospective/diyapo/2026-12-22-diyapo-architecture-study.md),
 où un contenu polyvalent est présenté par des diapos.
+
+### Bibliothèques
+
+Deux capacités distinctes reposent sur le même contrat :
+
+- **Bibliothèque de stories, côté Editor** : insérer dans une séquence une
+  story conçue dans un autre projet.
+- **Bibliothèque de contenus, côté auteur Elcé** : insérer dans son document
+  un contenu tiré d'une bibliothèque. Certains contenus sont paramétrables,
+  par exemple un jeu à interaction simple dont on règle le libellé et le
+  nombre de réponses.
+
+L'élément de bibliothèque est un maître ; l'insérer crée une instance. Ses
+paramètres sont déclarés avec leur type et leur valeur par défaut, dans la
+description versionnée des
+[scènes et stories réutilisables](./scenes-et-stories-reutilisables.md)
+(factory de story, point 5 « Portée de la relation »).
 
 ## Au niveau du projet
 
