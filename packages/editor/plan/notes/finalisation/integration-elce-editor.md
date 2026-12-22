@@ -12,6 +12,58 @@ Une fois les fonctions d'Editor réalisées, le projet commun doit définir
 le pont au niveau de la scène et du projet. Il doit aussi définir
 le [raccord au paquet de scène](./paquet-scene-editor.md).
 
+### Une suite logicielle
+
+Vision (utilisateur, 22 déc.) : plutôt qu'une grosse application, des modules
+qui se complètent, chacun avec une capacité propre, comme le duo
+InDesign / InCopy. Elcé et Editor forment une suite cohérente pour la
+création de projets ; les parties qui demandent du motion design sont
+traitées dans Editor, avec des droits spéciaux. Le pont pilote l'injection de
+données. Un document Editor fait partie du projet, comme un article InCopy
+fait partie de la publication ; son lieu de stockage est un détail du pont.
+
+| InDesign / InCopy | Suite Elcé–Editor |
+| --- | --- |
+| InDesign : maquette et gabarits | Editor : séquences et gabarits, par l'éditeur avancé |
+| InCopy : rédaction dans les blocs confiés | Elcé : contenus et pages, par le client |
+| Affectation d'un lot de blocs | Page Diapo spéciale qui confie un document Editor |
+| Extraction (*check-out*) par article | Droit d'édition propre au document Editor |
+| Panneau Liens : contenu modifié, mise à jour | La page montre la séquence publiée ; une publication la remplace |
+
+### Rôles, accès et publication
+
+- **Rôle « éditeur avancé ».** Sur un projet Elcé, ce rôle a le droit
+  d'écriture des documents Editor. L'accès est réservé : la prise en main
+  d'Editor demande une formation et des aptitudes propres. Il peut produire
+  des séquences comme des gabarits, et ce peut être deux éditeurs différents.
+- **Travail simultané.** Un client édite les pages Elcé qui lui sont
+  ouvertes pendant qu'un éditeur avancé travaille sur les documents Editor.
+  Le document est co-construit, réuni dans un projet cohérent. La
+  [spec d'accès d'édition](../../../../elce/specs/editor-window-access-spec.md)
+  décrit encore un seul éditeur actif par projet ; Elcé a évolué sur une autre
+  branche (utilisateur, 22 déc.) : la réserve se fait désormais sur la page,
+  et non sur le document entier. La page Diapo spéciale qui porte un document
+  Editor s'inscrit dans cette réserve par page.
+- **Visibilité.** Éditeur et admin-root voient le travail en cours. Tous les
+  autres rôles, client compris, voient la version publiée, en lecture.
+  L'éditeur décide de publier, pour ne pas montrer prématurément une page en
+  cours d'élaboration.
+- **Publication.** La version publiée est une scène compilée (build du
+  SceneDoc), prête à être lue par Sighty ; ce n'est pas un second document
+  Editor.
+
+### Page Diapo spéciale
+
+- Pour les clients, elle donne accès à la séquence publiée, en lecture.
+- En mode éditeur, un bouton ou une interface de gestion permet d'éditer,
+  publier, retirer, supprimer et connecter des données.
+- La page peut être visible et vide avant même la création d'une séquence,
+  avec une note visible : on est en mode auteur, en train de construire le
+  projet.
+- Les pages non publiées ne seraient pas prises en compte par l'export (à
+  voir plus tard).
+- Plus tard : des variantes d'une page, soumises à approbation.
+
 ## Au niveau de la scène
 
 Une scène Editor correspond à une page Elcé d'un type spécial dérivé de Diapo.
@@ -36,6 +88,59 @@ notamment le rapport entre ce mode et les mods actuels d'Elcé.
 
 L'accueil de [composants ou scènes tiers](./composants-tiers.md) concerne
 également les deux applications. Il fait l'objet d'une étude dédiée.
+
+## Gabarits Editor et données variables
+
+Direction (utilisateur, 22 déc.) : Editor ne gère ni le publipostage ni la
+logique d'une activité (quiz). Sa complexité croîtrait vite à prendre en
+charge ces capacités, qu'Elcé traite déjà. Le pont Elcé–Editor saurait
+assigner un flux de données à des gabarits Editor, dispatchés ensuite comme
+pages dans Elcé. Le modèle de référence est le publipostage d'InDesign : une
+source de données, des champs placés dans un gabarit, une page par
+enregistrement.
+
+Avec une interface constante par rôle, un quiz pourrait choisir un gabarit
+Editor plutôt qu'une carte, pour le même rôle. Le rôle fixe les champs
+attendus (pour une Question : énoncé, liste de réponses, validation) et les
+événements à émettre ; une carte Elcé et un gabarit Editor l'implémentent
+chacun à sa façon. Cette interface prolonge la description versionnée des
+[scènes et stories réutilisables](./scenes-et-stories-reutilisables.md)
+(contexte attendu, commandes reçues, événements émis).
+
+La capacité de corréler un contenu à une séquence est intégrée à Editor,
+sans présumer du type de page auquel elle sera assignée : une story déclare
+ses champs, liste comprise, et est livrée avec sa description dans le paquet
+de scène.
+
+Le point de départ n'est pas fixé (utilisateur, 22 déc.). Deux flux sont
+possibles, à étudier du côté de l'interface plutôt que des fonctionnalités :
+
+- partir d'Elcé : des données publiées dans Elcé sont mises à disposition
+  d'Editor, qui construit leur présentation ;
+- partir d'Editor : un modèle créé dans Editor est ensuite connecté à des
+  données dans Elcé.
+
+Séquence et gabarit ne correspondent pas forcément à deux types de page ;
+la question reste ouverte.
+
+Points ouverts :
+
+- Les contrôles de saisie d'un gabarit interactif (choisir une réponse,
+  valider) : portés par le gabarit, ce qui suppose les actions utilisateur
+  dans Editor, encore indisponibles, ou fournis par Elcé.
+- Le calcul d'un temps de lecture ne vaut pas pour une activité que
+  l'utilisateur interrompt ; il reste pertinent en lecture linéaire.
+
+### Gestion documentaire (piste annexe)
+
+Une interface de gestion documentaire éditerait les ressources qui
+alimentent les générateurs : par exemple un système de gestion des quiz, avec
+liaison, import et export de données structurées, ou un modèle de contenus
+pour des fiches associées à un gabarit. Une fiche y joue le rôle d'un
+enregistrement du publipostage. Elcé en sera le premier et principal
+bénéficiaire. L'idée rejoint aussi le modèle de contenus de
+[Diyapo](../../../../../prospective/diyapo/2026-12-22-diyapo-architecture-study.md),
+où un contenu polyvalent est présenté par des diapos.
 
 ## Au niveau du projet
 
