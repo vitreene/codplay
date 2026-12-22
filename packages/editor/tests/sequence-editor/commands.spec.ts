@@ -187,12 +187,12 @@ describe('renameKeyframe / assignKeyframeDecor / transitions / markers on a keyf
     expect(s.items[0]!.keyframes[0]!).not.toHaveProperty('transitionOut')
   })
 
-  it('attachMarkerToKeyframe / detachMarkerFromKeyframe', () => {
-    let s = commands.attachMarkerToKeyframe(base(), { itemId: 't1', keyframeId: 'kf-1', markerId: 'm1' })
-    expect(s.items[0]!.keyframes[0]!.markerId).toBe('m1')
-    s = commands.detachMarkerFromKeyframe(s, { itemId: 't1', keyframeId: 'kf-1' })
-    expect(s.items[0]!.keyframes[0]!.markerId).toBeUndefined()
-    expect(s.items[0]!.keyframes[0]!).not.toHaveProperty('markerId')
+  it('attachReferenceToKeyframe / detachReferenceFromKeyframe', () => {
+    let s = commands.attachReferenceToKeyframe(base(), { itemId: 't1', keyframeId: 'kf-1', referenceId: 'm1' })
+    expect(s.items[0]!.keyframes[0]!.referenceId).toBe('m1')
+    s = commands.detachReferenceFromKeyframe(s, { itemId: 't1', keyframeId: 'kf-1' })
+    expect(s.items[0]!.keyframes[0]!.referenceId).toBeUndefined()
+    expect(s.items[0]!.keyframes[0]!).not.toHaveProperty('referenceId')
   })
 })
 
@@ -228,12 +228,12 @@ describe('marker tracks / markers', () => {
   })
 
   it('removeMarkerTrack removes the track and detaches its markers from keyframes', () => {
-    const s0 = scene([item('t1', { keyframes: [{ id: 'kf-1', timeMs: 0, decorId: 'd1', markerId: 'm1' }] })])
+    const s0 = scene([item('t1', { keyframes: [{ id: 'kf-1', timeMs: 0, decorId: 'd1', referenceId: 'm1' }] })])
     s0.markerTracks['mt1'] = { id: 'mt1', label: 'x', visible: true, markers: [{ id: 'm1', timeMs: 0, label: 'M1' }] }
     const s = commands.removeMarkerTrack(s0, { markerTrackId: 'mt1' })
     expect(s.markerTracks['mt1']).toBeUndefined()
-    expect(s.items[0]!.keyframes[0]!.markerId).toBeUndefined()
-    expect(s.items[0]!.keyframes[0]!).not.toHaveProperty('markerId')
+    expect(s.items[0]!.keyframes[0]!.referenceId).toBeUndefined()
+    expect(s.items[0]!.keyframes[0]!).not.toHaveProperty('referenceId')
   })
 
   it('renameMarkerTrack / toggleMarkerTrackVisibility', () => {
@@ -246,7 +246,7 @@ describe('marker tracks / markers', () => {
   })
 
   it('addMarker / moveMarker (propagates to attached keyframes) / removeMarker (detaches)', () => {
-    const s0 = scene([item('t1', { keyframes: [{ id: 'kf-1', timeMs: 0, decorId: 'd1', markerId: 'm1' }] })])
+    const s0 = scene([item('t1', { keyframes: [{ id: 'kf-1', timeMs: 0, decorId: 'd1', referenceId: 'm1' }] })])
     s0.markerTracks['mt1'] = { id: 'mt1', label: 'x', visible: true, markers: [{ id: 'm1', timeMs: 0, label: 'M1' }] }
     s0.contents.voice = { id: 'voice', type: 'media', cues: [{ id: 'cue-1', timeMs: 250, text: 'Mot' }] }
 
@@ -257,35 +257,10 @@ describe('marker tracks / markers', () => {
 
     s = commands.removeMarker(s, { markerId: 'm1' })
     expect(s.markerTracks['mt1']!.markers).toHaveLength(0)
-    expect(s.items[0]!.keyframes[0]!.markerId).toBeUndefined()
-    expect(s.items[0]!.keyframes[0]!).not.toHaveProperty('markerId')
+    expect(s.items[0]!.keyframes[0]!.referenceId).toBeUndefined()
+    expect(s.items[0]!.keyframes[0]!).not.toHaveProperty('referenceId')
     expect(s.items[0]!.keyframes[0]!.timeMs).toBe(500)
     expect(s.contents.voice?.cues).toEqual([{ id: 'cue-1', timeMs: 250, text: 'Mot' }])
   })
 })
 
-describe('setMasterWaveform', () => {
-  it('writes onto the master item Content', () => {
-    const s0 = scene([item('media-1', { type: 'media', contentId: 'content-1' })])
-    s0.contents['content-1'] = { id: 'content-1', type: 'media' }
-    s0.masterItemId = 'media-1'
-    const wf = { version: 1 as const, sampleRate: 100, durationSec: 1, points: 1, min: [0], max: [0] }
-    const s = commands.setMasterWaveform(s0, { waveform: wf })
-    expect(s.contents['content-1']!.waveform).toEqual(wf)
-  })
-
-  it('is a no-op without masterItemId', () => {
-    const s0 = scene()
-    const wf = { version: 1 as const, sampleRate: 100, durationSec: 1, points: 1, min: [0], max: [0] }
-    const s = commands.setMasterWaveform(s0, { waveform: wf })
-    expect(s.contents).toEqual({})
-  })
-})
-
-describe('setSceneDuration', () => {
-  it('updates durationMs and optionally durationSource', () => {
-    const s = commands.setSceneDuration(scene(), { durationMs: 5000, source: 'audio-primary' })
-    expect(s.meta.durationMs).toBe(5000)
-    expect(s.meta.durationSource).toBe('audio-primary')
-  })
-})

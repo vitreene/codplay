@@ -11,12 +11,19 @@
  */
 
 import { syncLinkedBoundTimes } from '../../scene-bounds/scene-bounds'
-import { assign, emit, enqueueActions, fromPromise, raise, setup } from 'xstate'
+import { defaultEditedStoryId, editedScene, hasStory, mergeEditedScene } from '../../story-model/edited-story'
+import { isDocumentCommand } from '../../story-model/story-commands'
+import { defaultInspectorPanel, scenePanelTarget } from './inspector-panel'
+import { validateStories } from '../../story-model/story-validation'
+import { keepStoriesInResizedFrames } from '../../story-model/story-frame'
+import { followTimeReferences } from '../../story-model/time-references'
+import { assign, emit, enqueueActions, setup } from 'xstate'
 import { CommandError, runCommand, transaction } from '../commands/facade'
-import { EMPTY_SELECTION } from './types'
+import { EMPTY_SELECTION, sameSelection } from './types'
+import { editedSceneOf } from './edited-scene'
 import { editsItems } from './authoring-mode'
 import type { EditorScene } from '../commands/types'
-import type { CommandFailure, ControllerContext, ControllerEmitted, ControllerEvent, EditPanel, SceneSwitch, Selection } from './types'
+import type { Command, CommandFailure, ControllerContext, ControllerEmitted, ControllerEvent, Selection } from './types'
 
 /**
  * Runs one document mutation at the controller boundary. A refused command becomes the failure
@@ -33,6 +40,68 @@ function attemptMutation(mutate: () => EditorScene): Readonly<{ scene: EditorSce
         : { commandName: 'inconnue', message: error instanceof Error ? error.message : String(error) },
     }
   }
+}
+
+/**
+ * Applies one document mutation to the story the author edits: the mutation reads and writes the view of
+ * that story, a document with a single root, and its result is folded back into the whole document.
+ * A document without stories is mutated whole. The keyframes that apply the end of a story instance then follow it
+ * over the whole document (`followTimeReferences`).
+ */
+function mutateEditedStory(scene: EditorScene, storyId: string | null, mutate: (edited: EditorScene) => EditorScene): EditorScene {
+  const edited = editedScene(scene, storyId)
+  const result = mutate(edited)
+  if (edited === scene || storyId === null) return followTimeReferences(result)
+  // A story stays where it is when its frame is resized: its offset takes up what the center of the frame loses.
+  return followTimeReferences(keepStoriesInResizedFrames(scene, mergeEditedScene(scene, storyId, edited, result)))
+}
+
+/**
+ * The ids the author may select: with stories, only the items of the edited story (the others are
+ * edited in their own story); without, every id, as the selection is UI state that needs no document.
+ */
+function editableItemIds(context: ControllerContext, itemIds: readonly string[]): string[] {
+  const edited = context.editedStoryId === null ? null : editedSceneOf(context)
+  if (edited === null) return [...itemIds]
+  const editable = new Set(edited.items.map((item) => item.id))
+  return itemIds.filter((id) => editable.has(id))
+}
+
+/** The story a command works on: the edited one, or none (the whole document) for a command that acts on the list of stories. */
+function storyOfCommand(context: ControllerContext, command: Command): string | null {
+  return isDocumentCommand(command.name) ? null : context.editedStoryId
+}
+
+/**
+ * Applies a transaction one run of commands after the other: the commands that act on the whole document in a run of
+ * their own, the others on the view of the edited story. A sequence such as « create a story, a block that holds it,
+ * move items into it » is thus one commit, one step of history.
+ */
+function mutateTransaction(scene: EditorScene, editedStoryId: string | null, commands: readonly Command[]): EditorScene {
+  const runs = commands.reduce<Array<{ document: boolean; commands: Command[] }>>((found, command) => {
+    const document = isDocumentCommand(command.name)
+    const last = found.at(-1)
+    if (last?.document === document) last.commands.push(command)
+    else found.push({ document, commands: [command] })
+    return found
+  }, [])
+  return runs.reduce((current, run) => mutateEditedStory(current, run.document ? null : editedStoryId, (edited) => transaction(edited, run.commands)), scene)
+}
+
+/**
+ * Refuses a result that breaks a rule of stories, as the author sees a command refused. A command runs on the
+ * view of one story, which cannot see the others: only the whole document tells that a story is missing, that a
+ * block holds the layout, or that a story would hold itself.
+ */
+function withStoryRules(scene: EditorScene, commandName: string): EditorScene {
+  const issue = validateStories(scene)[0]
+  if (issue !== undefined) throw new CommandError(commandName, new Error(issue))
+  return scene
+}
+
+/** The edited story to keep after a document change: the same while it exists, else the default one. */
+function keptEditedStoryId(scene: EditorScene, current: string | null): string | null {
+  return current !== null && scene.stories !== undefined && hasStory(scene, current) ? current : defaultEditedStoryId(scene)
 }
 
 /** Maximum author-time distance for deriving a keyframe selection at a phase boundary. */
@@ -78,17 +147,14 @@ export const controllerMachine = setup({
     events: ControllerEvent
     emitted: ControllerEmitted
   },
-  actors: {
-    prepareSceneSwitch: fromPromise(({ input }: { input: SceneSwitch }) => input.prepare()),
-    activateScene: fromPromise(({ input }: { input: SceneSwitch }) => input.activate()),
-  },
   actions: {
     /** Les émetteurs de sélection convergent ici, un seul point de vérité. */
     selectItem: assign({
       selection: ({ context, event }) => {
         if (context.authoringMode === 'zone') return context.selection
         if (event.type !== 'SELECT_ITEM') return EMPTY_SELECTION
-        return { itemIds: event.itemIds, keyframeId: event.keyframeId }
+        const itemIds = editableItemIds(context, event.itemIds)
+        return { itemIds, keyframeId: itemIds.length === event.itemIds.length ? event.keyframeId : undefined }
       },
       // A new selection starts on repositioning: Décalage is chosen again for each item.
       editGesture: ({ context, event }) => event.type !== 'SELECT_ITEM'
@@ -118,6 +184,15 @@ export const controllerMachine = setup({
         if (event.type !== 'SELECT_ZONE' || event.zoneId === null) return null
         return context.scene?.zones[event.zoneId] === undefined ? null : event.zoneId
       },
+    }),
+
+    /** Edits another story: the selection of the previous one does not carry over. Unknown stories are ignored. */
+    setEditedStory: assign({
+      editedStoryId: ({ context, event }) => event.type === 'EDITED_STORY_SET' && context.scene !== null && hasStory(context.scene, event.storyId)
+        ? event.storyId
+        : context.editedStoryId,
+      selection: ({ context, event }) => event.type === 'EDITED_STORY_SET' && event.storyId !== context.editedStoryId ? EMPTY_SELECTION : context.selection,
+      selectedZoneId: () => null,
     }),
 
     /** Changes the active selection target without mutating the document. */
@@ -167,23 +242,22 @@ export const controllerMachine = setup({
         : { itemType: context.creatingType, placementMode: context.creatingPlacementMode },
     })),
 
-    openPanel: assign({
-      openPanels: ({ context, event }) => {
-        if (event.type !== 'OPEN_PANEL') return context.openPanels
-        const panel: EditPanel = event.panel
-        return context.openPanels.includes(panel) ? context.openPanels : [...context.openPanels, panel]
-      },
+    setInspectorPanel: assign({
+      inspector: ({ context, event }) => event.type === 'INSPECTOR_PANEL_SET' ? { ...context.inspector, panel: event.panel } : context.inspector,
     }),
-    closePanel: assign({
-      openPanels: ({ context, event }) =>
-        event.type === 'CLOSE_PANEL' ? context.openPanels.filter((p) => p !== event.panel) : context.openPanels,
+    /** A new target of the scene panel brings back its default panel; the same target keeps the author's choice. */
+    followInspectorTarget: assign({
+      inspector: ({ context }) => {
+        const target = scenePanelTarget(editedSceneOf(context), context.selection)
+        return { target, panel: defaultInspectorPanel(target) }
+      },
     }),
 
     /** La seule action qui écrit le document : dispatch vers la façade, jamais une mutation directe. */
     runCommand: enqueueActions(({ context, event, enqueue }) => {
       if (event.type !== 'RUN_COMMAND' || !context.scene) return
       const beforeScene = context.scene
-      const result = attemptMutation(() => runCommand(beforeScene, event.command))
+      const result = attemptMutation(() => withStoryRules(mutateEditedStory(beforeScene, storyOfCommand(context, event.command), (edited) => runCommand(edited, event.command)), event.command.name))
       if ('failure' in result) {
         enqueue.raise({ type: 'COMMAND_FAILED', failure: result.failure })
         return
@@ -208,7 +282,7 @@ export const controllerMachine = setup({
     runTransaction: enqueueActions(({ context, event, enqueue }) => {
       if (event.type !== 'RUN_TRANSACTION' || !context.scene) return
       const beforeScene = context.scene
-      const result = attemptMutation(() => transaction(beforeScene, event.commands))
+      const result = attemptMutation(() => withStoryRules(mutateTransaction(beforeScene, context.editedStoryId, event.commands), 'transaction'))
       if ('failure' in result) {
         enqueue.raise({ type: 'COMMAND_FAILED', failure: result.failure })
         return
@@ -241,12 +315,16 @@ export const controllerMachine = setup({
       selectedZoneId: () => null,
       editGesture: ({ context }) => context.authoringMode === 'block' ? 'zone' : null,
       currentSceneId: ({ event }) => (event.type === 'SCENE_LOADED' ? event.scene.id : null),
+      editedStoryId: ({ context, event }) => event.type !== 'SCENE_LOADED'
+        ? null
+        : keptEditedStoryId(event.scene, event.scene.id === context.currentSceneId ? context.editedStoryId : null),
       documents: ({ context, event }) => event.type === 'SCENE_LOADED'
         ? { ...context.documents, [event.scene.id]: { id: event.scene.id, title: event.scene.meta.title } }
         : context.documents,
     }),
     restoreDocument: assign({
       scene: ({ event }) => (event.type === 'RESTORE_DOCUMENT' ? event.scene : null),
+      editedStoryId: ({ context, event }) => event.type === 'RESTORE_DOCUMENT' ? keptEditedStoryId(event.scene, context.editedStoryId) : null,
       selection: ({ event }) => (event.type === 'RESTORE_DOCUMENT' ? event.selection : EMPTY_SELECTION),
       selectedZoneId: ({ context, event }) => event.type === 'RESTORE_DOCUMENT'
         && context.selectedZoneId !== null
@@ -265,10 +343,22 @@ export const controllerMachine = setup({
      * autant bloquer toute la transition derrière un `guard`.
      */
     emitSceneCommitted: enqueueActions(({ context, enqueue }) => {
-      if (!context.scene) return
-      enqueue.emit({ type: 'sceneCommitted', scene: context.scene, selection: context.selection })
+      const { scene, selection, observed } = context
+      if (!scene) return
+      enqueue.emit({
+        type: 'sceneCommitted',
+        scene,
+        selection,
+        sceneChanged: observed?.scene !== scene,
+        selectionChanged: observed === null || !sameSelection(observed.selection, selection),
+      })
+      enqueue.assign({ observed: { scene, selection } })
     }),
-    emitSceneLoaded: emit(({ context }) => ({ type: 'sceneLoaded' as const, scene: context.scene! })),
+    emitSceneLoaded: enqueueActions(({ context, enqueue }) => {
+      const { scene, selection } = context
+      enqueue.emit({ type: 'sceneLoaded', scene: scene! })
+      enqueue.assign({ observed: { scene: scene!, selection } })
+    }),
 
     /** Relais pur — `playheadMs` n'est jamais stocké ici, `sequence-editor` en reste l'unique possesseur. */
     emitSeek: emit(({ event }) => ({ type: 'seek' as const, timelineMs: event.type === 'SEEK' ? event.timelineMs : 0 })),
@@ -290,6 +380,8 @@ export const controllerMachine = setup({
     /** Entrée/sortie de l'état `playing` (spécification d'intégration Editor V2). */
     emitPlaybackActive: emit(() => ({ type: 'playbackActiveChanged' as const, active: true })),
     emitPlaybackInactive: emit(() => ({ type: 'playbackActiveChanged' as const, active: false })),
+    emitToolsOff: emit(() => ({ type: 'toolsOffChanged' as const, off: true })),
+    emitToolsOn: emit(() => ({ type: 'toolsOffChanged' as const, off: false })),
 
     /** Asks the coordination to stop the player for the pause, rewind or scene change underway. */
     requestPlaybackHandoff: emit(({ event }) => ({
@@ -303,10 +395,13 @@ export const controllerMachine = setup({
       hold: event.type === 'AUTHOR_GESTURE_START' ? event.hold : null,
     })),
     emitAuthorGestureInactive: emit(() => ({ type: 'authorGestureChanged' as const, active: false, hold: null })),
+    /** Announces the document that a pending edit would write, for the player to present. */
+    emitSceneSimulated: emit(({ event }) => ({ type: 'sceneSimulated' as const, scene: (event as Extract<ControllerEvent, { type: 'SCENE_SIMULATED' }>).scene })),
     keepSceneSwitch: assign({
       sceneSwitch: ({ context, event }) => event.type === 'SCENE_SWITCH_REQUEST' ? event.sceneSwitch : context.sceneSwitch,
     }),
     clearSceneSwitch: assign({ sceneSwitch: () => null }),
+    emitSceneSwitchRequested: emit(({ context }) => ({ type: 'sceneSwitchRequested' as const, sceneSwitch: context.sceneSwitch! })),
   },
 }).createMachine({
   id: 'controller',
@@ -315,12 +410,14 @@ export const controllerMachine = setup({
     documents: {},
     currentSceneId: null,
     scene: null,
+    editedStoryId: null,
 
     selection: EMPTY_SELECTION,
+    observed: null,
     selectedZoneId: null,
     authoringMode: null,
     hideZonesInBlockMode: false,
-    openPanels: [],
+    inspector: { target: null, panel: 'decor' },
     editGesture: null,
     imageFraming: false,
     zonesVisible: false,
@@ -328,6 +425,11 @@ export const controllerMachine = setup({
     creatingPlacementMode: null,
     failure: null,
     sceneSwitch: null,
+  },
+  /** Whatever the event, the panel of the inspector follows the object the scene panel edits. */
+  always: {
+    guard: ({ context }) => scenePanelTarget(editedSceneOf(context), context.selection) !== context.inspector.target,
+    actions: 'followInspectorTarget',
   },
   on: {
     /** Ces événements sont valides quel que soit le mode courant — ni la sélection ni les panneaux ne dépendent du mode de geste. */
@@ -338,14 +440,15 @@ export const controllerMachine = setup({
      */
     SELECT_ITEM: { actions: ['selectItem', 'emitSceneCommitted'] },
     SELECT_ZONE: { actions: 'selectZone' },
+    EDITED_STORY_SET: { actions: ['setEditedStory', 'emitSceneCommitted'] },
+    SCENE_SIMULATED: { actions: 'emitSceneSimulated' },
     SET_AUTHORING_MODE: { actions: 'setAuthoringMode' },
     SET_HIDE_ZONES_IN_BLOCK_MODE: { actions: 'setHideZonesInBlockMode' },
     CLEAR_SELECTION: { actions: ['clearSelection', 'emitSceneCommitted'] },
     TOGGLE_ZONES_VISIBLE: { actions: 'toggleZonesVisible' },
     SET_EDIT_GESTURE: { actions: 'setEditGesture' },
     SET_IMAGE_FRAMING: { actions: 'setImageFraming' },
-    OPEN_PANEL: { actions: 'openPanel' },
-    CLOSE_PANEL: { actions: 'closePanel' },
+    INSPECTOR_PANEL_SET: { actions: 'setInspectorPanel' },
     RUN_COMMAND: { actions: ['runCommand', 'emitSceneCommitted'] },
     RUN_TRANSACTION: { actions: ['runTransaction', 'emitSceneCommitted'] },
     RESTORE_DOCUMENT: { actions: ['restoreDocument', 'emitSceneCommitted'] },
@@ -382,6 +485,33 @@ export const controllerMachine = setup({
       on: {
         CREATE_MODE_ENTER: { target: 'creating', actions: ['enterCreateMode', 'emitCreationModeChanged'] },
         AUTHOR_GESTURE_START: { target: 'editing' },
+        BLOCK_MOVE_PRESSED: { target: 'blockMovePressed' },
+        STORY_GRAPH_SET: { guard: ({ event }) => event.open, target: 'graph' },
+      },
+    },
+    /**
+     * The pointer is down on the move control of a block and nothing moved yet: the zones already show as drop targets.
+     * A press without a move ends here; the first preview of the gesture goes on in `editing.blockMove`.
+     */
+    blockMovePressed: {
+      tags: ['blockMove'],
+      on: {
+        AUTHOR_GESTURE_START: { target: 'editing.blockMove' },
+        BLOCK_MOVE_RELEASED: { target: 'idle' },
+      },
+    },
+    /**
+     * The graph of the stories replaces the scene in the central region: the scene is neither shown nor reachable. A
+     * sibling of `idle`, `creating` and `playing`, never nested. Only `idle` opens it; creation and editing gestures
+     * have no transition here, so nothing writes to a scene that is not shown; playing, a change of scene and the
+     * loading of a scene leave it by their own root transitions.
+     */
+    graph: {
+      tags: ['toolsOff', 'sceneHidden'],
+      entry: 'emitToolsOff',
+      exit: 'emitToolsOn',
+      on: {
+        STORY_GRAPH_SET: { guard: ({ event }) => !event.open, target: 'idle' },
       },
     },
     /**
@@ -394,6 +524,9 @@ export const controllerMachine = setup({
     editing: {
       entry: 'emitAuthorGestureActive',
       exit: 'emitAuthorGestureInactive',
+      initial: 'free',
+      /** `blockMove`: the gesture moves a block, begun by a press on its move control (`blockMovePressed`). */
+      states: { free: {}, blockMove: { tags: ['blockMove'] } },
       on: {
         AUTHOR_GESTURE_END: { target: 'idle' },
         SEEK: {},
@@ -408,6 +541,7 @@ export const controllerMachine = setup({
       },
     },
     creating: {
+      tags: ['tracing'],
       exit: ['exitCreateMode', 'emitCreationModeChanged'],
       on: {
         CREATE_COMMIT: { target: 'idle' },
@@ -428,8 +562,9 @@ export const controllerMachine = setup({
      * qu'AJOUTER la sortie vers `idle` pour cet état précis.
      */
     playing: {
-      entry: 'emitPlaybackActive',
-      exit: 'emitPlaybackInactive',
+      tags: ['toolsOff'],
+      entry: ['emitPlaybackActive', 'emitToolsOff'],
+      exit: ['emitPlaybackInactive', 'emitToolsOn'],
       initial: 'running',
       on: {
         TELCO_PAUSE_REQUEST: { target: '.pausing', actions: 'requestPlaybackHandoff' },
@@ -466,27 +601,17 @@ export const controllerMachine = setup({
         SCENE_SWITCH_REQUEST: {},
       },
       states: {
+        /** The persistence saves the pending writes, then loads the target: `SCENE_LOADED`, or `SCENE_SWITCH_ABANDONED`. */
         preparing: {
-          invoke: {
-            src: 'prepareSceneSwitch',
-            input: ({ context }) => context.sceneSwitch!,
-            onDone: [
-              { guard: ({ event }) => event.output === null, target: '#controller.idle' },
-              { actions: raise(({ event }) => ({ type: 'SCENE_LOADED' as const, scene: event.output! })) },
-            ],
-            onError: { target: '#controller.idle' },
-          },
+          entry: 'emitSceneSwitchRequested',
           on: {
             SCENE_LOADED: { target: 'activating', actions: ['sceneLoaded', 'emitSceneLoaded'] },
+            SCENE_SWITCH_ABANDONED: '#controller.idle',
           },
         },
+        /** The loaded document becomes the active one once the persistence says so. */
         activating: {
-          invoke: {
-            src: 'activateScene',
-            input: ({ context }) => context.sceneSwitch!,
-            onDone: { target: '#controller.idle' },
-            onError: { target: '#controller.idle' },
-          },
+          on: { SCENE_SWITCH_ACTIVATED: '#controller.idle' },
         },
       },
     },

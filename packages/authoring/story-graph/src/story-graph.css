@@ -1,0 +1,223 @@
+/*
+ * The graph takes its colors from custom properties that the host application sets on an ancestor: the values here
+ * are the ones used when it sets none. Lengths are in rem, which the rest of the interface uses too.
+ */
+.story-graph-canvas {
+  --graph-bg: var(--story-graph-bg, #141a25);
+  --graph-dot: var(--story-graph-dot, #344055);
+  --graph-node-bg: var(--story-graph-node-bg, #1a2230);
+  --graph-node-border: var(--story-graph-node-border, #576b8f);
+  --graph-text: var(--story-graph-text, #eef2fa);
+  --graph-text-muted: var(--story-graph-text-muted, #8491a6);
+  --graph-accent: var(--story-graph-accent, #a9c2f5);
+  --graph-link: var(--story-graph-link, #8eacdf);
+  --graph-time-link: var(--story-graph-time-link, #f2c36b);
+
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+  background-color: var(--graph-bg);
+  background-image: radial-gradient(var(--graph-dot) 0.06rem, transparent 0.06rem);
+  background-size: 1.5rem 1.5rem;
+}
+
+.story-graph-canvas > div {
+  transform-origin: 0 0;
+}
+
+.story-graph-node {
+  cursor: grab;
+  width: 15rem;
+  border: 1px solid var(--graph-node-border);
+  border-radius: 0.6rem;
+  color: var(--graph-text);
+  background: var(--graph-node-bg);
+  box-shadow: 0 0.4rem 1.2rem rgb(0 0 0 / 26%);
+}
+
+.story-graph-node:active {
+  cursor: grabbing;
+}
+
+.story-graph-node--unused {
+  border-style: dashed;
+}
+
+.story-graph-node__header {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.7rem 0.9rem 0.6rem;
+}
+
+.story-graph-node__kind {
+  color: var(--graph-accent);
+  font-size: 0.55rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.story-graph-node__open {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 650;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.story-graph-node__open:hover {
+  text-decoration: underline;
+}
+
+.story-graph-node__note {
+  margin: 0;
+  padding: 0 0.9rem 0.6rem;
+  color: var(--graph-text-muted);
+  font-size: 0.6rem;
+}
+
+.story-graph-node__blocks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--graph-node-border);
+}
+
+.story-graph-node__blocks:empty {
+  display: none;
+}
+
+.story-graph-node__block {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0 0.9rem;
+}
+
+.story-graph-node__block-label {
+  color: var(--graph-text-muted);
+  font-size: 0.7rem;
+}
+
+.story-graph-node__times {
+  position: relative;
+  min-height: 1.6rem;
+  border-top: 1px solid var(--graph-node-border);
+}
+
+/*
+ * A port is small, and Rete reads its centre from its offsets: no transform, the centre is set by `margin-top`. The
+ * centre lies on the border of the block, where the link ends.
+ */
+.story-graph-socket {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-top: -0.3rem;
+  border: 0.14rem solid var(--graph-accent);
+  border-radius: 50%;
+  background: var(--graph-node-bg);
+}
+
+/* The hit area of a port is larger than what is drawn. */
+.story-graph-socket::before {
+  content: '';
+  position: absolute;
+  inset: -0.4rem;
+}
+
+.story-graph-socket--input {
+  top: 1.4rem;
+  left: -0.3rem;
+}
+
+/* The time ports are signs, not discs: the start of a story (a bar, then play) and its end (play, then a bar). */
+.story-graph-socket--start,
+.story-graph-socket--end {
+  top: 50%;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-top: -0.4rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--graph-time-link);
+  -webkit-mask: var(--graph-time-sign) center / contain no-repeat;
+  mask: var(--graph-time-sign) center / contain no-repeat;
+}
+
+.story-graph-socket--start {
+  left: -0.4rem;
+  --graph-time-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M0 1h2v8H0zM3 1l7 4-7 4z'/%3E%3C/svg%3E");
+}
+
+.story-graph-socket--end {
+  right: -0.4rem;
+  --graph-time-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M0 1l7 4-7 4zM8 1h2v8H8z'/%3E%3C/svg%3E");
+}
+
+.story-graph-socket--output {
+  top: 50%;
+  right: -0.3rem;
+}
+
+.story-graph-link-svg {
+  position: absolute;
+  inset: 0 auto auto 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.story-graph-link {
+  fill: none;
+  stroke: var(--graph-link);
+  stroke-width: 2.5px;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+/* Placement (which block shows which story) is information next to the time links: lighter. */
+.story-graph-link:not(.story-graph-link--time) {
+  stroke-width: 1.5px;
+  opacity: 0.6;
+}
+
+.story-graph-link--time {
+  stroke: var(--graph-time-link);
+}
+
+.story-graph-link:hover {
+  stroke: var(--graph-accent);
+  stroke-width: 4px;
+}
+
+/* The link being drawn follows the pointer and takes no click. */
+.story-graph-link--preview {
+  stroke-dasharray: 6 6;
+  pointer-events: none;
+}
+
+.story-graph-socket {
+  cursor: crosshair;
+}
+
+.story-graph-arrow-head {
+  fill: var(--graph-link);
+  stroke: none;
+}
+
+.story-graph-arrow-head--time {
+  fill: var(--graph-time-link);
+}

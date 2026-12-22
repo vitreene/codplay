@@ -1,3 +1,4 @@
+import { WaveformAnalyzer } from '@codplay/takes'
 import { run } from 'remix/spa'
 import { createActor } from 'xstate'
 import { createEmptyEditorScene } from './scenes/editor-scene'
@@ -26,6 +27,7 @@ async function startEditor(): Promise<void> {
     fetch: (input, init) => fetch(input, init),
     readSize: readMediaSize,
     ensureSceneSaved: () => persistence.flush(),
+    analyze: async (file) => ({ waveform: await new WaveformAnalyzer().analyze(file) }),
   })
   void media.open()
 

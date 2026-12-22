@@ -4,6 +4,8 @@ import { resolveKeyframeChannel } from '../app/commands/types'
 import type { CapsuleDef, EditorScene, Item, Keyframe, Transition } from '../app/commands/types'
 import { isSameAuthorTime } from '../app/config/author-time'
 import { timingCapsuleType } from '../capsule-editor/capsule-kinds'
+import { LAYOUT_STORY_ID } from '../story-model/constants'
+import { storyBlocksOf, storyView } from '../story-model/story-view'
 
 /** Root capsule kind when the scene does not author one: a full-surface card. */
 export const ROOT_CAPSULE_DEFAULT_KIND = 'card'
@@ -45,8 +47,86 @@ export function inheritedBoundAt(scene: EditorScene, itemId: string, timeMs: num
   return undefined
 }
 
+/**
+ * One story of a document with stories, resolved alone: its view, its bounds, the block that holds
+ * it and the scene time of its zero (its block's intro). A story that several blocks hold has one
+ * instance per block: the first one (`instance` 0) is the one the author edits.
+ */
+export type StoryResolution = Readonly<{
+  storyId: string
+  view: EditorScene
+  bounds: CapsuleBoundsOutput
+  blockId: string | null
+  parentStoryId: string | null
+  /** The instance of the parent story whose block holds this one; null for the layout and unheld stories. */
+  parent: StoryResolution | null
+  /** Rank of this instance among those of its story, in tree order. */
+  instance: number
+  startMs: number
+}>
+
+/**
+ * Walks the stories of the document from the layout, down the blocks that hold them, and resolves each one from the
+ * bounds of its block (its intro is the zero of the story, its outro the end). With `allInstances`, a story held by
+ * several blocks is resolved once for each; without, only for the first block. A story no block holds is resolved over
+ * the scene duration (so that it can still be edited) unless only instances are wanted.
+ */
+function walkStories(scene: EditorScene, mode: 'edited' | 'built'): StoryResolution[] {
+  const resolutions: StoryResolution[] = []
+  const instances = new Map<string, number>()
+  const visit = (storyId: string, durationMs: number, blockId: string | null, parent: StoryResolution | null, startMs: number, ancestry: readonly string[]): void => {
+    const instance = instances.get(storyId) ?? 0
+    instances.set(storyId, instance + 1)
+    const view = storyView(scene, storyId, durationMs)
+    const bounds = resolveSceneBounds(view)
+    const resolution: StoryResolution = { storyId, view, bounds, blockId, parentStoryId: parent?.storyId ?? null, parent, instance, startMs }
+    resolutions.push(resolution)
+    const lineage = [...ancestry, storyId]
+    for (const { block, storyId: attached } of storyBlocksOf(view.items)) {
+      // A story never holds one of its ancestors, and is edited in the first block that holds it.
+      if (attached === null || lineage.includes(attached)) continue
+      if (mode === 'edited' && instances.has(attached)) continue
+      const node = bounds.nodes.get(block.id)
+      const introMs = node?.intro.timeMs ?? 0
+      visit(attached, Math.max(0, (node?.outro.timeMs ?? durationMs) - introMs), block.id, resolution, startMs + introMs, lineage)
+    }
+  }
+  visit(LAYOUT_STORY_ID, scene.meta.durationMs, null, null, 0, [])
+  if (mode === 'built') return resolutions
+  for (const storyId of Object.keys(scene.stories ?? {})) {
+    if (!instances.has(storyId)) visit(storyId, scene.meta.durationMs, null, null, 0, [])
+  }
+  return resolutions
+}
+
+/**
+ * The stories the author edits, the layout first: each story once, in the first block that holds it, and the stories
+ * no block holds.
+ */
+export function resolveStoryResolutions(scene: EditorScene): StoryResolution[] {
+  return walkStories(scene, 'edited')
+}
+
+/** The stories the Builder shows, the layout first: one instance for each block that holds a story. */
+export function resolveStoryInstances(scene: EditorScene): StoryResolution[] {
+  return walkStories(scene, 'built')
+}
+
+/** A document with stories resolves each story on its own, and reads the union (item ids are unique). */
+function resolveStoryBounds(scene: EditorScene): CapsuleBoundsOutput {
+  const outputs = resolveStoryResolutions(scene).map((resolution) => resolution.bounds)
+  return {
+    preRollMs: Math.max(...outputs.map((output) => output.preRollMs)),
+    root: outputs[0]?.root,
+    nodes: new Map(outputs.flatMap((output) => [...output.nodes])),
+    capsules: new Map(outputs.flatMap((output) => [...output.capsules])),
+    diagnostics: outputs.flatMap((output) => output.diagnostics),
+  }
+}
+
 /** Maps the scene to Capsule Automation inputs and resolves them. */
 function resolveBounds(scene: EditorScene): CapsuleBoundsOutput {
+  if (scene.stories !== undefined) return resolveStoryBounds(scene)
   const root = scene.rootCapsule
   return CapsuleBounds.resolve({
     durationMs: scene.meta.durationMs,
@@ -114,7 +194,7 @@ export function followResolvedBounds(before: EditorScene, after: EditorScene): E
     const { intro, outro } = boundKeyframesOf(item)
     const fromSpan = from.outro.timeMs - from.intro.timeMs
     const scale = fromSpan > 0 ? (to.outro.timeMs - to.intro.timeMs) / fromSpan : 1
-    const follows = (keyframe: Keyframe) => keyframe.id !== intro?.id && keyframe.id !== outro?.id && keyframe.markerId === undefined
+    const follows = (keyframe: Keyframe) => keyframe.id !== intro?.id && keyframe.id !== outro?.id && keyframe.referenceId === undefined
     if (!item.keyframes.some(follows)) return item
     changed = true
     const keyframes = item.keyframes

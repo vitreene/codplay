@@ -10,15 +10,22 @@ du module de graphe restent suivies dans son [plan](../../2026-12-07-editor-rete
 | Étape | Résultat visé |
 |---|---|
 | 1. [Stories et placement](./scenes-multi-story.md) ([plan](../../2026-12-09-scenes-multi-story-plan.md)) | Décrire la story de layout, l'appartenance des items et le root désigné. Définir les opérations de façade pour regrouper les items existants et ajouter une story fille. |
-| 2. [Graphe Rete/Remix](./graphe-rete-remix.md) et [liaisons événementielles](./liaisons-evenementielles.md) | Isoler le module partagé et le relier à de vraies stories. Ouvrir la story sélectionnée et établir une première liaison temporelle, par exemple depuis un marqueur. |
+| 2. [Graphe Rete/Remix](./graphe-rete-remix.md) et [liaisons événementielles](./liaisons-evenementielles.md) | Isoler le module partagé et le relier à de vraies stories. Ouvrir la story sélectionnée et établir une première liaison temporelle : la fin d'une story lance la suivante (`<A>:end` → `<B>:enter`, [action 7](../../2026-12-09-scenes-multi-story-plan.md)). |
 | 3. [Audio de scène](./audio-de-scene.md), [préparation des voix](./preparation-voix.md) et [vidéo master](./video-master.md) | Raccorder les voix aux pistes audio et exposer leurs cues. Cadrer la vidéo narrative dans le layout, les incrustations dans les stories filles et les [sous-titres](./sous-titres.md) issus de la transcription. |
 | 4. [Variantes par langue](./localisation-contenus.md) et [calages manuels](./recalage-reperes-voix.md) | Faire varier le contenu et l'enregistrement selon la langue. Conserver un lien stable pour chaque repère et enregistrer son calage par variante. |
 | 5. [Échanges de textes](./echange-textes.md) | Importer des textes à placer et faire un aller-retour de traduction dans un tableau Word ou Excel. L'interface et la CLI utilisent les mêmes références et règles de réimport. |
 | 6. [Pont Elcé–Editor](./integration-elce-editor.md) | Intégrer Editor comme application satellite pilotée par Elcé au niveau du projet. Mettre les ressources et les textes à disposition et [empaqueter les scènes](./paquet-scene-editor.md) avec leurs raccords au projet. |
 | 7. [Préconstruction depuis un scénario](./preconstruction-projet-scenario.md) | Dans le projet commun, étudier comment préparer la structure Elcé, les scènes Editor et leurs références aux ressources à partir d'un document de scénario. |
 | 8. [Pilotage de la construction par MCP](./pilotage-mcp.md) | Préparer les deux skills sur les opérations stabilisées d'Elcé et d'Editor, puis exercer un parcours de construction commun via le pont. |
+| 9. [Assistant de dialogue](../2026-12-13-assistant-dialogue-note.md) | Formaliser les requêtes et mettre en place le bot, réduit au dialogue et à l'application des règles, une fois tous ses [prérequis](../../../../../prospective/pilotage-ia/2026-12-13-assistant-dialogue-prerequis-plan.md) codés. |
 
 ## Extensions qui peuvent avancer en parallèle
+
+- **Prérequis de l'assistant de dialogue** (blocs A, B, D, E du
+  [plan provisoire](../../../../../prospective/pilotage-ia/2026-12-13-assistant-dialogue-prerequis-plan.md)) : indépendants des
+  étapes ci-dessus, ils peuvent avancer dès maintenant. Les blocs C (voix) et
+  F (contexte projet) suivent les étapes 3–4 et 6. La facade d'intentions sert
+  aussi l'étape 8.
 
 - **Définitions d'actions — à reprendre.** Des animations rattachées à une
   action et non à la timeline générale, pour qu'une story réagisse à un

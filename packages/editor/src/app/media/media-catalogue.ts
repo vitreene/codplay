@@ -1,4 +1,6 @@
+import { Store } from '../store/store'
 import { mediaFormatOf } from './media-config'
+import type { MediaAnalysis } from './media-analysis'
 import type { MediaImportResult, StoredMedia } from './media-types'
 
 /** Pixel size of an image or a video. */
@@ -26,13 +28,16 @@ export type MediaCatalogueOptions = Readonly<{
   readSize: (file: File) => Promise<MediaSize | null>
   /** Resolves once the current scene is saved, since a media is imported into a saved scene. */
   ensureSceneSaved: () => Promise<void>
+  /** Computes the analysis of a sound at its import; absent, sounds are imported without one. */
+  analyze?: (file: File) => Promise<MediaAnalysis>
 }>
 
 /** Client of the media API: it loads the catalogue, imports files into a scene and tells its subscribers. */
 export class MediaCatalogue {
-  private state: MediaCatalogueState = { media: [], pending: [], errors: [], loadError: null, missing: [] }
-  private readonly listeners = new Set<() => void>()
+  private readonly store = new Store<MediaCatalogueState>({ media: [], pending: [], errors: [], loadError: null, missing: [] })
   private readonly options: MediaCatalogueOptions
+  /** Analyses read or computed in this session, by media id. */
+  private readonly analyses = new Map<string, MediaAnalysis>()
 
   /** Creates an empty catalogue; `open` loads it. */
   constructor(options: MediaCatalogueOptions) {
@@ -41,51 +46,61 @@ export class MediaCatalogue {
 
   /** Returns the current state, replaced as a whole at each change. */
   getState(): MediaCatalogueState {
-    return this.state
+    return this.store.getState()
   }
 
   /** Lists the media a scene imported or uses. */
   mediaOfScene(sceneId: string): StoredMedia[] {
-    return this.state.media.filter((media) => media.sceneIds.includes(sceneId))
+    return this.store.getState().media.filter((media) => media.sceneIds.includes(sceneId))
   }
 
   /** Tells whether the player could not load the file of a media. */
   isMissing(media: StoredMedia): boolean {
-    return this.state.missing.includes(media.url)
+    return this.store.getState().missing.includes(media.url)
   }
 
   /** Records the files the player could not load; nothing changes, so nobody is told, when they are the same. */
   setMissing(urls: readonly string[]): void {
-    const { missing } = this.state
+    const { missing } = this.store.getState()
     if (urls.length === missing.length && urls.every((url, index) => url === missing[index])) return
-    this.update({ missing: [...urls] })
+    this.store.setState({ missing: [...urls] })
+  }
+
+  /** Reads the analysis attached to a media, from this session or from the server; null when it has none. */
+  async getAnalysis(mediaId: string): Promise<MediaAnalysis | null> {
+    const known = this.analyses.get(mediaId)
+    if (known !== undefined) return known
+    const response = await this.options.fetch(`/api/media-analysis/${encodeURIComponent(mediaId)}`).catch(() => null)
+    if (response === null || !response.ok) return null
+    const { analysis } = await response.json() as { analysis: MediaAnalysis | null }
+    if (analysis !== null) this.analyses.set(mediaId, analysis)
+    return analysis
   }
 
   /** Shows an error that no import produced, such as a drop that was refused before any import. */
   addError(error: MediaImportError): void {
-    this.update({ errors: [...this.state.errors, error] })
+    this.store.setState({ errors: [...this.store.getState().errors, error] })
   }
 
   /** Forgets the import errors the author has read. */
   clearErrors(): void {
-    this.update({ errors: [] })
+    this.store.setState({ errors: [] })
   }
 
   /** Notifies a listener at each change of state; returns its unsubscription. */
   subscribe(listener: () => void): () => void {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
+    return this.store.subscribe(() => listener())
   }
 
   /** Loads the catalogue from the server. */
   async open(): Promise<void> {
     const response = await this.options.fetch('/api/media').catch(() => null)
     if (response === null || !response.ok) {
-      this.update({ loadError: `Catalogue des médias indisponible (${response === null ? 'serveur injoignable' : await errorCode(response)})` })
+      this.store.setState({ loadError: `Catalogue des médias indisponible (${response === null ? 'serveur injoignable' : await errorCode(response)})` })
       return
     }
     const { media } = await response.json() as { media: StoredMedia[] }
-    this.update({ media, loadError: null })
+    this.store.setState({ media, loadError: null })
   }
 
   /**
@@ -94,7 +109,7 @@ export class MediaCatalogue {
    */
   async importFiles(sceneId: string, files: readonly File[]): Promise<StoredMedia[]> {
     const accepted = files.filter((file) => mediaFormatOf(file.name) !== null)
-    this.update({
+    this.store.setState({
       errors: files.filter((file) => !accepted.includes(file)).map((file) => ({ name: file.name, message: `Format non accepté : ${file.name}` })),
     })
     if (accepted.length === 0) return []
@@ -102,15 +117,38 @@ export class MediaCatalogue {
 
     const imported: StoredMedia[] = []
     for (const file of accepted) {
-      this.update({ pending: [...this.state.pending, file.name] })
+      this.store.setState({ pending: [...this.store.getState().pending, file.name] })
       const result = await this.importFile(sceneId, file)
-      this.update({
-        pending: this.state.pending.filter((name) => name !== file.name),
-        ...('media' in result ? { media: withMedia(this.state.media, result.media) } : { errors: [...this.state.errors, result] }),
-      })
-      if ('media' in result) imported.push(result.media)
+      if ('media' in result) this.store.setState({ media: withMedia(this.store.getState().media, result.media) })
+      else this.store.setState({ errors: [...this.store.getState().errors, result] })
+      const media = 'media' in result ? await this.analyze(file, result.media) : undefined
+      this.store.setState({ pending: this.store.getState().pending.filter((name) => name !== file.name) })
+      if (media !== undefined) imported.push(media)
     }
     return imported
+  }
+
+  /**
+   * Attaches the analysis of a sound to its media, once: a file the server already analyzed is not
+   * analyzed again. A failed analysis is reported and leaves the sound imported.
+   */
+  private async analyze(file: File, media: StoredMedia): Promise<StoredMedia> {
+    const { analyze } = this.options
+    if (analyze === undefined || media.kind !== 'audio' || media.analyzed) return media
+    const analysis = await analyze(file).catch(() => null)
+    const stored = analysis === null ? null : await this.options.fetch(`/api/media-analysis/${encodeURIComponent(media.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(analysis),
+      headers: { 'content-type': 'application/json' },
+    }).catch(() => null)
+    if (analysis === null || stored === null || !stored.ok) {
+      this.addError({ name: file.name, message: `Analyse impossible : ${file.name}` })
+      return media
+    }
+    this.analyses.set(media.id, analysis)
+    const analyzed = { ...media, analyzed: true }
+    this.store.setState({ media: withMedia(this.store.getState().media, analyzed) })
+    return analyzed
   }
 
   /** Sends one file with its name and pixel size; its error, when it fails, is already worded. */
@@ -125,10 +163,6 @@ export class MediaCatalogue {
   }
 
   /** Replaces the state with a changed copy and tells the subscribers. */
-  private update(change: Partial<MediaCatalogueState>): void {
-    this.state = { ...this.state, ...change }
-    for (const listener of this.listeners) listener()
-  }
 }
 
 /** Replaces a media by its new version, or appends it. */

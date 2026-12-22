@@ -16,6 +16,9 @@ import { createId } from '../commands/ids'
 import type { EditorCoordinationBridge, EditorDecorPreviewCandidate } from './editor-coordination-bridge'
 import { isSameAuthorTime } from '../config/author-time'
 import type { EditorActionsFacade } from '../facades/editor-actions-facade'
+import { editedSceneOf } from '../controller/edited-scene'
+import type { MediaCatalogue } from '../media/media-catalogue'
+import { createMasterDrop } from '../media/master-drop/master-drop'
 
 /**
  * Pont `sequenceEditor` — `specs/editor-v2-integration-spec.md`. Module de câblage
@@ -28,14 +31,33 @@ export function createSequenceEditorBridge(
   machine: Actor<typeof controllerMachine>,
   coordination: EditorCoordinationBridge,
   actions: EditorActionsFacade,
+  catalogue: MediaCatalogue,
 ): BridgeHandle {
-  const controller = new SequenceEditorController(machine.getSnapshot().context.scene ?? undefined)
+  const controller = new SequenceEditorController(editedSceneOf(machine.getSnapshot().context) ?? undefined)
   coordination.attachSequenceEditor(controller)
   const handle = mountSequenceEditor(container, controller, {
     transport: coordination.transport,
     onPlayheadChange: (timeMs) => coordination.requestSeek(timeMs),
     onPlayheadRelease: (timeMs) => coordination.requestSeekRelease(timeMs),
+    masterDrop: createMasterDrop({ controller: machine, actions, catalogue }),
   })
+
+  // The timeline draws the waveform of each master sound, read once from the analysis attached to its media.
+  let destroyed = false
+  const requestedWaveforms = new Set<string>()
+  /** Asks the catalogue for the analysis of every sound laid on the master track that the timeline does not hold yet. */
+  function loadMasterWaveforms(scene: EditorScene): void {
+    for (const { mediaId } of scene.masterTrack?.ranges ?? []) {
+      if (requestedWaveforms.has(mediaId)) continue
+      requestedWaveforms.add(mediaId)
+      void catalogue.getAnalysis(mediaId).then((analysis) => {
+        if (analysis === null) requestedWaveforms.delete(mediaId)
+        else if (!destroyed) controller.setWaveform(mediaId, analysis.waveform)
+      })
+    }
+  }
+  const initialScene = editedSceneOf(machine.getSnapshot().context)
+  if (initialScene !== null) loadMasterWaveforms(initialScene)
 
   type KeyframeCapture = {
     itemId: string
@@ -44,7 +66,7 @@ export function createSequenceEditorBridge(
     persisted: boolean
   }
 
-  let lastCommittedScene = machine.getSnapshot().context.scene
+  let lastCommittedScene = editedSceneOf(machine.getSnapshot().context)
   const session = coordination.editSession
 
   /** True when the player reports a ready logical frame at the author's insertion time. */
@@ -102,7 +124,7 @@ export function createSequenceEditorBridge(
   function enrichIfKeyframeDeletion(command: Command): Command {
     if (command.name !== 'deleteKeyframe') return command
     const host = coordination.getSceneHost()
-    const { scene } = machine.getSnapshot().context
+    const scene = editedSceneOf(machine.getSnapshot().context)
     const item = scene?.items.find((candidate) => candidate.id === command.args.itemId)
     // The root frame is the one element whose box may be measured directly.
     const rootWidthPx = host?.getBoundingClientRect().width ?? 0
@@ -115,7 +137,7 @@ export function createSequenceEditorBridge(
   function enrichIfCapsuleExit(command: Command): Command {
     if (command.name !== 'attachItem' || command.args.parentId !== null) return command
     const host = coordination.getSceneHost()
-    const { scene } = machine.getSnapshot().context
+    const scene = editedSceneOf(machine.getSnapshot().context)
     const item = scene?.items.find((candidate) => candidate.id === command.args.itemId)
     if (host === null || !scene || !item) return command
     const freePoses = captureFreePoses(host, scene, item)
@@ -153,7 +175,7 @@ export function createSequenceEditorBridge(
   function enrichIfKeyframeCreation(command: Command, captures: KeyframeCapture[]): Command[] {
     if (command.name !== 'createNamedKeyframe') return [command]
     const { itemId, timeMs, keyframeId } = command.args
-    const { scene } = machine.getSnapshot().context
+    const scene = editedSceneOf(machine.getSnapshot().context)
     const item = scene?.items.find((i) => i.id === itemId)
     if (!scene || !item) return [command]
     // Between two of its poses an item keeps where it is: the keyframe freezes that pose (a block included).
@@ -200,7 +222,7 @@ export function createSequenceEditorBridge(
   /** Identifies keyframe insertions carrying a sparse user candidate that needs the target time. */
   function keyframeNeedsPresentedSnapshot(command: Command): command is Extract<Command, { name: 'createNamedKeyframe' }> {
     if (command.name !== 'createNamedKeyframe') return false
-    const { scene } = machine.getSnapshot().context
+    const scene = editedSceneOf(machine.getSnapshot().context)
     const item = scene?.items.find((candidate) => candidate.id === command.args.itemId)
     if (item === undefined) return false
     // The pose to freeze is the one presented at the keyframe's time: wait for the seek.
@@ -231,21 +253,29 @@ export function createSequenceEditorBridge(
     else actions.endAuthorGesture()
   })
   const unsubscribeHistoryBoundary = machine.on('historyBoundary', () => discardPendingSnapshotCaptures())
-  const unsubscribeCommitted = machine.on('sceneCommitted', ({ scene, selection }) => {
+  // The timeline shows the story the author edits: a document with a single root, never the whole document.
+  const unsubscribeCommitted = machine.on('sceneCommitted', ({ selection }) => {
+    const scene = editedSceneOf(machine.getSnapshot().context)
+    if (scene === null) return
     if (scene !== lastCommittedScene) {
       lastCommittedScene = scene
       discardPendingSnapshotCaptures()
     }
     controller.syncFromCenter(scene, { itemIds: selection.itemIds, keyframeId: selection.keyframeId })
+    loadMasterWaveforms(scene)
   })
-  const unsubscribeLoaded = machine.on('sceneLoaded', ({ scene }) => {
+  const unsubscribeLoaded = machine.on('sceneLoaded', () => {
+    const scene = editedSceneOf(machine.getSnapshot().context)
+    if (scene === null) return
     lastCommittedScene = scene
     discardPendingSnapshotCaptures()
     controller.deserialize(scene)
+    loadMasterWaveforms(scene)
   })
 
   return {
     destroy(): void {
+      destroyed = true
       unsubscribeHistoryBoundary.unsubscribe()
       unsubscribeCommitted.unsubscribe()
       unsubscribeLoaded.unsubscribe()

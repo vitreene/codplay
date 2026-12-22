@@ -24,11 +24,6 @@
 - JavaScript classes are allowed when useful.
 - Every parent element in authored `markup` must have an explicit `id`; never
   leave an authored parent element anonymous.
-  - Never measure an element's geometry with `getBoundingClientRect`: it ignores
-    the transform a parent applies to its child. Compose geometry with the affine
-    capture (`captureHtmlPose`) and local box sizes. Exactly two cases are
-    authorized: measuring the root frame, and the parent-matrix computation
-    function itself.
 
 ## Project vocabulary
 
@@ -67,10 +62,16 @@
   to focus the browser or make an application visible. Identify the browser
   from the browser MCP actually connected in this session (configuration and
   exposed tools); never assume a particular browser, since other machines test
-  other browsers. Activate its application with the operating system's own
-  means (using the required execution permission when sandboxed); if it stays
-  in the background, try another system means before concluding (on macOS,
-  `open -a "<application>"` after a failed AppleScript `activate`). Select the
+  other browsers. Bring forward the browser instance the MCP controls, with the
+  operating system's own means (using the required execution permission when
+  sandboxed), addressed to that instance's process, never to the application's
+  name: activating by name (`activate`, `open -a`) launches a second,
+  uncontrolled instance when the controlled one is not the application's
+  only process. Activate only once that instance exists, in a step of its own,
+  never alongside an MCP call that may start it; check with the process list
+  that exactly one instance runs before and after. If it stays in the
+  background, try another means addressed to the same process before
+  concluding (on macOS, System Events `set frontmost` on its unix id). Select the
   tab through that MCP and verify `document.visibilityState` and
   `document.hasFocus()` before editing. Never report the screen as locked or
   the browser as unavailable without having checked it. Preserve the
@@ -223,10 +224,6 @@
 - `A relire` marks a module or decision that requires explicit review before dependent work.
 - `Fini` means the module is implemented, tested, documented, and complete for the stated CodPlay version.
 - Never mark a module `Fini` to make a prototype appear complete; change the status back when a new gap is found.
-
-## Current workspace note
-
-- The root `src/` currently contains the default Vite demo and may be removed.
 
 # Style Guide
 

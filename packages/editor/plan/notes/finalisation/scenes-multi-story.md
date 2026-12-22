@@ -3,9 +3,10 @@
 ## Intention
 
 Faire évoluer Editor pour éditer une scène composée de plusieurs stories.
-La story de layout porte le cadre commun de la scène. La première story de
-contenu prend ce layout pour root. Pour une story imbriquée, l'auteur désigne
-un item comme root.
+La story de layout porte le cadre commun de la scène et ses blocs. Une story de
+contenu est montrée par un bloc story, d'un layout ou d'une autre story ; elle n'a
+pas de root à désigner. Le modèle retenu est dans le
+[plan multi-story](../../2026-12-09-scenes-multi-story-plan.md).
 
 ## Proposition de création
 
@@ -18,9 +19,8 @@ consiste à créer la première story de contenu au premier ajout d'item.
 
 | Opération envisagée | Effet attendu |
 |---|---|
-| `createStory` | Créer une story et préciser son placement. Pour une story imbriquée, recevoir la désignation de son item root. |
+| `createStory` | Créer une story, montrée ensuite par un bloc story (`attachStory`). |
 | `moveItemsToStory` | Transférer les items indiqués et leurs sous-arbres en conservant leurs identifiants. Le transfert doit respecter les parents, les références et le calage attendu. |
-| `setStoryRoot` | Désigner ou changer le root d'une story existante, si ce changement est offert après la création. |
 
 « Ajouter une story à partir d'items existants » pourrait enchaîner
 `createStory` et `moveItemsToStory` dans un seul commit, avec un seul Undo.
@@ -47,39 +47,24 @@ portées événementielles distinctes. L'ajout d'une deuxième story de contenu 
 distinctes. La règle et le maintien du placement, du temps et du routage
 restent à valider sur le chemin de lecture Editor.
 
-## Placement du root
+## Placement d'une story
 
-L'item désigné sert directement de conteneur visible à la story imbriquée.
-Il pourrait être un type de bloc spécifique, doté de sa propre interface de
-connexion entre stories. Le type dédié reste une hypothèse.
-
-## Données à concevoir
-
-Une table `stories` est une proposition pour conserver l'identité, le
-libellé et le root de chaque story, ainsi que les données qui définissent
-ses bornes temporelles. `items` porterait l'appartenance à une story.
-L'arbre d'items réutiliserait les parents et l'ordre actuels. La désignation
-du root et sa cible de montage restent à décrire, notamment pour le layout
-de base.
-
-Les [liaisons événementielles](./liaisons-evenementielles.md),
-l'[audio](./audio-de-scene.md) et les [variantes par langue](./localisation-contenus.md)
-ont leurs propres données à définir. Le point de départ reste la
+Un bloc story est un item dédié : il montre une story, et le bloc est le cadre de cette story (voir le plan). Les
+données (`EditorScene.stories`, `Item.storyId`, `Item.storyBlock`) sont décrites dans le
+[modèle de document](../../../specs/editor-document-model-spec.md) ; la persistance part de la
 [persistance SQLite du document Editor](../../../specs/editor-sqlite-persistence-spec.md).
+
+Les [liaisons événementielles](./liaisons-evenementielles.md), l'[audio](./audio-de-scene.md) et les
+[variantes par langue](./localisation-contenus.md) ont leurs propres données à définir.
 
 ## Modèle Editor actuel
 
-- `EditorScene` conserve un tableau d'items dont le parent et l'ordre forment un
-  arbre spatial. Les capsules peuvent contenir des items et orchestrer leur
-  temps ; la capsule racine Editor est implicite.
-- Le Builder V2 émet une unique story fixe `story-main` et un perso `list`
-  technique `story-main__root` monté à `@root`. Les capsules/items deviennent
-  des persos de cette story ([Builder](../../../src/builder-v2/build-scene.ts),
-  [identifiants](../../../src/builder-v2/types.ts)).
-- Le document Editor ne porte actuellement ni collection de stories, ni
-  appartenance d'un item à une story, ni désignation d'un perso racine par
-  story. Ne pas confondre la capsule racine implicite Editor avec la story de
-  layout partagée souhaitée.
+- `EditorScene` porte un tableau d'items (arbre spatial par parent et ordre), la collection `stories`, le layout
+  implicite `scene-layout`, et des blocs story. Chaque item de premier niveau appartient à une story.
+- Le Builder V2 émet une `StoryDoc` par instance de story (un bloc qui montre une story) ; les blocs compilent en
+  cadre, canevas et voile ([Builder](../../../src/builder-v2/build-scene.ts)). Chaque instance écrit un arbre
+  d'eventimes `<instance>:start` → occurrences → `<instance>:end`.
+- Ne pas confondre la capsule racine implicite Editor avec la story de layout.
 
 Références : [modèle de document Editor](../../../specs/editor-document-model-spec.md),
 [intégration Editor V2](../../../specs/editor-v2-integration-spec.md).

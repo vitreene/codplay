@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { createActor } from 'xstate'
 import { controllerMachine } from '../../src/app/controller/controller-machine'
 import type { EditorScene } from '../../src/app/commands/types'
+import { defaultInspectorPanel, scenePanelTarget, shownInspectorPanel } from '../../src/app/controller/inspector-panel'
 import {
   authoringToolsState,
-  defaultInspectorPanel,
   inspectorHeader,
   rootSettingsState,
-  scenePanelTarget,
 } from '../../src/app/layout/decor-inspector/decor-inspector-state'
 
 /** A fine-grid root with one zone, a zone-placed block and a capsule. */

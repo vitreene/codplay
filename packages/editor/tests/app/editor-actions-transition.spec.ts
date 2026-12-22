@@ -3,13 +3,13 @@ import { createActor } from 'xstate'
 import { buildSceneDocV2, EDITOR_V2_STORY_ID } from '../../src/builder-v2'
 import { controllerMachine } from '../../src/app/controller/controller-machine'
 import { EditorActionsFacade } from '../../src/app/facades/editor-actions-facade'
-import { createEmptyEditorScene } from '../../src/app/scenes/editor-scene'
+import { emptyRootScene } from '../story-model/new-scene-fixture'
 
 /** The real editor with one block, born at 0 s with its linked outro, at the root. */
 function editorWithBlock() {
   const controller = createActor(controllerMachine).start()
   const actions = new EditorActionsFacade(controller)
-  const scene = createEmptyEditorScene('Transitions')
+  const scene = emptyRootScene('Transitions')
   actions.loadScene({ ...scene, rootCapsule: { ...scene.rootCapsule!, grid: { rows: 1, cols: 1 } } })
   actions.createItem({ type: 'bloc', geometry: { translate: { x: 10, y: 10 }, width: 30, height: 20 }, introTimeMs: 0 })
   const itemId = controller.getSnapshot().context.scene!.items[0]!.id

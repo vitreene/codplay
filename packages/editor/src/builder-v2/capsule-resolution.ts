@@ -158,6 +158,8 @@ export function resolveCapsule(
   diagnostics: BuilderDiagnostic[],
   options?: Readonly<{
     sceneRoot?: boolean
+    /** Runtime time of the zero of the level: the lead-in, and the scene time of a story's zero. Default: the pre-roll of `bounds`. */
+    leadMs?: number
     grid?: CapsuleDef['grid']
     transitionDefaults?: ReturnType<typeof resolveAutoCapsuleDefaults>
     targetPlacements?: ReadonlyMap<string, AutoCapsuleChildPlacementInput>
@@ -167,6 +169,7 @@ export function resolveCapsule(
     const transitionDefaults = options?.transitionDefaults ?? resolveAutoCapsuleDefaults(timingCapsuleType(capsuleType))
     // A row or a column is laid out as a one-line grid of the author's cells (`capsule-kinds.ts`).
     const grid = effectiveCapsuleGrid(capsuleType, options?.grid)
+    const leadMs = options?.leadMs ?? bounds.preRollMs
     const children: AutoCapsuleChildInput[] = items.map((item, index) => {
       const node = bounds.nodes.get(item.id)
       if (node === undefined) throw new Error(`No bounds were resolved for item '${item.id}'.`)
@@ -176,8 +179,8 @@ export function resolveCapsule(
         // Render range: entry and exit transitions play outside the bounds; a fused exit leaves
         // with its capsule.
         timeRange: {
-          startMs: node.presence.startMs + bounds.preRollMs,
-          endMs: node.presence.endMs - node.outro.transition.durationMs + bounds.preRollMs,
+          startMs: node.presence.startMs + leadMs,
+          endMs: node.presence.endMs - node.outro.transition.durationMs + leadMs,
         },
         events: buildBoundEvents(node),
       }
@@ -310,9 +313,11 @@ export function resolveItemCapsule(
   item: Item,
   bounds: CapsuleBoundsOutput,
   diagnostics: BuilderDiagnostic[],
+  leadMs?: number,
 ): CapsuleResolution | undefined {
   if (item.capsule === undefined) return undefined
   return resolveCapsule(childrenOf(scene.items, item.id), item.capsule.kind, bounds, diagnostics, {
+    leadMs,
     grid: item.capsule.grid,
     targetPlacements: targetPlacementsOf(placementTargetsForCapsule(scene, item.id)),
     transitionDefaults: resolveAutoCapsuleDefaults(timingCapsuleType(item.capsule.kind), {

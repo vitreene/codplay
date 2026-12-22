@@ -12,6 +12,8 @@ import { setItemRotationMode } from './item-rotation/item-rotation-commands'
 import { setItemLabel } from './item-label'
 import { setItemDecor } from './item-decor/item-decor-commands'
 import * as rootPlacement from './root-placement-commands'
+import * as stories from '../../story-model/story-commands'
+import * as master from '../../master-track/master-commands'
 import * as sequenceEditor from '../../sequence-editor/commands'
 import { SegmentOperations, type SegmentResult } from '../../segment-model/segment-operations'
 import type { Command } from '../controller/types'
@@ -101,6 +103,16 @@ function executeCommand(scene: EditorScene, command: Command): { scene: EditorSc
       return { scene: base.setCapsuleDef(scene, command.args) }
     case 'deleteItem':
       return { scene: base.deleteItem(scene, command.args) }
+    case 'createStory':
+      return { scene: stories.createStory(scene, command.args) }
+    case 'attachStory':
+      return { scene: stories.attachStory(scene, command.args) }
+    case 'detachStory':
+      return { scene: stories.detachStory(scene, command.args) }
+    case 'duplicateStory':
+      return { scene: stories.duplicateStory(scene, command.args) }
+    case 'moveItemsToStory':
+      return { scene: stories.moveItemsToStory(scene, command.args) }
     // ── Commandes locales au sequence-editor (`sequence-editor/commands.ts`) — même voie
     // d'écriture, deuxième bibliothèque de fonctions pures (contrat d’intégration V2) ──────────────
     case 'createNamedKeyframe':
@@ -123,10 +135,10 @@ function executeCommand(scene: EditorScene, command: Command): { scene: EditorSc
       return { scene: sequenceEditor.setKeyframeTransitionIn(scene, command.args) }
     case 'setKeyframeTransitionOut':
       return { scene: sequenceEditor.setKeyframeTransitionOut(scene, command.args) }
-    case 'attachMarkerToKeyframe':
-      return { scene: sequenceEditor.attachMarkerToKeyframe(scene, command.args) }
-    case 'detachMarkerFromKeyframe':
-      return { scene: sequenceEditor.detachMarkerFromKeyframe(scene, command.args) }
+    case 'attachReferenceToKeyframe':
+      return { scene: sequenceEditor.attachReferenceToKeyframe(scene, command.args) }
+    case 'detachReferenceFromKeyframe':
+      return { scene: sequenceEditor.detachReferenceFromKeyframe(scene, command.args) }
     case 'clearItemKeyframes':
       return { scene: sequenceEditor.clearItemKeyframes(scene, command.args) }
     case 'clearCapsuleKeyframes':
@@ -147,10 +159,13 @@ function executeCommand(scene: EditorScene, command: Command): { scene: EditorSc
       return { scene: sequenceEditor.moveMarker(scene, command.args) }
     case 'removeMarker':
       return { scene: sequenceEditor.removeMarker(scene, command.args) }
-    case 'setMasterWaveform':
-      return { scene: sequenceEditor.setMasterWaveform(scene, command.args) }
+    // ── Piste master (`master-track/master-commands.ts`) ───────────────────────────────────────────
+    case 'placeMaster':
+      return { scene: master.placeMaster(scene, command.args) }
+    case 'clearMaster':
+      return { scene: master.clearMaster(scene, command.args) }
     case 'setSceneDuration':
-      return { scene: sequenceEditor.setSceneDuration(scene, command.args) }
+      return { scene: master.setSceneDuration(scene, command.args) }
   }
 }
 

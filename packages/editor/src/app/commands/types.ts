@@ -4,6 +4,9 @@
  */
 
 import type { AutoCapsuleType } from '@codplay/capsule-automation'
+import type { Waveform } from '@codplay/takes'
+
+export type { Waveform }
 
 // ─── Transitions ────────────────────────────────────────────────────────────
 
@@ -46,7 +49,7 @@ export type Transition =
  * (story-média, lottie, rive…) s'ajoutent ici à la disponibilité de leur composant Codplay —
  * jamais fusionnés sous un `media` générique (le modèle du document).
  */
-export type ItemType = 'bloc' | 'text' | 'image' | 'media' | 'video' | 'capsule'
+export type ItemType = 'bloc' | 'text' | 'image' | 'media' | 'video' | 'capsule' | 'story'
 
 /** Root placement scheme represented by the implicit capsule's grid dimensions. */
 export type RootPlacementMode = 'transform' | 'fine-grid'
@@ -81,7 +84,11 @@ export interface Keyframe {
   transitionIn?: Transition
   transitionOut?: Transition
   name?: string
-  markerId?: string
+  /**
+   * The time reference this keyframe applies: a marker (its id) or the end of a story instance (`end:<blockId>`,
+   * `story-model/time-references.ts`). The keyframe takes its instant.
+   */
+  referenceId?: string
   /**
    * Linked bound: this pose keyframe is the item's intro or outro, owns its decor and transition,
    * while its instant stays computed by the parent capsule; `timeMs` is that instant's projection,
@@ -109,18 +116,37 @@ export interface Item {
   rotationMode?: 'manual' | 'tangent'
   keyframes: Keyframe[]
   capsule?: CapsuleDef
+  /** First-level items only (`parentId === null`): the story that owns them. Deeper items follow their ancestor. */
+  storyId?: string
+  /** Present exactly when `type === 'story'`: the container of a nested story. */
+  storyBlock?: StoryBlockDef
+}
+
+/** A story of the scene, which exists apart from the blocks that contain it. `scene-layout` is implicit. */
+export interface StoryDef {
+  id: string
+  label: string
+  /** Placement and distribution settings of the story's root (the layout's are `EditorScene.rootCapsule`). */
+  rootCapsule?: CapsuleDef
+  /**
+   * What a length in cqw means inside the story. `scene` (default): the scene's width, whatever the frame its block
+   * gives it (a slide of a presentation). `frame`: the width of that frame, a sizing context of its own (an asset).
+   * `temp`: the names are provisional.
+   */
+  sizing?: StorySizing
+}
+
+/** How a story sizes its content: by the scene (`scene`) or by the frame of its block (`frame`). */
+export type StorySizing = 'scene' | 'frame'
+
+/** The container of a nested story: always as large as its block, it passes it its visibility bounds. */
+export interface StoryBlockDef {
+  /** The attached story, or null while the block holds none. */
+  storyId: string | null
 }
 
 // ─── Content ────────────────────────────────────────────────────────────────
 
-export interface Waveform {
-  version: 1
-  sampleRate: number
-  durationSec: number
-  points: number
-  min: number[]
-  max: number[]
-}
 
 export interface Cue {
   id: string
@@ -142,7 +168,6 @@ export interface Content {
   text?: string
   textAutoSize?: { enabled: boolean }
   lang?: string
-  waveform?: Waveform
   cues?: Cue[]
 }
 
@@ -208,6 +233,13 @@ export interface Decor {
    * propriétés de style au build (`build-scene.ts::resolveCustomAsStyle`), bien plus simple
    * (une chaîne à parser, pas plusieurs champs à convertir) mais de même nature. */
   custom?: string
+  /**
+   * Story block only. Where its story lies in the frame the decor gives it: the offset, in cqw, of the center of the
+   * story canvas from the center of the frame (absent: centered). Moving the frame carries the story; resizing it
+   * leaves the story where it is, so the frame crops (`story-model/story-frame.ts`). It is part of the decor, which the
+   * document stores whole.
+   */
+  contentOffset?: Readonly<{ x: number; y: number }>
   /** Optional CodPlay V2 SVG path for the incoming segment; absent means straight and never cascades. */
   path?: string
   /**
@@ -249,6 +281,8 @@ export interface Zone {
   id: string
   /** Parent capsule item id; null means the scene's implicit root capsule. */
   capsuleId: string | null
+  /** Root zones only (`capsuleId === null`): the story whose root they belong to. */
+  storyId?: string
   name: string
   surfaces: Record<Orientation, ZoneRect>
   container?: ZoneContainer
@@ -275,12 +309,16 @@ export interface MarkerTrack {
 
 // ─── Scene ──────────────────────────────────────────────────────────────────
 
-export type DurationSource = 'arbitrary' | 'audio-primary' | 'mixed'
+/** Where the duration of the scene comes from: the master track when there is one, else the author. */
+export type DurationSource = 'arbitrary' | 'audio-primary'
 
 export interface SceneMeta {
   title: string
+  /** The duration of the scene: the end of the master range when there is one, else `authorDurationMs`. */
   durationMs: number
   durationSource: DurationSource
+  /** The duration the author set; it holds again when the master is cleared. Present while a master takes the duration. */
+  authorDurationMs?: number
   timeUnit: 's' | 'ms'
   capsuleOrder: 'forward' | 'backward'
   sceneState?: Record<string, unknown>
@@ -300,5 +338,29 @@ export interface EditorScene {
   rootDecorId?: string
   /** Settings for the implicit root capsule; absent in older authored documents. */
   rootCapsule?: CapsuleDef
+  /**
+   * The content stories, by id (`scene-layout` is implicit). `temp`: absent in a scene of the model
+   * before stories; required once the Builder compiles story blocks (`story-model/story-validation.ts`).
+   */
+  stories?: Record<string, StoryDef>
+  /** The master sound of the scene, carried by the layout; a sound is not an item. */
+  masterTrack?: MasterTrack
+  /** `temp`: the master video, an item of the layout, until the video master joins the master track. */
   masterItemId?: string
+}
+
+/** One sound laid on the master track, from its start in scene time. */
+export interface MasterRange {
+  id: string
+  /** Stable local media resource id; the analysis of the sound (waveform, ...) is attached to this media. */
+  mediaId: string
+  /** Same-origin URL of the media, as `Content.source` is for an item. */
+  source: string
+  startMs: number
+  durationMs: number
+}
+
+/** The master sounds of the scene, in the order they play. The first state holds at most one range. */
+export interface MasterTrack {
+  ranges: MasterRange[]
 }

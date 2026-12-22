@@ -5,7 +5,7 @@ import { render } from 'remix/component/test'
 import { jsx } from 'remix/component/jsx-runtime'
 import { MediaBin } from '../../../src/app/media/media-bin'
 import { MediaCatalogue } from '../../../src/app/media/media-catalogue'
-import { MEDIA_DRAG_TYPE } from '../../../src/app/media/media-config'
+import { MEDIA_DRAG_TYPE, SOUND_DRAG_TYPE } from '../../../src/app/media/media-config'
 import type { StoredMedia } from '../../../src/app/media/media-types'
 
 /** One catalogue entry; `scenes` own it. */
@@ -67,15 +67,20 @@ describe('media bin', () => {
     expect(rowNames()).toEqual(['a.png', 'c.png', 'b.mp4', 'd.mp3'])
   })
 
-  it('offers an image and a video to be dragged onto the scene, not a sound', () => {
+  it('offers an image and a video to be dragged onto the scene, and a sound onto the master track', () => {
     mount('scene-a')
     const row = (id: string) => view!.container.querySelector<HTMLElement>(`#editor-media-item-${id}`)!
-    expect([row('m-a'), row('m-b'), row('m-d')].map((node) => node.draggable)).toEqual([true, true, false])
-    const carried: Record<string, string> = {}
-    const drag = new Event('dragstart', { bubbles: true })
-    Object.defineProperty(drag, 'dataTransfer', { value: { setData: (type: string, value: string) => { carried[type] = value }, effectAllowed: '' } })
-    row('m-b').dispatchEvent(drag)
-    expect(carried).toEqual({ [MEDIA_DRAG_TYPE]: 'm-b' })
+    expect([row('m-a'), row('m-b'), row('m-d')].map((node) => node.draggable)).toEqual([true, true, true])
+    const carry = (id: string) => {
+      const carried: Record<string, string> = {}
+      const drag = new Event('dragstart', { bubbles: true })
+      Object.defineProperty(drag, 'dataTransfer', { value: { setData: (type: string, value: string) => { carried[type] = value }, effectAllowed: '' } })
+      row(id).dispatchEvent(drag)
+      return carried
+    }
+    // A sound carries its own drag type, so the scene never highlights as a target for it.
+    expect(carry('m-b')).toEqual({ [MEDIA_DRAG_TYPE]: 'm-b' })
+    expect(carry('m-d')).toEqual({ [SOUND_DRAG_TYPE]: 'm-d' })
     expect(view!.container.querySelector('#editor-media-item-m-a img')?.getAttribute('src')).toBe('/api/media/m-a.png')
     expect(view!.container.querySelector('#editor-media-item-m-b video')).not.toBeNull()
   })

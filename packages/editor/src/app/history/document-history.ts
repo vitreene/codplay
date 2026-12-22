@@ -1,3 +1,4 @@
+import { Store } from '../store/store'
 import type { EditorScene } from '../commands/types'
 import type { Selection } from '../controller/types'
 import { editorScenesEqual } from '../commands/scene-equality'
@@ -30,11 +31,11 @@ export type DocumentHistoryState = Readonly<{
 export class DocumentHistory {
   private past: DocumentHistoryEntry[] = []
   private future: DocumentHistoryEntry[] = []
-  private readonly listeners = new Set<(state: DocumentHistoryState) => void>()
+  private readonly store = new Store<DocumentHistoryState>({ canUndo: false, canRedo: false })
 
   /** Reports whether the current session has an Undo or Redo step. */
   getState(): DocumentHistoryState {
-    return { canUndo: this.past.length > 0, canRedo: this.future.length > 0 }
+    return this.store.getState()
   }
 
   /** Adds one successful document transaction and clears any abandoned Redo branch. */
@@ -90,14 +91,12 @@ export class DocumentHistory {
 
   /** Subscribes to availability changes for the history controls. */
   subscribe(listener: (state: DocumentHistoryState) => void): () => void {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
+    return this.store.subscribe((state) => listener(state))
   }
 
-  /** Notifies application views after a history boundary changes. */
+  /** Tells the application views, once, whether Undo and Redo are available after a history boundary changed. */
   private notify(): void {
-    const state = this.getState()
-    for (const listener of this.listeners) listener(state)
+    this.store.setState({ canUndo: this.past.length > 0, canRedo: this.future.length > 0 })
   }
 }
 

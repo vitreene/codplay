@@ -1,3 +1,4 @@
+import { Emitter } from '../store/emitter'
 import { createActor, type Actor } from 'xstate'
 import type {
   CodPlayInstance,
@@ -29,6 +30,7 @@ export type EditorCoordinationTransport = Readonly<{
   pause: () => void
   rewind: () => void
   seek: (timelineMs: number) => void
+  restartAt: (timelineMs: number) => Promise<void>
   setRate: (rate: number) => void
   onChange: (listener: EditorPlayerTransportListener) => () => void
   onProgress: (listener: EditorPlayerProgressListener) => () => void
@@ -64,7 +66,7 @@ export type EditorCoordinationDecorPreview = Readonly<{
 
 const KEYFRAME_PREVIEW_TOLERANCE_MS = 50
 
-type SequenceReconciliationPort = Pick<SequenceEditorController, 'reconcilePlaybackTime' | 'seek' | 'getPlayheadMs'>
+type SequenceReconciliationPort = Pick<SequenceEditorController, 'reconcilePlaybackTime' | 'seek' | 'getPlayheadMs' | 'getPlayRange'>
 
 /** Internal editor handoff notification used to resynchronize decor before playback resumes. */
 export type EditorPlaybackReconciledListener = (timelineMs: number) => void
@@ -90,8 +92,8 @@ export class EditorCoordinationBridge {
   private sceneHost: HTMLElement | null = null
   private styleDefaultScene: EditorScene | null = null
   private styleDefaultsByItem: ReadonlyMap<string, StyleDefaultCapture> = new Map()
-  private readonly sceneHostListeners = new Set<EditorSceneHostListener>()
-  private readonly playbackReconciledListeners = new Set<EditorPlaybackReconciledListener>()
+  private readonly sceneHostChanges = new Emitter<[HTMLElement | null]>()
+  private readonly playbackReconciliations = new Emitter<[number]>()
   private readonly machine: Actor<typeof controllerMachine>
   private readonly player: EditorPlayerCommandFacade
   private readonly stopHandoffSubscription: () => void
@@ -110,6 +112,7 @@ export class EditorCoordinationBridge {
       pause: () => this.requestPause(),
       rewind: () => this.requestRewind(),
       seek: (timelineMs) => this.requestSeek(timelineMs),
+      restartAt: (timelineMs) => this.restartPlaybackAt(timelineMs),
       setRate: (rate) => { void this.execute({ type: 'setRate', rate }) },
       onChange: (listener) => this.player.onTransportChange(listener),
       onProgress: (listener) => this.player.onPlaybackProgress(listener),
@@ -150,14 +153,14 @@ export class EditorCoordinationBridge {
   /** Publishes the stable scene-region host to editor overlays without exposing the player. */
   bindSceneHost(host: HTMLElement): void {
     this.sceneHost = host
-    for (const listener of this.sceneHostListeners) listener(host)
+    this.sceneHostChanges.emit(host)
   }
 
   /** Removes the scene-region host only when it is the currently bound host. */
   unbindSceneHost(host: HTMLElement): void {
     if (this.sceneHost !== host) return
     this.sceneHost = null
-    for (const listener of this.sceneHostListeners) listener(null)
+    this.sceneHostChanges.emit(null)
   }
 
   /** Returns the current overlay host, never a player item node. */
@@ -182,9 +185,9 @@ export class EditorCoordinationBridge {
 
   /** Subscribes to scene-host lifecycle changes and immediately reports the current host. */
   onSceneHostChange(listener: EditorSceneHostListener): () => void {
-    this.sceneHostListeners.add(listener)
+    const stop = this.sceneHostChanges.on(listener)
     listener(this.sceneHost)
-    return () => { this.sceneHostListeners.delete(listener) }
+    return stop
   }
 
   /** Binds the current V2 player to the separate player facade. */
@@ -223,6 +226,15 @@ export class EditorCoordinationBridge {
     this.machine.send({ type: 'TELCO_ACTION_REQUEST' })
   }
 
+  /**
+   * Loops a playing scene: seeks the player (which pauses it) and plays on from there. The controller
+   * stays in `playing`: the author's Play has not ended, so no handoff and no document phase change.
+   */
+  async restartPlaybackAt(timelineMs: number): Promise<void> {
+    const sought = await this.execute({ type: 'seek', timelineMs })
+    if (sought.ok) await this.execute({ type: 'play' })
+  }
+
   /** Sends the author pause intention; the controller decides when playback ends. */
   requestPause(): void {
     this.machine.send({ type: 'TELCO_PAUSE_REQUEST' })
@@ -235,8 +247,7 @@ export class EditorCoordinationBridge {
 
   /** Subscribes to the one-shot player-to-author time handoff after pause or rewind. */
   onPlaybackReconciled(listener: EditorPlaybackReconciledListener): () => void {
-    this.playbackReconciledListeners.add(listener)
-    return () => { this.playbackReconciledListeners.delete(listener) }
+    return this.playbackReconciliations.on(listener)
   }
 
   /** Executes one command through the player facade and exposes its checked result to callers. */
@@ -258,21 +269,22 @@ export class EditorCoordinationBridge {
     this.sceneHost = null
     this.styleDefaultScene = null
     this.styleDefaultsByItem = new Map()
-    this.sceneHostListeners.clear()
-    this.playbackReconciledListeners.clear()
+    this.sceneHostChanges.clear()
+    this.playbackReconciliations.clear()
   }
 
   /** Applies one checked player time to the autonomous sequence and its editor projections. */
   private reconcilePlaybackTime(timelineMs: number): void {
     this.sequence?.reconcilePlaybackTime(timelineMs)
-    for (const listener of this.playbackReconciledListeners) listener(timelineMs)
+    this.playbackReconciliations.emit(timelineMs)
   }
 
-  /** Clamps a natural pause to the authored scene boundary, excluding virtual capsule tails. */
+  /** Clamps a natural pause to the active play range end, else to the authored scene boundary (no virtual capsule tails). */
   private clampPauseTimeline(timelineMs: number): number {
     const durationMs = this.machine.getSnapshot().context.scene?.meta.durationMs
     if (durationMs === undefined || !Number.isFinite(durationMs)) return timelineMs
-    return Math.max(0, Math.min(timelineMs, durationMs))
+    const endMs = Math.min(durationMs, this.sequence?.getPlayRange()?.outMs ?? durationMs)
+    return Math.max(0, Math.min(timelineMs, endMs))
   }
 
   /** Stops the player for the controller, adopts the resulting time, then reports the handoff. */

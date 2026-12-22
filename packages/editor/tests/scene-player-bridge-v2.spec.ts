@@ -11,6 +11,7 @@ import { createDecorEditorBridge } from '../src/app/bridges/decor-editor-bridge'
 import { EditorPlayerCommandFacade } from '../src/app/commands/editor-player-command-facade'
 import type { EditorPlayerCommand } from '../src/app/commands/editor-player-command-facade'
 import { setRootPlacementMode } from '../src/app/commands/root-placement-commands'
+import { emptyCatalogue } from './app/media/empty-catalogue-fixture'
 
 /** Creates the V2 position scene used by the real bridge integration. */
 function scene() {
@@ -376,7 +377,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(32)
 
@@ -480,7 +481,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(32)
 
@@ -592,7 +593,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(32)
 
@@ -896,7 +897,7 @@ describe('V2 editor position seek integration', () => {
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
       const timelineRoot = document.createElement('div')
       document.body.append(timelineRoot)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       const panelRoot = document.createElement('div')
       document.body.append(panelRoot)
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
@@ -946,6 +947,142 @@ describe('V2 editor position seek integration', () => {
     }
   })
 
+  it('plays only the active play range through the real timeline, player and controller', async () => {
+    const originalNow = Date.now
+    const originalRaf = globalThis.requestAnimationFrame
+    const originalCancelRaf = globalThis.cancelAnimationFrame
+    const originalResizeObserver = globalThis.ResizeObserver
+    now = 0
+    Date.now = () => now
+    globalThis.requestAnimationFrame = (callback: FrameRequestCallback) => {
+      const id = nextFrameId++
+      frames.set(id, () => callback(now))
+      return id
+    }
+    globalThis.cancelAnimationFrame = (id: number) => { frames.delete(id) }
+    globalThis.ResizeObserver = class {
+      observe(): void {}
+      disconnect(): void {}
+    } as unknown as typeof ResizeObserver
+    try {
+      actor = createActor(controllerMachine)
+      actor.start()
+      actor.send({ type: 'SCENE_LOADED', scene: scene() })
+      coordination = new EditorCoordinationBridge(actor, new EditorPlayerCommandFacade())
+      // The bridge hands the sequence controller to the coordination: keep it to draw the range.
+      let sequence: Parameters<EditorCoordinationBridge['attachSequenceEditor']>[0] | undefined
+      const attach = coordination.attachSequenceEditor.bind(coordination)
+      coordination.attachSequenceEditor = (controller) => { sequence = controller; attach(controller) }
+      const sceneRoot = document.createElement('div')
+      sceneRoot.style.width = '800px'
+      Object.defineProperty(sceneRoot, 'getBoundingClientRect', { value: () => ({ width: 800, height: 450, top: 0, left: 0, right: 800, bottom: 450 }) })
+      document.body.append(sceneRoot)
+      sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
+      const timelineRoot = document.createElement('div')
+      document.body.append(timelineRoot)
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
+      await waitTurns(24)
+      const controller = (sequence as unknown as { setPlayRange(inMs: number, outMs: number): void; seek(timeMs: number): void; getPlayheadMs(): number })
+      controller.setPlayRange(1_000, 2_000)
+      // A head inside the range is not before it: Play starts from the range start.
+      controller.seek(1_500)
+      await waitTurns(24)
+
+      timelineRoot.querySelector<HTMLButtonElement>('button[title="Play / Pause"]')?.click()
+      await waitTurns(24)
+      expect(coordination.transport.getState()?.status).toBe('playing')
+      expect(controller.getPlayheadMs()).toBe(1_000)
+      expect(coordination.transport.getProgress()?.timelineMs).toBeCloseTo(1_000, -1)
+
+      now = 500
+      ;[...frames.values()][0]?.()
+      await waitTurns(24)
+      expect(coordination.transport.getState()?.status).toBe('playing')
+
+      // Frames carry the playback past the range end, well inside the 5 s scene.
+      for (let step = 0; step < 12 && coordination.transport.getState()?.status === 'playing'; step += 1) {
+        now += 300
+        ;[...frames.values()][0]?.()
+        await waitTurns(24)
+      }
+      expect(coordination.transport.getState()?.status).not.toBe('playing')
+      expect(actor.getSnapshot().value).toBe('idle')
+      expect(controller.getPlayheadMs()).toBe(2_000)
+    } finally {
+      Date.now = originalNow
+      globalThis.requestAnimationFrame = originalRaf
+      globalThis.cancelAnimationFrame = originalCancelRaf
+      globalThis.ResizeObserver = originalResizeObserver
+    }
+  })
+
+  it('loops the active play range through the real timeline, player and controller', async () => {
+    const originalNow = Date.now
+    const originalRaf = globalThis.requestAnimationFrame
+    const originalCancelRaf = globalThis.cancelAnimationFrame
+    const originalResizeObserver = globalThis.ResizeObserver
+    now = 0
+    Date.now = () => now
+    globalThis.requestAnimationFrame = (callback: FrameRequestCallback) => {
+      const id = nextFrameId++
+      frames.set(id, () => callback(now))
+      return id
+    }
+    globalThis.cancelAnimationFrame = (id: number) => { frames.delete(id) }
+    globalThis.ResizeObserver = class {
+      observe(): void {}
+      disconnect(): void {}
+    } as unknown as typeof ResizeObserver
+    try {
+      actor = createActor(controllerMachine)
+      actor.start()
+      actor.send({ type: 'SCENE_LOADED', scene: scene() })
+      coordination = new EditorCoordinationBridge(actor, new EditorPlayerCommandFacade())
+      let sequence: Parameters<EditorCoordinationBridge['attachSequenceEditor']>[0] | undefined
+      const attach = coordination.attachSequenceEditor.bind(coordination)
+      coordination.attachSequenceEditor = (controller) => { sequence = controller; attach(controller) }
+      const sceneRoot = document.createElement('div')
+      sceneRoot.style.width = '800px'
+      Object.defineProperty(sceneRoot, 'getBoundingClientRect', { value: () => ({ width: 800, height: 450, top: 0, left: 0, right: 800, bottom: 450 }) })
+      document.body.append(sceneRoot)
+      sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
+      const timelineRoot = document.createElement('div')
+      document.body.append(timelineRoot)
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
+      await waitTurns(24)
+      const controller = (sequence as unknown as { setPlayRange(inMs: number, outMs: number): void; toggleLoopPlayRange(): void; seek(timeMs: number): void })
+      controller.setPlayRange(1_000, 2_000)
+      controller.toggleLoopPlayRange()
+      controller.seek(1_500)
+      await waitTurns(24)
+
+      timelineRoot.querySelector<HTMLButtonElement>('button[title="Play / Pause"]')?.click()
+      await waitTurns(24)
+      expect(coordination.transport.getState()?.status).toBe('playing')
+
+      // Frames carry the playback past the range end: it restarts at the range start and keeps playing.
+      let restarted = false
+      let peak = 0
+      for (let step = 0; step < 14 && !restarted; step += 1) {
+        now += 300
+        ;[...frames.values()][0]?.()
+        await waitTurns(24)
+        const timelineMs = coordination.transport.getProgress()?.timelineMs ?? 0
+        restarted = peak > 1_500 && timelineMs < peak
+        peak = Math.max(peak, timelineMs)
+      }
+      expect(restarted).toBe(true)
+      expect(coordination.transport.getState()?.status).toBe('playing')
+      expect(actor.getSnapshot().value).toEqual({ playing: 'running' })
+      expect(coordination.transport.getProgress()?.timelineMs).toBeLessThan(2_000)
+    } finally {
+      Date.now = originalNow
+      globalThis.requestAnimationFrame = originalRaf
+      globalThis.cancelAnimationFrame = originalCancelRaf
+      globalThis.ResizeObserver = originalResizeObserver
+    }
+  })
+
   it('plays the generated demo item after its menu creation and a timeline keyframe', async () => {
     const originalNow = Date.now
     const originalRaf = globalThis.requestAnimationFrame
@@ -975,7 +1112,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(24)
 
@@ -1131,7 +1268,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(24)
 
@@ -1202,7 +1339,7 @@ describe('V2 editor position seek integration', () => {
       const panelRoot = document.createElement('div')
       document.body.append(sceneRoot, timelineRoot, panelRoot)
       sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
-      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor))
+      sequenceBridge = createSequenceEditorBridge(timelineRoot, actor, coordination, new EditorActionsFacade(actor), emptyCatalogue())
       decorBridge = createDecorEditorBridge(panelRoot, actor, coordination, new EditorActionsFacade(actor))
       await waitTurns(24)
 

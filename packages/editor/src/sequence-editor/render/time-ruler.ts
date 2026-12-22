@@ -1,9 +1,12 @@
 import type { MachineContext } from '../machine'
 import { computeGraduationInterval } from '../utils'
 import { formatTimeMs, RULER_GRADUATION_LEVELS_MS, MIN_GRADUATION_GAP_PX } from '../constants'
-import { timeToPixel } from './geometry'
+import { timeToViewportPixel } from './geometry'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
+
+/** Attribute of the grabbable range edges: `in` or `out`. */
+export const RANGE_EDGE_ATTRIBUTE = 'data-range-edge'
 
 export function createTimeRuler(): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg')
@@ -15,7 +18,7 @@ export function createTimeRuler(): SVGSVGElement {
 export function renderTimeRuler(svg: SVGSVGElement, ctx: MachineContext): void {
   const { viewport, scene, displayConfig, playRange, layoutProfile } = ctx
   const { pixelsPerMs, startMs, viewWidthPx } = viewport
-  const toPx = (timeMs: number) => timeToPixel(timeMs, viewport, layoutProfile)
+  const toPx = (timeMs: number) => timeToViewportPixel(timeMs, viewport, layoutProfile)
   const width = viewWidthPx || svg.clientWidth
   const height = svg.clientHeight || 28
 
@@ -47,6 +50,16 @@ export function renderTimeRuler(svg: SVGSVGElement, ctx: MachineContext): void {
       edge.setAttribute('y2', String(height))
       edge.classList.add(cls)
       svg.appendChild(edge)
+
+      // A wider invisible line makes the edge grabbable; the mount turns a press on it into a drag.
+      const grip = document.createElementNS(SVG_NS, 'line')
+      grip.setAttribute('x1', String(ex))
+      grip.setAttribute('x2', String(ex))
+      grip.setAttribute('y1', '0')
+      grip.setAttribute('y2', String(height))
+      grip.setAttribute(RANGE_EDGE_ATTRIBUTE, cls === 'seq-ruler__range-in' ? 'in' : 'out')
+      grip.classList.add('seq-ruler__range-grip')
+      svg.appendChild(grip)
     }
   }
 

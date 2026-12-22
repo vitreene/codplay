@@ -1045,6 +1045,9 @@ function renderTextField(
     input.rows = 2
     input.setAttribute('aria-label', field.label)
     control.appendChild(input)
+    // Like any field: the text is applied as it is typed (the editor presents it by a simulated document), and the
+    // validation (`change`) ends the interaction, which writes it.
+    input.addEventListener('input', () => controller.applyPathPatch(path, input.value))
     input.addEventListener('change', () => {
       controller.applyPathPatch(path, input.value)
       controller.notifyInteractionEnd()

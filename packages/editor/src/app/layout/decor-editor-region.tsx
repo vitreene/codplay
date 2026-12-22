@@ -8,13 +8,13 @@ import type { MediaCatalogue } from '../media/media-catalogue'
 import { AuthoringTools } from './decor-inspector/authoring-tools'
 import { RootSettings } from './decor-inspector/root-settings'
 import { InspectorHeader } from './decor-inspector/inspector-header'
+import { editedSceneOf } from '../controller/edited-scene'
+import { shownInspectorPanel } from '../controller/inspector-panel'
+import { sceneToolsOff, sceneTracing } from '../controller/scene-tools'
 import {
   authoringToolsState,
-  defaultInspectorPanel,
   inspectorHeader,
   rootSettingsState,
-  scenePanelTarget,
-  type InspectorPanel,
 } from './decor-inspector/decor-inspector-state'
 
 type DecorEditorRegionProps = Readonly<{
@@ -35,33 +35,9 @@ const CAPSULE_DEFINITION_HOST_ID = 'editor-capsule-definition-host'
 export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
   const { controller, coordination, actions, media } = handle.props
   let bridge: DecorEditorBridgeHandle | null = null
-  const initial = controller.getSnapshot().context
-  let panelTarget = scenePanelTarget(initial.scene, initial.selection)
-  let panel: InspectorPanel = defaultInspectorPanel(panelTarget)
 
-  /** Panel actually shown: the palette whenever the selection has no scene panel. */
-  const shownPanel = (): InspectorPanel => panelTarget === null ? 'decor' : panel
-
-  /** Shows one panel and tells the bridge, which adapts the zone overlay to the capsule settings. */
-  const selectPanel = (next: InspectorPanel): void => {
-    panel = next
-    bridge?.setInspectorPanel(shownPanel())
-    void handle.update()
-  }
-
-  /** Opens the default panel of a new scene-panel target; keeps the author's choice otherwise. */
-  const followPanelTarget = (): void => {
-    const { scene, selection } = controller.getSnapshot().context
-    const target = scenePanelTarget(scene, selection)
-    if (target === panelTarget) {
-      void handle.update()
-      return
-    }
-    panelTarget = target
-    selectPanel(defaultInspectorPanel(target))
-  }
-
-  const controllerSubscription = controller.subscribe(followPanelTarget)
+  /** The region follows the controller, which owns the panel of the inspector: it only draws what it says. */
+  const controllerSubscription = controller.subscribe(() => void handle.update())
   // The offset tool depends on the author time, which a seek changes without a document change.
   const seekSubscription = controller.on('seekApplied', () => void handle.update())
 
@@ -77,7 +53,6 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
         return file === undefined ? undefined : { name: file.name, width: file.width, height: file.height }
       },
     })
-    bridge.setInspectorPanel(shownPanel())
   })
   handle.signal.addEventListener('abort', () => {
     controllerSubscription.unsubscribe()
@@ -88,13 +63,15 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
   return () => {
     const snapshot = controller.getSnapshot()
     const { context } = snapshot
-    const locked = snapshot.matches('playing') || snapshot.matches('creating')
-    const shown = shownPanel()
+    const scene = editedSceneOf(context)
+    const locked = sceneToolsOff(snapshot) || sceneTracing(snapshot)
+    const shown = shownInspectorPanel(context.inspector)
+    const panelTarget = context.inspector.target
     const rootSelected = panelTarget === 'root'
     return <div id={handle.id} className="app-region-content app-region-content--decor-editor">
       <div id="editor-decor-tabs-host" className="editor-decor-tabs">
         <AuthoringTools state={authoringToolsState(context, locked, coordination.getAuthorTimeMs())} actions={actions} />
-        <InspectorHeader header={inspectorHeader(context.scene, context.selection)} actions={actions} />
+        <InspectorHeader header={inspectorHeader(scene, context.selection)} actions={actions} />
         <div id="editor-decor-tabs" className="editor-inspector-switch" hidden={panelTarget === null || rootSelected}>
           <div className="ui-choice" role="tablist" aria-label="Panneau">
             <button
@@ -104,7 +81,7 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
               aria-selected={shown === 'decor'}
               className="ui-choice__option"
               hidden={rootSelected}
-              mix={on('click', () => selectPanel('decor'))}
+              mix={on('click', () => actions.setInspectorPanel('decor'))}
             >Décor</button>
             <button
               id="editor-scene-panel-tab"
@@ -112,7 +89,7 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
               role="tab"
               aria-selected={shown === 'capsule'}
               className="ui-choice__option"
-              mix={on('click', () => selectPanel('capsule'))}
+              mix={on('click', () => actions.setInspectorPanel('capsule'))}
             >{rootSelected ? 'Scène' : 'Capsule'}</button>
           </div>
         </div>
@@ -120,8 +97,8 @@ export function DecorEditorRegion(handle: Handle<DecorEditorRegionProps>) {
           <div id={DECOR_PALETTE_HOST_ID} data-rmx-preserve-dom />
         </div>
         <div id="editor-capsule-content" hidden={shown !== 'capsule'}>
-          {rootSelected && context.scene !== null && <RootSettings
-            state={rootSettingsState(context.scene, context.zonesVisible, locked)}
+          {rootSelected && scene !== null && <RootSettings
+            state={rootSettingsState(scene, context.zonesVisible, locked)}
             actions={actions}
           />}
           <div id="editor-capsule-definition-content" hidden={rootSelected || panelTarget === null}>

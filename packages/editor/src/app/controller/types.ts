@@ -1,9 +1,10 @@
 import type { ItemHold } from '../../builder-v2/types'
+import type { InspectorPanel, InspectorState } from './inspector-panel'
 /**
  * Contexte et événements du contrôleur central — `specs/editor-v2-integration-spec.md`.
  */
 
-import type { CapsuleDef, Content, Decor, EditorScene, FreePose, ItemType, OffsetData, Orientation, RootPlacementMode, ZoneRect } from '../commands/types'
+import type { CapsuleDef, Content, Decor, EditorScene, FreePose, ItemType, MasterRange, OffsetData, Orientation, RootPlacementMode, ZoneRect } from '../commands/types'
 import type { SequenceEditorCommand } from '../../sequence-editor/commands'
 
 // ─── Sélection ──────────────────────────────────────────────────────────────
@@ -18,10 +19,12 @@ export type AuthoringMode = 'zone' | 'block'
 
 export const EMPTY_SELECTION: Selection = { itemIds: [] }
 
-// ─── Panneaux ───────────────────────────────────────────────────────────────
-
-/** Le modèle regroupe décor (dedit), capsule (CapsuleDef), contenu (Content). */
-export type EditPanel = 'decor' | 'capsule' | 'content'
+/** Whether two selections designate the same items and the same keyframe. */
+export function sameSelection(first: Selection, second: Selection): boolean {
+  return first.keyframeId === second.keyframeId
+    && first.itemIds.length === second.itemIds.length
+    && first.itemIds.every((itemId, index) => itemId === second.itemIds[index])
+}
 
 // ─── Métadonnées de scène — cycle de vie multi-documents ──────────────
 
@@ -32,13 +35,12 @@ export interface EditorSceneMeta {
 
 // ─── Changement de scène ────────────────────────────────────────────────────
 
-/** Asynchronous steps of one catalogue change, supplied by the facade that owns persistence. */
-export type SceneSwitch = Readonly<{
-  /** Saves pending writes, then returns the target document, or null to keep the current one. */
-  prepare: () => Promise<EditorScene | null>
-  /** Resolves once the loaded document is stored as the active one. */
-  activate: () => Promise<void>
-}>
+/**
+ * One catalogue change: the scene to load, or the scene to delete (the database then activates another).
+ * The controller announces it (`sceneSwitchRequested`) and waits for the persistence to answer with
+ * `SCENE_LOADED`, `SCENE_SWITCH_ABANDONED` and `SCENE_SWITCH_ACTIVATED`.
+ */
+export type SceneSwitch = Readonly<{ kind: 'select' | 'delete'; sceneId: string }>
 
 /** Player command that stops a playback and hands its time back to the author. */
 export type PlaybackHandoffCommand = 'pause' | 'rewind'
@@ -49,15 +51,27 @@ export interface ControllerContext {
   documents: Record<string, EditorSceneMeta>
   currentSceneId: string | null
   scene: EditorScene | null
+  /**
+   * The story the author edits (`scene-layout` for the layout), null for a document without stories,
+   * edited whole. Every editing circuit reads the view of this story (`edited-scene.ts`); the player,
+   * the history and the persistence read the whole document. UI state, never persisted.
+   */
+  editedStoryId: string | null
 
   selection: Selection
+  /**
+   * The document and the selection the last `sceneCommitted` or `sceneLoaded` presented: what the next
+   * `sceneCommitted` is compared with to say what changed. Null before the first one.
+   */
+  observed: { scene: EditorScene; selection: Selection } | null
   /** Selected zone id for the active zone-editing surface; UI state only, never persisted. */
   selectedZoneId: string | null
   /** Active target for the selection tool; null retains the existing unscoped editor behavior. */
   authoringMode: AuthoringMode | null
   /** Whether the zone overlay is hidden while the selection tool edits blocks. */
   hideZonesInBlockMode: boolean
-  openPanels: EditPanel[]
+  /** The panel of the inspector (`inspector-panel.ts`); UI state only, never persisted. */
+  inspector: InspectorState
   editGesture: 'zone' | 'offset' | null
   /** Whether the selected image is being framed (its icon is the handle); never persisted. */
   imageFraming: boolean
@@ -89,7 +103,7 @@ export type CommandFailure = Readonly<{ commandName: string; message: string }>
  * module sequence-editor plutôt que d'engorger ce vocabulaire central déjà documenté comme fermé.
  */
 export type Command =
-  | { name: 'createItem'; args: { geometry: OffsetData; parentId?: string | null; zoneId?: string; itemId?: string; introTimeMs?: number } }
+  | { name: 'createItem'; args: { geometry: OffsetData; parentId?: string | null; zoneId?: string; itemId?: string; introTimeMs?: number; outroTimeMs?: number } }
   | { name: 'setRootPlacementMode'; args: { mode: RootPlacementMode } }
   | { name: 'createRootZone'; args: { zoneId: string; area: ZoneRect } }
   | { name: 'setZonesSurface'; args: { capsuleId: string | null; orientation: Orientation; zones: readonly { id: string; name: string; area: ZoneRect }[] } }
@@ -101,10 +115,18 @@ export type Command =
   | { name: 'setDecor'; args: { decorId: string; patch: Partial<Omit<Decor, 'id'>> } }
   | { name: 'setItemDecor'; args: { itemId: string; keyframeId: string | null; patch: Partial<Omit<Decor, 'id'>>; forkDecorId: string } }
   | { name: 'registerDecor'; args: { decorId: string } }
-  | { name: 'createCapsule'; args: { geometry: OffsetData; capsuleDef: CapsuleDef; parentId?: string | null; zoneId?: string; itemId?: string; introTimeMs?: number } }
+  | { name: 'createCapsule'; args: { geometry: OffsetData; capsuleDef: CapsuleDef; parentId?: string | null; zoneId?: string; itemId?: string; introTimeMs?: number; outroTimeMs?: number } }
   | { name: 'placeChildrenAutomatically'; args: { itemId: string } }
   | { name: 'setCapsuleDef'; args: { itemId: string; patch: Partial<CapsuleDef> } }
   | { name: 'deleteItem'; args: { itemId: string } }
+  | { name: 'createStory'; args: { storyId: string; label: string; rootCapsule?: CapsuleDef } }
+  | { name: 'attachStory'; args: { blockId: string; storyId: string } }
+  | { name: 'detachStory'; args: { blockId: string } }
+  | { name: 'duplicateStory'; args: { storyId: string; newStoryId: string; label: string } }
+  | { name: 'moveItemsToStory'; args: { itemIds: string[]; storyId: string; deltaMs: number } }
+  | { name: 'placeMaster'; args: Pick<MasterRange, 'id' | 'mediaId' | 'source' | 'durationMs'> }
+  | { name: 'clearMaster'; args: { rangeId: string } }
+  | { name: 'setSceneDuration'; args: { durationMs: number } }
   | SequenceEditorCommand
 
 // ─── Événements ─────────────────────────────────────────────────────────────
@@ -119,10 +141,17 @@ export type ControllerEvent =
   | { type: 'SET_HIDE_ZONES_IN_BLOCK_MODE'; hidden: boolean }
   | { type: 'CLEAR_SELECTION' }
   | { type: 'TOGGLE_ZONES_VISIBLE' }
+  /** The pointer is down on the move control of a block, then released: the zones show as drop targets meanwhile. */
+  | { type: 'BLOCK_MOVE_PRESSED' }
+  | { type: 'BLOCK_MOVE_RELEASED' }
+  /** Opens the graph of the stories in place of the scene (from `idle`), or goes back to the scene (from `graph`). */
+  | { type: 'STORY_GRAPH_SET'; open: boolean }
   | { type: 'SET_EDIT_GESTURE'; gesture: 'zone' | 'offset' | null }
   | { type: 'SET_IMAGE_FRAMING'; active: boolean }
-  | { type: 'OPEN_PANEL'; panel: EditPanel }
-  | { type: 'CLOSE_PANEL'; panel: EditPanel }
+  /** The author shows another panel of the inspector. */
+  | { type: 'INSPECTOR_PANEL_SET'; panel: InspectorPanel }
+  /** Changes the edited story; the selection of the previous one is cleared. */
+  | { type: 'EDITED_STORY_SET'; storyId: string }
   | { type: 'LOAD_SCENE'; sceneId: string }
   | { type: 'SCENE_LOADED'; scene: EditorScene }
   /** Restores a history endpoint through the document owner's existing commit path. */
@@ -178,6 +207,10 @@ export type ControllerEvent =
   | { type: 'PLAYBACK_HANDED_OFF'; timelineMs?: number }
   /** Changement de scène demandé par la façade : met la lecture en pause, puis remplace le document. */
   | { type: 'SCENE_SWITCH_REQUEST'; sceneSwitch: SceneSwitch }
+  /** The persistence could not save or load: the current scene stays. */
+  | { type: 'SCENE_SWITCH_ABANDONED' }
+  /** The persistence stored the loaded document as the active one. */
+  | { type: 'SCENE_SWITCH_ACTIVATED' }
   /**
    * Abandon de phase (Échap) — envoyé par le pont `decorEditor` quand une édition en attente
    * (`pendingCommands`) est jetée sans commit (voir la spécification d'intégration Editor V2).
@@ -195,11 +228,27 @@ export type ControllerEvent =
   | { type: 'AUTHOR_GESTURE_START'; hold: ItemHold | null }
   /** The editing gesture is over (released, cancelled or abandoned). */
   | { type: 'AUTHOR_GESTURE_END' }
+  /**
+   * The pending edit of the author, written into a copy of the document: the player presents it before the write, as
+   * the snapshot presents a style (which cannot carry a content). The document and the history do not change; the
+   * commit or the abandon of the edit presents the real one again.
+   */
+  | { type: 'SCENE_SIMULATED'; scene: EditorScene }
 
 // ─── Événements émis — les ponts utilisent machine.on aux frontières utiles, pas subscribe sur chaque snapshot. ───
 
 export type ControllerEmitted =
-  | { type: 'sceneCommitted'; scene: EditorScene; selection: Selection }
+  /** The scene change reached its turn (playback stopped): the persistence saves, then answers. */
+  | { type: 'sceneSwitchRequested'; sceneSwitch: SceneSwitch }
+  | {
+      type: 'sceneCommitted'
+      scene: EditorScene
+      selection: Selection
+      /** The document is not the one the previous `sceneCommitted` or `sceneLoaded` presented. */
+      sceneChanged: boolean
+      /** The selection is not the one the previous `sceneCommitted` or `sceneLoaded` presented. */
+      selectionChanged: boolean
+    }
   | { type: 'sceneLoaded'; scene: EditorScene }
   | {
       type: 'documentCommitted'
@@ -222,6 +271,8 @@ export type ControllerEmitted =
    * Play/Seek.
    */
   | { type: 'playbackActiveChanged'; active: boolean }
+  /** Emitted when the editing tools of the scene go off or come back: entry and exit of `playing` and of `graph` (`scene-tools.ts`). */
+  | { type: 'toolsOffChanged'; off: boolean }
   /** La coordination arrête le player et répond par `PLAYBACK_HANDED_OFF`. */
   | { type: 'playbackHandoffRequested'; command: PlaybackHandoffCommand }
   /**
@@ -229,4 +280,6 @@ export type ControllerEmitted =
    * time: the player bridge neutralizes its reading (it shows it still, at that pose) while active.
    */
   | { type: 'authorGestureChanged'; active: boolean; hold: ItemHold | null }
+  /** A document that the author's pending edit would write, to present before the write (a text typed in the palette). */
+  | { type: 'sceneSimulated'; scene: EditorScene }
   | { type: 'creationModeChanged'; mode: { itemType: ItemType; placementMode: RootPlacementMode } | null }

@@ -2,6 +2,7 @@ import { createActor, fromPromise, type Actor } from 'xstate'
 import { CodPlay } from 'codplay'
 import type { CodPlayInstance } from 'codplay'
 import { buildSceneDocV2 } from '../../builder-v2'
+import { editedStoryClass } from '../../builder-v2/story-blocks'
 import { autoTextFontFaces } from '../../builder-v2/auto-text/auto-text-fonts'
 import { EDITOR_V2_STORY_ID, type ItemHold, type StyleDefaultCapture, type StyleDefaultRequest } from '../../builder-v2/types'
 import { EDITOR_ENGINE_OPTIONS } from '../../item-presentation/engine-options'
@@ -12,6 +13,7 @@ import type { EditorCoordinationBridge } from './editor-coordination-bridge'
 import { isSameAuthorTime } from '../config/author-time'
 import { SCENE_ASPECT } from '../config/scene-aspect-ratio'
 import { scenePlayerMachine, type PublishedScene, type StagedScene } from './scene-player/scene-player-machine'
+import { editedTimeBase } from '../../story-model/edited-story'
 
 // The scene frame's ratio, shared with the Builder's block sizes, until it becomes a document setting.
 const TEMP_SCENE_ASPECT_RATIO = `${SCENE_ASPECT.width} / ${SCENE_ASPECT.height}`
@@ -274,6 +276,16 @@ export function createScenePlayerBridge(
     }
   }
 
+  /**
+   * How author time maps to player time for the story being edited: the lead-in plus the scene time of the
+   * story's zero, and the story's own duration. Without stories, author time is scene time.
+   */
+  function playerTimeBase(preRollMs: number, sceneDurationMs: number): Readonly<{ leadMs: number; durationMs: number }> {
+    const { scene, editedStoryId } = machine.getSnapshot().context
+    const base = scene === null ? null : editedTimeBase(scene, editedStoryId)
+    return base === null ? { leadMs: preRollMs, durationMs: sceneDurationMs } : { leadMs: preRollMs + base.startMs, durationMs: base.durationMs }
+  }
+
   /** True while the author's Play is still wanted: a pause or rewind underway withdraws it. */
   function playbackRequested(): boolean {
     return machine.getSnapshot().matches({ playing: 'running' })
@@ -290,7 +302,7 @@ export function createScenePlayerBridge(
     // transition pre-roll. A raw rewind reaches player time 0 (not `preRollMs`), so comparing only
     // adapted author time would falsely consider the instance aligned and start playback from the
     // pre-roll gap. Compare the runtime coordinate before deciding that no repair seek is needed.
-    const expectedPlayerTimeMs = authorTimeMs + published.preRollMs
+    const expectedPlayerTimeMs = authorTimeMs + playerTimeBase(published.preRollMs, 0).leadMs
     if (currentProgress === null || !isSameAuthorTime(currentProgress.playerTimeMs, expectedPlayerTimeMs)) {
       const seekResult = await coordination.execute({ type: 'seek', timelineMs: authorTimeMs })
       if (!stillWanted() || !seekResult.ok) return
@@ -311,7 +323,8 @@ export function createScenePlayerBridge(
       publish: (_, { staged, previous }) => {
         mountTarget.style.aspectRatio = TEMP_SCENE_ASPECT_RATIO
         coordination.bindStyleDefaults(staged.scene, staged.styleDefaultsByItem)
-        coordination.bindPlayer(staged.instance, staged.preRollMs, staged.durationMs)
+        const base = playerTimeBase(staged.preRollMs, staged.durationMs)
+        coordination.bindPlayer(staged.instance, base.leadMs, base.durationMs)
         if (previous === null) return
         codplay.instances.destroy(previous.instance.instanceId)
         previous.root.remove()
@@ -320,16 +333,51 @@ export function createScenePlayerBridge(
       close: (_, { published }) => closePublished(published),
       restoreStyleSheet: (_, { published }) => restoreStyleSheet(published?.styleSheet ?? ''),
       notifySeekApplied: () => machine.send({ type: 'SEEK_APPLIED' }),
+      rebindTimeBase: (_, { published }) => {
+        if (published === null) return
+        const base = playerTimeBase(published.preRollMs, published.scene.meta.durationMs)
+        coordination.bindPlayer(published.instance, base.leadMs, base.durationMs)
+      },
     },
     guards: {
       playbackRequested,
     },
   })).start()
 
+  /**
+   * The class of the edited story on the scene host: the veils of the blocks that lead to that story take their
+   * surface from it, so that its context shows covered. Nothing is rebuilt: the veils are in the scene already.
+   */
+  let editedClass: string | null = null
+  function syncEditedStoryClass(): void {
+    const { editedStoryId } = machine.getSnapshot().context
+    const next = editedStoryId === null ? null : editedStoryClass(editedStoryId)
+    if (next === editedClass) return
+    if (editedClass !== null) mountTarget.classList.remove(editedClass)
+    if (next !== null) mountTarget.classList.add(next)
+    editedClass = next
+  }
+  syncEditedStoryClass()
+
   const unsubscribeSeek = machine.on('seek', ({ timelineMs }) => player.send({ type: 'SEEK', timelineMs }))
   /** Rebuilds the V2 instance after a committed document change. */
-  const unsubscribeCommitted = machine.on('sceneCommitted', ({ scene }) => player.send({ type: 'SCENE_COMMITTED', scene }))
-  const unsubscribeLoaded = machine.on('sceneLoaded', ({ scene }) => player.send({ type: 'SCENE_LOADED', scene }))
+  let lastEditedStoryId = machine.getSnapshot().context.editedStoryId
+  const unsubscribeCommitted = machine.on('sceneCommitted', ({ scene }) => {
+    player.send({ type: 'SCENE_COMMITTED', scene })
+    syncEditedStoryClass()
+    // Another edited story is another zero of time: the instance stays, its time base changes, the head returns to 0.
+    const { editedStoryId } = machine.getSnapshot().context
+    if (editedStoryId === lastEditedStoryId) return
+    lastEditedStoryId = editedStoryId
+    player.send({ type: 'TIME_BASE_CHANGED' })
+    coordination.requestAuthorSeek(0)
+  })
+  // A pending edit that the player cannot preview by style (a text) is presented by the document it would write.
+  const unsubscribeSimulated = machine.on('sceneSimulated', ({ scene }) => player.send({ type: 'BUILD_REQUESTED', scene }))
+  const unsubscribeLoaded = machine.on('sceneLoaded', ({ scene }) => {
+    syncEditedStoryClass()
+    player.send({ type: 'SCENE_LOADED', scene })
+  })
   const unsubscribeReverted = machine.on('sceneReverted', ({ scene }) => player.send({ type: 'BUILD_REQUESTED', scene }))
   const unsubscribePlayback = machine.on('playbackActiveChanged', ({ active }) => {
     player.send(active
@@ -357,10 +405,12 @@ export function createScenePlayerBridge(
       unsubscribeSeek.unsubscribe()
       unsubscribeCommitted.unsubscribe()
       unsubscribeLoaded.unsubscribe()
+      unsubscribeSimulated.unsubscribe()
       unsubscribeReverted.unsubscribe()
       unsubscribePlayback.unsubscribe()
       unsubscribeAuthorGesture.unsubscribe()
       unsubscribePlaybackReconciled()
+      if (editedClass !== null) mountTarget.classList.remove(editedClass)
       coordination.unbindSceneHost(mountTarget)
       const published = player.getSnapshot().context.published
       player.stop()

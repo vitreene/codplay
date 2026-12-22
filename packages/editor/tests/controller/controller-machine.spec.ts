@@ -245,27 +245,6 @@ describe('controllerMachine — RUN_COMMAND is the only write path', () => {
   })
 })
 
-describe('controllerMachine — panels', () => {
-  it('OPEN_PANEL adds a panel without duplicating it', () => {
-    const actor = createActor(controllerMachine)
-    actor.start()
-    actor.send({ type: 'OPEN_PANEL', panel: 'decor' })
-    actor.send({ type: 'OPEN_PANEL', panel: 'decor' })
-
-    expect(actor.getSnapshot().context.openPanels).toEqual(['decor'])
-  })
-
-  it('CLOSE_PANEL removes just that panel', () => {
-    const actor = createActor(controllerMachine)
-    actor.start()
-    actor.send({ type: 'OPEN_PANEL', panel: 'decor' })
-    actor.send({ type: 'OPEN_PANEL', panel: 'capsule' })
-    actor.send({ type: 'CLOSE_PANEL', panel: 'decor' })
-
-    expect(actor.getSnapshot().context.openPanels).toEqual(['capsule'])
-  })
-})
-
 describe('controllerMachine — playing state', () => {
   it('TELCO_ACTION_REQUEST moves from idle to playing and emits playbackActiveChanged(active: true)', () => {
     const actor = createActor(controllerMachine)
@@ -394,18 +373,18 @@ describe('controllerMachine — author editing gesture', () => {
     actor.on('flushPending', (e) => flushes.push(e.type))
 
     actor.send({ type: 'AUTHOR_GESTURE_START' })
-    expect(actor.getSnapshot().value).toBe('editing')
+    expect(actor.getSnapshot().matches('editing')).toBe(true)
 
     actor.send({ type: 'SEEK', timelineMs: 1200 })
     actor.send({ type: 'SEEK_RELEASED', timelineMs: 1200 })
     actor.send({ type: 'TELCO_ACTION_REQUEST' })
     actor.send({ type: 'TELCO_PAUSE_REQUEST' })
     actor.send({ type: 'TELCO_REWIND_REQUEST' })
-    actor.send({ type: 'SCENE_SWITCH_REQUEST', sceneSwitch: { prepare: async () => null, activate: async () => undefined } })
+    actor.send({ type: 'SCENE_SWITCH_REQUEST', sceneSwitch: { kind: 'select', sceneId: 'other' } })
     actor.send({ type: 'CREATE_MODE_ENTER', itemType: 'bloc', placementMode: 'transform' })
     actor.send({ type: 'HISTORY_BOUNDARY' })
 
-    expect(actor.getSnapshot().value).toBe('editing')
+    expect(actor.getSnapshot().matches('editing')).toBe(true)
     expect(seeks).toEqual([])
     expect(handoffs).toEqual([])
     expect(flushes).toEqual([])
@@ -518,99 +497,86 @@ describe('controllerMachine — refused document command', () => {
 })
 
 describe('controllerMachine — scene switch', () => {
-  /** Builds switch steps whose completion each test releases explicitly. */
-  function switchFixture() {
-    const calls: string[] = []
-    let resolvePrepare!: (scene: EditorScene | null) => void
-    let resolveActivate!: () => void
-    const sceneSwitch = {
-      prepare: () => {
-        calls.push('prepare')
-        return new Promise<EditorScene | null>((resolve) => { resolvePrepare = resolve })
-      },
-      activate: () => {
-        calls.push('activate')
-        return new Promise<void>((resolve) => { resolveActivate = resolve })
-      },
-    }
+  /** A scene change request, with the announcements the controller makes to the persistence recorded. */
+  function switchFixture(actor: ReturnType<typeof createActor<typeof controllerMachine>>) {
+    const requested: string[] = []
+    actor.on('sceneSwitchRequested', ({ sceneSwitch }) => requested.push(`${sceneSwitch.kind}:${sceneSwitch.sceneId}`))
     return {
-      calls,
-      request: { type: 'SCENE_SWITCH_REQUEST' as const, sceneSwitch },
-      prepared: async (scene: EditorScene | null) => { resolvePrepare(scene); await Promise.resolve() },
-      activated: async () => { resolveActivate(); await Promise.resolve() },
+      requested,
+      request: { type: 'SCENE_SWITCH_REQUEST' as const, sceneSwitch: { kind: 'select' as const, sceneId: 'next-scene' } },
     }
   }
 
   const nextScene: EditorScene = { ...sceneFixture(), id: 'next-scene' }
 
-  it('saves, loads, then waits for the activation before returning to idle', async () => {
+  it('announces the change, loads the scene the persistence answers with, then waits for its activation before returning to idle', () => {
     const actor = createActor(controllerMachine).start()
     actor.send({ type: 'SCENE_LOADED', scene: sceneFixture() })
     const loaded: string[] = []
     actor.on('sceneLoaded', ({ scene }) => loaded.push(scene.id))
-    const steps = switchFixture()
+    const steps = switchFixture(actor)
 
     actor.send(steps.request)
     expect(actor.getSnapshot().value).toEqual({ switchingScene: 'preparing' })
+    expect(steps.requested).toEqual(['select:next-scene'])
 
-    await steps.prepared(nextScene)
+    actor.send({ type: 'SCENE_LOADED', scene: nextScene })
     expect(actor.getSnapshot().value).toEqual({ switchingScene: 'activating' })
     expect(actor.getSnapshot().context.currentSceneId).toBe('next-scene')
     expect(actor.getSnapshot().context.sceneSwitch).not.toBeNull()
     expect(loaded).toEqual(['next-scene'])
 
-    await steps.activated()
+    actor.send({ type: 'SCENE_SWITCH_ACTIVATED' })
     expect(actor.getSnapshot().value).toBe('idle')
     expect(actor.getSnapshot().context.sceneSwitch).toBeNull()
     actor.stop()
   })
 
-  it('ignores Play, creation and a second choice while a switch is underway', async () => {
+  it('ignores Play, creation and a second choice while a switch is underway', () => {
     const actor = createActor(controllerMachine).start()
     actor.send({ type: 'SCENE_LOADED', scene: sceneFixture() })
-    const steps = switchFixture()
-    const other = switchFixture()
+    const steps = switchFixture(actor)
     actor.send(steps.request)
 
     actor.send({ type: 'TELCO_ACTION_REQUEST' })
     actor.send({ type: 'CREATE_MODE_ENTER', itemType: 'text', placementMode: 'transform' })
-    actor.send(other.request)
+    actor.send({ type: 'SCENE_SWITCH_REQUEST', sceneSwitch: { kind: 'delete', sceneId: 'scene-1' } })
 
     expect(actor.getSnapshot().value).toEqual({ switchingScene: 'preparing' })
-    expect(other.calls).toEqual([])
+    expect(steps.requested).toEqual(['select:next-scene'])
     actor.stop()
   })
 
-  it('pauses a running playback before preparing the next scene', async () => {
+  it('pauses a running playback before announcing the change', () => {
     const actor = createActor(controllerMachine).start()
     actor.send({ type: 'SCENE_LOADED', scene: sceneFixture() })
     actor.send({ type: 'TELCO_ACTION_REQUEST' })
     const handoffs: string[] = []
     actor.on('playbackHandoffRequested', (e) => handoffs.push(e.command))
-    const steps = switchFixture()
+    const steps = switchFixture(actor)
 
     actor.send(steps.request)
 
     expect(handoffs).toEqual(['pause'])
     expect(actor.getSnapshot().value).toEqual({ playing: 'pausing' })
-    expect(steps.calls).toEqual([])
+    expect(steps.requested).toEqual([])
 
     actor.send({ type: 'PLAYBACK_HANDED_OFF', timelineMs: 400 })
 
     expect(actor.getSnapshot().value).toEqual({ switchingScene: 'preparing' })
-    expect(steps.calls).toEqual(['prepare'])
+    expect(steps.requested).toEqual(['select:next-scene'])
     actor.stop()
   })
 
-  it.each(['idle', 'playing'] as const)('keeps the current scene, stopped, when preparation fails from %s', async (from) => {
+  it.each(['idle', 'playing'] as const)('keeps the current scene, stopped, when the persistence abandons the change from %s', (from) => {
     const actor = createActor(controllerMachine).start()
     actor.send({ type: 'SCENE_LOADED', scene: sceneFixture() })
     if (from === 'playing') actor.send({ type: 'TELCO_ACTION_REQUEST' })
-    const steps = switchFixture()
+    const steps = switchFixture(actor)
     actor.send(steps.request)
     if (from === 'playing') actor.send({ type: 'PLAYBACK_HANDED_OFF', timelineMs: 400 })
 
-    await steps.prepared(null)
+    actor.send({ type: 'SCENE_SWITCH_ABANDONED' })
 
     expect(actor.getSnapshot().value).toBe('idle')
     expect(actor.getSnapshot().context.currentSceneId).toBe('scene-1')

@@ -114,6 +114,7 @@ export const DEFAULT_PALETTE: PaletteConfig = {
     media: ['shape', 'pose', 'animation', 'presets', 'custom'],
     video: ['shape', 'media', 'pose', 'animation', 'presets', 'custom'],
     capsule: ['shape', 'pose', 'animation', 'presets', 'custom'],
+    story: ['shape', 'pose', 'animation', 'presets', 'custom'],
   },
 }
 

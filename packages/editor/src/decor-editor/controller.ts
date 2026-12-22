@@ -1,3 +1,4 @@
+import { Emitter } from '../app/store/emitter'
 import { createActor } from 'xstate'
 import { decorEditorMachine, resolveAttachedDecor } from './machine'
 import type { AttachedItem, DecorEditorMachineContext } from './machine'
@@ -50,10 +51,10 @@ export interface AttachItemInput {
 export class DecorEditorController {
   private actor: ReturnType<typeof createActor<typeof decorEditorMachine>>
   private catalogs: DecorEditorCatalogs
-  private decorChangeCallbacks = new Set<(entries: DecorChangeEntry[]) => void>()
-  private interactionEndCallbacks = new Set<() => void>()
-  private zonePlacementCallbacks = new Set<(useZone: boolean) => void>()
-  private removeTrajectoryCallbacks = new Set<() => void>()
+  private readonly decorChanges = new Emitter<[DecorChangeEntry[]]>()
+  private readonly interactionEnds = new Emitter()
+  private readonly zonePlacements = new Emitter<[boolean]>()
+  private readonly trajectoryRemovals = new Emitter()
 
   constructor(catalogs: DecorEditorCatalogs) {
     this.catalogs = catalogs
@@ -63,9 +64,10 @@ export class DecorEditorController {
 
   destroy(): void {
     this.actor.stop()
-    this.decorChangeCallbacks.clear()
-    this.interactionEndCallbacks.clear()
-    this.zonePlacementCallbacks.clear()
+    this.decorChanges.clear()
+    this.interactionEnds.clear()
+    this.zonePlacements.clear()
+    this.trajectoryRemovals.clear()
   }
 
   // ── Subscription ────────────────────────────────────────────────────────────
@@ -142,13 +144,12 @@ export class DecorEditorController {
 
   /** Requests the host to store or clear the current item's explicit geometry. */
   requestZonePlacement(useZone: boolean): void {
-    for (const callback of this.zonePlacementCallbacks) callback(useZone)
+    this.zonePlacements.emit(useZone)
   }
 
   /** Subscribes to the host operation behind the derived zone placement checkbox. */
   onZonePlacementRequest(callback: (useZone: boolean) => void): Unsubscribe {
-    this.zonePlacementCallbacks.add(callback)
-    return () => this.zonePlacementCallbacks.delete(callback)
+    return this.zonePlacements.on(callback)
   }
 
   /** Reports whether the attached single item currently follows its zone or explicit geometry. */
@@ -260,13 +261,12 @@ export class DecorEditorController {
 
   /** Asks the host to stop the item moving; the palette writes no document itself. */
   requestRemoveTrajectory(): void {
-    for (const callback of this.removeTrajectoryCallbacks) callback()
+    this.trajectoryRemovals.emit()
   }
 
   /** The host listens to the request to remove the trajectory of the item shown. */
   onRemoveTrajectoryRequest(callback: () => void): Unsubscribe {
-    this.removeTrajectoryCallbacks.add(callback)
-    return () => this.removeTrajectoryCallbacks.delete(callback)
+    return this.trajectoryRemovals.on(callback)
   }
 
   /** The style the automatic text size computes for the single item shown, when it has one. */
@@ -290,8 +290,7 @@ export class DecorEditorController {
   // ── Change notifications ─────────────────────────────────────────────────────
 
   onDecorChange(cb: (entries: DecorChangeEntry[]) => void): Unsubscribe {
-    this.decorChangeCallbacks.add(cb)
-    return () => this.decorChangeCallbacks.delete(cb)
+    return this.decorChanges.on(cb)
   }
 
   /**
@@ -304,18 +303,17 @@ export class DecorEditorController {
    * que relayer ce signal à l'hôte, qui en reste seul juge.
    */
   onInteractionEnd(cb: () => void): Unsubscribe {
-    this.interactionEndCallbacks.add(cb)
-    return () => this.interactionEndCallbacks.delete(cb)
+    return this.interactionEnds.on(cb)
   }
 
   notifyInteractionEnd(): void {
-    for (const cb of this.interactionEndCallbacks) cb()
+    this.interactionEnds.emit()
   }
 
   private emitDecorChange(): void {
     const entries = this.getPatches()
     if (entries.length === 0) return
-    for (const cb of this.decorChangeCallbacks) cb(entries)
+    this.decorChanges.emit(entries)
   }
 
 }

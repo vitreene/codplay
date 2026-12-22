@@ -1,0 +1,86 @@
+/** @vitest-environment jsdom */
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { render } from 'remix/component/test'
+import { jsx } from 'remix/component/jsx-runtime'
+import { createActor } from 'xstate'
+import { controllerMachine } from '../../src/app/controller/controller-machine'
+import { EditorActionsFacade } from '../../src/app/facades/editor-actions-facade'
+import { StoryGraphRegion } from '../../src/app/story-graph/story-graph-region'
+import { storyScene } from '../story-model/story-scene-fixture'
+
+/** Lets the graph draw: Rete adds its nodes and links one after the other, asynchronously. */
+async function drawn(): Promise<void> {
+  for (let turn = 0; turn < 60; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5))
+}
+
+describe('the graph region, in the real controller', () => {
+  let controller: ReturnType<typeof createActor<typeof controllerMachine>>
+  let actions: EditorActionsFacade
+  let view: ReturnType<typeof render>
+
+  beforeEach(() => {
+    controller = createActor(controllerMachine).start()
+    actions = new EditorActionsFacade(controller)
+    actions.loadScene(storyScene())
+  })
+
+  afterEach(() => {
+    view.cleanup()
+    actions.destroy()
+    controller.stop()
+  })
+
+  /** Mounts the region as AppLayout does, and reads the controller again after each change. */
+  function mount() {
+    const props = () => ({ controller, actions, scene: controller.getSnapshot().context.scene, open: controller.getSnapshot().matches('graph') })
+    view = render(jsx(StoryGraphRegion, props()))
+    view.root.flush()
+    return () => { view.root.render(jsx(StoryGraphRegion, props())); view.root.flush() }
+  }
+
+  it('draws nothing while the scene is shown', () => {
+    mount()
+    expect(view.container.querySelector('#editor-story-graph')).toBeNull()
+  })
+
+  it('draws a node for each story, not for the layout, and a link from each block of a story to the story it shows', async () => {
+    const refresh = mount()
+    actions.showStoryGraph(true)
+    refresh()
+    await drawn()
+    expect([...view.container.querySelectorAll('.story-graph-node')].map((node) => node.id)).toEqual([
+      'story-graph-node-story-1', 'story-graph-node-story-2',
+    ])
+    // Rete hosts each node and each link in an element of its own; a link is drawn once the layout gives the position
+    // of its two ports, which jsdom has not (Safari checks the drawing).
+    expect(view.container.querySelector('.story-graph-canvas > div')!.children).toHaveLength(3)
+    // The stories show their blocks; the layout, the general context, has none drawn.
+    expect(view.container.querySelector('#story-graph-block-block-2')).not.toBeNull()
+    expect(view.container.querySelector('#story-graph-block-block-1')).toBeNull()
+  })
+
+  it('opens the story the author clicks in the scene, and closes the graph', async () => {
+    const refresh = mount()
+    actions.showStoryGraph(true)
+    refresh()
+    await drawn()
+    view.container.querySelector<HTMLButtonElement>('#story-graph-node-open-story-2')!.click()
+    expect(controller.getSnapshot().context.editedStoryId).toBe('story-2')
+    expect(controller.getSnapshot().matches('graph')).toBe(false)
+    refresh()
+    expect(view.container.querySelector('#editor-story-graph')).toBeNull()
+  })
+
+  it('gives the scene back with its close icon, changing nothing in the document', async () => {
+    const refresh = mount()
+    const before = controller.getSnapshot().context.scene
+    actions.showStoryGraph(true)
+    refresh()
+    await drawn()
+    view.container.querySelector<HTMLButtonElement>('#editor-story-graph-close')!.click()
+    expect(controller.getSnapshot().matches('graph')).toBe(false)
+    expect(controller.getSnapshot().context.scene).toBe(before)
+    expect(controller.getSnapshot().context.editedStoryId).toBe('story-1')
+  })
+})

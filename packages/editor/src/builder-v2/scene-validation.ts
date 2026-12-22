@@ -6,6 +6,7 @@ import type { EditorScene, Item, Keyframe } from '../app/commands/types'
 import { capsulePlacesItem } from '../capsule-editor/capsule-placement'
 import { isItemVisible } from '../app/commands/item-visibility/item-visibility'
 import { hasZoneAssignment } from './decor-resolution'
+import { validateStories } from '../story-model/story-validation'
 import type { BuilderDiagnostic } from './types'
 import { zoneTargetPersoId } from './capsule-resolution'
 import { error } from './diagnostics'
@@ -40,6 +41,7 @@ export function validateSceneInput(scene: EditorScene): BuilderDiagnostic[] {
   }
   validateRootDecor(scene, diagnostics)
   validateParentGraph(scene.items, itemById, diagnostics)
+  for (const message of validateStories(scene)) diagnostics.push(error('EDITOR_V2_STORY_INVALID', message))
   return diagnostics
 }
 
@@ -72,7 +74,7 @@ function validateItemInput(
   itemById: ReadonlyMap<string, Item>,
   diagnostics: BuilderDiagnostic[],
 ): void {
-  if (!['bloc', 'text', 'image', 'video', 'media', 'capsule'].includes(item.type)) {
+  if (!['bloc', 'text', 'image', 'video', 'media', 'capsule', 'story'].includes(item.type)) {
     diagnostics.push(error('EDITOR_V2_ITEM_TYPE_UNSUPPORTED', `Item type '${item.type}' is not part of the V2 editor mapping.`, { itemId: item.id }))
   }
   if (item.parentId !== null && !itemById.has(item.parentId)) {
@@ -117,6 +119,9 @@ function validateItemInput(
   const content = item.contentId === null ? undefined : scene.contents[item.contentId]
   if (item.contentId !== null && content === undefined) {
     diagnostics.push(error('EDITOR_V2_CONTENT_NOT_FOUND', `Content '${item.contentId}' is not present.`, { itemId: item.id, contentId: item.contentId }))
+  }
+  if (item.type === 'story' && item.contentId !== null) {
+    diagnostics.push(error('EDITOR_V2_STORY_BLOCK_CONTENT_UNSUPPORTED', 'A story block does not map a Content record.', { itemId: item.id, contentId: item.contentId }))
   }
   if (item.type === 'capsule') {
     if (item.contentId !== null) {

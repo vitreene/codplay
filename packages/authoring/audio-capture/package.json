@@ -6,6 +6,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@codplay/takes": "*",
     "@rive-app/canvas-advanced-single": "2.38.3"
   },
   "scripts": {

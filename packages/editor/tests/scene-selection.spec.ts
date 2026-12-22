@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { createZoneEditorV2 } from '@codplay/selection-frame/v2'
 import type { ZoneEditorState } from '@codplay/selection-frame/v2'
 import { EDITOR_V2_STORY_ID } from '../src/builder-v2/types'
-import { createEmptyEditorScene } from '../src/app/scenes/editor-scene'
+import { emptyRootScene } from './story-model/new-scene-fixture'
 import { EditorActionsFacade } from '../src/app/facades/editor-actions-facade'
 import type { EditorPlayerPresentationFrame } from '../src/app/commands/editor-player-command-facade'
 import { controllerMachine } from '../src/app/controller/controller-machine'
@@ -32,7 +32,7 @@ describe('scene item selection', () => {
     const documentCommits: unknown[] = []
 
     try {
-      actions.loadScene(createEmptyEditorScene())
+      actions.loadScene(emptyRootScene())
       actions.runCommand({ name: 'createItem', args: { geometry: {} } })
       const scene = actor.getSnapshot().context.scene!
       const itemId = scene.items[0]!.id

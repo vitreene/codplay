@@ -7,6 +7,9 @@ export const ZOOM_DEFAULT_PX_PER_SEC = 80
 export const RULER_GRADUATION_LEVELS_MS = [100, 500, 1000, 5000, 10000, 30000, 60000]
 export const MIN_GRADUATION_GAP_PX = 48
 
+/** Shortest play range the controller accepts, in milliseconds. */
+export const MIN_PLAY_RANGE_MS = 100
+
 export const VIRTUAL_SCROLL_BUFFER_ROWS = 3
 
 export const TIME_STEP_MS = 100

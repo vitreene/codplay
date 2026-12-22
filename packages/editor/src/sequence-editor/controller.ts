@@ -15,6 +15,7 @@ import { resolveKeyframeChannel } from './types'
 import type { Command } from '../app/controller/types'
 import { timeToPixel, pixelToTime } from './render/geometry'
 import { createId } from '../app/commands/ids'
+import { MIN_PLAY_RANGE_MS } from './constants'
 
 // ─── Public snapshot type ────────────────────────────────────────────────────
 
@@ -100,6 +101,24 @@ export class SequenceEditorController {
   /** Entry and exit of an editing gesture of the timeline (keyframe drag, range drawing). */
   onEditGesture(cb: (active: boolean) => void): Unsubscribe {
     const sub = this.actor.on('editGestureChanged', (e) => cb(e.active))
+    return () => sub.unsubscribe()
+  }
+
+  /** The playhead must be presented by the player at this time (an author seek, never an adopted playback time). */
+  onPlayheadRelay(cb: (timeMs: number) => void): Unsubscribe {
+    const sub = this.actor.on('playheadRelayed', (e) => cb(e.timeMs))
+    return () => sub.unsubscribe()
+  }
+
+  /** The playing player reached its end and the range loops: playback restarts at this time. */
+  onLoopRestart(cb: (inMs: number) => void): Unsubscribe {
+    const sub = this.actor.on('loopRestartRequested', (e) => cb(e.inMs))
+    return () => sub.unsubscribe()
+  }
+
+  /** The playing player reached its end and nothing loops: playback pauses. */
+  onPauseRequest(cb: () => void): Unsubscribe {
+    const sub = this.actor.on('pauseRequested', () => cb())
     return () => sub.unsubscribe()
   }
 
@@ -199,6 +218,20 @@ export class SequenceEditorController {
 
   seek(timeMs: number): void { this.send({ type: 'PLAYHEAD.SET', timeMs }) }
 
+  /** Presents the current playhead to the player, whether or not it was already relayed. */
+  relayPlayhead(): void { this.send({ type: 'PLAYHEAD.RELAY' }) }
+
+  /** Stop: the playhead goes to `timeMs` and the player presents it, unless it is idle on that time already. */
+  stopPlayhead(timeMs: number, presentedByPlayer: boolean): void {
+    this.send({ type: 'PLAYHEAD.STOP', timeMs, presentedByPlayer })
+  }
+
+  /** The playing player reached the end of the range (of the scene without a range). */
+  reachPlaybackEnd(): void { this.send({ type: 'PLAYBACK.END_REACHED' }) }
+
+  /** The loop restart the machine asked for is over. */
+  endLoopRestart(): void { this.send({ type: 'LOOP.RESTART_DONE' }) }
+
   /** Adopts one player time at the end of a transport handoff without emitting a seek. */
   reconcilePlaybackTime(timelineMs: number): void {
     this.send({ type: 'PLAYHEAD.RECONCILE', timelineMs })
@@ -211,12 +244,48 @@ export class SequenceEditorController {
       inMs: Math.max(0, Math.min(inMs, outMs)),
       outMs: Math.min(outMs, this.getScene().meta.durationMs),
     }
-    if (clamped.outMs - clamped.inMs < 100) return  // ignore ranges under 100ms
+    if (clamped.outMs - clamped.inMs < MIN_PLAY_RANGE_MS) return
     this.send({ type: 'PLAYRANGE.SET', inMs: clamped.inMs, outMs: clamped.outMs })
   }
 
   clearPlayRange(): void {
     this.send({ type: 'PLAYRANGE.CLEAR' })
+  }
+
+  /**
+   * Sets the range start at the playhead. The end stays when it lies after the playhead; otherwise
+   * (no range, or a playhead past the end) the range runs to the scene end.
+   */
+  markPlayRangeIn(): void {
+    const headMs = this.getPlayheadMs()
+    const outMs = this.getPlayRange()?.outMs
+    this.setPlayRange(headMs, outMs !== undefined && outMs > headMs ? outMs : this.getScene().meta.durationMs)
+  }
+
+  /**
+   * Sets the range end at the playhead. The start stays when it lies before the playhead; otherwise
+   * (no range, or a playhead before the start) the range starts at zero.
+   */
+  markPlayRangeOut(): void {
+    const headMs = this.getPlayheadMs()
+    const inMs = this.getPlayRange()?.inMs
+    this.setPlayRange(inMs !== undefined && inMs < headMs ? inMs : 0, headMs)
+  }
+
+  /** Drags one range edge to a time, keeping at least the shortest range between the two edges. */
+  movePlayRangeEdge(edge: 'in' | 'out', timeMs: number): void {
+    const range = this.getPlayRange()
+    if (range === null) return
+    if (edge === 'in') this.setPlayRange(Math.min(timeMs, range.outMs - MIN_PLAY_RANGE_MS), range.outMs)
+    else this.setPlayRange(range.inMs, Math.max(timeMs, range.inMs + MIN_PLAY_RANGE_MS))
+  }
+
+  toggleLoopPlayRange(): void {
+    this.send({ type: 'PLAYRANGE.LOOP_TOGGLE' })
+  }
+
+  isLoopingPlayRange(): boolean {
+    return this.actor.getSnapshot().context.loopPlayRange
   }
 
   getPlayRange(): PlayRange | null {
@@ -421,21 +490,22 @@ export class SequenceEditorController {
     this.send({ type: 'KEYFRAME.DETACH_MARKER', trackId, keyframeId })
   }
 
-  // ── Audio (item média désigné par `masterItemId` — document-model §"Le son master") ─────────
+  // ── Audio (analysis of the sounds on the master track, read from their media) ─────────────────
 
-  /**
-   * Écrit la waveform sur le `Content` de l'item désigné par `scene.masterItemId`. La désignation
-   * du master (poser `masterItemId`, créer l'item média lui-même) passe par la façade centrale —
-   * hors périmètre de ce contrôleur, qui ne fait qu'écrire sur un item déjà désigné.
-   */
-  setMasterWaveform(waveform: Waveform): void {
-    this.send({ type: 'AUDIO.SET_WAVEFORM', waveform })
+  /** Gives the timeline the waveform of a master sound; it is analysis data, not a document edit. */
+  setWaveform(mediaId: string, waveform: Waveform): void {
+    this.send({ type: 'WAVEFORM.LOADED', mediaId, waveform })
+  }
+
+  /** Takes a sound off the master track: the scene gets back the duration the author had given it. */
+  clearMaster(rangeId: string): void {
+    this.send({ type: 'MASTER.CLEAR', rangeId })
   }
 
   // ── Duration ─────────────────────────────────────────────────────────────────
 
-  setDuration(durationMs: number, source?: EditorScene['meta']['durationSource']): void {
-    this.send({ type: 'SCENE.SET_DURATION', durationMs, source })
+  setDuration(durationMs: number): void {
+    this.send({ type: 'SCENE.SET_DURATION', durationMs })
   }
 
   // ── Serialization ────────────────────────────────────────────────────────────

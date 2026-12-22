@@ -6,7 +6,7 @@ import { createDecorEditorBridge } from '../src/app/bridges/decor-editor-bridge'
 import { EditorCoordinationBridge } from '../src/app/bridges/editor-coordination-bridge'
 import { createScenePlayerBridge } from '../src/app/bridges/scene-player-bridge'
 import { EditorPlayerCommandFacade } from '../src/app/commands/editor-player-command-facade'
-import { createEmptyEditorScene } from '../src/app/scenes/editor-scene'
+import { emptyRootScene } from './story-model/new-scene-fixture'
 import { controllerMachine } from '../src/app/controller/controller-machine'
 import { EditorActionsFacade } from '../src/app/facades/editor-actions-facade'
 import { ROOT_PLACEMENT_GRID } from '../src/app/commands/root-placement-commands'
@@ -76,7 +76,7 @@ describe('block creation V2 through Editor commands and player bridge', () => {
 
     actor = createActor(controllerMachine)
     actor.start()
-    const scene = createEmptyEditorScene('Bloc de test')
+    const scene = emptyRootScene('Bloc de test')
     const grid = ROOT_PLACEMENT_GRID[mode as RootPlacementMode]
     actor.send({ type: 'SCENE_LOADED', scene: { ...scene, rootCapsule: { ...scene.rootCapsule!, grid } } })
     actions = new EditorActionsFacade(actor)
@@ -151,7 +151,7 @@ describe('block creation V2 through Editor commands and player bridge', () => {
 
     actor = createActor(controllerMachine)
     actor.start()
-    const scene = createEmptyEditorScene('Capsule de test')
+    const scene = emptyRootScene('Capsule de test')
     const grid = ROOT_PLACEMENT_GRID[mode]
     actor.send({ type: 'SCENE_LOADED', scene: { ...scene, rootCapsule: { ...scene.rootCapsule!, grid } } })
     actions = new EditorActionsFacade(actor)
@@ -232,7 +232,7 @@ describe('block creation V2 through Editor commands and player bridge', () => {
     } as unknown as typeof ResizeObserver
     actor = createActor(controllerMachine)
     actor.start()
-    const scene = createEmptyEditorScene('Bloc dans une capsule')
+    const scene = emptyRootScene('Bloc dans une capsule')
     actor.send({ type: 'SCENE_LOADED', scene: { ...scene, rootCapsule: { ...scene.rootCapsule!, grid: ROOT_PLACEMENT_GRID['fine-grid'] } } })
     actions = new EditorActionsFacade(actor)
     actions.runTransaction([

@@ -14,6 +14,9 @@ import { EditorMenuRegion } from './editor-menu-region'
 import { SequenceEditorRegion } from './sequence-editor-region'
 import { ScenePlayerRegion } from './scene-player-region'
 import { DecorEditorRegion } from './decor-editor-region'
+import { editedSceneOf } from '../controller/edited-scene'
+import { StoryGraphRegion } from '../story-graph/story-graph-region'
+import { MIN_TIMELINE_HEIGHT, TimelineHeight } from './timeline-height/timeline-height'
 
 type AppLayoutProps = Readonly<{
   controller: Actor<typeof controllerMachine>
@@ -22,142 +25,18 @@ type AppLayoutProps = Readonly<{
   media: MediaCatalogue
 }>
 
-const TIMELINE_HEIGHT_PREFERENCE_KEY = 'editor.timeline-height'
-const MIN_SCENE_HEIGHT = 200
-const MIN_TIMELINE_HEIGHT = 160
 
 /** Composes the Remix page, central actor listeners, player facade, and existing DOM bridges. */
 export function AppLayout(handle: Handle<AppLayoutProps>) {
   const { controller, actions, persistence, media } = handle.props
   const playerFacade = new EditorPlayerCommandFacade()
   const coordination = new EditorCoordinationBridge(controller, playerFacade)
-  let snapshot = controller.getSnapshot()
-  let history = actions.getHistoryState()
-
-  const stopController = controller.subscribe((next) => {
-    snapshot = next
-    void handle.update()
-  })
-  const stopHistory = actions.subscribeHistory((next) => {
-    history = next
-    void handle.update()
-  })
+  // The layout follows the controller and the history; it reads them when it draws, never copies them.
+  const stopController = controller.subscribe(() => void handle.update())
+  const stopHistory = actions.subscribeHistory(() => void handle.update())
   const stopPersistence = persistence.subscribe(() => void handle.update())
 
-  const savedTimelineHeight = window.localStorage.getItem(TIMELINE_HEIGHT_PREFERENCE_KEY)
-  let preferredTimelineHeight = savedTimelineHeight === null ? null : Number(savedTimelineHeight)
-  if (preferredTimelineHeight !== null && (!Number.isFinite(preferredTimelineHeight) || preferredTimelineHeight <= 0)) {
-    preferredTimelineHeight = null
-  }
-  let timelineResizeStart: { pointerId: number; y: number; height: number; handle: HTMLElement } | null = null
-  let timelineSyncFrame: number | null = null
-  let timelineResizeObserver: ResizeObserver | null = null
-
-  /** Computes the space left after the ratio-constrained scene and clamps a track height. */
-  const timelineHeightBounds = (layout: HTMLElement, scene: HTMLElement, resizer: HTMLElement, telco: HTMLElement, topBar: HTMLElement) => {
-    const availableHeight = layout.clientHeight - topBar.offsetHeight - resizer.offsetHeight - telco.offsetHeight
-    const maximum = Math.max(MIN_TIMELINE_HEIGHT, availableHeight - MIN_SCENE_HEIGHT)
-    const aspectRatio = getComputedStyle(scene.firstElementChild ?? scene).aspectRatio
-    const [aspectWidth, aspectHeight] = aspectRatio.split('/').map(Number.parseFloat)
-    const sceneRatio = Number.isFinite(aspectWidth) && Number.isFinite(aspectHeight) && aspectHeight !== 0
-      ? aspectWidth / aspectHeight
-      : 16 / 9
-    const sceneHeightAtAvailableWidth = (scene.clientWidth - 2) / sceneRatio
-    const automaticHeight = availableHeight - sceneHeightAtAvailableWidth
-    return { maximum, automaticHeight }
-  }
-
-  /** Applies one track height and keeps the separator's accessibility range in sync. */
-  const setTimelineHeight = (requestedHeight: number, persist: boolean): void => {
-    const layout = document.getElementById('editor-app-layout')
-    const scene = document.getElementById('editor-scene-region')
-    const resizer = document.getElementById('editor-timeline-resizer')
-    const telco = document.getElementById('editor-telco-region')
-    const topBar = document.getElementById('editor-top-bar')
-    if (!(layout instanceof HTMLElement) || !(scene instanceof HTMLElement)
-      || !(resizer instanceof HTMLElement) || !(telco instanceof HTMLElement) || !(topBar instanceof HTMLElement)) return
-    const bounds = timelineHeightBounds(layout, scene, resizer, telco, topBar)
-    const height = Math.round(Math.max(MIN_TIMELINE_HEIGHT, Math.min(bounds.maximum, requestedHeight)))
-    layout.style.setProperty('--app-timeline-height', `${height}px`)
-    resizer.setAttribute('aria-valuemin', String(MIN_TIMELINE_HEIGHT))
-    resizer.setAttribute('aria-valuemax', String(Math.round(bounds.maximum)))
-    resizer.setAttribute('aria-valuenow', String(height))
-    if (persist) {
-      preferredTimelineHeight = height
-      window.localStorage.setItem(TIMELINE_HEIGHT_PREFERENCE_KEY, String(height))
-    }
-  }
-
-  /** Rebalances the scene and timeline when the page or its aspect-ratio player changes size. */
-  const syncTimelineLayout = (): void => {
-    timelineSyncFrame = null
-    const layout = document.getElementById('editor-app-layout')
-    const scene = document.getElementById('editor-scene-region')
-    const resizer = document.getElementById('editor-timeline-resizer')
-    const telco = document.getElementById('editor-telco-region')
-    const topBar = document.getElementById('editor-top-bar')
-    if (!(layout instanceof HTMLElement) || !(scene instanceof HTMLElement)
-      || !(resizer instanceof HTMLElement) || !(telco instanceof HTMLElement) || !(topBar instanceof HTMLElement)) return
-    const bounds = timelineHeightBounds(layout, scene, resizer, telco, topBar)
-    setTimelineHeight(preferredTimelineHeight ?? bounds.automaticHeight, false)
-  }
-
-  /** Coalesces layout observations into one page-frame update. */
-  const scheduleTimelineLayout = (): void => {
-    if (timelineSyncFrame !== null) return
-    timelineSyncFrame = window.requestAnimationFrame(syncTimelineLayout)
-  }
-
-  /** Starts a drag on the dedicated separator without entering document command history. */
-  const onTimelineResizePointerDown = (event: PointerEvent): void => {
-    const target = event.target
-    if (!(target instanceof HTMLElement) || target.id !== 'editor-timeline-resizer') return
-    const timeline = document.getElementById('editor-timeline-region')
-    if (!(timeline instanceof HTMLElement)) return
-    event.preventDefault()
-    timelineResizeStart = {
-      pointerId: event.pointerId,
-      y: event.clientY,
-      height: timeline.getBoundingClientRect().height,
-      handle: target,
-    }
-    target.setPointerCapture(event.pointerId)
-    document.getElementById('editor-app-layout')?.classList.add('app-layout--resizing-timeline')
-  }
-
-  /** Updates the track area during an active separator drag. */
-  const onTimelineResizePointerMove = (event: PointerEvent): void => {
-    const start = timelineResizeStart
-    if (start === null || start.pointerId !== event.pointerId) return
-    event.preventDefault()
-    preferredTimelineHeight = start.height - (event.clientY - start.y)
-    setTimelineHeight(preferredTimelineHeight, false)
-  }
-
-  /** Persists the selected track height when a pointer drag ends. */
-  const onTimelineResizePointerUp = (event: PointerEvent): void => {
-    const start = timelineResizeStart
-    if (start === null || start.pointerId !== event.pointerId) return
-    const timeline = document.getElementById('editor-timeline-region')
-    if (timeline instanceof HTMLElement) setTimelineHeight(timeline.getBoundingClientRect().height, true)
-    timelineResizeStart = null
-    document.getElementById('editor-app-layout')?.classList.remove('app-layout--resizing-timeline')
-  }
-
-  const startTimelineLayoutObserver = (): void => {
-    syncTimelineLayout()
-    const layout = document.getElementById('editor-app-layout')
-    const player = document.querySelector<HTMLElement>('.app-region-content--scene-player')
-    if (layout === null) return
-    timelineResizeObserver = new ResizeObserver(scheduleTimelineLayout)
-    timelineResizeObserver.observe(layout)
-    if (player !== null) timelineResizeObserver.observe(player)
-  }
-  const timelineObserverFrame = window.requestAnimationFrame(startTimelineLayoutObserver)
-  document.addEventListener('pointerdown', onTimelineResizePointerDown, true)
-  document.addEventListener('pointermove', onTimelineResizePointerMove, true)
-  document.addEventListener('pointerup', onTimelineResizePointerUp, true)
-  document.addEventListener('pointercancel', onTimelineResizePointerUp, true)
+  const stopTimelineHeight = new TimelineHeight(window.localStorage).start()
 
   /** Routes escape and history shortcuts to the existing controller/facade boundaries. */
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -166,6 +45,7 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
       && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
     if (event.key === 'Escape') {
       if (isEditable) return
+      const snapshot = controller.getSnapshot()
       if (snapshot.matches('creating')) {
         actions.cancelCreation()
         return
@@ -191,19 +71,16 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
     stopHistory()
     stopPersistence()
     document.removeEventListener('keydown', onKeyDown)
-    document.removeEventListener('pointerdown', onTimelineResizePointerDown, true)
-    document.removeEventListener('pointermove', onTimelineResizePointerMove, true)
-    document.removeEventListener('pointerup', onTimelineResizePointerUp, true)
-    document.removeEventListener('pointercancel', onTimelineResizePointerUp, true)
     document.removeEventListener('pointerdown', onScenePointerDown, true)
-    window.cancelAnimationFrame(timelineObserverFrame)
-    if (timelineSyncFrame !== null) window.cancelAnimationFrame(timelineSyncFrame)
-    timelineResizeObserver?.disconnect()
+    stopTimelineHeight()
     coordination.destroy()
     playerFacade.destroy()
   }, { once: true })
 
-  return () => <div id="editor-app-layout" className="app-layout">
+  return () => {
+    const snapshot = controller.getSnapshot()
+    const history = actions.getHistoryState()
+    return <div id="editor-app-layout" className="app-layout">
     <EditorTopBar
       controller={controller}
       actions={actions}
@@ -218,15 +95,16 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
         actions={actions}
         persistence={persistence}
         media={media}
-        scene={snapshot.context.scene}
+        scene={editedSceneOf(snapshot.context)}
         getAuthorTimeMs={() => coordination.getAuthorTimeMs()}
       />
     </section>
     <section
       id="editor-scene-region"
-      className="app-region app-region--scene"
+      className={snapshot.matches('graph') ? 'app-region app-region--scene app-region--graph' : 'app-region app-region--scene'}
     >
       <ScenePlayerRegion controller={controller} coordination={coordination} actions={actions} media={media} />
+      <StoryGraphRegion controller={controller} actions={actions} scene={snapshot.context.scene} open={snapshot.matches('graph')} />
     </section>
     <section id="editor-decor-region" className="app-region app-region--panel">
       <DecorEditorRegion controller={controller} coordination={coordination} actions={actions} media={media} />
@@ -242,7 +120,7 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
       tabIndex={-1}
     />
     <section id="editor-timeline-region" className="app-region app-region--timeline">
-      <SequenceEditorRegion controller={controller} coordination={coordination} actions={actions} />
+      <SequenceEditorRegion controller={controller} coordination={coordination} actions={actions} media={media} />
     </section>
     <section id="editor-telco-region" className="app-region app-region--telco" />
     {snapshot.value === 'failed' && snapshot.context.failure !== null && <div id="editor-failure" className="editor-failure" role="alert">
@@ -254,4 +132,5 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
       </div>
     </div>}
   </div>
+  }
 }

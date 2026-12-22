@@ -134,7 +134,11 @@ describe('media import and serving', () => {
       await legacy.exec(rawSql(`
         INSERT INTO media_resources (media_id, name, mime_type, size_bytes, content_sha256, storage_key, created_at)
         VALUES ('media-old', 'old.png', 'image/png', 10, 'abc', 'media-old.png', '2026-10-28T00:00:00.000Z')`))
-      await new SqliteEditorScenePersistence(legacy).saveScene(sceneFixture('scene-old'), null)
+      // The old document is written by raw SQL: the current writer targets the current schema.
+      await legacy.exec(rawSql(`
+        INSERT INTO editor_scenes (scene_id, title, duration_ms, duration_source, time_unit, capsule_order, root_decor_id, marker_tracks_json, revision, created_at, updated_at)
+        VALUES ('scene-old', 'scene-old', 2000, 'arbitrary', 'ms', 'forward', 'root', '{}', 0, '2026-10-28T00:00:00.000Z', '2026-10-28T00:00:00.000Z')`))
+      await legacy.exec(rawSql(`INSERT INTO decors (scene_id, decor_id, decor_json) VALUES ('scene-old', 'root', '{"id":"root"}')`))
       await legacy.exec(rawSql(`
         INSERT INTO contents (scene_id, content_id, content_type, source, media_id)
         VALUES ('scene-old', 'picture', 'image', 'blob:x', 'media-old')`))
@@ -147,5 +151,39 @@ describe('media import and serving', () => {
     } finally {
       await legacy.close()
     }
+  })
+  describe('analysis of a media', () => {
+    const analysis = { waveform: { version: 1, sampleRate: 22_050, durationSec: 2, points: 2, min: [-0.5, -0.25], max: [0.5, 0.25] } }
+    const putAnalysis = (mediaId: string, body: unknown) => router.fetch(new Request(`http://editor.test/api/media-analysis/${mediaId}`, {
+      method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' },
+    }))
+    const readAnalysis = (mediaId: string) => router.fetch(new Request(`http://editor.test/api/media-analysis/${mediaId}`))
+    const importSound = async () => (await (await importFile('scene-a', 'voice.mp3', VIDEO_BYTES)).json() as { media: { id: string } }).media
+
+    it('attaches an analysis to a media, serves it back, and flags the media as analyzed', async () => {
+      const media = await importSound()
+      expect(await (await readAnalysis(media.id)).json()).toEqual({ analysis: null })
+
+      expect((await putAnalysis(media.id, analysis)).status).toBe(204)
+      expect(await (await readAnalysis(media.id)).json()).toEqual({ analysis })
+      const catalogue = await (await router.fetch(new Request('http://editor.test/api/media'))).json() as { media: Array<{ id: string; analyzed: boolean }> }
+      expect(catalogue.media.find((candidate) => candidate.id === media.id)?.analyzed).toBe(true)
+
+      // The same bytes imported again are the same media, and keep their analysis.
+      const again = await (await importFile('scene-b', 'other-name.mp3', VIDEO_BYTES)).json() as { media: { id: string; analyzed: boolean }; created: boolean }
+      expect(again).toMatchObject({ created: false, media: { id: media.id, analyzed: true } })
+    })
+
+    it('refuses what is not an analysis, and an unknown media', async () => {
+      const media = await importSound()
+      expect((await putAnalysis(media.id, { waveform: { ...analysis.waveform, max: [0.5] } })).status).toBe(400)
+      expect((await putAnalysis(media.id, { waveform: { ...analysis.waveform, min: [-2, 0] } })).status).toBe(400)
+      expect((await putAnalysis(media.id, { waveform: { ...analysis.waveform, points: 100_000, min: [], max: [] } })).status).toBe(400)
+      expect((await putAnalysis(media.id, 'nonsense')).status).toBe(400)
+      expect(await (await readAnalysis(media.id)).json()).toEqual({ analysis: null })
+
+      expect((await putAnalysis('media-unknown', analysis)).status).toBe(404)
+      expect((await readAnalysis('media-unknown')).status).toBe(404)
+    })
   })
 })

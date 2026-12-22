@@ -2737,6 +2737,99 @@ describe('decor-editor bridge V2 — projection Decor interpolée et création s
     expect(() => assertJsonCompatible(committedScene)).not.toThrow()
   })
 
+  it('writes a text typed on an item whose bounds are implicit to its content, with no keyframe and nothing in a decor', async () => {
+    originalResizeObserver = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      observe(): void {}
+      disconnect(): void {}
+    } as unknown as typeof ResizeObserver
+
+    actor = createActor(controllerMachine)
+    actor.start()
+    const base = scene()
+    actor.send({ type: 'SCENE_LOADED', scene: { ...base, items: base.items.map((item) => item.id === 'item' ? { ...item, keyframes: [] } : item) } })
+    coordination = new EditorCoordinationBridge(actor, new EditorPlayerCommandFacade())
+    const sceneRoot = document.createElement('div')
+    sceneRoot.style.width = '800px'
+    Object.defineProperty(sceneRoot, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ width: 800, height: 450, top: 0, left: 0, right: 800, bottom: 450 }),
+    })
+    const decorPanel = document.createElement('div')
+    document.body.append(sceneRoot, decorPanel)
+    sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
+    decorBridge = createDecorEditorBridge(decorPanel, actor, coordination, new EditorActionsFacade(actor))
+    await waitTurns()
+
+    actor.send({ type: 'SELECT_ITEM', itemIds: ['item'] })
+    actor.send({ type: 'SEEK', timelineMs: 0 })
+    await waitTurns()
+    ;[...decorPanel.querySelectorAll<HTMLButtonElement>('.ui-tab')].find((tab) => tab.textContent === 'Texte')!.click()
+    await waitTurns()
+    const textInput = decorPanel.querySelector<HTMLTextAreaElement>('[data-decor-property-path="text"] textarea')!
+    textInput.value = 'Texte tapé'
+    textInput.dispatchEvent(new Event('input', { bubbles: true }))
+    textInput.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitTurns(24)
+
+    const committed = actor.getSnapshot().context.scene!
+    expect(committed.contents.content?.text).toBe('Texte tapé')
+    expect(committed.items.find((item) => item.id === 'item')!.keyframes).toHaveLength(0)
+    expect(Object.values(committed.decors).some((decor) => 'text' in decor || 'textAutoSize' in decor)).toBe(false)
+  })
+
+  it('presents a typed text on the stage before it is written, and writes it at the validation', async () => {
+    originalResizeObserver = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      observe(): void {}
+      disconnect(): void {}
+    } as unknown as typeof ResizeObserver
+
+    actor = createActor(controllerMachine)
+    actor.start()
+    actor.send({ type: 'SCENE_LOADED', scene: scene() })
+    coordination = new EditorCoordinationBridge(actor, new EditorPlayerCommandFacade())
+    const sceneRoot = document.createElement('div')
+    sceneRoot.style.width = '800px'
+    Object.defineProperty(sceneRoot, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ width: 800, height: 450, top: 0, left: 0, right: 800, bottom: 450 }),
+    })
+    const decorPanel = document.createElement('div')
+    document.body.append(sceneRoot, decorPanel)
+    sceneBridge = createScenePlayerBridge(sceneRoot, actor, coordination)
+    decorBridge = createDecorEditorBridge(decorPanel, actor, coordination, new EditorActionsFacade(actor))
+    await waitTurns()
+
+    actor.send({ type: 'SELECT_ITEM', itemIds: ['item'] })
+    actor.send({ type: 'SEEK', timelineMs: 0 })
+    await waitTurns()
+    ;[...decorPanel.querySelectorAll<HTMLButtonElement>('.ui-tab')].find((tab) => tab.textContent === 'Texte')!.click()
+    await waitTurns()
+    const written = () => actor.getSnapshot().context.scene!.contents.content?.text
+    const shown = () => sceneRoot.querySelector('[data-item-id="story-main:item"]')?.textContent
+    const textInput = decorPanel.querySelector<HTMLTextAreaElement>('[data-decor-property-path="text"] textarea')!
+    // The author is typing in the field: the palette leaves a focused field as it is typed.
+    document.body.append(decorPanel)
+    textInput.focus()
+    let simulations = 0
+    actor.on('sceneSimulated', () => { simulations += 1 })
+    textInput.value = 'Texte au fil de la frappe'
+    textInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await waitTurns(48)
+    // One keystroke makes one simulated document, not a chain of them (the presentation of the simulation is not an edit).
+    expect(simulations).toBe(1)
+    // Simulated: the stage shows the text, the document and its history have not been written.
+    expect(shown()).toBe('Texte au fil de la frappe')
+    expect(written()).not.toBe('Texte au fil de la frappe')
+
+    textInput.dispatchEvent(new Event('change', { bubbles: true }))
+    // The committed document is built again: the same text is on the stage once it is presented.
+    for (let turn = 0; turn < 20 && shown() !== 'Texte au fil de la frappe'; turn += 1) await waitTurns(24)
+    expect(written()).toBe('Texte au fil de la frappe')
+    expect(shown()).toBe('Texte au fil de la frappe')
+  })
+
   it('removes every scene overlay and stops following the tool state once destroyed', async () => {
     originalResizeObserver = globalThis.ResizeObserver
     globalThis.ResizeObserver = class {
