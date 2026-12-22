@@ -141,6 +141,10 @@ Proposition, déduite du modèle CodPlay ci-dessus ; elle remplace les dates abs
 
 ## Reporté
 
+- **Instances alignées sur les pratiques établies** (direction retenue, utilisateur, 22 déc.) : référence par
+  défaut, instancier ou dupliquer, overrides locaux limités, rupture explicite du lien, variantes (points 1 à 5 de
+  la [note](./notes/finalisation/scenes-et-stories-reutilisables.md#pratiques-établies)). Points 1 et 2
+  acquis ; 3 à 5 à planifier, avec un possible aménagement important du modèle.
 - Relations temporelles étendues aux actions (utilisateur, 19 déc.) : un événement pourra aussi déclencher
   des actions, par le même circuit (le `name` de l'événement choisit l'action de même clé).
 - Avec les interactions : sources immédiates (clavier, clic) par `listen`, l'arbre `<B>:start` inséré ancré au temps

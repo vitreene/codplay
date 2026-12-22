@@ -85,6 +85,64 @@ Points à décider :
    paquet de scène exporté (la source résolue, jamais une référence externe). Voir le
    [pont Elcé–Editor](./integration-elce-editor.md).
 
+### Pratiques établies
+
+Diyapo avait rencontré la même question pour ses diapos (clones, option
+« détacher ») sans en fixer les règles ; Editor la retrouve avec les stories.
+Les deux réflexions recréent des pratiques établies ailleurs. S'y aligner est
+la direction retenue (utilisateur, 22 déc.) : c'est probablement une fonction
+clé de l'Editor, dont la réalisation avancée demandera peut-être des
+aménagements importants du modèle.
+
+| Domaine | Référence | Forme |
+| --- | --- | --- |
+| Design d'interface | Figma (composant principal, instances), Sketch (symboles) | Overrides permis sur l'instance ; « Detach instance » ; variants |
+| 3D, jeu | Blender (Shift+D copie, Alt+D duplication liée), Unity (prefabs), Godot (scènes instanciées) | Overrides, prefabs imbriqués, prefab variants ; « Unpack », « Make Local » |
+| Production d'images | Pixar USD, composition arcs | Pile d'« opinions » (references, inherits, variants, payloads, specializes), priorité explicite LIVRPS |
+| Modélisation | Codd (normalisation), Evans (*Domain-Driven Design*) | L'entité se référence, la valeur se copie ; un agrégat en référence un autre par son identifiant |
+| Documents | Transclusion (Ted Nelson), blocs synchronisés de Notion, références de blocs de Roam | Une source, plusieurs apparitions ; « Unsync » pour copier |
+| Montage | Séquences imbriquées (Premiere), precomps (After Effects) | Référencé partout, dupliqué pour diverger |
+
+**USD et l'ordre LIVRPS.** USD (*Universal Scene Description*, Pixar) compose
+une scène à partir de fichiers superposés. Chaque fichier n'écrit que ce qu'il
+change : une « opinion » sur une propriété. Quand plusieurs opinions portent
+sur la même propriété, l'ordre LIVRPS décide, du plus fort au plus faible :
+**L**ocal (le fichier courant et ses sous-couches), **I**nherits (une classe
+partagée par plusieurs objets), **V**ariantSets (des alternatives nommées, une
+seule choisie), **R**eferences (l'asset importé, le maître), **P**ayloads (une
+référence chargée à la demande), **S**pecializes (des valeurs de repli). Les
+versions récentes y ajoutent les relocalisations (LIVERPS). Exemple : un arbre
+référencé depuis la bibliothèque est vert ; la classe « arbres d'automne »
+le rend orange ; le plan local le rend rouge pour un seul arbre : rouge
+l'emporte, et l'origine de chaque valeur reste lisible par son niveau.
+Transposé à Editor : la story est la référence, une variante choisit une
+alternative, le bloc porte l'opinion locale. USD est une source
+d'inspiration, pas une cible : son modèle complet est disproportionné pour
+Editor (utilisateur, 22 déc.) ; on en retient l'ordre de priorité écrit et
+l'origine lisible de chaque valeur.
+
+Pratiques communes, celles qui concernent l'Editor :
+
+1. **Référence par défaut, un seul maître.** Modifier le maître propage
+   partout.
+2. **Deux gestes distincts et visibles** : instancier ou dupliquer.
+3. **Overrides locaux limités.** L'instance remplace certaines propriétés sans
+   rompre le lien ; le maître déclare ce qui est remplaçable ; une règle de
+   priorité tranche.
+4. **Rompre le lien est explicite et à sens unique** (Detach, Unpack, Make
+   Local).
+5. **Variantes plutôt que copies** quand la divergence est prévisible.
+
+S'y ajoutent : rendre le partage visible (« utilisé à N endroits », accès au
+maître, avertissement avant propagation), et refuser ou traiter dans le même
+geste la suppression d'un maître référencé. Piège connu : des overrides
+imbriqués trop profonds rendent illisible l'origine d'une valeur.
+
+Les points 1 et 2 sont acquis dans Editor (une story montrée par plusieurs
+blocs a une seule édition ; « Dupliquer » crée une story distincte). Le
+modèle Diyapo les applique aussi
+([étude Diyapo](../../../../../prospective/diyapo/2026-12-22-diyapo-architecture-study.md)).
+
 Côté CodPlay, rien n'est à inventer : chaque instance est déjà une story compilée avec ses propres identifiants,
 et les surcharges s'y appliquent au build.
 
