@@ -1,7 +1,7 @@
 import { isPlainRecord } from '../../../shared'
 import type { ValidationFunction } from '../../../services'
 import { reportInvalidServiceValue } from '../../../services/service-validation-report'
-import { validateBroadcast } from '../broadcast-validation'
+import { MEDIA_BROADCAST_COMMANDS, validateBroadcast } from '../broadcast-validation'
 import { validateReplaceMedia } from '../replace-media-validation'
 
 /** Validates the source and template options declared by one media perso. */
@@ -35,7 +35,7 @@ export const validateMediaAction: ValidationFunction = (value, context) => {
     reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_SRC_INVALID', 'media action src must be a non-empty string.', context)
   }
   validateMediaPart(value.video, context, 'video')
-  validateBroadcast(value.broadcast, context)
+  validateBroadcast(value.broadcast, context, MEDIA_BROADCAST_COMMANDS)
   validateReplaceMedia(value.replace, context, 'media.replace')
 }
 

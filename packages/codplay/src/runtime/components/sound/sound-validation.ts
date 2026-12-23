@@ -1,7 +1,7 @@
 import { isPlainRecord } from '../../../shared'
 import type { ValidationFunction } from '../../../services'
 import { reportInvalidServiceValue } from '../../../services/service-validation-report'
-import { validateBroadcast } from '../broadcast-validation'
+import { BROADCAST_COMMANDS, validateBroadcast } from '../broadcast-validation'
 
 /** Validates the source and clock mode declared by one sound perso. */
 export const validateSoundInitial: ValidationFunction = (value, context) => {
@@ -20,5 +20,5 @@ export const validateSoundAction: ValidationFunction = (value, context) => {
   if ('sync' in value || 'src' in value) {
     reportInvalidServiceValue(context.diagnostics, 'AUTHOR_SOUND_INITIAL_ONLY', 'sound.src and sound.sync are initial configuration and cannot be changed by an action.', context)
   }
-  validateBroadcast(value.broadcast, context)
+  validateBroadcast(value.broadcast, context, BROADCAST_COMMANDS)
 }

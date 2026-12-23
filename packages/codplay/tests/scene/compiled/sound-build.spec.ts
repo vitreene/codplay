@@ -63,6 +63,10 @@ describe('broadcast: type and transition', () => {
     expect(sound({ type: 'STOP', transition: { volume: { from: 1, to: 0, duration: 800 } } }).ok).toBe(true)
   })
 
+  it('refuses RESUME, which only a media perso accepts', () => {
+    expect(errorCodes(sound({ type: 'RESUME' }))).toContain('AUTHOR_MEDIA_BROADCAST_TYPE_INVALID')
+  })
+
   it('refuses a broadcast with neither a type nor a transition', () => {
     expect(errorCodes(sound({}))).toContain('AUTHOR_MEDIA_BROADCAST_EMPTY')
   })

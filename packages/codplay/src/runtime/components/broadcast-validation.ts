@@ -6,18 +6,32 @@ import { parseEase } from 'ace'
 /** Properties a broadcast transition can animate. */
 const TRANSITION_PROPERTIES = ['volume'] as const
 
+/** Playback commands every sound-carrying perso accepts. */
+export const BROADCAST_COMMANDS = ['START', 'PAUSE', 'STOP'] as const
+
+/**
+ * Commands of a `media` perso: `RESUME` is a concession to the Elcé carousel's independent
+ * video, kept on `media` alone until another component needs it.
+ */
+export const MEDIA_BROADCAST_COMMANDS = ['START', 'RESUME', 'PAUSE', 'STOP'] as const
+
 /**
  * Validates one optional broadcast action of a sound-carrying perso (`media`, `sound`).
- * `type` and `transition` are independent: a broadcast may carry either or both.
+ * `type` and `transition` are independent: a broadcast may carry either or both; `type` is
+ * one of the `commands` the perso accepts.
  */
-export function validateBroadcast(value: unknown, context: Parameters<ValidationFunction>[1]): void {
+export function validateBroadcast(
+  value: unknown,
+  context: Parameters<ValidationFunction>[1],
+  commands: readonly string[],
+): void {
   if (value === undefined) return
   if (!isPlainRecord(value)) {
     reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_INVALID', 'media action broadcast must be an object.', context)
     return
   }
-  if (value.type !== undefined && value.type !== 'START' && value.type !== 'RESUME' && value.type !== 'PAUSE' && value.type !== 'STOP') {
-    reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_TYPE_INVALID', 'media action broadcast.type must be START, RESUME, PAUSE or STOP.', context)
+  if (value.type !== undefined && (typeof value.type !== 'string' || !commands.includes(value.type))) {
+    reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_TYPE_INVALID', `media action broadcast.type must be ${commands.join(', ')}.`, context)
   }
   if (value.type === undefined && value.transition === undefined) {
     reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_EMPTY', 'media action broadcast needs a type, a transition, or both.', context)
