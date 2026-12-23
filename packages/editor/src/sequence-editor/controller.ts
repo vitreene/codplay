@@ -15,7 +15,7 @@ import { resolveKeyframeChannel } from './types'
 import type { Command } from '../app/controller/types'
 import { timeToPixel, pixelToTime } from './render/geometry'
 import { createId } from '../app/commands/ids'
-import { MIN_PLAY_RANGE_MS } from './constants'
+import { MIN_PLAY_RANGE_MS, ZOOM_FIT_MARGIN } from './constants'
 
 // ─── Public snapshot type ────────────────────────────────────────────────────
 
@@ -313,6 +313,32 @@ export class SequenceEditorController {
     const newPixelsPerMs = viewWidthPx / durationMs
     this.send({ type: 'VIEWPORT.ZOOM', factor: newPixelsPerMs / this.getViewport().pixelsPerMs, focusMs: range.inMs })
     this.send({ type: 'VIEWPORT.SCROLL', startMs: range.inMs })
+  }
+
+  /**
+   * Frames what the author is looking at: the life of the selected item, from its first to its
+   * last keyframe (or its capsule-timed bounds), else the whole scene.
+   */
+  zoomToFit(): void {
+    const { scene, selection, virtualKeyframes } = this.actor.getSnapshot().context
+    const item = selection.trackId === null ? undefined : scene.items.find((candidate) => candidate.id === selection.trackId)
+    const times = item === undefined ? [] : [
+      ...item.keyframes.map((keyframe) => keyframe.timeMs),
+      ...virtualKeyframes.filter((keyframe) => keyframe.trackId === item.id).map((keyframe) => keyframe.timeMs),
+    ]
+    if (times.length < 2 || Math.min(...times) === Math.max(...times)) this.zoomToSpan(0, scene.meta.durationMs)
+    else this.zoomToSpan(Math.min(...times), Math.max(...times))
+  }
+
+  /** Zooms so that `inMs`–`outMs` fills the view with a small margin, centred when the zoom reaches its bound. */
+  private zoomToSpan(inMs: number, outMs: number): void {
+    const durationMs = outMs - inMs
+    if (durationMs <= 0) return
+    const { viewWidthPx, pixelsPerMs } = this.getViewport()
+    const newPixelsPerMs = (viewWidthPx * (1 - 2 * ZOOM_FIT_MARGIN)) / durationMs
+    this.send({ type: 'VIEWPORT.ZOOM', factor: newPixelsPerMs / pixelsPerMs, focusMs: inMs })
+    const shown = this.getViewport()
+    this.send({ type: 'VIEWPORT.SCROLL', startMs: (inMs + outMs) / 2 - shown.viewWidthPx / (2 * shown.pixelsPerMs) })
   }
 
   // ── Clip draw ────────────────────────────────────────────────────────────────

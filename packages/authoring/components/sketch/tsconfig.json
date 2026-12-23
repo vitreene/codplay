@@ -1,11 +1,7 @@
 {
   "extends": "../../../../tsconfig.base.json",
   "compilerOptions": {
-    "types": [],
-    "paths": {
-      "codplay-v1": ["../../../codplay-v1/src/index.ts"],
-      "codplay-v1/*": ["../../../codplay-v1/src/*"]
-    }
+    "types": []
   },
   "include": ["src"]
 }

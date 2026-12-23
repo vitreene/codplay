@@ -2,7 +2,7 @@ import './sequence-editor.css'
 
 import type { MachineContext, VirtualKeyframe } from './machine'
 import type { SequenceEditorController } from './controller'
-import { formatTimeMs } from './constants'
+import { formatTimeMs, ZOOM_SLIDER_STEPS } from './constants'
 import { createTimeRuler, renderTimeRuler, RANGE_EDGE_ATTRIBUTE } from './render/time-ruler'
 import { createTrackLabelList, renderTrackLabelList } from './render/track-label-list'
 import { createTrackRowArea, renderTrackRows } from './render/track-row'
@@ -10,7 +10,7 @@ import { createPlayheadOverlay, renderPlayhead } from './render/playhead-line'
 import { createCueRow, renderCueRow } from './render/cue-row'
 import { createMarkerTrackRows, renderMarkerTrackRows } from './render/marker-row'
 import { createWaveformRow, renderWaveformRow } from './render/waveform-row'
-import { descendantIds, findParentClipBounds } from './utils'
+import { descendantIds, findParentClipBounds, sliderStepOfZoom, zoomAtSliderStep } from './utils'
 import { runPointerSession } from './pointer-session'
 import { isSameAuthorTime } from '../app/config/author-time'
 
@@ -37,6 +37,8 @@ export interface MountSequenceEditorOptions {
   onPlayheadRelease?: (timeMs: number) => void
   /** What the app lets the master track receive: a sound dragged from the bin or a file from the desktop. */
   masterDrop?: SequenceEditorMasterDrop
+  /** True when the app has nothing for Escape to cancel (no gesture, creation or selection), so Escape may act as Stop. */
+  escapeStops?: () => boolean
 }
 
 /** The drop of a sound on the master track, decided by the app: the timeline only shows the target and relays the gesture. */
@@ -176,13 +178,15 @@ export function mountSequenceEditor(
 
   const zoomWrap = document.createElement('div')
   zoomWrap.classList.add('seq-toolbar__zoom')
-  zoomWrap.innerHTML = '<span>zoom</span>'
+  const zoomFit = document.createElement('button')
+  zoomFit.classList.add('seq-toolbar__zoom-fit')
+  zoomFit.textContent = 'zoom'
+  zoomFit.title = 'Montrer toute la scène, ou la durée de l’item sélectionné'
   const zoomSlider = document.createElement('input')
   zoomSlider.type = 'range'
-  zoomSlider.min = '10'
-  zoomSlider.max = '800'
-  zoomSlider.value = '80'
-  zoomWrap.appendChild(zoomSlider)
+  zoomSlider.min = '0'
+  zoomSlider.max = String(ZOOM_SLIDER_STEPS)
+  zoomWrap.append(zoomFit, zoomSlider)
 
   const unitLabel = document.createElement('span')
   unitLabel.classList.add('seq-toolbar__label')
@@ -629,9 +633,14 @@ export function mountSequenceEditor(
   btnStop.addEventListener('click', onStopClick)
 
   function onZoomInput(): void {
-    ctrl.setZoom(Number(zoomSlider.value))
+    ctrl.setZoom(zoomAtSliderStep(Number(zoomSlider.value)))
   }
   zoomSlider.addEventListener('input', onZoomInput)
+
+  function onZoomFitClick(): void {
+    ctrl.zoomToFit()
+  }
+  zoomFit.addEventListener('click', onZoomFitClick)
 
   function onFollowClick(): void {
     ctrl.toggleFollowPlayhead()
@@ -696,8 +705,8 @@ export function mountSequenceEditor(
     btnZoomRange.style.display = hasRange ? '' : 'none'
     btnClearRange.style.display = hasRange ? '' : 'none'
 
-    const currentPxPerSec = Math.round(ctx.viewport.pixelsPerMs * 1000)
-    if (Number(zoomSlider.value) !== currentPxPerSec) zoomSlider.value = String(currentPxPerSec)
+    const currentStep = sliderStepOfZoom(ctx.viewport.pixelsPerMs * 1000)
+    if (Number(zoomSlider.value) !== currentStep) zoomSlider.value = String(currentStep)
 
     const timelineW = timeline.clientWidth
     if (Math.abs(timelineW - ctx.viewport.viewWidthPx) > 1) {
@@ -829,6 +838,36 @@ export function mountSequenceEditor(
   }
   document.addEventListener('keydown', onKeyDown)
 
+  /** True when a key typed into `target` belongs to a field being written in. */
+  function isTyping(target: EventTarget | null): boolean {
+    return target instanceof HTMLElement && (target.closest('input, textarea, select') !== null || target.isContentEditable)
+  }
+
+  /**
+   * Space presses Play/Pause and Escape presses Stop, outside a field. Escape stops only as a last
+   * resort: what the app or the timeline cancels with it (gesture, creation, selection, menu, drag) comes first.
+   */
+  function onTransportKeyDown(e: KeyboardEvent): void {
+    if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return
+    if (e.key === ' ') {
+      // Also keeps a focused button from being pressed by the same Space.
+      e.preventDefault()
+      if (!e.repeat) onPlayClick()
+      return
+    }
+    if (e.key !== 'Escape' || e.defaultPrevented) return
+    if (ctrl.getSnapshot().context.interaction !== null || cancelVirtualKeyframeDrag !== null) return
+    if (options.escapeStops?.() === false) return
+    onStopClick()
+  }
+  document.addEventListener('keydown', onTransportKeyDown)
+
+  /** A focused button is pressed when Space is released: Space belongs to Play/Pause outside a field. */
+  function onTransportKeyUp(e: KeyboardEvent): void {
+    if (e.key === ' ' && !isTyping(e.target)) e.preventDefault()
+  }
+  document.addEventListener('keyup', onTransportKeyUp)
+
   // ── Scroll sync ───────────────────────────────────────────────────────────────
 
   function onLabelsScroll(): void {
@@ -885,6 +924,8 @@ export function mountSequenceEditor(
       unsubscribe()
       ro.disconnect()
       document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('keydown', onTransportKeyDown)
+      document.removeEventListener('keyup', onTransportKeyUp)
       unsubscribeTransportChange?.()
       unsubscribeTransportProgress?.()
       unsubscribeRelay?.()

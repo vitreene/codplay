@@ -3,11 +3,27 @@
   "compilerOptions": {
     "types": [],
     "paths": {
-      "codplay-v1": ["../../codplay-v1/src/index.ts"],
-      "codplay-v1/*": ["../../codplay-v1/src/*"],
       "@codplay/capsule-automation": ["../capsule-automation/src/index.ts"],
       "@codplay/capsule-automation/*": ["../capsule-automation/src/*"]
     }
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Obsolete V1 selection frame (AuthorApi V1), kept on disk until its removal; no longer
+  // exported nor checked. Keep in step with the test exclusions of vitest.config.ts.
+  "exclude": [
+    "src/adapters/flex-adapter.ts",
+    "src/adapters/grid-placement-adapter.ts",
+    "src/adapters/libre-adapter.ts",
+    "src/author-api.ts",
+    "src/flex-anchor-tool.ts",
+    "src/index.ts",
+    "src/machine.ts",
+    "src/multi-selection-frame.ts",
+    "src/overlay-pose.ts",
+    "src/selection-frame.ts",
+    "src/tracked-nodes.ts",
+    "src/tracked-session.ts",
+    "src/types.ts",
+    "src/zone-editor-v1.ts"
+  ]
 }

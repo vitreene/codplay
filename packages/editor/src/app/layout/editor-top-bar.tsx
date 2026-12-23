@@ -36,7 +36,10 @@ export function EditorTopBar(handle: Handle<EditorTopBarProps>) {
     closeMenu()
   }
   const onDocumentKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') closeMenu()
+    if (event.key !== 'Escape' || openMenu === null) return
+    // Consumed: closing the menu is all this Escape does.
+    event.preventDefault()
+    closeMenu()
   }
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
   document.addEventListener('keydown', onDocumentKeyDown)

@@ -11,7 +11,6 @@
   "type": "module",
   "private": true,
   "workspaces": [
-    "packages/codplay-v1",
     "packages/codplay",
     "packages/sighty",
     "packages/sighty-scorm",
@@ -22,15 +21,11 @@
     "packages/authoring/components/*"
   ],
   "scripts": {
-    "dev:demos-v1": "npm run dev --workspace=packages/demos",
     "dev:editor": "npm run dev --workspace=packages/editor",
     "dev:elce": "if [ -z \"$ELCE_DATA_DIRECTORY\" ] && [ -f \"$HOME/Projets/Elce/Elce-donnees/elce.sqlite\" ] && [ -d \"$HOME/Projets/Elce/Elce-donnees/media\" ]; then export ELCE_DATA_DIRECTORY=\"$HOME/Projets/Elce/Elce-donnees\"; fi; exec npm run dev --workspace=@codplay/elce",
     "dev:elce:network": "npm run dev:network --workspace=@codplay/elce",
     "dev:demos": "npm run dev --workspace=@codplay/demos -- --open /",
-    "dev:sighty": "npm run dev --workspace=@codplay/demos -- --open /sighty.html",
-    "test": "npm run test --workspace=codplay-v1",
-    "test:gates": "npm run test:gates --workspace=codplay-v1",
-    "build": "npm run build --workspace=codplay-v1"
+    "dev:sighty": "npm run dev --workspace=@codplay/demos -- --open /sighty.html"
   },
   "devDependencies": {
     "@types/three": "^0.185.0",
