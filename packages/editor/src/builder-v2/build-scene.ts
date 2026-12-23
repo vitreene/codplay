@@ -1,6 +1,6 @@
 import { resolveAutoCapsuleDefaults } from '@codplay/capsule-automation'
 import type { CapsuleBoundsOutput } from '@codplay/capsule-automation'
-import type { SceneDoc } from 'codplay'
+import type { PersoDoc, SceneDoc } from 'codplay'
 import { childrenOf, resolveSceneBounds, resolveStoryInstances, ROOT_CAPSULE_DEFAULT_KIND, syncLinkedBoundTimes, withAvailableKeyframes, type StoryResolution } from '../scene-bounds/scene-bounds'
 import type { EditorScene, Item } from '../app/commands/types'
 import { timingCapsuleType } from '../capsule-editor/capsule-kinds'
@@ -84,7 +84,7 @@ export function buildSceneDocV2(
   const styleSheets: string[] = [layoutResolution.styleSheet, PLACEMENT_TARGET_STYLE_SHEET, EDITOR_ITEM_STYLE_RULE]
   const stackRules = new Set<string>()
   // The StoryDocs of the build, in order: the main one first (the layout, and the one story until there are several).
-  const storyDocs = new Map<string, { id: string; name: string; persos: V2Perso[]; eventimes: Array<{ name: string; startAt: number; events?: Array<{ name: string; startAt: number }> }> }>()
+  const storyDocs = new Map<string, { id: string; name: string; persos: Array<V2Perso | PersoDoc<'sound'>>; eventimes: Array<{ name: string; startAt: number; events?: Array<{ name: string; startAt: number }> }> }>()
   let hasStoryBlock = false
 
   for (const level of levels) {
@@ -101,11 +101,9 @@ export function buildSceneDocV2(
     // What this instance writes: its persos and times, which a copy of a story gives ids of its own.
     const persos: V2Perso[] = level === layout ? [buildRootPerso(layout.view, layoutResolution.rootArtifact.className)] : []
     const eventimes: Array<{ name: string; startAt: number }> = []
-    if (level === layout) {
-      const master = buildMasterPersos(layout.view, preRollMs)
-      persos.push(...master.persos)
-      eventimes.push(...master.eventimes)
-    }
+    // The sounds of the master track belong to the layout alone: no copy of a story carries them.
+    const master = level === layout ? buildMasterPersos(layout.view, preRollMs) : undefined
+    eventimes.push(...master?.eventimes ?? [])
     const requestsBefore = styleDefaultRequests.length
     if (level !== layout && level.instance === 0) styleSheets.push(rootResolution.styleSheet)
     const worklist: WorkItem[] = [{ items: childrenOf(view.items, null), capsuleId: null, parentPersoId: level.parentPersoId, resolution: rootResolution }]
@@ -179,7 +177,7 @@ export function buildSceneDocV2(
     if (level.instance > 0) styleDefaultRequests.length = requestsBefore
     const docId = storyDocId(compilationScene, level.storyId, level.instance)
     const doc = storyDocs.get(docId) ?? { id: docId, name: level.storyId === null ? 'main' : compilationScene.stories?.[level.storyId]?.label ?? docId, persos: [], eventimes: [] }
-    doc.persos.push(...level.instance === 0 ? persos : asStoryInstance(persos, instanceSuffix(level.instance)))
+    doc.persos.push(...level.instance === 0 ? persos : asStoryInstance(persos, instanceSuffix(level.instance)), ...master?.persos ?? [])
     doc.eventimes.push(...(level.storyId === null ? eventimes : [instanceTree(level, levelPreRollMs, eventimes, diagnostics)]))
     storyDocs.set(docId, doc)
   }

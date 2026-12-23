@@ -1,26 +1,24 @@
 # Son minimal — plan
 
 Statut : **En cours**. Préalable aux sources master du graphe (étape 2 de la
-[synthèse](./notes/finalisation/synthese.md)). Mix, sources multiples, calques et
-variantes de langue reportés.
+[synthèse](./notes/finalisation/synthese.md)). Calques et variantes de langue
+reportés.
 
-## Décisions acceptées (utilisateur, 9, 19 et 20 déc.)
+## Décisions acceptées (utilisateur, 9, 19, 20 et 23 déc.)
 
 ### Master et timeline
 
-- Le son n'est pas un item : il est porté par la piste master de `scene-layout`,
+- Le son n'est pas un item : il est porté par les pistes audio de `scene-layout`,
   même quand une story fille l'exploite. Il est représenté dans la timeline, pas
   sur la scène. Le traitement s'applique à tout master, son ou vidéo (audio de la
   vidéo).
-- **Deux niveaux.** La piste master est une suite de plages (média, élagage,
-  fondus) ; leurs exécutions simultanées sont interdites. Assembler, élaguer,
-  fondre et remplacer relèvent d'un éditeur de son minimal, assez pour les cas
-  courants. Les stories réservent leur segment par des repères calés sur les cues
-  des plages ; l'interface montre cette réservation. Déplacer des plages réordonne
-  la lecture, les stories suivent.
-- **Premier état** : une seule plage, sans élagage ni fondu ; un dépôt sur un
-  master occupé est neutralisé. L'éditeur minimal vient ensuite sans changer le
-  modèle.
+- **Deux niveaux.** Les pistes portent des plages ; le mixer (tranche M) les
+  assemble, élague, scinde et fond, assez pour les cas courants. Les stories
+  réservent leur segment par des repères calés sur les cues des plages ;
+  l'interface montre cette réservation. Déplacer des plages réordonne la lecture,
+  les stories suivent.
+- **Premier état** (tranche 1, réalisé) : une seule piste master d'une seule
+  plage, sans élagage ni fondu. Le mixer le remplace.
 - **Repère de liaison** : une story se lie à un marqueur ; un marqueur peut être
   calé sur un cue ou sur un événement du master (début, fin) ; son instant se
   résout depuis cette source et le placement de la plage, bornes d'élagage
@@ -33,8 +31,36 @@ variantes de langue reportés.
   Troisième temps : comparer la nouvelle prise à l'ancienne pour retrouver les
   repères identiques, avec les bibliothèques de correspondance déjà identifiées
   ([repères de voix](./notes/finalisation/recalage-reperes-voix.md)).
-- **Durée de scène** : une priorité, pas une assignation — le master d'abord,
-  sinon la durée posée par l'auteur.
+- **Durée de scène** : une priorité, pas une assignation — le master d'abord (fin
+  de la dernière plage des pistes master), sinon la durée posée par l'auteur.
+
+### Mixer (23 déc.)
+
+- **Pistes** : 3 au plus, ajoutées et retirées par l'auteur. Chaque piste a un
+  volume (0 à 1), multiplié dans le volume de chacune de ses plages.
+- **Master = rôle d'une piste**, jamais d'une plage ni d'un son. Plusieurs pistes
+  peuvent l'avoir ; la zone master de la timeline regroupe ces pistes. Leur montage
+  ne produit qu'un son et qu'une horloge : celle du contexte audio (`currentTime`).
+- **Voix** : une plage dont le média a des cues. Aucun rôle déclaré.
+- **Plage** : un média, sa place dans la scène, la portion jouée de sa source, un
+  fondu d'entrée et un fondu de sortie. Opérations : déposer, déplacer (bout à
+  bout compris), élaguer par ses bords, scinder à la tête de lecture, retirer.
+- **Placement** : en temps de scène seulement ; l'accroche d'une plage à un repère
+  viendra plus tard.
+- **Fondu enchaîné** : pas d'outil dédié. Le recouvrement de plages est permis sur
+  toutes les pistes ; un enchaîné est deux plages qui se recouvrent, chacune avec
+  son fondu.
+- **Rôle master** : il se donne et se retire en glissant le libellé d'une piste dans
+  la zone master ou hors d'elle.
+- **Recouvrement sur une piste** : la zone est agrandie ; chaque son y est montré
+  par sa forme d'onde, dans une nuance de couleur différente.
+- **Volume d'une piste** : une ligne horizontale dessinée sur la rangée de la piste,
+  que l'on tire vers le haut ou le bas.
+- **Cues** : elles restent dans l'analyse du média, en temps source. Une plage
+  montre celles de sa portion, décalées à sa place ; élaguer, scinder et déplacer
+  les font suivre, sans copie dans le document.
+- **Préalable CodPlay** : l'évolution de media-sync décrite à la tranche M passe
+  avant tout le reste du mixer.
 
 ### Import et analyse
 
@@ -166,7 +192,8 @@ les specs.
 5. Timeline : rangée master toujours visible dans la vue du layout (vide : « Master —
    déposer un son »), forme d'onde de la plage lue dans l'analyse de son média
    (`SequenceEditorController.setWaveform`), lien ✕ pour effacer (`MASTER.CLEAR`).
-6. Build : un perso `media` `sync: 'master'` par plage, sans item (`master-persos.ts`).
+6. Build : un perso `sound` `sync: 'master'` par plage, sans item, ajouté au seul
+   document du layout (`master-persos.ts`, `build-scene.ts`).
 7. Vidéo master : reportée à une tranche ultérieure (sous-titres : le `<video>` doit
    alors être visible). Le test provisoire de `story-validation.ts` reste sur
    `masterItemId` d'ici là.
@@ -186,27 +213,89 @@ Revue de l'auteur (23 déc.) — décisions et état :
   la scène, ou la vie de l'item sélectionné (premier au dernier KF), avec marge.
   « Cadrer sur la plage » inchangé. Implémenté, testé, validé dans Safari ; reste la
   revue manuelle.
-- Délai au Play après un Seek : pas de rechargement (même nœud audio, fichier en
-  mémoire, aucune requête). Mesuré dans Safari : après un Seek, l'audio met ~200 ms
-  à avancer réellement (~25 ms pour une reprise sans Seek) ; l'horloge de la scène,
-  conduite par le master, attend ou prend de l'avance puis recule sur l'audio.
-  Étude (23 déc., sans correction) : l'Editor n'ajoute aucun Seek au Play quand le
-  player présente déjà le temps auteur (`scene-player-bridge.ts::startPlayback`).
-  Côté CodPlay, `resolveTimelineFromMaster` lit `currentTime` dès que `paused` est
-  faux ; pendant le démarrage audio, l'horloge reste donc figée avec le son (cas
-  « attend », synchronisation correcte). Cas « avance puis recule » : un recul de
-  l'horloge est traité comme une reconstruction (`media-sync-capability.ts`, recul
-  de `scene.timeMs`), qui met le master en pause puis le relance ; la cause de
-  l'avance initiale n'est pas établie.
-  Ouvert : s'en tenir là, sonder le cas « avance puis recule » dans Safari (lecture
-  seule), ou planifier une évolution du cœur (autorisation requise).
+- Délai au Play après un Seek : réglé par le composant `sound` de CodPlay (Web
+  Audio), adopté par le build (item 6). Mesuré dans Safari (23 déc., vrais clics) :
+  Seek à 6 s puis Play, source lancée 63 ms après le clic à la position visée,
+  horloge de la scène calée sur l'audio, sans recul ; page neuve, contexte suspendu
+  repris par le clic du Play ; effacer puis Annuler, son retiré puis rejoué.
+
+### Tranche M — Mixer
+
+Statut : **Fixe** (aucun code avant le préalable CodPlay).
+
+**Préalable CodPlay** (branche `codplay`, plan et réalisation là-bas, avant tout
+code de cette tranche). Ce que l'Editor attend, à confirmer par le plan CodPlay :
+
+- tant qu'au moins un perso `sound` `sync: 'master'` joue, la scène suit l'horloge
+  du contexte audio ; deux sons master qui se recouvrent ne se mettent plus en
+  pause l'un l'autre ; sans son master qui joue, le ticker du player ;
+- un `media` master (élément natif) ne se mêle pas à des `sound` master ;
+- un perso `sound` a un volume initial ; une transition sans `from` part de la
+  valeur existante : le volume initial, ou la valeur d'une transition précédente
+  (un son à 0,5 qui reçoit `{ volume: { to: 0.2, duration: 800 } }` descend de
+  0,5 à 0,2). Le build de l'Editor donne toujours `from` ;
+- d'autres questions peuvent apparaître dans le plan CodPlay.
+
+**Actions**
+
+1. Modèle (`src/app/commands/types.ts`) : `MasterTrack`/`MasterRange` remplacés par
+   `EditorScene.audioTracks?: AudioTrack[]`, portée par la vue du layout seul
+   (`story-model/story-view.ts`) :
+   ```ts
+   AudioTrack { id, master: boolean, volume: number, ranges: AudioRange[] }
+   AudioRange { id, mediaId, source, startMs, sourceStartMs, durationMs, fadeInMs, fadeOutMs }
+   ```
+   Invariants : 3 pistes au plus ; `sourceStartMs + durationMs` dans la durée du
+   média ; `durationMs > 0` ; `fadeInMs + fadeOutMs <= durationMs`. Durée de scène :
+   fin de la dernière plage des pistes master (`durationSource`,
+   `authorDurationMs` comme en tranche 1). `masterItemId` reste `temp` (vidéo
+   master).
+2. Commandes pures (`src/master-track/` devient `src/audio-tracks/`) :
+   `addAudioTrack`, `removeAudioTrack`, `setTrackMaster`, `setTrackVolume`,
+   `placeRange` (piste, média, instant), `moveRange` (instant, piste), `trimRange`
+   (bord, instant), `splitRange` (instant), `removeRange`, `setRangeFades`.
+3. Façade (`app/commands/facade.ts`, `editor-actions-facade.ts`) : un geste = une
+   commande = un Undo ; le dépôt d'un fichier reste une séquence import + pose.
+4. Persistance SQLite : `master_track_json` devient `audio_tracks_json`, sans
+   migration.
+5. Build (`builder-v2/master-persos.ts` devient `audio-persos.ts`) : un perso
+   `sound` par plage, `sync: 'master'` si sa piste a le rôle, `auto` sinon ; `START`
+   à `startMs` + pré-roll, fenêtre `startAt = sourceStartMs`,
+   `endAt = sourceStartMs + durationMs` ; volume initial = volume de la piste ;
+   fondu d'entrée par la transition du `START` (de 0 au volume de la piste) ;
+   fondu de sortie par un
+   événement à `fin − fadeOutMs` (transition vers 0). Formes exactes selon les
+   réponses CodPlay.
+6. Timeline (`sequence-editor/`) : une rangée par piste, la zone master en tête,
+   rôle donné ou retiré en y glissant le libellé d'une piste ; rangée agrandie
+   quand ses plages se recouvrent, une nuance de couleur par plage ; libellé : nom, ✕, lien « + piste son » jusqu'à 3 ; forme
+   d'onde de chaque plage limitée à sa portion (`waveform-row.ts`) ; gestes sur le
+   circuit de glisser existant (`pointer-session.ts`, `DRAG.*`) : corps = déplacer,
+   bords = élaguer, coins hauts = fondus ; « Scinder » à la tête de lecture ;
+   Suppr retire la plage sélectionnée ; dépôt du chutier ou du bureau sur une
+   rangée à l'instant du pointeur (`master-drop.ts` généralisé). Chaque geste est
+   un geste d'édition (interrompt Play). Volume de la piste : ligne horizontale sur sa rangée, tirée vers le haut ou le
+   bas (geste d'édition, un Undo).
+7. Cues : projection `cue.startMs − sourceStartMs + startMs`, limitée à la portion
+   de la plage, dans `computeSnapGrid` et `cue-row.ts` (tranche 2).
+8. Tests : commandes (invariants, scission, élagage, durée de scène), build
+   (compilation CodPlay, fenêtres, sync par rôle, volumes et fondus), persistance
+   aller-retour, rangées et gestes de la timeline, dépôt ; tests du master de
+   tranche 1 adaptés.
+9. Scène « Son tranche 1 — test » adaptée par l'API.
+
+**Acceptation** (Safari, vrais clics) : deux voix sur deux pistes master et une
+musique à 0,5 avec fondus ; Play et Seek au milieu d'un fondu ; recouvrement de
+deux plages master sans coupure ; scinder puis déplacer une partie, élaguer : son
+entendu aux bons instants, cues qui suivent (dès la tranche 2) ; durée de scène =
+fin de la dernière plage master ; chaque geste annulable ; rechargement conservé.
 
 ### Tranche 2 — Analyse vocale (ElevenLabs)
 
 1. `Cue` au modèle Eddy (`id`, `text`, `startMs`, `endMs`) ; `computeSnapGrid` : un
    point de début et un de fin par cue ; `cue-row.ts` : un trait par mot (fenêtre) et
-   son libellé. Les cues sont lues dans l'analyse du média de la plage, décalées de
-   `startMs`.
+   son libellé. Les cues sont lues dans l'analyse du média de la plage, projetées
+   selon la tranche M (action 7).
 2. Classe de transcription de `takes` : stratégie ElevenLabs en un appel (mots horodatés,
    langue) ; mots → cues ; langue enregistrée. Lancement automatique après l'import.
 3. Réglages du fournisseur : section du package (clé en mémoire, sauvegarde
@@ -230,5 +319,4 @@ les stories liées ; effacer le master laisse les marqueurs à leur instant.
 ### Ensuite
 
 Enregistrement au chutier (variante de l'import), puis TTS, puis visèmes. Plus
-tard : alternatives locales, éditeur de son minimal, comparaison des retakes,
-sous-titres.
+tard : alternatives locales, comparaison des retakes, sous-titres.

@@ -16,15 +16,15 @@ function sceneWithMaster(startMs = 0): EditorScene {
 }
 
 describe('the master track in the build', () => {
-  it('plays each sound with a native media that conducts the clock, started at its place in the scene', () => {
+  it('plays each range with a sound that conducts the clock, started at its place in the scene', () => {
     const result = buildSceneDocV2(sceneWithMaster(2_000))
     expect(result.ok).toBe(true)
     if (!result.ok) return
     const story = result.sceneDoc.stories[EDITOR_V2_STORY_ID]!
     const perso = story.persos.find((candidate) => candidate.id === masterPersoId('range-1'))!
 
-    expect(perso.type).toBe('media')
-    expect(perso.initial).toMatchObject({ tag: 'video', src: '/api/media/media-1.mp3', sync: 'master' })
+    expect(perso.type).toBe('sound')
+    expect(perso.initial).toEqual({ src: '/api/media/media-1.mp3', sync: 'master' })
     expect(perso.actions).toEqual({ 'master-range-1-start': { broadcast: { type: 'START' } } })
     expect(story.eventimes).toContainEqual({ name: 'master-range-1-start', startAt: 2_000 + result.preRollMs })
     expect(result.durationMs).toBe(49_000)
@@ -47,7 +47,7 @@ describe('the master track in the build', () => {
     const compiled = codplay.build({ scene: result.sceneDoc })
     expect(compiled.ok).toBe(true)
     if (!compiled.ok) return
-    expect(compiled.compiledScene.resources.entries).toContainEqual(expect.objectContaining({ url: '/api/media/media-1.mp3' }))
+    expect(compiled.compiledScene.resources.entries).toContainEqual(expect.objectContaining({ url: '/api/media/media-1.mp3', type: 'audio-buffer' }))
     codplay.destroy()
   })
 })

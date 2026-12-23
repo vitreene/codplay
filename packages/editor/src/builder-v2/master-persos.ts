@@ -1,7 +1,6 @@
-/** The persos of the master track: one native media per sound, which conducts the clock of the scene. */
+/** The persos of the master track: one sound per range, which conducts the clock of the scene. */
 import type { PersoDoc } from 'codplay'
 import type { EditorScene } from '../app/commands/types'
-import { EDITOR_V2_ROOT_PERSO_ID } from './types'
 
 /** Id of the perso that plays a range of the master track; the player and the tests find it by it. */
 export function masterPersoId(rangeId: string): string {
@@ -9,12 +8,11 @@ export function masterPersoId(rangeId: string): string {
 }
 
 /**
- * Builds a media perso and its start time for each sound of the master track. The sound starts at
- * its place in scene time, after the lead-in of the build. The media is a video element, which
- * will carry the subtitles of the voice; it shows nothing until they exist.
+ * Builds a sound perso and its start time for each range of the master track. The sound starts at
+ * its place in scene time, after the lead-in of the build. A sound has no element on the stage.
  */
 export function buildMasterPersos(scene: EditorScene, preRollMs: number): Readonly<{
-  persos: PersoDoc<'media'>[]
+  persos: PersoDoc<'sound'>[]
   eventimes: Array<{ name: string; startAt: number }>
 }> {
   const ranges = scene.masterTrack?.ranges ?? []
@@ -22,14 +20,8 @@ export function buildMasterPersos(scene: EditorScene, preRollMs: number): Readon
     persos: ranges.map((range) => ({
       id: masterPersoId(range.id),
       name: masterPersoId(range.id),
-      type: 'media',
-      initial: {
-        move: EDITOR_V2_ROOT_PERSO_ID,
-        tag: 'video',
-        src: range.source,
-        sync: 'master',
-        style: { display: 'none' },
-      },
+      type: 'sound',
+      initial: { src: range.source, sync: 'master' },
       actions: { [`${masterPersoId(range.id)}-start`]: { broadcast: { type: 'START' } } },
     })),
     eventimes: ranges.map((range) => ({ name: `${masterPersoId(range.id)}-start`, startAt: range.startMs + preRollMs })),
