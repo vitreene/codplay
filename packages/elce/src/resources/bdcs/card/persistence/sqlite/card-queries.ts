@@ -41,10 +41,14 @@ export function cardContentFromSqliteRow(row: SqliteRow): CardContent {
   }
 }
 
-/** Decodes the optional generic List payload stored by the Card host. */
+/** Decodes the Card-hosted List payload and supplies fade to historical rows. */
 function parseList(value: string | null): ListContent | null {
   if (value === null) return null
-  const list = JSON.parse(value) as unknown
+  const parsed = JSON.parse(value) as unknown
+  const list = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+    && !Object.hasOwn(parsed, 'transition')
+    ? { ...parsed, transition: 'fade' }
+    : parsed
   const listService: ListService = new ListService()
   listService.assertValid(list)
   return list

@@ -266,8 +266,8 @@ export type SightyViewPatch<
   SlotName extends string = string,
 > = Readonly<Partial<SightyGraphView<SceneKey, SlotName>>>
 
-/** Describes one validated scenario structure mutation. */
-export type SightyScenarioMutation<
+/** Describes one validated mutation of the view graph. */
+export type SightyViewMutation<
   SceneKey extends string = string,
   SlotName extends string = string,
 > =
@@ -288,6 +288,36 @@ export type SightyScenarioMutation<
       target: SightyViewReference
     }>
 
+/**
+ * Describes one mutation of the scene catalog: adds a scene, replaces the
+ * source of an existing one, or removes one that no view designates any more.
+ */
+export type SightySceneMutation<SceneKey extends string = string> =
+  | Readonly<{
+      kind: 'add-scene' | 'replace-scene'
+      sceneKey: SceneKey
+      source: SightySceneSource
+    }>
+  | Readonly<{
+      kind: 'remove-scene'
+      sceneKey: SceneKey
+    }>
+
+/** Describes one validated scenario mutation: an operation on the views or on the scenes. */
+export type SightyScenarioMutation<
+  SceneKey extends string = string,
+  SlotName extends string = string,
+> = SightyViewMutation<SceneKey, SlotName> | SightySceneMutation<SceneKey>
+
+/**
+ * Describes one mutation request: one operation, or an ordered list applied
+ * together and published entire or not at all.
+ */
+export type SightyMutationRequest<
+  SceneKey extends string = string,
+  SlotName extends string = string,
+> = SightyScenarioMutation<SceneKey, SlotName> | readonly SightyScenarioMutation<SceneKey, SlotName>[]
+
 /** Selects how existing execution is treated after a scenario mutation. */
 export type SightyMutationReloadPolicy = 'preserve' | 'rewind' | 'reset' | 'reload'
 
@@ -305,6 +335,8 @@ export type SightyAuthoringDiagnostic = Readonly<{
     | 'AUTHOR_GUARD_KEY_INVALID'
     | 'AUTHOR_ACTION_REFERENCE_INVALID'
     | 'AUTHOR_GUARD_REFERENCE_INVALID'
+    | 'AUTHOR_ACTION_UNDEFINED'
+    | 'AUTHOR_GUARD_UNDEFINED'
     | 'AUTHOR_COUPLING_ID_MISSING'
     | 'AUTHOR_COUPLING_CONTROLLER_SLOT_UNKNOWN'
     | 'AUTHOR_COUPLING_CONTROLLED_SLOT_UNKNOWN'

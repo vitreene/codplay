@@ -4,25 +4,27 @@ import type { AppearanceClassNamesByTarget } from '../../../../builders/scene-st
 import { buildEvaluationResultBdcScene } from './evaluation-result-bdc-scene-builder'
 import { EVALUATION_RESULT_BDC_TYPE } from '../learning-evaluation-config'
 import { CHAPTER_TYPE } from '../../organization/learning-organization-config'
-import type { LearningDocument } from '../../document/learning-document'
-import type { ElceCardPresetBuilder } from '../../../../core/presets/card-preset-builder'
-import type { ResourceInlineTextSceneFeature } from '../../../../resources/document/resource-inline-text-feature'
+import type { LearningBdc, LearningPage } from '../../document/learning-document-types'
+import type { LearningReadingOrganization } from '../../reading/learning-reading-organization'
+import type { ElceCardBdcSceneBuilder } from '../../../../resources/bdcs/card/reading/card-bdc-scene-builder'
+import type { LearningInlineTextSceneFeature } from '../../inline-text/learning-inline-text-scene'
 import { SUMMARY_BDC_TYPE } from '../../../../resources/bdcs/summary/summary-config'
 import { buildSummaryBdcScene } from '../../organization/reading/learning-summary-scene-builder'
 import { appearanceClassNameForBdc } from '../../../../builders/scene-style/appearance-class-names'
 
 /** Builds the Learning Result contribution for shared page-format builders. */
 export function createLearningAdditionalBdcBuilder(
-  document: LearningDocument,
-  presetBuilder: ElceCardPresetBuilder,
+  document: LearningReadingOrganization,
+  page: LearningPage,
+  bdcs: readonly LearningBdc[],
+  cardBdcSceneBuilder: ElceCardBdcSceneBuilder,
   appearanceClassNamesByTarget?: AppearanceClassNamesByTarget,
-  inlineTextSceneFeature?: ResourceInlineTextSceneFeature,
+  inlineTextSceneFeature?: LearningInlineTextSceneFeature,
 ): BuildAdditionalBdc {
-  return (contentPage, resourceBdc) => {
-    const page = document.pages.find((candidate) => candidate.id === contentPage.id)
-    const bdc = document.bdcs.find((candidate) => candidate.id === resourceBdc.id)
+  return (_contentPage, resourceBdc) => {
+    const bdc = bdcs.find((candidate) => candidate.id === resourceBdc.id)
     if (resourceBdc.type === SUMMARY_BDC_TYPE) {
-      if (page === undefined || bdc?.type !== SUMMARY_BDC_TYPE) {
+      if (bdc?.type !== SUMMARY_BDC_TYPE) {
         throw new Error(`Le BDC Sommaire ${resourceBdc.id} est incomplet dans le document Learning.`)
       }
       return buildSummaryBdcScene(
@@ -33,7 +35,7 @@ export function createLearningAdditionalBdcBuilder(
       )
     }
     if (resourceBdc.type !== EVALUATION_RESULT_BDC_TYPE) return null
-    if (page === undefined || bdc?.evaluationResult == null) {
+    if (bdc?.evaluationResult == null) {
       throw new Error(`Le BDC Résultat ${resourceBdc.id} est incomplet dans le document Learning.`)
     }
     if (page.type === DIAPO_PAGE_TYPE) {
@@ -45,8 +47,9 @@ export function createLearningAdditionalBdcBuilder(
     return buildEvaluationResultBdcScene(
       page,
       bdc,
-      presetBuilder,
-      appearanceClassNamesByTarget?.[`bdc:${bdc.id}`],
+      bdcs,
+      cardBdcSceneBuilder,
+      appearanceClassNamesByTarget,
       inlineTextSceneFeature,
     )
   }

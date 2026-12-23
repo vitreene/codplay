@@ -18,6 +18,13 @@ Des fenêtres sur des projets différents gardent des caches indépendantes.
   du projet et diffuse les demandes de transfert par `BroadcastChannel`. Il ne
   demande le verrou que si la fenêtre est visible et possède le focus ; une
   fenêtre ouverte en arrière-plan reste en attente.
+- Un acteur XState interne à `ProjectEditorLock` possède les états d’accès
+  `idle`, `waiting`, `granting`, `active`, `suspending` et `lost`. Il sépare le
+  refus ou l’échec de l’acquisition, l’échec récupérable d’une suspension, et la
+  fermeture de l’accès perdu. Un axe distinct garde l’exception du sélecteur
+  natif (`awaitingEvent` puis `eventReceived`) jusqu’au retour visible et
+  focalisé ; Web Locks, `BroadcastChannel` et les effets serveur restent dans
+  la façade.
 - L’éditeur attend le Web Lock et la paire de droit serveur avant d’autoriser les
   commandes. `controllerMachine` démarre dans l’état `suspended` ; les commandes
   documentaires et les imports sont acceptés uniquement lorsque son contexte
@@ -73,10 +80,13 @@ Des fenêtres sur des projets différents gardent des caches indépendantes.
   locaux non confirmés ne sont pas récupérés automatiquement par ce chemin.
 - Une page sans droit affiche la révision confirmée, avec la surface auteur
   `inert`. Elle conserve séparément sa copie IndexedDB `pending` ou `conflict`
-  et relève les révisions du catalogue quand elle est visible, toutes les deux
-  secondes, ainsi qu’au retour du focus. Après acquisition, la page restaure
-  sa copie locale, achève sa publication en attente, puis relit et installe la
-  révision confirmée dans le même acteur XState avant d’autoriser les commandes.
+  et suit les notifications de révision de son projet quand elle est visible.
+  Elle relit le projet à la connexion, à la reconnexion, au retour visible ou
+  du focus. Les tentatives d’acquisition continuent toutes les deux secondes
+  lorsque la fenêtre visible a le focus et attend le droit. Après acquisition,
+  la page restaure sa copie locale, achève sa publication en attente, puis
+  relit et installe la révision confirmée dans le même acteur XState avant
+  d’autoriser les commandes.
   Le contrôleur conserve la page sélectionnée si elle existe encore.
 - Tant que le projet reste ouvert, le cadre auteur conserve les mêmes règles
   de hauteur et de défilement lorsque l’accès passe entre `active` et
@@ -129,6 +139,10 @@ Des fenêtres sur des projets différents gardent des caches indépendantes.
 - [`project-editor-lock.ts`](../src/core/sync/project-editor-lock.ts) contient
   l’usage de Web Locks, de `BroadcastChannel`, de `focus` et de
   `visibilitychange`.
+- [`project-editor-lock-machine.ts`](../src/core/sync/project-editor-lock-machine.ts)
+  possède les transitions d’accès et l’exception du sélecteur ;
+  [`project-editor-lock-machine.test.ts`](../src/core/sync/project-editor-lock-machine.test.ts)
+  vérifie attente, acquisition, refus, suspension, perte et sélecteur.
 - [`controller-machine.ts`](../src/core/controller/controller-machine.ts)
   possède le verrou d’édition logique et refuse les commandes lorsque l’accès
   est suspendu.
@@ -151,109 +165,24 @@ Des fenêtres sur des projets différents gardent des caches indépendantes.
 - [`authoring-composition.tsx`](../src/mods/learning/composition/authoring-composition.tsx)
   compose ces services autour de l’unique acteur XState de l’éditeur.
 
-## Vérification
+## Tests de référence
 
-- Les tests XState confirment que l’édition est suspendue avant acquisition,
-  qu’un import déjà accepté termine avant la suspension et que les commandes
-  suivantes sont refusées.
-- Les tests de persistance confirment qu’une seconde fenêtre restaure la
-  dernière copie locale avant de recevoir l’accès d’édition.
-- Les tests du coordinateur confirment que les sauvegardes serveur restent en
-  attente pendant la suspension, puis reprennent après l’acquisition.
-- [`project-session-coordinator.test.ts`](../src/mods/learning/integration/project-session-coordinator.test.ts)
-  vérifie l’envoi au blur et l’installation d’une révision serveur plus récente
-  avant la reprise de l’édition. [`project-editor-lock.test.ts`](../src/core/sync/project-editor-lock.test.ts)
-  vérifie qu’une fenêtre visible sans focus attend, et qu’un retour de focus
-  pendant le transfert du verrou déclenche une nouvelle demande. Le test du
-  coordinateur couvre aussi un `TypeError` temporaire pendant la perte de focus :
-  l’accès reste en attente sans `projectError`, puis le retour en ligne/focus et
-  l’acquisition réactivent l’édition sans message. Les 21 tests ciblés passent.
-  [`project-sync-coordinator.test.ts`](../src/mods/learning/integration/project-sync-coordinator.test.ts)
-  vérifie qu’un blur qui arrive pendant une écriture n’ajoute pas une seconde
-  tentative réseau et que le document courant, remplacé dans XState, est publié
-  après le flush local.
+- [`project-editor-lock-machine.test.ts`](../src/core/sync/project-editor-lock-machine.test.ts)
+  couvre les transitions d’attente, acquisition, refus, suspension, perte,
+  reprise et exception du sélecteur.
 - [`project-editor-lock.test.ts`](../src/core/sync/project-editor-lock.test.ts)
-  vérifie le maintien du droit pendant le sélecteur, le traitement d’un
-  transfert concurrent après `change`, les retours de focus et de visibilité
-  avant ou après `change`/`cancel`, l’annulation et la reprise du blur ordinaire.
+  couvre le transfert, le focus et la visibilité, les événements `change` et
+  `cancel`, les erreurs de suspension, le renouvellement et la reprise.
 - [`project-session-coordinator.test.ts`](../src/mods/learning/integration/project-session-coordinator.test.ts)
-  reproduit une erreur de transport visible à l’acquisition, puis une reprise
-  refusée par `409 edit_access_occupied` ; l’erreur transitoire disparaît et le
-  projet reste en lecture seule. Le test de la machine confirme que cette
-  transition conserve les alertes de récupération et de synchronisation.
-  Le test du
-  [page editor](../src/app/remix/workspace/page-editor.test.tsx) relie ce blur
-  au vrai input Remix et confirme qu’un JPG choisi avant le retour du focus
-  rejoint le document par la file XState existante sans suspendre l’accès.
-  La boîte de dialogue système réelle reste à valider dans un navigateur.
-- Dans Safari Technology Preview, deux onglets sur le même document ont
-  transféré le verrou au changement d’onglet, puis l’ont transféré au retour.
-  Une requête `BroadcastChannel` a aussi fait libérer le verrou alors que la
-  fenêtre propriétaire était encore visible. Un verrou retenu par une fenêtre
-  simulée a laissé l’autre éditeur en attente avec la surface `inert` ; sa
-  libération a réactivé l’éditeur. Chaque observation de
-  `navigator.locks.query()` montrait au plus un verrou détenu.
-- Le rechargement à froid a restauré le document et réacquis le verrou. Aucun
-  contenu n’a été modifié durant ces vérifications ; les seules requêtes API
-  observées pendant l’essai étaient les `GET` des médias existants.
-- Le 8 octobre, Brave DevTools a exercé deux contextes isolés sur 5175 avec des
-  événements blur/focus explicites : une page ajoutée par A est envoyée à la
-  révision 1 au blur, puis installée par B au focus ; l’aller-retour inverse
-  envoie Page C à la révision 2 et la fait apparaître chez A. Les deux
-  checkpoints finissent `synced`, et la réception ne tente pas d’écrire une
-  révision périmée. Ces événements synthétiques valident le circuit de
-  l’application, mais pas le changement réel de focus entre deux navigateurs
-  distincts ; cette preuve reste au plan de synchronisation.
-- Les tests SQLite couvrent le renouvellement du bail, sa récupération après
-  expiration, le forçage d’un détenteur actif et le refus d’une écriture avec
-  l’ancien droit. Brave sur 5175 a actionné « Forcer l’accès » depuis une page
-  lectrice sur un projet temporaire : elle est redevenue éditable et une
-  écriture du droit remplacé a reçu `409 edit_access_lost`. Le projet temporaire
-  a ensuite été supprimé. Cette vérification n’établit pas le transfert de
-  focus entre deux navigateurs réels ; cette preuve reste au plan.
-- Le test SQLite Learning de renouvellement après expiration vérifie que le
-  titulaire récupère son bail si aucune autre page ne l’a repris.
-  [`learning-sqlite-project-persistence.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts)
-  porte ce parcours.
-- Safari Technology Preview a exercé directement `IndexedDbDocumentStore` sur
-  deux entrées projet dans une base temporaire : sauvegarder ou supprimer l’une
-  a préservé le document, le checkpoint et les médias de l’autre. Le rejet
-  ciblé d’un document v3 a également préservé les données du projet courant.
-  L’ouverture de ces projets depuis le menu et leur édition simultanée dans
-  plusieurs onglets restent à valider dans le parcours de gestion des projets.
-
-La tranche du 11 octobre ajoute les tests de la classe commune, du droit
-SQLite, de la copie locale de secours, de la récupération d’un média source et
-de `media.merge` pendant une suspension. Le test HTTP en écoute passe avec le
-port local autorisé. Dans Safari, une modification de A a été confirmée au
-blur puis installée dans B avant son activation ; un droit pris par une page
-simulée a maintenu C en lecture seule, et C a pu créer une copie distincte.
-La relecture d’une nouvelle révision au focus a été observée. Les signaux de
-focus étaient synthétiques car Safari gardait les onglets d’automatisation
-réellement masqués ; la validation réelle avec deux navigateurs demeure au
-[plan d’accès exclusif](../plan/2026-10-11-elce-acces-exclusif-inter-navigateurs-plan.md).
-Les régressions ciblées vérifient aussi le Web Lock retenu après une sortie
-échouée, sa libération au retour du réseau, et la disponibilité de la copie
-locale sur la vue lectrice malgré l’installation du document confirmé.
-
-Les tests [`project-editor-lock.test.ts`](../src/core/sync/project-editor-lock.test.ts)
-et [`project-application.test.tsx`](../src/app/remix/project-application.test.tsx)
-vérifient la priorité sur interaction, l’absence de message et de commandes
-d’accès dans le lecteur ordinaire, l’apparition du secours après trois échecs
-et son effacement après acquisition. Brave sur 5175 a également confirmé que
-le lecteur ordinaire ne montre que « Lecture seule ». Le transfert entre les
-deux fenêtres Brave reste à confirmer dans le plan d’accès exclusif.
-
-Le 27 octobre 2026, Safari MCP a confirmé sur `http://localhost:5175/` que la
-page sans focus reste en lecture seule sans l’ancienne alerte. Après activation
-de Safari, `document.hasFocus()` passe à `true`, l’éditeur revient à
-« Synchronisé » et le message ne réapparaît pas.
-
-Le 5 novembre 2026, le cadre auteur a été vérifié dans Safari MCP sur le Projet
-3. Avec la zone centrale à `scrollTop = 240`, une perte et une reprise simulées
-du focus ont conservé ce repère : l’état intermédiaire était « Lecture seule »
-avec `inert`, puis l’éditeur est revenu à « Synchronisé » et actif. Le cadre
-`elce-remix-project-app--project-open`, la hauteur de la zone (760 px) et le
-défilement de page (0 px) sont restés stables. Un changement d’onglet Safari
-vers la preview puis retour a aussi conservé la position centrale à 240 px avec
-`document.hasFocus()` revenu à `true`. Aucun contenu du projet n’a été modifié.
+  couvre l’installation de la révision confirmée, les refus d’accès et la
+  reprise après erreur de transport.
+- [`project-sync-coordinator.test.ts`](../src/mods/learning/integration/project-sync-coordinator.test.ts)
+  couvre le flush au blur, l’attente d’une écriture active et la reprise de la
+  publication du document courant.
+- [`page-editor.test.tsx`](../src/app/remix/workspace/page-editor.test.tsx)
+  couvre l’import d’un fichier accepté pendant une perte de focus.
+- [`project-application.test.tsx`](../src/app/remix/project-application.test.tsx)
+  couvre les commandes de reprise d’accès et leur affichage.
+- [`learning-sqlite-project-persistence.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts)
+  couvre le renouvellement, l’expiration, la reprise et le refus d’un ancien
+  droit serveur.

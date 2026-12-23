@@ -25,7 +25,7 @@ import type {
   AppearanceTargetForProperty,
 } from '../commands/learning-document-command-types'
 import type { LearningEditorFacade } from './learning-editor-facade'
-import type { EditorViewModel } from './learning-authoring-service'
+import type { LearningAppearanceViewModel } from './learning-authoring-service'
 import {
   appearanceBackgroundAppliesToSurface,
   resolveAppearance,
@@ -35,7 +35,7 @@ import { plainTextFromValue } from '../inline-text/learning-inline-text-value'
 import { pageAllowsEarlyExit } from '../reading/learning-page-early-exit'
 
 interface AppearancePanelProps {
-  readonly view: EditorViewModel
+  readonly view: LearningAppearanceViewModel
   readonly actions: LearningEditorFacade
   readonly target: AppearanceTarget
 }
@@ -52,18 +52,18 @@ const appearanceRoleLabels: Readonly<Record<AppearanceColorRole, string>> = {
 /** Renders the shared author panel for the project, pages and every BDC type. */
 export function renderAppearancePanel(props: AppearancePanelProps): RemixNode {
   const { view, actions } = props
-  const document = view.documentModel
+  const document = view.appearanceDocument
   const target = appearanceTargetExists(view, props.target) ? props.target : { kind: 'document' as const }
   const page = target.kind === 'page'
-    ? document.pages.find((candidate) => candidate.id === target.pageId)
+    ? view.targetPage
     : undefined
   const targetLabel = appearanceTargetLabel(view, target)
-  const localSettings = appearanceSettingsAt(document, target)
-  const resolved = resolveAppearance(document.data, target)
+  const localSettings = appearanceSettingsAt(view, target)
+  const resolved = resolveAppearance(document, target)
   const palette = getAppearancePalette(resolved.paletteId.value)
   const hasTextSurface = isTextBearingCard(view, target)
-  const card = target.kind === 'bdc'
-    ? document.bdcs.find((bdc) => bdc.id === target.bdcId && bdc.type === BDC_TYPE.CARD)
+  const card = target.kind === 'bdc' && view.targetBdc?.type === BDC_TYPE.CARD
+    ? view.targetBdc
     : undefined
   const imageTitleCard = card?.presetId === DEFAULT_PRESET_ID.IMAGE_TITLE
   const gradientColors = gradientColorsFor(resolved)
@@ -100,7 +100,7 @@ export function renderAppearancePanel(props: AppearancePanelProps): RemixNode {
         <input
           id={`elce-page-early-exit-${page.id}`}
           type="checkbox"
-          checked={pageAllowsEarlyExit(document, page)}
+          checked={pageAllowsEarlyExit({ bdcs: view.pageBdcTree }, page)}
           aria-label="Ignorer la contrainte de lecture"
           mix={on<HTMLInputElement, 'change'>('change', (event) => actions.setPageEarlyExit(page.id, event.currentTarget.checked))}
         />
@@ -151,7 +151,7 @@ export function renderAppearancePanel(props: AppearancePanelProps): RemixNode {
           gradients: card === undefined ? [] : APPEARANCE_BACKGROUND_GRADIENTS,
           gradientColors,
           paletteColors: palette.colors,
-          customColors: document.data.customAppearanceColors,
+          customColors: view.customAppearanceColors,
           allowTransparent: true,
           transparent: resolved.density.value === 'none'
             || !appearanceBackgroundAppliesToSurface(resolved, target),
@@ -167,7 +167,7 @@ export function renderAppearancePanel(props: AppearancePanelProps): RemixNode {
           gradients: [],
           gradientColors,
           paletteColors: palette.colors,
-          customColors: document.data.customAppearanceColors,
+          customColors: view.customAppearanceColors,
           allowTransparent: false,
           transparent: false,
           localSettings,
@@ -585,23 +585,22 @@ function renderResetButton<Property extends AppearanceProperty>(
 }
 
 /** Checks that a selected appearance scope still belongs to the active document. */
-function appearanceTargetExists(view: EditorViewModel, target: AppearanceTarget): boolean {
+function appearanceTargetExists(view: LearningAppearanceViewModel, target: AppearanceTarget): boolean {
   switch (target.kind) {
     case 'document': return true
-    case 'page': return view.documentModel.pages.some((page) => page.id === target.pageId)
-    case 'bdc': return view.documentModel.bdcs.some((bdc) => bdc.id === target.bdcId)
+    case 'page': return view.targetPage?.id === target.pageId
+    case 'bdc': return view.targetBdc?.id === target.bdcId
   }
 }
 
 /** Names the selected scope in the panel without exposing a second target control. */
-function appearanceTargetLabel(view: EditorViewModel, target: AppearanceTarget): string {
+function appearanceTargetLabel(view: LearningAppearanceViewModel, target: AppearanceTarget): string {
   if (target.kind === 'document') return 'Projet'
   if (target.kind === 'page') {
-    const index = view.documentModel.pages.findIndex((page) => page.id === target.pageId)
-    const page = view.documentModel.pages[index]
-    return `Page · ${page === undefined ? `Page ${index + 1}` : plainTextFromValue(page.name)}`
+    const page = view.targetPage
+    return `Page · ${page === undefined ? `Page ${view.pageIndex + 1}` : plainTextFromValue(page.name)}`
   }
-  const bdc = view.documentModel.bdcs.find((candidate) => candidate.id === target.bdcId)
+  const bdc = view.targetBdc
   if (bdc === undefined) return 'Projet'
   if (bdc.type === BDC_TYPE.SECTION) return `Section · ${bdc.section === null ? 'Sans titre' : plainTextFromValue(bdc.section.title).trim() || 'Sans titre'}`
   if (bdc.type === BDC_TYPE.CARD) return `Carte · ${bdc.card == null ? 'Sans titre' : plainTextFromValue(bdc.card.title).trim() || 'Sans titre'}`
@@ -617,20 +616,20 @@ function appearanceTargetLabel(view: EditorViewModel, target: AppearanceTarget):
 
 /** Returns the sparse settings stored directly on the selected target. */
 function appearanceSettingsAt(
-  document: EditorViewModel['documentModel'],
+  view: LearningAppearanceViewModel,
   target: AppearanceTarget,
 ): import('../../../config/appearance/appearance-types').AppearanceSettings | undefined {
   switch (target.kind) {
-    case 'document': return document.data.appearance
-    case 'page': return document.pages.find((page) => page.id === target.pageId)?.appearance
-    case 'bdc': return document.bdcs.find((bdc) => bdc.id === target.bdcId)?.appearance
+    case 'document': return view.documentAppearance
+    case 'page': return view.targetPage?.appearance
+    case 'bdc': return view.targetBdc?.appearance
   }
 }
 
 /** Hides text and spacing options for a Photo Card that has no text surface. */
-function isTextBearingCard(view: EditorViewModel, target: AppearanceTarget): boolean {
+function isTextBearingCard(view: LearningAppearanceViewModel, target: AppearanceTarget): boolean {
   if (target.kind !== 'bdc') return true
-  const bdc = view.documentModel.bdcs.find((candidate) => candidate.id === target.bdcId)
+  const bdc = view.targetBdc
   return bdc?.type !== BDC_TYPE.CARD || bdc.presetId !== DEFAULT_PRESET_ID.PHOTO
 }
 

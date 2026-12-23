@@ -1,7 +1,4 @@
-import { rawSql } from 'remix/data-table'
-import type { Database, DataManipulationResult } from 'remix/data-table'
 import type { SqliteDatabase } from 'remix/data-table/sqlite'
-import { PROJECT_EDIT_LEASE_MS } from '../../../../../config/api-config'
 import { CARD_BDC_TYPE } from '../../../../../resources/bdcs/card/card-config'
 import { CAROUSEL_BDC_TYPE } from '../../../../../resources/bdcs/carousel/carousel-config'
 import { QUESTION_BDC_TYPE } from '../../../../../resources/bdcs/question/question-config'
@@ -11,23 +8,33 @@ import { decodeSqliteText, encodeNullableSqliteText } from '../../../../../resou
 import {
   CONTENT_BLOCKS_SQLITE_SELECT,
   CONTENT_BLOCK_PLACEMENTS_SQLITE_SELECT,
-  contentBlockFromSqliteRows,
   prepareContentBlockInsert,
   prepareContentBlockPlacementInsert,
 } from '../../../../../resources/document/persistence/sqlite/content-block-queries'
-import type { SqliteQuery, SqliteRow } from '../../../../../core/persistence/sqlite/sqlite-query-types'
+import {
+  byPosition,
+  executePreparedQuery,
+  queryRows,
+  serializeOptionalJson,
+  type ProjectDatabase,
+  type SqlRow,
+} from '../../../../../core/persistence/sqlite/sqlite-statements'
+import { SqliteProjectCatalog, projectSummaryFromRow } from '../../../../../core/server/projects/sqlite-project-catalog'
 import {
   sqliteNullableText,
   sqliteNumberValue,
   sqliteStringValue,
 } from '../../../../../core/persistence/sqlite/sqlite-query-types'
-import { CARD_SQLITE_SELECT, cardContentFromSqliteRow, prepareCardInsert } from '../../../../../resources/bdcs/card/persistence/sqlite/card-queries'
-import { CAROUSEL_SQLITE_SELECT, carouselContentFromSqliteRows, prepareCarouselInsert } from '../../../../../resources/bdcs/carousel/persistence/sqlite/carousel-queries'
-import { QUESTION_ANSWERS_SQLITE_SELECT, QUESTION_SQLITE_SELECT, prepareQuestionInsert, questionContentFromSqliteRows } from '../../../../../resources/bdcs/question/persistence/sqlite/question-queries'
-import { SECTION_SQLITE_SELECT, prepareSectionInsert, sectionContentFromSqliteRow } from '../../../../../resources/bdcs/section/persistence/sqlite/section-queries'
-import { STATISTICAL_GRAPH_SQLITE_SELECT, prepareStatisticalGraphInsert, statisticalGraphContentFromSqliteRow } from '../../../../../resources/bdcs/statistical-graph/persistence/sqlite/statistical-graph-queries'
-import type { ResourceBdc } from '../../../../../resources/document/resource-document-types'
+import { CARD_SQLITE_SELECT, prepareCardInsert } from '../../../../../resources/bdcs/card/persistence/sqlite/card-queries'
+import { CAROUSEL_SQLITE_SELECT, prepareCarouselInsert } from '../../../../../resources/bdcs/carousel/persistence/sqlite/carousel-queries'
+import { QUESTION_ANSWERS_SQLITE_SELECT, QUESTION_SQLITE_SELECT, prepareQuestionInsert } from '../../../../../resources/bdcs/question/persistence/sqlite/question-queries'
+import { SECTION_SQLITE_SELECT, prepareSectionInsert } from '../../../../../resources/bdcs/section/persistence/sqlite/section-queries'
+import { STATISTICAL_GRAPH_SQLITE_SELECT, prepareStatisticalGraphInsert } from '../../../../../resources/bdcs/statistical-graph/persistence/sqlite/statistical-graph-queries'
 import type { MediaMetadata } from '../../../../../core/document/content-document-types'
+import type { UnitKey } from '../../../../../core/units/unit-types'
+import { LazyUnitReader } from '../../../../../core/units/lazy-unit-reader'
+import { InvalidUnitPatchError } from '../../../../../core/units/unit-patch'
+import type { UnitPatch } from '../../../../../core/units/unit-patch'
 import type {
   AcquireProjectEditResult,
   CreateProjectResult,
@@ -40,69 +47,76 @@ import type {
   StoredProject,
 } from '../../../../../core/server/projects/project-persistence'
 import type { MediaPersistence, StoreMediaFileResult, StoredMediaResource } from '../../../../../core/server/media/media-persistence'
-import { findSqliteMediaFile, listSqliteMediaStorageKeys } from '../../../../../core/server/media/sqlite-media-queries'
-import { publishSqliteMediaFile } from '../../../../../core/server/media/sqlite-media-publication'
-import {
-  acquireSqliteProjectEditAccess,
-  getSqliteProjectEditGrantState,
-  hasSqliteProjectEditAccess,
-  releaseSqliteProjectEditAccess,
-  renewSqliteProjectEditAccess,
-} from '../../../../../core/server/projects/sqlite-project-edit-access'
 import { QuizHuntProjectDocument, readQuizHuntDocument } from '../../quiz-hunt-document-codec'
 import type { QuizHuntDocument } from '../../../document/quiz-hunt-document-types'
 import type { QuizHuntGameStatePersistence, QuizHuntSavedGameState } from '../../quiz-hunt-game-state-persistence'
+import { mediaFromRow, resourceBdcFromRows, scenarioEntryFromRow } from './quiz-hunt-sqlite-row-mappers'
+import { QuizHuntUnitRowReader } from './quiz-hunt-unit-row-reader'
+import { writeQuizHuntSettingsRows } from './quiz-hunt-settings-row-writer'
+import { QuizHuntUnitRowWriter } from './quiz-hunt-unit-row-writer'
+import { assertQuizHuntUnit } from '../../../units/quiz-hunt-unit-definitions'
+import { QuizHuntCommandProcessor } from '../../../commands/quiz-hunt-command-processor'
 
-type ProjectDatabase = Pick<Database<'sqlite'>, 'exec'>
-type SqlRow = SqliteRow
 type QuizHuntProject = QuizHuntProjectDocument
 type QuizHuntBdc = QuizHuntDocument['bdcs'][number]
 
 /** Persists Quiz Hunt organization and settings around the shared BDC tables. */
 export class QuizHuntSqliteProjectPersistence implements ProjectPersistence<QuizHuntProject>, MediaPersistence, QuizHuntGameStatePersistence {
+  /** Shared SQLite database used by Quiz Hunt persistence operations. */
   private readonly database: SqliteDatabase
+  /** Unit command processor used to validate domain rules for persisted changes. */
+  private readonly commands = new QuizHuntCommandProcessor()
+  /** What every mod's persistence shares: grants, revisions, summaries and media files. */
+  private readonly catalog: SqliteProjectCatalog
 
   /** Uses the product's migrated SQLite connection without owning its lifetime. */
   public constructor(database: SqliteDatabase) {
     this.database = database
+    this.catalog = new SqliteProjectCatalog(database, 'quiz-hunt')
   }
 
   /** Reserves one Quiz Hunt project atomically for an authoring page. */
-  public async acquireEditAccess(projectId: string, pageId: string, force = false): Promise<AcquireProjectEditResult> {
-    return this.database.transaction((transaction) =>
-      acquireSqliteProjectEditAccess(transaction, 'quiz-hunt', projectId, pageId, force))
+  public acquireEditAccess(projectId: string, pageId: string, force = false): Promise<AcquireProjectEditResult> {
+    return this.catalog.acquireEditAccess(projectId, pageId, force)
   }
 
   /** Checks whether the exact edit grant still belongs to this Quiz Hunt project. */
-  public async hasEditAccess(projectId: string, grant: ProjectEditGrant): Promise<boolean> {
-    return this.database.transaction((transaction) =>
-      hasSqliteProjectEditAccess(transaction, 'quiz-hunt', projectId, grant))
+  public hasEditAccess(projectId: string, grant: ProjectEditGrant): Promise<boolean> {
+    return this.catalog.hasEditAccess(projectId, grant)
   }
 
   /** Renews the exact active grant while keeping the project in the Quiz Hunt catalog. */
-  public async renewEditAccess(projectId: string, grant: ProjectEditGrant): Promise<boolean> {
-    return this.database.transaction((transaction) =>
-      renewSqliteProjectEditAccess(transaction, 'quiz-hunt', projectId, grant))
+  public renewEditAccess(projectId: string, grant: ProjectEditGrant): Promise<boolean> {
+    return this.catalog.renewEditAccess(projectId, grant)
   }
 
   /** Releases only the matching grant for a Quiz Hunt project. */
-  public async releaseEditAccess(projectId: string, grant: ProjectEditGrant): Promise<boolean> {
-    return this.database.transaction((transaction) =>
-      releaseSqliteProjectEditAccess(transaction, 'quiz-hunt', projectId, grant))
+  public releaseEditAccess(projectId: string, grant: ProjectEditGrant): Promise<boolean> {
+    return this.catalog.releaseEditAccess(projectId, grant)
   }
 
   /** Lists only Quiz Hunt projects in the shared project table. */
-  public async listProjects(): Promise<readonly ProjectSummary[]> {
-    const rows = await queryRows(this.database, `
-      SELECT project_id, name, revision FROM projects
-      WHERE mod_key = 'quiz-hunt' ORDER BY created_at, project_id
-    `)
-    return rows.map(projectSummaryFromRow)
+  public listProjects(): Promise<readonly ProjectSummary[]> {
+    return this.catalog.listProjects()
   }
 
   /** Reads one Quiz Hunt project and reconstructs its shared BDC content. */
   public async findProject(projectId: string): Promise<StoredProject<QuizHuntProject> | null> {
     return this.database.transaction((transaction) => readStoredProject(transaction, projectId))
+  }
+
+  /** Reads only the requested Quiz Hunt units and their project summary. */
+  public async readUnits(
+    projectId: string,
+    keys: readonly UnitKey[],
+  ): Promise<Readonly<{ project: ProjectSummary; units: Readonly<Record<string, unknown>> }> | null> {
+    return this.database.transaction(async (transaction) => {
+      const [row] = await queryRows(transaction,
+        "SELECT project_id, name, revision FROM projects WHERE project_id = ? AND mod_key = 'quiz-hunt'", [projectId])
+      if (row === undefined) return null
+      const units = await new QuizHuntUnitRowReader(transaction, projectId).load(keys)
+      return { project: projectSummaryFromRow(row), units: Object.fromEntries(units) }
+    })
   }
 
   /** Reads the latest saved game only for a project in the Quiz Hunt catalog. */
@@ -171,28 +185,16 @@ export class QuizHuntSqliteProjectPersistence implements ProjectPersistence<Quiz
 
   /** Renames one Quiz Hunt project and advances its shared project revision. */
   public async renameProject(projectId: string, name: string, grant: ProjectEditGrant): Promise<EditProjectResult> {
-    return this.database.transaction(async (transaction) => {
-      const access = await getSqliteProjectEditGrantState(transaction, 'quiz-hunt', projectId, grant)
-      if (access === 'not-found') return { kind: 'not-found' }
-      if (access === 'lost') return { kind: 'edit-access-lost' }
-      const now = Date.now()
-      const rows = await queryRows(transaction, `
-        UPDATE projects SET name = ?, revision = revision + 1, updated_at = ?, edit_lease_expires_at = ?
-        WHERE project_id = ? AND mod_key = 'quiz-hunt'
-        RETURNING project_id, name, revision
-      `, [name.trim(), new Date(now).toISOString(), now + PROJECT_EDIT_LEASE_MS, projectId])
-      return { kind: 'updated', project: projectSummaryFromRow(requireRow(rows[0], 'Quiz Hunt rename returned no project.')) }
-    })
+    const written = await this.catalog.writeWithGrant(projectId, grant, (transaction) =>
+      this.catalog.advanceRevision(transaction, projectId, { name: name.trim() }))
+    return typeof written === 'string' ? { kind: written as 'not-found' | 'edit-access-lost' } : { kind: 'updated', project: written }
   }
 
   /** Deletes one Quiz Hunt project; shared and mod-owned rows follow its foreign keys. */
   public async deleteProject(projectId: string, grant: ProjectEditGrant): Promise<DeleteProjectResult> {
-    return this.database.transaction(async (transaction) => {
-      const access = await getSqliteProjectEditGrantState(transaction, 'quiz-hunt', projectId, grant)
-      if (access === 'not-found') return 'not-found'
-      if (access === 'lost') return 'edit-access-lost'
-      await queryRows(transaction, "DELETE FROM projects WHERE project_id = ? AND mod_key = 'quiz-hunt'", [projectId])
-      return 'deleted'
+    return this.catalog.writeWithGrant(projectId, grant, async (transaction) => {
+      await this.catalog.deleteProjectRow(transaction, projectId)
+      return 'deleted' as const
     })
   }
 
@@ -203,40 +205,63 @@ export class QuizHuntSqliteProjectPersistence implements ProjectPersistence<Quiz
     document: QuizHuntProject,
     grant: ProjectEditGrant,
   ): Promise<SaveProjectDocumentResult> {
-    return this.database.transaction(async (transaction) => {
-      const access = await getSqliteProjectEditGrantState(transaction, 'quiz-hunt', projectId, grant)
-      if (access === 'not-found') return { kind: 'not-found' }
-      if (access === 'lost') return { kind: 'edit-access-lost' }
-      const now = Date.now()
-      const rows = await queryRows(transaction, `
-        UPDATE projects SET name = ?, revision = revision + 1, updated_at = ?,
-          edit_lease_expires_at = ?, appearance_json = ?
-        WHERE project_id = ? AND revision = ? AND mod_key = 'quiz-hunt'
-        RETURNING project_id, name, revision
-      `, [document.data.name, new Date(now).toISOString(), now + PROJECT_EDIT_LEASE_MS,
-        serializeOptionalJson(document.data.appearance), projectId, expectedRevision])
-      if (rows.length === 0) {
-        const existing = await queryRows(transaction, "SELECT project_id FROM projects WHERE project_id = ? AND mod_key = 'quiz-hunt'", [projectId])
-        return existing.length === 0 ? { kind: 'not-found' } : { kind: 'revision-mismatch' }
-      }
+    const written = await this.catalog.writeWithGrant(projectId, grant, async (transaction) => {
+      const advanced = await this.catalog.advanceRevision(
+        transaction, projectId, { name: document.data.name, appearance_json: serializeOptionalJson(document.data.appearance) }, expectedRevision,
+      )
+      if (typeof advanced === 'string') return advanced
       await clearDocumentRows(transaction, projectId)
       await writeDocumentRows(transaction, document.data)
-      return { kind: 'saved', project: projectSummaryFromRow(rows[0]!) }
+      return advanced
     })
+    return typeof written === 'string' ? { kind: written } : { kind: 'saved', project: written }
+  }
+
+  /** Validates and writes only the units in a Quiz Hunt patch. */
+  public async patchDocument(
+    projectId: string,
+    expectedRevision: number,
+    patch: UnitPatch,
+    grant: ProjectEditGrant,
+  ): Promise<SaveProjectDocumentResult> {
+    const written = await this.catalog.writeWithGrant(projectId, grant, async (transaction) => {
+      if (await this.catalog.readRevision(transaction, projectId) !== expectedRevision) return 'revision-mismatch' as const
+      const source = new QuizHuntUnitRowReader(transaction, projectId)
+      const before = await source.load(patch.units.map((unit) => unit.key))
+      const batch = {
+        changes: patch.units.map((unit) => ({
+          key: unit.key,
+          before: before.get(unit.key),
+          after: unit.removed === true ? undefined : unit.value,
+        })),
+      }
+      try {
+        for (const { key, after } of batch.changes) if (after !== undefined) assertQuizHuntUnit(key, after)
+        await new LazyUnitReader(source, batch).run((reader) => this.commands.checkBatch(reader, batch))
+      } catch (error) {
+        throw new InvalidUnitPatchError(error instanceof Error ? error.message : 'Unité refusée.')
+      }
+      await new QuizHuntUnitRowWriter(transaction, projectId).write(batch.changes.map((change) => ({
+        key: change.key,
+        value: change.after,
+      })))
+      return this.catalog.advanceRevision(transaction, projectId, {})
+    })
+    return typeof written === 'string' ? { kind: written } : { kind: 'saved', project: written }
   }
 
   /** Loads an uploaded media resource only when its project belongs to Quiz Hunt. */
-  public async findMediaFile(projectId: string, mediaId: string): Promise<StoredMediaResource | null> {
-    return findSqliteMediaFile(this.database, 'quiz-hunt', projectId, mediaId)
+  public findMediaFile(projectId: string, mediaId: string): Promise<StoredMediaResource | null> {
+    return this.catalog.findMediaFile(projectId, mediaId)
   }
 
   /** Returns media files referenced by either mod so shared cleanup retains them. */
-  public async listMediaStorageKeys(): Promise<readonly string[]> {
-    return listSqliteMediaStorageKeys(this.database)
+  public listMediaStorageKeys(): Promise<readonly string[]> {
+    return this.catalog.listMediaStorageKeys()
   }
 
   /** Publishes an uploaded file key after validating its project grant and media metadata. */
-  public async storeMediaFile(
+  public storeMediaFile(
     projectId: string,
     mediaId: string,
     expectedSize: number,
@@ -244,9 +269,7 @@ export class QuizHuntSqliteProjectPersistence implements ProjectPersistence<Quiz
     contentSha256: string,
     grant: ProjectEditGrant,
   ): Promise<StoreMediaFileResult> {
-    return this.database.transaction((transaction) => publishSqliteMediaFile(
-      transaction, 'quiz-hunt', projectId, mediaId, expectedSize, storageKey, contentSha256, grant,
-    ))
+    return this.catalog.storeMediaFile(projectId, mediaId, expectedSize, storageKey, contentSha256, grant)
   }
 }
 
@@ -369,29 +392,6 @@ async function readDocument(database: ProjectDatabase, projectRow: SqlRow): Prom
   })
 }
 
-/** Reconstructs a shared resource BDC from its common identity and detail tables. */
-function resourceBdcFromRows(
-  row: SqlRow,
-  placement: SqlRow | undefined,
-  section: SqlRow | undefined,
-  question: SqlRow | undefined,
-  answerRows: readonly SqlRow[],
-  carousel: SqlRow | undefined,
-  card: SqlRow | undefined,
-  graph: SqlRow | undefined,
-  allPlacementRows: readonly SqlRow[],
-): ResourceBdc {
-  return {
-    ...contentBlockFromSqliteRows(row, placement),
-    type: sqliteStringValue(row, 'content_block_type'),
-    section: section === undefined ? null : sectionContentFromSqliteRow(section),
-    question: question === undefined ? null : questionContentFromSqliteRows(question, answerRows),
-    carousel: carousel === undefined ? null : carouselContentFromSqliteRows(carousel, allPlacementRows),
-    card: card === undefined ? null : cardContentFromSqliteRow(card),
-    ...(graph === undefined ? {} : { statisticalGraph: statisticalGraphContentFromSqliteRow(graph) }),
-  }
-}
-
 /** Writes Quiz Hunt data while delegating every BDC payload to its shared resource. */
 async function writeDocumentRows(database: ProjectDatabase, document: QuizHuntDocument): Promise<void> {
   await synchronizeMediaRows(database, document.id, document.medias)
@@ -421,7 +421,7 @@ async function writeDocumentRows(database: ProjectDatabase, document: QuizHuntDo
   for (const [position, pageId] of document.catalogPageIds.entries()) {
     await queryRows(database, 'INSERT INTO catalog_pages (project_id, page_id, position) VALUES (?, ?, ?)', [document.id, pageId, position])
   }
-  await synchronizeQuizHuntSettings(database, document)
+  await writeQuizHuntSettingsRows(database, document)
   for (const page of document.pages) {
     await queryRows(database, `
       INSERT INTO quiz_hunt_page_options (project_id, page_id, color_id, mandatory)
@@ -431,37 +431,6 @@ async function writeDocumentRows(database: ProjectDatabase, document: QuizHuntDo
   for (const bdc of document.bdcs) await executePreparedQuery(database, prepareContentBlockInsert(document.id, bdc))
   for (const bdc of document.bdcs) await insertBdcPlacement(database, document, bdc)
   for (const bdc of document.bdcs) await insertBdcDetail(database, document.id, bdc)
-}
-
-/** Persists the Quiz Hunt game settings and its ordered group/color choices. */
-async function synchronizeQuizHuntSettings(database: ProjectDatabase, document: QuizHuntDocument): Promise<void> {
-  const settings = document.settings
-  await queryRows(database, `
-    INSERT INTO quiz_hunt_settings (
-      project_id, menu_presentation, success_card_bdc_id, failure_card_bdc_id,
-      seed, random, time_budget_ms, clue_delay_ms, feedback_delay_ms, extra_enabled,
-      extra_trigger_page_id, authoring_grid_debug
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(project_id) DO UPDATE SET
-      menu_presentation = excluded.menu_presentation,
-      success_card_bdc_id = excluded.success_card_bdc_id,
-      failure_card_bdc_id = excluded.failure_card_bdc_id,
-      seed = excluded.seed, random = excluded.random, time_budget_ms = excluded.time_budget_ms,
-      clue_delay_ms = excluded.clue_delay_ms, feedback_delay_ms = excluded.feedback_delay_ms,
-      extra_enabled = excluded.extra_enabled,
-      extra_trigger_page_id = excluded.extra_trigger_page_id,
-      authoring_grid_debug = excluded.authoring_grid_debug
-  `, [document.id, 'grid', settings.successCardBdcId, settings.failureCardBdcId,
-    settings.seed, Number(settings.random), settings.timeBudgetMs,
-    settings.clueDelayMs, settings.feedbackDelayMs, Number(settings.extraEnabled), settings.extraTriggerPageId,
-    Number(settings.authoringGridDebug)])
-  await queryRows(database, 'DELETE FROM quiz_hunt_groups WHERE project_id = ?', [document.id])
-  for (const [position, group] of settings.groups.entries()) {
-    await queryRows(database, `
-      INSERT INTO quiz_hunt_groups (project_id, group_id, name, color, position)
-      VALUES (?, ?, ?, ?, ?)
-    `, [document.id, group.id, group.name, group.color, position])
-  }
 }
 
 /** Inserts one root or chapter page reference in the shared scenario table. */
@@ -567,54 +536,3 @@ async function clearDocumentRows(database: ProjectDatabase, projectId: string): 
 }
 
 /** Converts a scenario database row to its authored page or chapter reference. */
-function scenarioEntryFromRow(row: SqlRow): QuizHuntDocument['scenarioEntries'][number] {
-  if (row.chapter_id === null) return { kind: 'page', pageId: sqliteStringValue(row, 'page_id') }
-  return { kind: 'chapter', chapterId: sqliteStringValue(row, 'chapter_id') }
-}
-
-/** Converts a shared media row to its document metadata. */
-function mediaFromRow(row: SqlRow): MediaMetadata {
-  return {
-    id: sqliteStringValue(row, 'media_id'),
-    name: sqliteStringValue(row, 'name'),
-    mimeType: sqliteStringValue(row, 'mime_type'),
-    size: sqliteNumberValue(row, 'size_bytes'),
-    caption: sqliteNullableText(row, 'media_caption') ?? '',
-  }
-}
-
-/** Converts one SQLite project row to the public API summary. */
-function projectSummaryFromRow(row: SqlRow): ProjectSummary {
-  return {
-    id: sqliteStringValue(row, 'project_id'),
-    name: sqliteStringValue(row, 'name'),
-    revision: sqliteNumberValue(row, 'revision'),
-  }
-}
-
-/** Returns all rows from one parameterized SQLite statement. */
-async function queryRows(database: ProjectDatabase, text: string, values: unknown[] = []): Promise<SqlRow[]> {
-  const result = await database.exec(rawSql(text, values)) as DataManipulationResult
-  return result.rows ?? []
-}
-
-/** Executes one query prepared by a shared BDC resource. */
-async function executePreparedQuery(database: ProjectDatabase, query: SqliteQuery): Promise<void> {
-  await queryRows(database, query.text, [...query.values])
-}
-
-/** Orders rows by their shared relational position column. */
-function byPosition(left: SqlRow, right: SqlRow): number {
-  return sqliteNumberValue(left, 'position') - sqliteNumberValue(right, 'position')
-}
-
-/** Serializes optional JSON metadata without adding document fields. */
-function serializeOptionalJson(value: unknown): string | null {
-  return value === undefined ? null : JSON.stringify(value)
-}
-
-/** Requires one returned SQLite row after an update promised to match. */
-function requireRow(row: SqlRow | undefined, message: string): SqlRow {
-  if (row === undefined) throw new Error(message)
-  return row
-}

@@ -1,8 +1,7 @@
 import { ELCE_EVENTS, ELCE_SCENARIO } from './learning-reading-events'
 import { SCENARIO_ENTRY_KIND } from '../organization/learning-organization-config'
-import type { LearningDocument } from '../document/learning-document'
+import type { LearningReadingOrganization } from './learning-reading-organization'
 import type { ScenarioEntry } from '../organization/learning-scenario-entry-types'
-import { findPage } from '../../../core/document/content-placement-service'
 import { scenarioRootChapterIdForPage } from '../organization/learning-scenario-tree'
 
 /** Returns the graph key assigned to one root-level ScenarioEntry. */
@@ -16,8 +15,9 @@ export function scenarioEntryViewId(entry: ScenarioEntry): string {
 }
 
 /** Resolves the graph entry that contains one document page. */
-export function scenarioEntryViewIdForPage(document: LearningDocument, pageId: string): string {
-  const page = findPage(document.pages, pageId)
+export function scenarioEntryViewIdForPage(document: LearningReadingOrganization, pageId: string): string {
+  const page = document.page(pageId)
+  if (page === undefined) throw new Error(`Page introuvable : ${pageId}`)
   switch (page.chapterId) {
     case null:
       return scenarioEntryViewId({ kind: SCENARIO_ENTRY_KIND.PAGE, pageId: page.id })
@@ -30,7 +30,7 @@ export function scenarioEntryViewIdForPage(document: LearningDocument, pageId: s
 }
 
 /** Formats the stable Sighty path of a page in its root or chapter slot. */
-export function pagePath(document: LearningDocument, pageId: string): string {
+export function pagePath(document: LearningReadingOrganization, pageId: string): string {
   switch (pageId) {
     case ELCE_SCENARIO.EMPTY_PAGE:
       return `${ELCE_SCENARIO.ROOT_VIEW}/${ELCE_SCENARIO.EMPTY_ENTRY_VIEW}/${ELCE_SCENARIO.CONTENT_SLOT}/${pageId}`
@@ -59,6 +59,11 @@ export function menuEvent(pageId: string): string {
 /** Formats the private presentation event sent to one menu button perso. */
 export function menuPresentationEvent(pageId: string): string {
   return `${ELCE_EVENTS.PRESENTATION_MENU_PAGE_PREFIX}${pageId}`
+}
+
+/** Formats the private presentation event that updates one chapter title in place. */
+export function chapterTitlePresentationEvent(chapterId: string): string {
+  return `${ELCE_EVENTS.PRESENTATION_CHAPTER_TITLE_PREFIX}${chapterId}`
 }
 
 /** Reads a page identifier from a generated scene key. */

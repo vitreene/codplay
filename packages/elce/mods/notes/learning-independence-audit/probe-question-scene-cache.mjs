@@ -15,7 +15,7 @@ const server = await createServer({
   logLevel: 'error',
 })
 const { createInitialDocument } = await server.ssrLoadModule('/src/domain/document/document-model.ts')
-const { applyDocumentCommand, createQuestionBdcCommand } = await server.ssrLoadModule('/src/domain/commands/document-commands/index.ts')
+const { applyDocumentCommand, createQuestionBdcCommand } = await server.ssrLoadModule('/src/mods/learning/integration/fixtures/learning-command-fixture.ts')
 const { createPageSceneCatalog } = await server.ssrLoadModule('/src/player/elce-player-composition.ts')
 const initial = createInitialDocument()
 const document = applyDocumentCommand(initial, createQuestionBdcCommand('audit-question', 'page-a', 1))

@@ -11,7 +11,7 @@ export type AnchorCommand =
       pageId: PageId
       bdcId: BdcId
       presetId: string
-      media: MediaMetadata
+      media: MediaMetadata | null
       partId: string
       markup: string
       content: RichTextDocument

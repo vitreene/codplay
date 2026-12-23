@@ -15,6 +15,7 @@ export class LearningPresentationService {
     scenarioState: SightyScenarioStateApi<ElceSceneKey, ElceSlotName>,
     runtime: ElceRuntimeData,
     readerContext: Readonly<Record<string, unknown>>,
+    options: Readonly<{ allowIncompletePageExit?: boolean }> = {},
   ): Promise<ElcePresentation> {
     const scormChapter = this.scopedScormChapter(runtime, readerContext)
     const presentationPageIds = scormChapter?.subtreePageIds ?? runtime.pageIds
@@ -65,7 +66,7 @@ export class LearningPresentationService {
       && page !== undefined
       && page !== ELCE_SCENARIO.EMPTY_PAGE
       && !rootSummaryActive
-    const nextExitAllowed = rootSummaryActive
+    const nextExitAllowed = rootSummaryActive || options.allowIncompletePageExit === true
       ? true
       : page === undefined
         ? false

@@ -11,15 +11,16 @@ est enregistré comme projet distinct dans le catalogue Elcé. Une première
 ouverture a déclenché une boucle de rendu dans `ProjectApplication` et laissé
 le document en lecture seule. Après les filtrages de souscription, la page
 observée dans le navigateur est éditable et sans erreur de console ; l’ouverture
-à froid et l’attente d’un verrou concurrent restent à valider. Les packages
-générés ne sont pas encore validés dans un LMS qui conserve les écritures CMI.**
+à froid et l’attente d’un verrou concurrent restent à valider. L’essai
+utilisateur en LMS confirme la progression et la reprise pour le cours
+2004v4 testé.**
 
 Ce plan suit le noyau SCORM partageable, son intégration à Elcé et les paquets
 SCORM produits par Elcé. L’assemblage local mono-SCO et multi-SCO à partir de
 l’export Sighty existant est implémenté pour les trois éditions. La génération,
 les fichiers de lancement, le manifeste et les XSD des trois packages
-multi-SCO Demo5 sont vérifiés hors LMS. La reprise et les résultats dans un LMS
-qui conserve les données, l’ouverture éditable du projet Demo5, la distribution
+multi-SCO Demo5 sont vérifiés hors LMS. Les autres parcours de reprise et les
+résultats en LMS, l’ouverture éditable du projet Demo5, la distribution
 du package partagé hors du monorepo et les branches de sommaire non validées
 restent à vérifier ou réconcilier. La
 session et le runtime d’un package Elcé sont décrits dans la
@@ -146,7 +147,7 @@ fonctionnalité Elcé.
 | Option source | Défaut ou comportement de référence | Décision de transposition Elcé |
 | --- | --- |
 | `--version` | `2004v4` ; valeurs : `1.2`, `2004v3`, `2004v4`, avec alias `2004.3`, `2004 3rd Edition`, `2004.4` et `2004 4th Edition`. Elles choisissent les arbres `scorm12edition`, `scorm20043rdedition` et `scorm20044thedition`. | Reprendre les trois versions et les alias source ; défaut `2004v4`. |
-| `--title` | Titre `titleApp` extrait de `content/xml/lang/fr.xml`. | Le titre exporté proviendra d’une propriété Elcé à définir ; cette propriété est à venir. |
+| `--title` | Titre `titleApp` extrait de `content/xml/lang/fr.xml`. | Le nom du document Elcé transmis par l’API ; il devient le titre de l’organisation SCORM affiché par la LMS. |
 | Option source `needSummary` | Faux ; implique l’inclusion du sommaire. Quand `monoSco` est faux, retire les chapitres d’évaluation comme SCO séparés et les fournit au sommaire pour la sélection de chapitre. | `false` masque par défaut l’accès au sommaire ; `true` l’affiche. Le LMS hôte peut gérer cet accès à la place du lecteur. Le choix utilise les réglages [`data.summary`](../specs/summary-profile-spec.md) existants. |
 | Option source `withSummary` | Faux ; ajoute l’entrée de sommaire et règle les objectifs et visibilités des SCO. | `false` n’ajoute pas de SCO sommaire ; `true` inclut le sommaire exporté. L’accès du lecteur suit l’option `needSummary` ou la gestion du LMS hôte. |
 | `--monoSco` | Faux ; la version 1.2 avec sommaire force ce mode. Seul, sans option de sommaire, il déclenche un package par SCO. | Reprendre les branches source : défaut faux, package multi-SCO ; vrai sans sommaire, un package par SCO ; sommaire en 1.2, SCO unique de sommaire forcé. En 2004, conserver les branches sommaire et mono-SCO de la source. |
@@ -787,6 +788,10 @@ sa confirmation dans un LMS réel reste requise.
    sont vérifiés par tests, XSD et inspection des ZIP. La reprise et les
    résultats séparés restent à valider dans un LMS réel.
 
+   - [x] Exporter le projet réel « Histoire de l’amiante », qui contient un
+     Graphe et un Carousel, par le circuit Sighty puis SCORM 2004v4 multi-SCO ;
+     la CSS compile et le packageur produit une archive avec ses médias.
+
    La branche
    2004v4 avec sommaire et SCO séparés garde la divergence de schéma source
    consignée ci-dessus. En mode
@@ -821,8 +826,55 @@ sa confirmation dans un LMS réel reste requise.
    restent à valider dans le navigateur.
   Ne pas modifier le document ni « Projet 1 »
    pour contourner cette erreur. Aucun des trois packages multi-SCO n’a encore
-   été importé dans un LMS qui conserve les écritures CMI. Le contrôle de
-   preview n’est pas un critère d’acceptation SCORM.
+   été importé dans un LMS qui conserve les écritures CMI. La preview n’est pas
+   une validation des écritures LMS ; elle sert de référence pour l’acceptation
+   du rendu visuel du SCORM.
+
+## Parité du rendu de lecture et SCORM
+
+**Décision acceptée :** l’export SCORM reproduit le rendu de la preview par le
+même scénario et les mêmes styles de lecteur. Une règle de présentation ne doit
+pas dépendre d’une CSS globale auteur ni être recopiée dans une seconde feuille.
+
+**Actions :** partager la feuille canonique de présentation du Graphe entre les
+éditeurs et le lecteur ; générer son transport TypeScript depuis le CSS source ;
+rendre le dimensionnement de la navigation autonome du reset global auteur ;
+porter dans la feuille layout partagée la pile typographique héritée par la
+preview depuis le CSS global auteur.
+
+**Acceptation :** le SCORM réel contient le SVG et ses règles de présentation,
+et « Suivant » reste dans les limites du lecteur. Comparer preview et SCORM du
+même document à la même taille de viewport ; le titre de page utilise la même
+pile typographique de base dans les deux rendus. Vérifier la compilation
+TypeScript, la compilation d’assets CSS et le paquet multi-SCO.
+
+**État :** le build, le typecheck et l’export SCORM 2004v4 multi-SCO du projet
+« Histoire de l’amiante » confirment la présence des styles SVG/table et du
+dimensionnement de navigation. Dans l’import LMS courant, les assets des fontes
+et les familles auteur se chargent ; le titre de page reçoit `Times` au lieu de
+la pile `Inter` de la preview, car cette dernière héritait du CSS global de
+l’application. La pile est maintenant intégrée au CSS partagé du layout ; le
+test d’export vérifie sa présence. Réexporter et réimporter le package puis
+confirmer la pile du titre dans le LMS.
+
+## Titre LMS du package
+
+**Décision acceptée :** le titre affiché par la LMS à l’import est le nom du
+document Elcé (`documentName`), jamais l’identifiant technique du scénario ou
+de sa version. Les titres des items de chapitre restent leurs noms auteur.
+
+**Actions :** transmettre `documentName` du formulaire à la CLI Elcé via
+`--title`, puis l’utiliser pour le titre de l’organisation dans
+`imsmanifest.xml` et pour le nom par défaut du package.
+
+**Acceptation :** l’export réel « Histoire de l’amiante » porte ce titre dans
+le manifeste SCORM et ne présente pas l’identifiant du scénario comme titre du
+package.
+
+**État :** implémenté dans `ScormExportApiController` et
+`runElceScormPackage`. L’archive réelle SCORM 2004v4 multi-SCO de
+« Histoire de l’amiante » porte ce nom dans le titre d’organisation et dans le
+titre du lanceur ; l’identifiant du projet n’est pas utilisé comme titre.
 
 ## Preuves à produire
 
@@ -837,6 +889,9 @@ sa confirmation dans un LMS réel reste requise.
   dans la preview auteur.
 - Vérifié : parcours Sighty exporté avec faux LMS, session, restauration,
   navigation vers la page conservée, sauvegarde et fermeture.
+- **Confirmé par l’utilisateur en LMS, SCORM 2004v4.** La progression du cours
+  est enregistrée. Après interruption et réouverture, le cours reprend à la
+  page où la lecture a été arrêtée.
 - Observé par l’utilisateur : le package Demo5 2004v4 mono-SCO installé dans la
   route locale 2J remonte un résultat d’évaluation. Cette observation porte sur
   le package déjà installé, pas sur les nouveaux packages multi-SCO. L’API est
@@ -891,14 +946,131 @@ sa confirmation dans un LMS réel reste requise.
   1 », puis confirmer que l’éditeur reste éditable sans boucle. Reproduire aussi
   un Web Lock réellement retenu et confirmer l’apparition des commandes après
   cinq secondes.
-- À réaliser dans un LMS qui conserve les écritures CMI : import et parcours
-  des trois éditions, reprise, progression, résultats et interactions. En mode
-  distant, vérifier les URLs configurées par `--absolutePath`.
-- À réaliser dans un LMS qui conserve les écritures CMI : importer les packages
-  multi-SCO des trois éditions et valider séparément chaque chapitre, les
-  reprises, la progression et les évaluations.
+- À réaliser en LMS : compléter la validation par édition et par SCO,
+  notamment les résultats d’évaluation, les interactions et les transitions
+  entre chapitres. Vérifier aussi les URL du mode `--absolutePath`.
 - À réconcilier avant activation : manifeste 2004v4 avec sommaire et SCO
   séparés.
 
-Ces preuves décriront le comportement vérifié dans les spécifications après
-implémentation. Le présent plan reste la référence des décisions non appliquées.
+## Encodage des chemins de package LMS
+
+**Décision acceptée.** Normaliser le nom du dossier à l’import dans le LMS 2J.
+`CourseService.makeIdentifier` conserve les lettres ASCII, les chiffres, les
+tirets et les underscores après translittération. Il remplace la ponctuation
+restante par `_`. Le titre du manifeste sert de libellé à l’écran.
+
+**En cours.** Correctif appliqué dans le dépôt local du LMS
+(`api/src/course/course.service.ts`). La normalisation donne
+`9817_Histoire-de-l_amiante_v1` et conserve le suffixe en cas de collision.
+Valider après déploiement avec un nouvel import et vérifier le lancement du
+chapitre 2 et le chargement de ses fontes. Les mises à jour réutilisent
+l’identifiant du cours déjà importé. Le lanceur Elcé conserve son adaptation
+temporaire pour les anciens chemins.
+
+## POC temporaire — amorçage vidéo du Carousel SCORM
+
+**Décision acceptée le 2 décembre 2026 :** valider dans un package SCORM exporté
+un pont Elcé temporaire : au premier événement `play` d’une vidéo dans une vue
+visible d’un Carousel automatique et pendant une activation utilisateur,
+appeler `play()` sur les vidéos du Carousel et mettre aussitôt en pause celles
+des vues cachées. Le bouton natif de lecture ne relaie pas son clic au lecteur ;
+le signal `play` capturé fournit le point synchrone observé. Ce pont accède
+directement aux éléments vidéo, contourne temporairement CodPlay et ne doit pas
+servir de modèle d’architecture.
+
+**État :** POC validé dans le package SCORM exporté Histoire de l’amiante,
+chapitre 2, servi localement sous Brave, hors API LMS. Le `play` de la vidéo
+visible amorce les autres vidéos ; après `ended` et l’intervalle d’une seconde,
+le relais existant démarre la vue suivante alors que l’activation utilisateur
+est inactive. Le ZIP exporté passe `unzip -t`. Aucun changement de CodPlay ni de
+la progression normale du Carousel.
+
+Le runtime SCORM réutilise maintenant `bindCarouselRuntimeEvents` et
+`bindPageMediaPlayback`, comme la preview, avant de démarrer la page restaurée ;
+les deux liaisons sont retirées à la fermeture ou à l’échec. Le pont média direct
+reste marqué `TEMP` dans le code, ignore l’`AbortError` attendu de la pause
+immédiate des vidéos cachées, et n’est pas un modèle à reprendre. Le retirer
+lorsque CodPlay prendra en charge l’amorçage déclenché par geste utilisateur.
+La composition des abonnements et la portée du pont sont décrites dans la
+[spécification de session SCORM](../specs/scorm-session-spec.md#runtime-dun-package-sighty-scorm).
+
+## Plein écran du lecteur avec Carousel
+
+**Décision utilisateur acceptée, implémentation différée :** le plein écran est
+une commande du lecteur Elcé qui agrandit la racine persistante
+`.elce-player-layout` et tout son contenu : sommaire, titre, page et navigation.
+Le Carousel change ses vues dans cette racine et n’en transfère jamais le plein
+écran entre vidéos. Le bouton appartient au scénario partagé
+`createElcePlayerScenario` : preview et package SCORM ont la même commande.
+Le temps, la transition et les commandes du Carousel ne changent pas.
+
+**Plan d’exécution :**
+
+1. Ajouter un bouton accessible à la navigation persistante dans
+   [`learning-layout-scene-builder.ts`](../src/mods/learning/reading/learning-layout-scene-builder.ts);
+   exposer son état par `aria-pressed`.
+2. Créer
+   [`learning-document-fullscreen.ts`](../src/mods/learning/reading/document-fullscreen/learning-document-fullscreen.ts) :
+   le clic natif appelle immédiatement `layoutRoot.requestFullscreen()` ; si
+   cette racine est déjà active, appeler `document.exitFullscreen()`.
+   `fullscreenchange` synchronise `aria-pressed`; rejeter sans changer l’état
+   si la requête échoue, puis retirer tous les écouteurs au nettoyage.
+3. Cette API exige l’activation transitoire du clic. `Perso.emit` n’est pas le
+   chemin d’appel : son adaptateur DOM met le dispatch en file Promise. Le
+   binding DOM Elcé, limité à ce bouton, est donc requis ; ne pas créer d’action
+   CodPlay. Le lier et le retirer dans
+   [`learning-player.ts`](../src/mods/learning/reading/learning-player.ts) et
+   [`scorm-package-runtime.ts`](../src/scorm/scorm-package-runtime.ts), au
+   démarrage, à la fermeture et en cas d’échec.
+4. Ajouter les règles `:fullscreen` dans
+   [`learning-layout-style.ts`](../src/mods/learning/reading/learning-layout-style.ts),
+   déjà incluse par `createLearningPlayerStyleSheet`, pour garder la grille,
+   le scroll et la navigation dans le viewport. Ne pas utiliser l’overlay
+   `viewport-expansion` comme substitut.
+5. Garder les contrôles vidéo natifs mais supprimer leur commande plein écran
+   dans [`card-bdc-scene-builder.ts`](../src/resources/bdcs/card/reading/card-bdc-scene-builder.ts),
+   [`flux-scene-builder.ts`](../src/resources/pages/flux/flux-scene-builder.ts)
+   et [`diapo-scene-builder.ts`](../src/resources/pages/diapo/diapo-scene-builder.ts)
+   via `video.attr.controlslist="nofullscreen"`. Cette option a une disponibilité
+   limitée ; vérifier Safari et Chromium. Si un navigateur l’ignore, arrêter
+   cette sous-partie et consigner la preuve qu’Elcé ne peut pas le faire seule ;
+   toute évolution CodPlay exige un plan et une autorisation distincts
+   ([controlsList](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/controlsList)).
+6. Après validation, retirer de
+   [`carousel-runtime-events.ts`](../src/resources/bdcs/carousel/reading/carousel-runtime-events.ts)
+   l’appel provisoire à `exitFullscreen()` sur `ended`. Garder inchangés le
+   relais `ended`, le délai d’une seconde, le fondu de 800 ms, la pause/reprise
+   et l’arrêt à la dernière vue.
+7. Reporter le comportement vérifié dans
+   [`player-preview-spec.md`](../specs/player-preview-spec.md),
+   [`carousel-bdc-spec.md`](../specs/carousel-bdc-spec.md) et
+   [`scorm-session-spec.md`](../specs/scorm-session-spec.md) : contrôle partagé,
+   absence de plein écran vidéo Carousel, et liaison/nettoyage du runtime SCORM.
+
+**Permissions et indisponibilité :** l’API exige un clic utilisateur et une
+permission `fullscreen` accordée par l’hôte LMS à son iframe ; Elcé ne peut pas
+modifier l’iframe parent. Si l’API manque ou `document.fullscreenEnabled` est
+faux, masquer le bouton. Si une requête est refusée, le laisser inactif et
+garder le lecteur normal, sans overlay. Échap ou une sortie navigateur remet le
+bouton à l’état inactif via `fullscreenchange`
+([API Fullscreen](https://developer.mozilla.org/en-US/docs/Web/API/Fullscreen_API)).
+
+**Critères d’acceptation :**
+
+- Tests ciblés dans `learning-document-fullscreen.test.ts`,
+  `learning-player.test.ts`, `scorm-package-runtime.test.ts` et
+  `learning-scenario-exporter.test.ts` : activation, état, nettoyage, et
+  présence du bouton et des styles dans l’export.
+- Dans la preview et le package SCORM ouvert dans le LMS, un vrai clic rend
+  `.elce-player-layout` `document.fullscreenElement`; Échap met à jour le bouton.
+- Avec un Carousel vidéo automatique en plein écran document, la fin de la
+  première vidéo conserve le délai d’une seconde et le fondu de 800 ms ; la vue
+  suivante devient visible et sa vidéo démarre sans sortie du plein écran, sans
+  deuxième transition sur la même vue. La dernière vidéo garde la vue terminale.
+- Une erreur API ou une iframe LMS sans permission laisse le lecteur utilisable
+  en mode normal ; aucune tentative automatique n’est faite à `ended`.
+- Le package exporté contient le même bouton et la même feuille partagée que la
+  preview. Les bindings sont retirés après fermeture ou échec du runtime.
+- Les contrôles natifs autres que plein écran vidéo restent utilisables. Toute
+  incapacité à supprimer uniquement leur commande plein écran reste un blocage
+  explicite de cette partie, sans contournement CodPlay.

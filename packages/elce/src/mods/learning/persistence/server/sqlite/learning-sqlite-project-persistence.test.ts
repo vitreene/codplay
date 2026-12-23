@@ -8,18 +8,9 @@ import { fileURLToPath } from 'node:url'
 import { rawSql } from 'remix/data-table'
 import { loadMigrations } from 'remix/data-table/migrations/node'
 import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../../../learning-definition'
-import { CAROUSEL_TRANSITION } from '../../../../../resources/revelation/revelation-config'
-import { CHAPTER_TYPE } from '../../../organization/learning-organization-config'
-import {
-  EVALUATION_RESULT_ACTION,
-  EVALUATION_RETRY_SCOPE,
-} from '../../../evaluation/learning-evaluation-config'
 import { PAGE_LOCATION } from '../../../organization/learning-page-placement'
 import { STATISTICAL_GRAPH_RENDERING } from '../../../../../resources/bdcs/statistical-graph/statistical-graph-config'
-import {
-  BDC_LOCATION,
-} from '../../../../../core/document/content-location'
-import { applyDocumentCommand, assertDocumentInvariants, createStatisticalGraphCarouselBdcCommand, createSummaryBdcCommand } from '../../../../../domain/commands/document-commands'
+import { applyDocumentCommand, assertDocumentInvariants, createSummaryBdcCommand } from '../../../integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../../../document/learning-document-service'
 import { ELCE_DOCUMENT_VERSION, LearningDocument } from '../../../document/learning-document'
 import { learningControllerMachine } from '../../../authoring/learning-controller-machine'
@@ -36,8 +27,13 @@ import { LearningSqliteProjectPersistence } from './learning-sqlite-project-pers
 import { createSqliteDatabase } from 'remix/data-table/sqlite'
 import type { SqliteDatabase } from 'remix/data-table/sqlite'
 import type { RichTextDocument } from '../../../../../resources/document/rich-text-types'
+import { buildRelationalFixture } from '../../../integration/fixtures/relational-document-fixture'
 import { createAvatarDocumentFixture } from '../../../integration/fixtures/avatar-document-fixture'
+import { createStandaloneCardBdcCommand } from '../../../../../resources/bdcs/card/authoring/card-command-factory'
+import { CARD_PRESET_ID } from '../../../../../resources/bdcs/card/card-config'
+import { ListService } from '../../../../../resources/list/domain/list-service'
 import { QuizHuntDocumentService } from '../../../../quiz-hunt/document/quiz-hunt-document-service'
+import { applyQuizHuntCommand } from '../../../../quiz-hunt/commands/quiz-hunt-command-test-utils'
 import { writeQuizHuntDocument } from '../../../../quiz-hunt/persistence/quiz-hunt-document-codec'
 
 const LEGACY_MIGRATIONS_DIRECTORY = fileURLToPath(new URL('../../../../../server/sqlite/migrations/legacy-learning/', import.meta.url))
@@ -131,7 +127,7 @@ describe('SQLite project persistence through the Remix API', () => {
     actor.start()
     actor.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(actor)
-    const initialDocument = actor.getSnapshot().context.document
+    const initialDocument = actor.getSnapshot().context.units.view()
     const pageId = initialDocument.pages[0]!.id
     const created = await router.fetch(jsonRequest('POST', '/api/projects', initialDocument.toJSON()))
     expect(created.status).toBe(201)
@@ -144,7 +140,7 @@ describe('SQLite project persistence through the Remix API', () => {
 
     /** Persists the actor's current document, advances the revision, and reloads it from SQLite. */
     const saveAndReload = async (): Promise<LearningDocument> => {
-      const document = actor.getSnapshot().context.document
+      const document = actor.getSnapshot().context.units.view()
       const response = await router.fetch(jsonRequest(
         'PUT', `/api/projects/${document.id}/document`, document.toJSON(), {
           'If-Match': `"${revision}"`,
@@ -161,7 +157,7 @@ describe('SQLite project persistence through the Remix API', () => {
     }
 
     actions.createStandaloneCard(pageId)
-    const firstCardId = actor.getSnapshot().context.document.pages.find((page) => page.id === pageId)?.bdcIds.at(-1)
+    const firstCardId = actor.getSnapshot().context.units.view().pages.find((page) => page.id === pageId)?.bdcIds.at(-1)
     if (firstCardId === undefined) throw new Error('The first facade-created Card was not placed on its page.')
     const firstSaved = await saveAndReload()
     expect(firstSaved.pages.find((page) => page.id === pageId)?.bdcIds).toContain(firstCardId)
@@ -170,11 +166,11 @@ describe('SQLite project persistence through the Remix API', () => {
     const otherPageId = actor.getSnapshot().context.selection.selectedPageId
     expect(otherPageId).not.toBe(pageId)
     actions.selectPage(pageId)
-    expect(actor.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === firstCardId)?.pageId).toBe(pageId)
+    expect(actor.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === firstCardId)?.pageId).toBe(pageId)
     await saveAndReload()
 
     actions.createStandaloneCard(pageId)
-    const currentPageIds = actor.getSnapshot().context.document.pages.find((page) => page.id === pageId)?.bdcIds ?? []
+    const currentPageIds = actor.getSnapshot().context.units.view().pages.find((page) => page.id === pageId)?.bdcIds ?? []
     const secondCardId = currentPageIds.at(-1)
     if (secondCardId === undefined || secondCardId === firstCardId) {
       throw new Error('The second facade-created Card was not placed after the first one.')
@@ -264,7 +260,7 @@ describe('SQLite project persistence through the Remix API', () => {
     const page = await database.exec(rawSql(
       'SELECT allow_early_exit FROM pages WHERE project_id = ?', ['project-v8-page-setting'],
     ))
-    expect(migrated.rows?.[0]?.format_version).toBe(11)
+    expect(migrated.rows?.[0]?.format_version).toBe(ELCE_DOCUMENT_VERSION)
     expect(page.rows?.[0]?.allow_early_exit).toBeNull()
   })
 
@@ -550,10 +546,10 @@ describe('SQLite project persistence through the Remix API', () => {
       'SELECT project_id, format_version, appearance_json FROM projects ORDER BY project_id',
     ))
     expect(projects.rows).toEqual([
-      { project_id: 'another-project', format_version: 6, appearance_json: null },
+      { project_id: 'another-project', format_version: ELCE_DOCUMENT_VERSION, appearance_json: null },
       {
         project_id: 'demo5-elce-comparison',
-        format_version: 7,
+        format_version: ELCE_DOCUMENT_VERSION,
         appearance_json: JSON.stringify({ presetId: 'plum', headingFontId: 'raleway', bodyFontId: 'merriweather', density: 'none' }),
       },
     ])
@@ -797,6 +793,7 @@ describe('SQLite project persistence through the Remix API', () => {
           resolve()
         })
       })
+
       const address = server.address() as AddressInfo
       const origin = `http://127.0.0.1:${address.port}`
 
@@ -813,7 +810,11 @@ describe('SQLite project persistence through the Remix API', () => {
         size: quizMediaBytes.byteLength,
         caption: '',
       }
-      const quizDocument = quizDocuments.attachQuestionMedia(initialQuizDocument, quizQuestionBdcId, quizMedia)
+      const quizDocument = applyQuizHuntCommand(initialQuizDocument, {
+        type: 'bdc.question.media.attach',
+        bdcId: quizQuestionBdcId,
+        media: quizMedia,
+      })
       const createdQuizProject = await fetch(`${origin}/api/quiz-hunt/projects`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -952,6 +953,77 @@ describe('SQLite project persistence through the Remix API', () => {
     expect(remainingFiles.files).toEqual([])
   })
 
+  it('reads and writes current-version documents with standalone List BDC details', async () => {
+    database = await openProjectDatabase(':memory:')
+    const persistence = new LearningSqliteProjectPersistence(database)
+    const router = createLearningApiRouter(persistence)
+    const ownerBdcId = 'card-list-owner'
+    const listBdcId = 'list-bdc-test'
+    const content = {
+      type: 'doc',
+      content: [{
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'Avant ' },
+          { type: 'listBdc', attrs: { bdcId: listBdcId } },
+          { type: 'text', text: ' après' },
+        ],
+      }],
+    } as const
+    let document = applyDocumentCommand(
+      learningDocumentService.createInitialDocument(),
+      createStandaloneCardBdcCommand(ownerBdcId, 'page-a', DEFAULT_PRESET_ID.TEXT_SHORT),
+    )
+    document = applyDocumentCommand(document, {
+      type: 'bdc.list.insert',
+      bdcId: listBdcId,
+      ownerBdcId,
+      content,
+      list: new ListService().createDefault('list-row-test'),
+    })
+
+    expect(document.data.version).toBe(ELCE_DOCUMENT_VERSION)
+    expect((await router.fetch(jsonRequest('POST', '/api/projects', document.toJSON()))).status).toBe(201)
+    const opened = await router.fetch(new Request(`http://elce.test/api/projects/${document.id}`))
+    expect(opened.status).toBe(200)
+    const body = await opened.json() as { document: ReturnType<LearningDocument['toJSON']> }
+    const restored = LearningDocument.fromJSON(body.document)
+
+    expect(restored.data.version).toBe(ELCE_DOCUMENT_VERSION)
+    expect(restored.bdcs.toSorted(compareById)).toEqual(document.bdcs.toSorted(compareById))
+    expect(restored.bdcs.find((bdc) => bdc.id === listBdcId)?.list).toEqual(document.bdcs.find((bdc) => bdc.id === listBdcId)?.list)
+  })
+
+  it('reads a legacy Card List without a transition as fade without rewriting its stored payload', async () => {
+    database = await openProjectDatabase(':memory:')
+    const router = createLearningApiRouter(new LearningSqliteProjectPersistence(database))
+    const list = new ListService().createDefault('legacy-list-row')
+    const document = applyDocumentCommand(
+      learningDocumentService.createInitialDocument(),
+      createStandaloneCardBdcCommand('legacy-list-card', 'page-a', CARD_PRESET_ID.LIST, undefined, list),
+    )
+    expect((await router.fetch(jsonRequest('POST', '/api/projects', document.toJSON()))).status).toBe(201)
+
+    await database.exec(rawSql(
+      "UPDATE cards SET list_json = json_remove(list_json, '$.transition') WHERE project_id = ? AND content_block_id = ?",
+      [document.id, 'legacy-list-card'],
+    ))
+
+    const opened = await router.fetch(new Request(`http://elce.test/api/projects/${document.id}`))
+    expect(opened.status).toBe(200)
+    const body = await opened.json() as { document: ReturnType<LearningDocument['toJSON']> }
+    expect(body.document.bdcs.find((bdc) => bdc.id === 'legacy-list-card')?.card?.list).toEqual({
+      ...list,
+      transition: 'fade',
+    })
+
+    const stored = await database.exec(rawSql(
+      'SELECT list_json FROM cards WHERE project_id = ? AND content_block_id = ?',
+      [document.id, 'legacy-list-card'],
+    ))
+    expect(JSON.parse(String(stored.rows?.[0]?.list_json))).not.toHaveProperty('transition')
+  })
+
   it('rejects an upload whose bytes would duplicate a different media resource', async () => {
     temporaryDirectory = await mkdtemp(join(tmpdir(), 'elce-media-duplicate-'))
     database = await openProjectDatabase(':memory:')
@@ -1018,6 +1090,48 @@ describe('SQLite project persistence through the Remix API', () => {
     expect(missing.status).toBe(404)
   })
 
+  it('streams committed project revisions and deletion through the project API', async () => {
+    database = await openProjectDatabase(':memory:')
+    const router = createLearningApiRouter(new LearningSqliteProjectPersistence(database))
+    const document = createDocumentWithId('project-revision-events')
+    const projectPath = `/api/projects/${document.id}`
+    await router.fetch(jsonRequest('POST', '/api/projects', document.toJSON()))
+    const grant = await reserve(router, document.id)
+    const url = `http://elce.test${projectPath}/events`
+    const response = await router.fetch(new Request(url))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toContain('text/event-stream')
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    try {
+      expect(decoder.decode((await reader.read()).value)).toBe(': connected\n\n')
+
+      const saved = await router.fetch(jsonRequest('PUT', `${projectPath}/document`, document.toJSON(), {
+        ...grant, 'If-Match': '"0"',
+      }))
+      expect(saved.headers.get('ETag')).toBe('"1"')
+      expect(decoder.decode((await reader.read()).value)).toBe('data: 1\n\n')
+
+      const stale = await router.fetch(jsonRequest('PUT', `${projectPath}/document`, document.toJSON(), {
+        ...grant, 'If-Match': '"0"',
+      }))
+      expect(stale.status).toBe(412)
+      const renamed = await router.fetch(jsonRequest('PATCH', projectPath, { name: 'Révision confirmée' }, grant))
+      expect(renamed.headers.get('ETag')).toBe('"2"')
+      expect(decoder.decode((await reader.read()).value)).toBe('data: 2\n\n')
+
+      const deleted = await router.fetch(new Request(`http://elce.test${projectPath}`, { method: 'DELETE', headers: grant }))
+      expect(deleted.status).toBe(204)
+      expect(decoder.decode((await reader.read()).value)).toBe('data: null\n\n')
+      expect((await router.fetch(new Request(url))).status).toBe(404)
+
+      router.closeProjectEvents()
+      expect((await reader.read()).done).toBe(true)
+    } finally {
+      await reader.cancel()
+    }
+  })
+
   it('keeps a project readable after closing and reopening the migrated SQLite file', async () => {
     temporaryDirectory = await mkdtemp(join(tmpdir(), 'elce-sqlite-'))
     const filename = join(temporaryDirectory, 'projects.sqlite')
@@ -1072,148 +1186,9 @@ async function reserve(router: ReturnType<typeof createLearningApiRouter>, proje
   return { 'X-Elce-Page-Id': 'test-page', 'X-Elce-Edit-Grant': body.grantId }
 }
 
-/** Builds a v6 fixture that exercises independent ordering and nested placements. */
+/** Builds the shared relational fixture through the domain commands. */
 function createRelationalFixture(): LearningDocument {
-  let document = learningDocumentService.createInitialDocument()
-  document = applyDocumentCommand(document, {
-    type: 'chapter.create',
-    chapterId: 'chapter-evaluation',
-    name: 'Évaluation',
-    chapterType: CHAPTER_TYPE.EVALUATION,
-  })
-  document = applyDocumentCommand(document, {
-    type: 'chapter.evaluation.settings.update',
-    chapterId: 'chapter-evaluation',
-    attemptLimit: 3,
-    retryScope: EVALUATION_RETRY_SCOPE.INCORRECT_QUESTIONS,
-  })
-  document = applyDocumentCommand(document, {
-    type: 'page.create',
-    pageId: 'page-quiz',
-    bdcId: 'bdc-question',
-    defaultBdcType: BDC_TYPE.QUESTION,
-    placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-evaluation' },
-  })
-  document = applyDocumentCommand(document, {
-    type: 'bdc.create',
-    bdcId: 'bdc-result',
-    bdcType: BDC_TYPE.EVALUATION_RESULT,
-    presetId: DEFAULT_PRESET_ID.EVALUATION_RESULT,
-    placement: { kind: BDC_LOCATION.PAGE, pageId: 'page-quiz' },
-  })
-  document = applyDocumentCommand(document, {
-    type: 'bdc.evaluation-result.update',
-    bdcId: 'bdc-result',
-    evaluationResult: {
-      success: { message: 'Bravo', action: EVALUATION_RESULT_ACTION.REPLAY },
-      failure: { message: 'À reprendre', action: EVALUATION_RESULT_ACTION.RETRY },
-    },
-  })
-  document = applyDocumentCommand(document, {
-    type: 'page.create',
-    pageId: 'page-diapo',
-    bdcId: 'bdc-carousel',
-    initialCardBdcId: 'bdc-card-photo',
-    pageType: PAGE_TYPE.DIAPO,
-    placement: { kind: PAGE_LOCATION.SCENARIO, index: 1 },
-  })
-  document = applyDocumentCommand(document, {
-    type: 'page.create',
-    pageId: 'page-catalog',
-    bdcId: 'bdc-catalog-section',
-    placement: { kind: PAGE_LOCATION.CATALOG },
-  })
-  document = applyDocumentCommand(document, {
-    type: 'media.add',
-    media: { id: 'media-image', name: 'photo.webp', mimeType: 'image/webp', size: 123, caption: '' },
-  })
-  document = applyDocumentCommand(document, {
-    type: 'media.add',
-    media: { id: 'media-video', name: 'clip.mp4', mimeType: 'video/mp4', size: 456, caption: 'Voix' },
-  })
-  document = applyDocumentCommand(document, {
-    type: 'bdc.card.layout.set',
-    bdcId: 'bdc-card-photo',
-    layoutId: DEFAULT_PRESET_ID.PHOTO,
-  })
-  document = applyDocumentCommand(document, {
-    type: 'bdc.card.media.set',
-    bdcId: 'bdc-card-photo',
-    mediaId: 'media-image',
-  })
-  document = applyDocumentCommand(document, {
-    type: 'bdc.create',
-    bdcId: 'bdc-card-message',
-    bdcType: BDC_TYPE.CARD,
-    presetId: DEFAULT_PRESET_ID.TEXT_IMAGE,
-    placement: { kind: BDC_LOCATION.PARENT, parentBdcId: 'bdc-carousel' },
-  })
-  document = applyDocumentCommand(document, {
-    type: 'bdc.card.media.set',
-    bdcId: 'bdc-card-message',
-    mediaId: 'media-image',
-  })
-  document = applyDocumentCommand(document, createStatisticalGraphCarouselBdcCommand(
-    'bdc-statistical-graph',
-    'bdc-carousel',
-    2,
-  ))
-  const graphContent = document.bdcs.find((bdc) => bdc.id === 'bdc-statistical-graph')?.statisticalGraph
-  if (graphContent == null) throw new Error('Le BDC Graphe de test doit avoir son contenu par défaut.')
-  document = applyDocumentCommand(document, {
-    type: 'bdc.statistical-graph.update',
-    bdcId: 'bdc-statistical-graph',
-    statisticalGraph: {
-      ...graphContent,
-      rendering: STATISTICAL_GRAPH_RENDERING.LINE,
-      columnLabelsEnabled: false,
-      rowLabelsEnabled: true,
-      overline: '2026',
-      title: 'Population',
-      editorialText: 'Source locale',
-      categories: [{ ...graphContent.categories[0]!, label: 'Nord' }],
-      series: [{ ...graphContent.series[0]!, label: 'Habitants' }],
-      values: [{
-        categoryId: graphContent.categories[0]!.id,
-        seriesId: graphContent.series[0]!.id,
-        value: 1250.5,
-      }],
-    },
-  })
-  document = applyDocumentCommand(document, {
-    type: 'bdc.question.media.set',
-    bdcId: 'bdc-question',
-    mediaId: 'media-video',
-  })
-  const carousel = document.bdcs.find((bdc) => bdc.id === 'bdc-carousel')!.carousel!
-  document = applyDocumentCommand(document, {
-    type: 'bdc.carousel.update',
-    bdcId: 'bdc-carousel',
-    carousel: {
-      ...carousel,
-      revelation: { intro: CAROUSEL_TRANSITION.FADE, outro: CAROUSEL_TRANSITION.SWIPE_RIGHT },
-      cards: carousel.cards.map((entry, index) => index === 0
-        ? {
-          ...entry,
-          durationMs: 2500,
-          introTransitionRef: CAROUSEL_TRANSITION.SWIPE_LEFT,
-          outroTransitionRef: CAROUSEL_TRANSITION.FADE,
-        }
-        : entry),
-    },
-  })
-  document = applyDocumentCommand(document, {
-    type: 'bdc.section.revelation.update',
-    bdcId: 'bdc-section-1',
-    revelation: { intro: CAROUSEL_TRANSITION.ZOOM, outro: null },
-  })
-  document = applyDocumentCommand(document, {
-    type: 'document.revelation.update',
-    revelationDefaults: { intro: CAROUSEL_TRANSITION.FADE, outro: CAROUSEL_TRANSITION.SWIPE_RIGHT },
-  })
-
-  assertDocumentInvariants(document)
-  return document
+  return buildRelationalFixture(applyDocumentCommand)
 }
 
 /** Compares entity arrays by stable identity rather than incidental storage order. */

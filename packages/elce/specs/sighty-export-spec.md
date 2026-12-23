@@ -1,12 +1,5 @@
 # Elcé — export d’un paquet Sighty
 
-## Statut
-
-**Fini le 22 octobre 2026.** L’action « Exporter le scénario », son
-adaptateur de ressources, sa route ZIP et la structure autonome de son contenu
-sont vérifiés. Le loader et le runtime partagés sont exercés visuellement par
-la démo Sighty Demo 5.
-
 ## Contrat
 
 Dans un projet éditable, « Exporter le scénario » prend le document présent
@@ -48,12 +41,24 @@ Elcé est nommé `runtime/elce-engine.js`, avec son manifeste
 player et l’intégration Elcé ne sont pas recopiés dans les paquets enfants ;
 chaque paquet scène reste intégral et remplaçable.
 Les styles communs du lecteur restent sur la scène layout et les styles
-produits par un builder restent sur la scène de page qui les utilise.
+produits par un builder restent sur la scène de page qui les utilise. Les règles
+partagées du Graphe sont fournies à la feuille layout depuis leur CSS canonique
+de lecture ; elles sont transportées comme texte CSS de scène et compilées dans
+le paquet. L’export ne dépend pas des feuilles globales de l’application auteur.
 
-`elce-engine.js` ne contient que les capacités Elcé nécessaires au catalogue
-CodPlay, ici celles de Rive. `scroll-container`, sa progression et ses
-observations font partie du cœur embarqué par `codplay.js` : ni définition ni
-adaptateur HTML ne sont fournis par Elcé.
+`elce-engine.js` fournit les capacités Rive du catalogue et les options HTML
+partagées avec la Preview. Le loader transmet `codplayOptions.htmlHost` au
+lecteur pour raccorder la [source clavier Elcé](../src/resources/viewport-expansion/viewport-expansion-keyboard-source.ts)
+de l’agrandissement. `scroll-container`, sa progression et ses observations
+font partie du cœur embarqué par `codplay.js`.
+
+L’export Learning désigne le module engine-config
+[`learning-player-engine.ts`](../src/mods/learning/reading/learning-player-engine.ts).
+Il compose les capacités partagées de `player/elce-player-engine.ts` avec la
+définition de plugin du Sommaire : `engineCapabilities` fournit le composant de
+compilation et `runtimeOptions` fournit le port au loader. Le lecteur de preview
+utilise les mêmes deux configurations. L’engine partagé reste indépendant des
+mods et sert notamment à Quiz Hunt ; le plugin Learning n’y est pas enregistré.
 
 La diffusion Elcé utilise le format compact Sighty V2. `scenario.mjs` contient
 le graphe et les données nécessaires à l’exécution ainsi que les seuls
@@ -67,9 +72,29 @@ référencées, sa CSS et ses médias. L’entrée temporaire fournie au CLI ré
 le builder de scénario de la preview, puis désigne explicitement ses groupes
 `scenarioFunctions` et `sceneFunctions`. CodPlay vérifie les références de
 fonction par identité avant de générer le module compact de chaque paquet.
-Pour les straps Elcé, les paramètres propres à la scène sont placés dans
-l’état compilé et lus par des fonctions top-level regroupées dans
-`builders/scene-functions/scene-functions.ts`.
+Ce contrat s’applique à tout BDC projeté dans le scénario de diffusion.
+Pour un strap, la preview et l’export emploient la même fonction de premier
+niveau, regroupée dans [`scene-functions.ts`](../src/builders/scene-functions/scene-functions.ts).
+Le builder transmet les paramètres propres à la scène dans l’état initial de
+la portée qui déclare le strap.
+
+La Liste à déclenchement live déclare `revealListRowsStrap` dans sa story et
+indexe par le nom exact de ce strap son calendrier sérialisable, ses événements
+d’entrée et de sortie et sa clé d’échéances en cours. Les projections Section,
+Carte et Carousel fournissent cet état à leur story. Une Liste à déclenchement
+compilé fournit son calendrier sous forme d’`eventimes`. Le
+[test d’export Elcé](../src/mods/learning/persistence/server/learning-scenario-exporter.test.ts)
+exerce le paquetage compact avec des Listes en Section, Carte et Carousel.
+
+Les actions et gardes conservés par le scénario compact utilisent les fonctions
+top-level nommées exportées par
+[`scenario-functions.ts`](../src/builders/scenario/scenario-functions.ts).
+Les gardes `PAGE_ACCESS` et `PAGE_EXIT` utilisent ces mêmes fonctions en
+lecture normale et dans le scénario compact. Le mode Auteur lie ces gardes
+à son instance de preview pour appliquer ses dérogations de navigation.
+Les closures propres à ce mode restent dans la preview. Les
+[tests du builder](../src/mods/learning/reading/learning-scenario-builder.test.ts)
+vérifient cette différence d’accès et de sortie.
 
 L’export fournit des ressources. Il n’appelle ni le loader ni
 `runtime.initialize()`, ne démarre pas la lecture et ne sérialise pas la
@@ -92,7 +117,7 @@ et valider le type ZIP ainsi que le nom transmis. Le téléchargement commun
 retire son lien temporaire après le clic et révoque son Object URL après une
 seconde. Les messages et les routes restent fournis par chaque mod.
 
-## Preuves
+## Tests de référence
 
 - [`learning-scenario-exporter.test.ts`](../src/mods/learning/persistence/server/learning-scenario-exporter.test.ts)
   vérifie le manifeste Sighty, toutes les scènes directes, un paquet CodPlay
@@ -127,22 +152,13 @@ seconde. Les messages et les routes restent fournis par chaque mod.
   snapshot d’export demeure celui pris au démarrage ;
   [`learning-workspace.test.tsx`](../src/mods/learning/authoring/learning-workspace.test.tsx)
   vérifie qu’il n’est plus rendu dans la barre de commandes responsive.
-- Safari, le 20 octobre 2026, sur `http://localhost:5175`, exporte le Projet 1
-  depuis l’interface avec ses deux médias référencés : les deux lectures
-  média répondent `200`, puis `POST /api/exports/sighty` répond `200` avec un
-  ZIP de 476 051 octets, `Content-Disposition: attachment; filename="Projet-1.sighty.zip"`
-  et `Cache-Control: no-store`. L’interface annonce le téléchargement et la
-  console ne contient pas d’erreur. Cette requête ne déclenche aucune
-  sauvegarde du document.
 - [`learning-scenario-exporter.test.ts`](../src/mods/learning/persistence/server/learning-scenario-exporter.test.ts)
   ouvre l’archive Sighty Learning réellement générée, la transmet au packageur
   SCORM et ouvre l’archive SCORM produite. Le test Quiz Hunt
   [`quiz-hunt-sighty-exporter.test.ts`](../src/mods/quiz-hunt/persistence/server/quiz-hunt-sighty-exporter.test.ts)
   ouvre son export réel et vérifie les références de fonctions compactées par
   identité, y compris les callbacks `onReset` des scènes.
-- Les 385 tests Elcé passent sur l’exécution complète et le rerun des tests
-  d’intégration qui ouvrent un serveur local ; le typecheck et le build passent.
-  Le parcours visuel
-  Sighty/CodPlay sur Demo 5 — préparation sans occurrence, initialisation,
-  défilement, navigation, réponse au quiz, remise à zéro puis réinitialisation
-  — est décrit dans la [spécification de la démo](../../demos/specs/sighty-export-demo-spec.md).
+- Le parcours visuel Sighty/CodPlay sur Demo 5 — préparation sans occurrence,
+  initialisation, défilement, navigation, réponse au quiz, remise à zéro puis
+  réinitialisation — est décrit dans la [spécification de la
+  démo](../../demos/specs/sighty-export-demo-spec.md).

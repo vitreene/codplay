@@ -17,6 +17,37 @@ describe('SectionTiptapAdapter', () => {
     vi.restoreAllMocks()
   })
 
+  it('restores an empty paragraph from a selected sole anchor without a new author change', () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const emptySection: SectionContent = {
+      ...createSectionWithAnchor(),
+      content: { type: 'doc', content: [{ type: 'paragraph' }] },
+    }
+    const onChange = vi.fn()
+    adapter = new SectionTiptapAdapter(host, {
+      bdcId: 'bdc-section-restore', section: emptySection,
+      anchorOptions: { presetBuilder: createAnchorTestPresetBuilder() },
+      onChange, onToolbarState: () => undefined,
+    })
+    const editor = adapter.editor
+    const editorDom = editor.view.dom
+    const emptyContent = editor.getJSON()
+    adapter.updateSection(createSectionWithAnchor())
+    const anchoredContent = editor.getJSON()
+    editor.commands.setNodeSelection(1)
+    expect(editor.state.selection.from).toBe(1)
+    expect(editor.state.selection.to).toBe(2)
+    adapter.updateSection(emptySection)
+    expect(editor.getJSON()).toEqual(emptyContent)
+    expect(onChange).not.toHaveBeenCalled()
+    adapter.updateSection(createSectionWithAnchor())
+    expect(editor.getJSON()).toEqual(anchoredContent)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(editor.view.dom).toBe(editorDom)
+    host.remove()
+  })
+
   it('keeps the existing anchor node and its attributes while formatting and restoring its paragraph', () => {
     const host = document.createElement('div')
     document.body.append(host)

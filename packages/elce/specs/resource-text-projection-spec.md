@@ -1,9 +1,5 @@
 # Elcé — projection du texte riche dans les ressources
 
-## Statut
-
-**Fixe — contributions de projection vérifiées dans les éditeurs et les lecteurs Learning et Quiz Hunt.**
-
 ## Contrat
 
 Les ressources qui affichent un `AuthoredTextValue` utilisent la projection
@@ -24,7 +20,7 @@ Ces contributions ne changent ni le JSON riche stocké ni le markup statique de
 Section. La ressource conserve ses builders et commandes existants ; seul le
 comportement dépendant du mod est injecté à la frontière de composition.
 
-## Preuves
+## Tests de référence
 
 - [`learning-inline-text-value.test.ts`](../src/mods/learning/inline-text/learning-inline-text-value.test.ts)
   vérifie les labels Learning, les retours de paragraphe et la projection neutre.
@@ -36,6 +32,3 @@ comportement dépendant du mod est injecté à la frontière de composition.
   vérifie le montage d’une Carte image dans l’ancre de Section du lecteur réel.
 - [`quiz-hunt-player.test.ts`](../src/mods/quiz-hunt/reading/quiz-hunt-player.test.ts)
   vérifie le rendu d’une Section de banque dans le lecteur réel Quiz Hunt.
-- [`check-mod-boundaries.mjs`](../scripts/check-mod-boundaries.mjs)
-  vérifie que le graphe de production ne comporte aucun import interdit d’une
-  ressource ou du core vers un mod.

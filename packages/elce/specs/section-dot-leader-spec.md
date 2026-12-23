@@ -49,7 +49,7 @@ l’ajoute après les feuilles déjà produites, par le canal `styleSheets`
 existant. La preview et le package exporté reçoivent ainsi les mêmes règles,
 sans ajout de comportement au runtime CodPlay.
 
-## Preuves automatisées
+## Tests de référence
 
 - [`dot-leader-extension.test.ts`](../src/resources/bdcs/section/dot-leader/dot-leader-extension.test.ts) :
   séparation, marques, retrait, côtés vides, voisins, clavier natif,
@@ -62,6 +62,3 @@ sans ajout de comportement au runtime CodPlay.
   est vérifié après destruction des éditeurs pour exclure leur feuille CSS.
 - [`learning-scenario-exporter.test.ts`](../src/mods/learning/persistence/server/learning-scenario-exporter.test.ts) :
   présence des règles communes dans la feuille du package de page exporté.
-
-L’acceptation visuelle dans le navigateur et le suivi des vérifications
-restantes appartiennent au [plan actif](../plan/2026-11-03-section-dot-leader-plan.md).

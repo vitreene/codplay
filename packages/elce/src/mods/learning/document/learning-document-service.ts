@@ -9,7 +9,7 @@ import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import type { PagePlacement } from '../organization/learning-page-placement'
 import { BDC_LOCATION } from '../../../core/document/content-location'
 import { createStableId } from '../../../core/document/stable-id'
-import { findChapter } from '../../../core/document/content-placement-service'
+import type { UnitReader } from '../../../core/units/unit-types'
 import type { LearningBdc, LearningChapter, LearningDocumentData, LearningPage } from './learning-document-types'
 import { LearningDocument } from './learning-document'
 import { INITIAL_PROFILE_DEFINITION, INITIAL_SUMMARY_SETTINGS } from '../profile/domain/learning-profile-types'
@@ -20,6 +20,8 @@ import type { LearningCommandResourceServices } from '../commands/learning-comma
 import type { PageType } from '../learning-definition'
 import { assertDocumentInvariants } from '../commands/operations/document-invariants'
 import { plainTextFromValue } from '../inline-text/learning-inline-text-value'
+import { chapterUnitKey } from '../units/learning-unit-types'
+import type { LearningChapterUnit } from '../units/learning-unit-types'
 
 /** Owns Learning document creation and its automatic chapter and page names. */
 export class LearningDocumentService {
@@ -115,8 +117,13 @@ export class LearningDocumentService {
 
   /** Returns the next automatic page name without inspecting presentation state. */
   public nextPageName(document: LearningDocument): string {
-    const names = new Set(document.pages.map((page) => plainTextFromValue(page.name)))
-    let index = document.pages.length
+    return this.nextPageNameAmong(document.pages)
+  }
+
+  /** Returns the next automatic page name given the pages that already exist. */
+  public nextPageNameAmong(pages: readonly LearningPage[]): string {
+    const names = new Set(pages.map((page) => plainTextFromValue(page.name)))
+    let index = pages.length
     let name = pageNameForIndex(index)
     while (names.has(name)) {
       index += 1
@@ -126,8 +133,23 @@ export class LearningDocumentService {
   }
 
   /** Creates a default Page or Diapo command at its requested Learning location. */
+  /** Creates a default page command using an assembled Learning document. */
   public createDefaultPageCommand(
     document: LearningDocument,
+    placement: PagePlacement,
+    name?: string,
+    pageType?: PageType,
+  ): Extract<LearningDocumentCommand, { type: 'page.create' }>
+  /** Creates a default page command using a unit reader. */
+  public createDefaultPageCommand(
+    units: UnitReader,
+    placement: PagePlacement,
+    name?: string,
+    pageType?: PageType,
+  ): Extract<LearningDocumentCommand, { type: 'page.create' }>
+  /** Creates a default page command from the supplied document view or units. */
+  public createDefaultPageCommand(
+    source: LearningDocument | UnitReader,
     placement: PagePlacement,
     name?: string,
     pageType: PageType = PAGE_TYPE.FLUX,
@@ -149,7 +171,9 @@ export class LearningDocumentService {
       type: 'page.create',
       pageId,
       bdcId,
-      defaultBdcType: this.defaultBdcTypeForPlacement(document, placement),
+      defaultBdcType: source instanceof LearningDocument
+        ? this.defaultBdcTypeForDocument(source, placement)
+        : this.defaultBdcTypeForPlacement(source, placement),
       pageType,
       name,
       placement,
@@ -157,8 +181,23 @@ export class LearningDocumentService {
   }
 
   /** Creates a chapter command with a stable generated identity and fallback name. */
+  /** Creates a chapter command using an assembled Learning document. */
   public createChapterCommand(
     document: LearningDocument,
+    name?: string,
+    chapterType?: LearningChapter['type'],
+    parentChapterId?: string,
+  ): Extract<LearningDocumentCommand, { type: 'chapter.create' }>
+  /** Creates a chapter command using a unit reader. */
+  public createChapterCommand(
+    units: UnitReader,
+    name?: string,
+    chapterType?: LearningChapter['type'],
+    parentChapterId?: string,
+  ): Extract<LearningDocumentCommand, { type: 'chapter.create' }>
+  /** Creates a chapter command from the supplied document view or units. */
+  public createChapterCommand(
+    source: LearningDocument | UnitReader,
     name?: string,
     chapterType: LearningChapter['type'] = CHAPTER_TYPE.STANDARD,
     parentChapterId?: string,
@@ -166,7 +205,9 @@ export class LearningDocumentService {
     return {
       type: 'chapter.create',
       chapterId: createStableId('chapter'),
-      name: name?.trim() || this.nextChapterName(document, chapterType),
+      name: name?.trim() || (source instanceof LearningDocument
+        ? this.nextChapterName(source, chapterType)
+        : this.nextChapterNameFromUnits(source, chapterType)),
       chapterType,
       ...(parentChapterId === undefined ? {} : { parentChapterId }),
     }
@@ -183,15 +224,36 @@ export class LearningDocumentService {
       bdcId,
       bdcType: BDC_TYPE.EVALUATION_RESULT,
       presetId: DEFAULT_PRESET_ID.EVALUATION_RESULT,
+      initialResultCardBdcIds: {
+        success: createStableId('bdc-card'),
+        failure: createStableId('bdc-card'),
+      },
       placement: { kind: BDC_LOCATION.PAGE, pageId, index },
     }
   }
 
   /** Selects the initial page-content BDC from the explicitly requested chapter. */
-  private defaultBdcTypeForPlacement(document: LearningDocument, placement: PagePlacement) {
+  private defaultBdcTypeForPlacement(units: UnitReader, placement: PagePlacement) {
     switch (placement.kind) {
-      case PAGE_LOCATION.CHAPTER:
-        return CHAPTER_TYPE_CONFIG[findChapter(document.chapters, placement.chapterId).type].defaultBdcType
+      case PAGE_LOCATION.CHAPTER: {
+        const chapter = units.read(chapterUnitKey(placement.chapterId)) as LearningChapterUnit | undefined
+        if (chapter === undefined) throw new Error(`Le chapitre ${placement.chapterId} est absent.`)
+        return CHAPTER_TYPE_CONFIG[chapter.type].defaultBdcType
+      }
+      case PAGE_LOCATION.SCENARIO:
+      case PAGE_LOCATION.CATALOG:
+        return CHAPTER_TYPE_CONFIG[CHAPTER_TYPE.STANDARD].defaultBdcType
+    }
+  }
+
+  /** Selects a page's default BDC type from a complete caller-owned document. */
+  private defaultBdcTypeForDocument(document: LearningDocument, placement: PagePlacement) {
+    switch (placement.kind) {
+      case PAGE_LOCATION.CHAPTER: {
+        const chapter = document.chapters.find((candidate) => candidate.id === placement.chapterId)
+        if (chapter === undefined) throw new Error(`Le chapitre ${placement.chapterId} est absent.`)
+        return CHAPTER_TYPE_CONFIG[chapter.type].defaultBdcType
+      }
       case PAGE_LOCATION.SCENARIO:
       case PAGE_LOCATION.CATALOG:
         return CHAPTER_TYPE_CONFIG[CHAPTER_TYPE.STANDARD].defaultBdcType
@@ -215,6 +277,23 @@ export class LearningDocumentService {
   private nextStandardChapterName(document: LearningDocument): string {
     const names = new Set(document.chapters.map((chapter) => plainTextFromValue(chapter.name)))
     let index = document.chapters.length
+    let name = `Chapitre ${index + 1}`
+    while (names.has(name)) {
+      index += 1
+      name = `Chapitre ${index + 1}`
+    }
+    return name
+  }
+
+  /** Returns the next automatic chapter name from chapter units only. */
+  private nextChapterNameFromUnits(units: UnitReader, chapterType: LearningChapter['type']): string {
+    if (chapterType === CHAPTER_TYPE.EVALUATION) return CHAPTER_TYPE_CONFIG[CHAPTER_TYPE.EVALUATION].defaultName
+    const chapters = units.keysOfKind('chapter').flatMap((key) => {
+      const chapter = units.read(key) as LearningChapterUnit | undefined
+      return chapter === undefined ? [] : [chapter]
+    })
+    const names = new Set(chapters.map((chapter) => plainTextFromValue(chapter.name)))
+    let index = chapters.length
     let name = `Chapitre ${index + 1}`
     while (names.has(name)) {
       index += 1

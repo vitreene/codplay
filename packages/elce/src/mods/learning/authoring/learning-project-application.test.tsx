@@ -112,7 +112,7 @@ describe('Remix project application', () => {
     controller.send({ type: 'project.operation', operation: { kind: 'bootstrap', rememberedProjectId: null } })
     await vi.waitFor(() => expect(controller.getSnapshot().context.activeProject?.id).toBe(project.id))
     controller.send({ type: 'editor.access.activate' })
-    const originalDocument = controller.getSnapshot().context.document
+    const originalDocument = controller.getSnapshot().context.units.view()
     const rendered = render(<LearningEditorContextProvider
       controller={controller}
       actions={new LearningEditorFacade(controller)}
@@ -127,7 +127,7 @@ describe('Remix project application', () => {
 
     expect(drop.defaultPrevented).toBe(true)
     expect(reachedDocumentBubble).toBe(true)
-    expect(controller.getSnapshot().context.document).toBe(originalDocument)
+    expect(controller.getSnapshot().context.units.view()).toBe(originalDocument)
 
     rendered.cleanup()
     controller.stop()
@@ -246,7 +246,7 @@ describe('Remix project application', () => {
     controller.send({ type: 'project.operation', operation: { kind: 'bootstrap', rememberedProjectId: null } })
     await vi.waitFor(() => expect(controller.getSnapshot().context.activeProject?.id).toBe(project.id))
     controller.send({ type: 'editor.access.activate' })
-    const exportedDocument = controller.getSnapshot().context.document
+    const exportedDocument = controller.getSnapshot().context.units.view()
     const initialPageCount = exportedDocument.pages.length
 
     const rendered = render(<LearningEditorContextProvider
@@ -292,7 +292,7 @@ describe('Remix project application', () => {
     if (addPage === null) throw new Error('Le bouton de création de page doit rester disponible pendant l’export.')
     expect(addPage.disabled).toBe(false)
     await rendered.act(() => addPage.dispatchEvent(new Event('click', { bubbles: true })))
-    expect(controller.getSnapshot().context.document.pages).toHaveLength(initialPageCount + 1)
+    expect(controller.getSnapshot().context.units.view().pages).toHaveLength(initialPageCount + 1)
     expect(exportedDocument.pages).toHaveLength(initialPageCount)
 
     await rendered.act(() => finishExport(new Blob(['package'], { type: 'application/zip' })))
@@ -327,7 +327,7 @@ describe('Remix project application', () => {
     controller.send({ type: 'project.operation', operation: { kind: 'bootstrap', rememberedProjectId: null } })
     await vi.waitFor(() => expect(controller.getSnapshot().context.activeProject?.id).toBe(project.id))
     controller.send({ type: 'editor.access.activate' })
-    const exportedDocument = controller.getSnapshot().context.document
+    const exportedDocument = controller.getSnapshot().context.units.view()
     const initialPageCount = exportedDocument.pages.length
     const rendered = render(<LearningEditorContextProvider controller={controller} actions={new LearningEditorFacade(controller)}>
       <LearningProjectApplication />
@@ -354,7 +354,7 @@ describe('Remix project application', () => {
     expect(addPage.disabled).toBe(false)
     await rendered.act(() => addPage.dispatchEvent(new Event('click', { bubbles: true })))
 
-    const updatedDocument = controller.getSnapshot().context.document
+    const updatedDocument = controller.getSnapshot().context.units.view()
     expect(controller.getSnapshot().context.editAccess).toBe('active')
     expect(updatedDocument).not.toBe(exportedDocument)
     expect(updatedDocument.pages).toHaveLength(initialPageCount + 1)
@@ -388,6 +388,8 @@ describe('Remix project application', () => {
       loadDocument: async () => null,
       saveDocument: async () => {},
       saveDocumentAndDeleteMedia: async () => {},
+      appendBatches: async () => {},
+      compact: async () => {},
       deleteDocument: async () => {},
       deleteMedia,
       loadSyncState: async (documentId) => ({ documentId, remoteRevision: null, uploadedMediaIds: [], status: 'pending' }),
@@ -401,8 +403,8 @@ describe('Remix project application', () => {
     await vi.waitFor(() => expect(controller.getSnapshot().context.activeProject?.id).toBe(project.id))
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    actions.createQuestion(controller.getSnapshot().context.document, 'page-a', 1)
-    const questionId = controller.getSnapshot().context.document.pages[0]?.bdcIds[1]
+    actions.createQuestion('page-a', 1)
+    const questionId = controller.getSnapshot().context.units.view().pages[0]?.bdcIds[1]
     if (questionId === undefined) throw new Error('La Question de test doit exister.')
     const imported = new ElceMediaResourceService().createImport(new File(['image'], 'pending.png', { type: 'image/png' }))
     if (imported === null) throw new Error('Le fichier de test doit être accepté.')
@@ -415,7 +417,7 @@ describe('Remix project application', () => {
     await vi.waitFor(() => expect(saveStarted).toBe(true))
     await rendered.act(() => rendered.$('#elce-import-cancel')?.click())
     expect(rendered.$('#elce-import-cancel')).toBeNull()
-    expect(controller.getSnapshot().context.document.medias).toHaveLength(0)
+    expect(controller.getSnapshot().context.units.view().medias).toHaveLength(0)
     finishSave()
     await vi.waitFor(() => expect(deleteMedia).toHaveBeenCalledWith([imported.media.id]))
 
@@ -444,7 +446,7 @@ describe('Remix project application', () => {
     controller.send({ type: 'editor.access.activate' })
 
     const actions = new LearningEditorFacade(controller)
-    const documentModel = controller.getSnapshot().context.document
+    const documentModel = controller.getSnapshot().context.units.view()
     const page = documentModel.pages[0]
     if (page === undefined) throw new Error('La fixture de la page Remix est vide.')
     const profileProperty: ProfileProperty = {
@@ -456,12 +458,12 @@ describe('Remix project application', () => {
       choices: [],
     }
     actions.updateProfileDefinition({
-      ...controller.getSnapshot().context.document.data.profile,
+      ...controller.getSnapshot().context.units.view().data.profile,
       properties: [profileProperty],
       fieldPropertyIds: [profileProperty.id],
     })
-    actions.createQuestion(documentModel, page.id, page.bdcIds.length)
-    const questionId = controller.getSnapshot().context.document.pages[0]?.bdcIds[1]
+    actions.createQuestion(page.id, page.bdcIds.length)
+    const questionId = controller.getSnapshot().context.units.view().pages[0]?.bdcIds[1]
     if (questionId === undefined) throw new Error('La fixture de la page Remix ne contient pas de Question.')
 
     const rendered = render(<LearningEditorContextProvider
@@ -475,16 +477,16 @@ describe('Remix project application', () => {
     expect(rendered.$('#elce-work-area-title')).not.toBeNull()
     expect(rendered.$('#elce-remix-section-editor-host-bdc-section-1')).not.toBeNull()
     expect(rendered.$(`#elce-question-editor-${questionId}`)).not.toBeNull()
-    expect(rendered.$('#elce-clipboard-title')?.textContent).toBe('Presse-papiers')
+    expect(rendered.$('#elce-clipboard-title')).toBeNull()
     expect(rendered.$('#elce-catalog-palette-toggle')).toBeNull()
     expect(rendered.$('#elce-clipboard-tabpanel')).not.toBeNull()
 
     await rendered.act(() => rendered.$('#elce-history-undo')?.click())
-    expect(controller.getSnapshot().context.document.bdcs.some((bdc) => bdc.id === questionId)).toBe(false)
+    expect(controller.getSnapshot().context.units.view().bdcs.some((bdc) => bdc.id === questionId)).toBe(false)
     await rendered.act(() => rendered.$('#elce-history-redo')?.click())
-    expect(controller.getSnapshot().context.document.bdcs.some((bdc) => bdc.id === questionId)).toBe(true)
+    expect(controller.getSnapshot().context.units.view().bdcs.some((bdc) => bdc.id === questionId)).toBe(true)
     await rendered.act(() => actions.createStandaloneCard(page.id))
-    const card = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.type === BDC_TYPE.CARD)
+    const card = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.type === BDC_TYPE.CARD)
     if (card === undefined) throw new Error('La fixture de la page Remix doit contenir une Carte.')
 
     const title = rendered.$(`#elce-page-title-${page.id}`) as HTMLInputElement | null
@@ -501,25 +503,25 @@ describe('Remix project application', () => {
       updatedField.value = 'Titre en direct'
       updatedField.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.pages[0]?.name).toBe('Titre en direct')
+    expect(controller.getSnapshot().context.units.view().pages[0]?.name).toBe('Titre en direct')
     expect(rendered.$(`#${scenarioTitleId}`)?.textContent).toBe('Titre en direct')
     await rendered.act(() => {
       const field = rendered.$(`#elce-page-title-${page.id}`) as HTMLInputElement
       field.value = ''
       field.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.pages[0]?.name).toBe('Titre en direct')
+    expect(controller.getSnapshot().context.units.view().pages[0]?.name).toBe('Titre en direct')
     expect((rendered.$(`#elce-page-title-${page.id}`) as HTMLInputElement).value).toBe('')
     await rendered.act(() => (rendered.$(`#elce-page-title-${page.id}`) as HTMLInputElement).blur())
     expect((rendered.$(`#elce-page-title-${page.id}`) as HTMLInputElement).value).toBe('Titre en direct')
     await rendered.act(() => rendered.$('#elce-history-undo')?.click())
-    expect(controller.getSnapshot().context.document.pages[0]?.name).toBe(page.name)
+    expect(controller.getSnapshot().context.units.view().pages[0]?.name).toBe(page.name)
     expect((rendered.$('#elce-history-redo') as HTMLButtonElement | null)?.disabled).toBe(false)
 
     await rendered.act(() => document.dispatchEvent(new KeyboardEvent('keydown', {
       key: 'z', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true,
     })))
-    expect(controller.getSnapshot().context.document.pages[0]?.name).toBe('Titre en direct')
+    expect(controller.getSnapshot().context.units.view().pages[0]?.name).toBe('Titre en direct')
 
     const prompt = rendered.$(`#elce-question-prompt-${questionId}`) as HTMLTextAreaElement | null
     if (prompt === null) throw new Error('La Question de test doit contenir son champ texte.')
@@ -539,7 +541,7 @@ describe('Remix project application', () => {
     })
     const promptHost = rendered.$(`#elce-question-prompt-${questionId}-editor-host`) as HTMLElement | null
     expect(promptHost?.querySelector('[data-elce-profile-property="profile-audience"]')?.textContent).toBe('Public')
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question?.prompt).toMatchObject({
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question?.prompt).toMatchObject({
       type: 'doc',
       content: [{ type: 'paragraph', content: [{ type: 'profileLabel', attrs: { profilePropertyId: 'profile-audience' } }] }],
     })
@@ -560,7 +562,7 @@ describe('Remix project application', () => {
       insertDate?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(rendered.$(`#${cardMessageId}-editor-host`)?.querySelector('[data-elce-date-kind="today"]')).not.toBeNull()
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === card.id)?.card?.message).toMatchObject({
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === card.id)?.card?.message).toMatchObject({
       type: 'doc',
       content: [{ type: 'paragraph', content: [{ type: 'localDateLabel', attrs: { kind: 'today', offsetDays: 0 } }] }],
     })
@@ -637,7 +639,7 @@ describe('Remix project application', () => {
 
     try {
       await vi.waitFor(() => {
-        const content = controller.getSnapshot().context.document.bdcs
+        const content = controller.getSnapshot().context.units.view().bdcs
           .find((bdc) => bdc.id === 'bdc-section-1')?.section?.content
         const anchor = content?.content[0]?.content?.find((node) => node.type === 'elceAnchor')
         expect(anchor?.attrs?.paddingBottom).toBe('50%')
@@ -671,8 +673,8 @@ describe('Remix project application', () => {
     await vi.waitFor(() => expect(controller.getSnapshot().context.activeProject?.id).toBe(project.id))
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    actions.createEvaluationChapter(controller.getSnapshot().context.document)
-    const standardChapter = controller.getSnapshot().context.document.chapters.find((chapter) => chapter.type === CHAPTER_TYPE.STANDARD)
+    actions.createEvaluationChapter()
+    const standardChapter = controller.getSnapshot().context.units.view().chapters.find((chapter) => chapter.type === CHAPTER_TYPE.STANDARD)
 
     if (standardChapter === undefined) throw new Error('La Fixture ne contient aucun chapitre standard.')
 

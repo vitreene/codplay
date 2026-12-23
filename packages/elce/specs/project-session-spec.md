@@ -53,8 +53,12 @@ propriétaire du document, de la sélection et de l’accès d’édition.
   confirmé affiché, sans modifier le projet source. La copie garde les
   identifiants de ses médias ; pour les fichiers absents localement, elle garde
   l’identité du projet source. Elle peut rester éditable hors connexion et
-  publier ses médias à la reprise. Un média source introuvable laisse la copie
-  locale en attente avec une indication explicite.
+  publier ses médias à la reprise. `ProjectApiClient.downloadMedia` récupère
+  ces octets avec `cache: 'no-store'` pour éviter qu’une ancienne réponse
+  navigateur sans CORS soit réutilisée après le redémarrage de l’API. Un média
+  source introuvable laisse la copie locale en attente avec une indication
+  explicite. Le test du client API vérifie l’option de cache ; le parcours Brave
+  réel vérifie le transfert média et le retour à l’état « Synchronisé ».
 - Si la synchronisation du projet source échoue, « Enregistrer la copie locale
   sous… » peut conserver sous une autre identité son cache `pending` ou
   `conflict`, puis libérer le droit source sans publier l’ancienne valeur. La
@@ -63,8 +67,13 @@ propriétaire du document, de la sélection et de l’accès d’édition.
   affiche son contenu en lecture seule jusqu’à l’acquisition de l’édition.
 - Chaque onglet mémorise son projet actif séparément. Le verrou local exclut
   l’édition concurrente entre fenêtres du profil ; le droit serveur exclut une
-  seconde édition entre navigateurs. Le coordinateur récupère la révision
-  confirmée au retour du focus, selon la
+  seconde édition entre navigateurs. Le coordinateur ouvre un abonnement SSE
+  pour le projet serveur actif. Le
+  [`ProjectRevisionFollower`](../src/core/projects/project-revision-follower.ts)
+  regroupe les notifications reçues pendant une lecture ; le coordinateur
+  installe la révision confirmée via `ExclusiveSyncSession`.
+  Il ferme l’abonnement à la libération de la session et récupère la révision
+  confirmée à la connexion, à la reconnexion et au retour du focus, selon la
   [spécification d’accès par fenêtre](./editor-window-access-spec.md).
 - Une page lectrice permet de réessayer l’accès ou de le forcer selon le
   mécanisme prévu. Le forçage remplace le droit serveur puis installe la révision
@@ -95,6 +104,40 @@ codec et son catalogue de mod.
   coordonne l’API, le cache, la synchronisation et le verrou à travers les
   services injectés. Les compositions Learning et Quiz Hunt fournissent leurs
   propres stores et coordinateurs de mod.
+- [`project-sync-coordinator.ts`](../src/core/sync/project-sync-coordinator.ts)
+  envoie au serveur un patch des seules unités en attente du checkpoint
+  (`PATCH …/document`, `If-Match` sur la révision confirmée) lorsque le mod
+  écrit par unité (`patchesByUnit`) et que ces unités sont connues. Il envoie
+  le document entier (`PUT`) dans les autres cas : première écriture, ensemble
+  d'unités inconnu, mod qui n'écrit pas par unité. Le patch porte la valeur
+  courante de chaque unité, ou sa suppression. Après confirmation, une unité
+  reste en attente si sa version a changé depuis sa lecture, et part dans
+  l'envoi suivant ; après un remplacement complet, rien n'est en attente si
+  aucune unité n'a changé depuis la lecture du document, et l'ensemble est
+  inconnu sinon. Une révision périmée (`412`) suit la confirmation par lecture
+  complète du projet : document identique, révision adoptée ; sinon conflit.
+  L'identité de deux documents (`sameDocument`, [`document-equality.ts`](../src/core/projects/document-equality.ts))
+  ne dépend pas de l'ordre des clés : le document lu du serveur et celui assemblé
+  des unités locales listent leurs champs dans un ordre différent, et une
+  comparaison par texte les jugerait différents, ce qui réécrirait le point de
+  contrôle et rendrait inconnu l'ensemble des unités en attente. Un
+  patch refusé (`400`) laisse la copie locale en attente et n'est pas remplacé
+  par un envoi complet.
+  Une fenêtre en lecture seule reçoit l'événement SSE `units` (révision et
+  clés écrites). Quand les patchs publiés se suivent sans trou depuis sa
+  dernière révision confirmée et qu'elle n'a pas de cache local, elle lit les
+  seules clés publiées (`GET …/units`) et les applique à son magasin d'unités
+  par l'événement `document.units.apply` du contrôleur, sans historique. Une
+  unité absente de la réponse est une unité supprimée. La lecture partielle ne
+  vaut que si la révision lue est celle du dernier patch publié ; sinon, comme
+  pour une révision manquée ou publiée sans clés, la fenêtre relit le projet
+  entier. Le coût réseau et serveur d'une révision suit le nombre d'unités
+  écrites, pas la taille du document. Son acteur interne porte les états
+  `idle`, `scheduled`, `writing`, `settling`, `failed` et `suspended`. Il garde
+  le document courant et celui de l’écriture active séparément : une nouvelle
+  valeur reçue pendant une publication est envoyée après celle-ci, tandis
+  qu’une suspension attend l’écriture en cours avant de bloquer les suivantes.
+  Le coordinateur conserve les effets API, checkpoint, médias et écoute réseau.
 
 ## Tests de référence
 
@@ -109,3 +152,6 @@ codec et son catalogue de mod.
   couvrent la synchronisation, la création nommée, l’ouverture demandée, la
   conservation de la session après erreur et la libération inter-mod via le
   même acteur.
+- [`project-sync-coordinator.test.ts`](../src/mods/learning/integration/project-sync-coordinator.test.ts)
+  vérifie la publication regroupée, les patchs d’unités, les uploads, l’échec
+  réseau, la suspension pendant une requête et la reprise.

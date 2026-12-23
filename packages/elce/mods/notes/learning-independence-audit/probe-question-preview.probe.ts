@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { writeFileSync } from 'node:fs'
 import { createInitialDocument } from '../../../src/domain/document/document-model.ts'
-import { applyDocumentCommand, createQuestionBdcCommand } from '../../../src/domain/commands/document-commands/index.ts'
+import { applyDocumentCommand, createQuestionBdcCommand } from '../../../src/mods/learning/integration/fixtures/learning-command-fixture.ts'
 import { INITIAL_PROJECT_TEST_STATE } from '../../../src/domain/summary-profile/test-state-types.ts'
 import { createPlayerPreviewComposition } from '../../../src/app/player/player-preview.ts'
 import type { ProjectTestState } from '../../../src/domain/summary-profile/test-state-types.ts'

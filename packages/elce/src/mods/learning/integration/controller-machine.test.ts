@@ -1,9 +1,9 @@
 import { createActor } from 'xstate'
 import type { Actor } from 'xstate'
-import { describe, expect, it } from 'vitest'
-import { applyDocumentCommand, assertDocumentInvariants, createSummaryBdcCommand } from '../../../domain/commands/document-commands'
+import { describe, expect, it, vi } from 'vitest'
+import { applyDocumentCommand, assertDocumentInvariants, createSummaryBdcCommand } from './fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
-import { BDC_TYPE, DEFAULT_PRESET_ID } from '../learning-definition'
+import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../learning-definition'
 import { CATALOG_TAB } from '../authoring/learning-authoring-config'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { CATALOG_REFERENCE } from '../../../core/catalog/catalog-config'
@@ -14,6 +14,9 @@ import { ElceAnchorDropService } from '../../../resources/anchoring/domain/ancho
 import { ElceMediaResourceService } from '../../../domain/media/media-resource-service'
 import type { ElceSectionChange } from '../../../resources/anchoring/domain/anchor-types'
 import { learningControllerMachine as controllerMachine } from '../authoring/learning-controller-machine'
+import { LearningDocument } from '../document/learning-document'
+import { LearningUnitCodec } from '../units/learning-unit-codec'
+import { DOCUMENT_UNIT_KEY } from '../units/learning-unit-types'
 
 class PendingMediaStore implements ElceDocumentStore {
   public readonly pending: Array<{ media: MediaBlob; resolve: () => void }> = []
@@ -26,6 +29,10 @@ class PendingMediaStore implements ElceDocumentStore {
   public async saveDocument(): Promise<void> {
     return undefined
   }
+
+  public async appendBatches(): Promise<void> { }
+
+  public async compact(): Promise<void> { }
 
   public async saveDocumentAndDeleteMedia(): Promise<void> {
     return undefined
@@ -63,6 +70,63 @@ class PendingMediaStore implements ElceDocumentStore {
 }
 
 describe('Elcé controller', () => {
+  it('does not assemble a 1500-page document after a command, Undo, Redo, or unit patch', async () => {
+    const initial = learningDocumentService.createInitialDocument()
+    const document = new LearningDocument({
+      ...initial.data,
+      chapters: [],
+      pages: Array.from({ length: 1500 }, (_, index) => ({
+        id: `page-${index + 1}`,
+        name: `Page ${index + 1}`,
+        type: PAGE_TYPE.FLUX,
+        chapterId: null,
+        bdcIds: [],
+      })),
+      scenarioEntries: [],
+      catalogPageIds: [],
+      catalogBdcIds: [],
+      bdcs: [],
+    })
+    const project = { id: document.id, name: document.data.name, revision: 0 }
+    const actor = createActor(controllerMachine, { input: { projectSession: {
+      rememberedProjectId: () => null,
+      perform: async () => ({ projects: [project], activeProject: project, document, status: 'opening' as const, editAccess: 'waiting' as const }),
+      startLock: () => {},
+      dispose: async () => {},
+    } } })
+    actor.start()
+    actor.send({ type: 'project.operation', operation: { kind: 'bootstrap', rememberedProjectId: null } })
+    await flush()
+    const readDocument = vi.spyOn(LearningUnitCodec.prototype, 'read')
+
+    try {
+      actor.send({ type: 'editor.access.activate' })
+      const selectedPageId = actor.getSnapshot().context.selection.selectedPageId
+      actor.send({ type: 'document.apply', command: { type: 'document.rename', name: 'Édition' } })
+      expect(actor.getSnapshot().context.units.units.read(DOCUMENT_UNIT_KEY)).toMatchObject({ name: 'Édition' })
+
+      actor.send({ type: 'history.undo' })
+      expect(actor.getSnapshot().context.units.units.read(DOCUMENT_UNIT_KEY)).toMatchObject({ name: document.data.name })
+      actor.send({ type: 'history.redo' })
+      expect(actor.getSnapshot().context.units.units.read(DOCUMENT_UNIT_KEY)).toMatchObject({ name: 'Édition' })
+
+      const documentUnit = actor.getSnapshot().context.units.units.read(DOCUMENT_UNIT_KEY)
+      if (documentUnit === undefined) throw new Error('Unité document absente.')
+      actor.send({
+        type: 'document.units.apply',
+        projectId: document.id,
+        patch: { units: [{ key: DOCUMENT_UNIT_KEY, value: { ...documentUnit, name: 'Patch distant' } }] },
+      })
+
+      expect(actor.getSnapshot().context.units.units.read(DOCUMENT_UNIT_KEY)).toMatchObject({ name: 'Patch distant' })
+      expect(actor.getSnapshot().context.selection.selectedPageId).toBe(selectedPageId)
+      expect(readDocument).not.toHaveBeenCalled()
+    } finally {
+      readDocument.mockRestore()
+      actor.stop()
+    }
+  })
+
   it('clears only transient access errors when a new access attempt starts', () => {
     const actor = createActor(controllerMachine, { input: {} })
     actor.start()
@@ -98,10 +162,10 @@ describe('Elcé controller', () => {
     store.pending[0]?.resolve()
     await flush()
 
-    expect(actor.getSnapshot().context.document.medias).toHaveLength(0)
+    expect(actor.getSnapshot().context.units.view().medias).toHaveLength(0)
     expect(store.media.size).toBe(0)
     actor.send({ type: 'history.undo' })
-    expect(actor.getSnapshot().context.document.pages).toHaveLength(1)
+    expect(actor.getSnapshot().context.units.view().pages).toHaveLength(1)
     actor.stop()
   })
 
@@ -122,7 +186,7 @@ describe('Elcé controller', () => {
     actor.send({ type: 'section.change', sectionBdcId: 'bdc-section-1', change: fileDrop(file, target, '') })
     await flush()
 
-    expect(actor.getSnapshot().context.document.medias).toHaveLength(0)
+    expect(actor.getSnapshot().context.units.view().medias).toHaveLength(0)
     expect(actor.getSnapshot().context.history.past).toHaveLength(0)
     expect(store.media.size).toBe(0)
     actor.stop()
@@ -133,19 +197,19 @@ describe('Elcé controller', () => {
     startActiveActor(actor)
     actor.send({ type: 'document.apply', command: createSummaryBdcCommand('bdc-summary', 'page-a', 1) })
     await flush()
-    expect(actor.getSnapshot().context.document.bdcs.some((bdc) => bdc.id === 'bdc-summary')).toBe(true)
+    expect(actor.getSnapshot().context.units.view().bdcs.some((bdc) => bdc.id === 'bdc-summary')).toBe(true)
 
     actor.send({ type: 'history.undo' })
-    expect(actor.getSnapshot().context.document.bdcs.some((bdc) => bdc.id === 'bdc-summary')).toBe(false)
+    expect(actor.getSnapshot().context.units.view().bdcs.some((bdc) => bdc.id === 'bdc-summary')).toBe(false)
     actor.send({ type: 'history.redo' })
-    expect(actor.getSnapshot().context.document.bdcs.some((bdc) => bdc.id === 'bdc-summary')).toBe(true)
+    expect(actor.getSnapshot().context.units.view().bdcs.some((bdc) => bdc.id === 'bdc-summary')).toBe(true)
 
     actor.send({ type: 'document.apply', command: { type: 'bdc.summary.delete', bdcId: 'bdc-summary' } })
     await flush()
-    expect(actor.getSnapshot().context.document.pages[0]?.bdcIds).toEqual(['bdc-section-1'])
+    expect(actor.getSnapshot().context.units.view().pages[0]?.bdcIds).toEqual(['bdc-section-1'])
     actor.send({ type: 'history.undo' })
-    expect(actor.getSnapshot().context.document.pages[0]?.bdcIds).toEqual(['bdc-section-1', 'bdc-summary'])
-    assertDocumentInvariants(actor.getSnapshot().context.document)
+    expect(actor.getSnapshot().context.units.view().pages[0]?.bdcIds).toEqual(['bdc-section-1', 'bdc-summary'])
+    assertDocumentInvariants(actor.getSnapshot().context.units.view())
     actor.stop()
   })
 
@@ -173,12 +237,12 @@ describe('Elcé controller', () => {
       type: 'media.merge', canonicalMediaId: 'media-canonical', duplicateMediaIds: [imported.media.id],
     }, recordHistory: false })
 
-    expect(actor.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'bdc-question-merge')?.question?.mediaId).toBe('media-canonical')
+    expect(actor.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'bdc-question-merge')?.question?.mediaId).toBe('media-canonical')
     actor.send({ type: 'history.undo' })
     actor.send({ type: 'history.redo' })
-    expect(actor.getSnapshot().context.document.medias.map((media) => media.id)).toEqual(['media-canonical'])
-    expect(actor.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'bdc-question-merge')?.question?.mediaId).toBe('media-canonical')
-    assertDocumentInvariants(actor.getSnapshot().context.document)
+    expect(actor.getSnapshot().context.units.view().medias.map((media) => media.id)).toEqual(['media-canonical'])
+    expect(actor.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'bdc-question-merge')?.question?.mediaId).toBe('media-canonical')
+    assertDocumentInvariants(actor.getSnapshot().context.units.view())
     actor.stop()
   })
 
@@ -205,8 +269,8 @@ describe('Elcé controller', () => {
     actor.send({ type: 'document.apply', command: { type: 'document.rename', name: 'Refusé' } })
     actor.send({ type: 'document.sync.merge', projectId: document.id, canonicalMediaId: 'media-canonical', duplicateMediaId: 'media-duplicate' })
 
-    expect(actor.getSnapshot().context.document.data.name).toBe(document.data.name)
-    expect(actor.getSnapshot().context.document.medias.map((media) => media.id)).toEqual(['media-canonical'])
+    expect(actor.getSnapshot().context.units.view().data.name).toBe(document.data.name)
+    expect(actor.getSnapshot().context.units.view().medias.map((media) => media.id)).toEqual(['media-canonical'])
     expect(actor.getSnapshot().context.history.past).toHaveLength(0)
     actor.stop()
   })
@@ -231,19 +295,19 @@ describe('Elcé controller', () => {
     actor.send({ type: 'history.undo' })
     await flush()
 
-    expect(actor.getSnapshot().context.document.pages).toHaveLength(2)
-    expect(actor.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.markup).toBe('<p>Premier</p>')
+    expect(actor.getSnapshot().context.units.view().pages).toHaveLength(2)
+    expect(actor.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.markup).toBe('<p>Premier</p>')
     actor.send({ type: 'history.undo' })
-    expect(actor.getSnapshot().context.document.pages).toHaveLength(1)
+    expect(actor.getSnapshot().context.units.view().pages).toHaveLength(1)
     expect(actor.getSnapshot().context.selection.selectedPageId).toBe('page-a')
     actor.send({ type: 'history.undo' })
-    expect(actor.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.markup).not.toContain('Premier')
+    expect(actor.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.markup).not.toContain('Premier')
 
     actor.send({ type: 'history.redo' })
     actor.send({ type: 'history.redo' })
     actor.send({ type: 'history.redo' })
-    expect(actor.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.markup).toBe('<p>Second</p>')
-    assertDocumentInvariants(actor.getSnapshot().context.document)
+    expect(actor.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.markup).toBe('<p>Second</p>')
+    assertDocumentInvariants(actor.getSnapshot().context.units.view())
     actor.stop()
   })
 
@@ -253,36 +317,36 @@ describe('Elcé controller', () => {
     actor.start()
 
     expect(actor.getSnapshot().value).toBe('suspended')
-    expect(actor.getSnapshot().context.document.id).toBe('elce-document')
-    expect(actor.getSnapshot().context.document.pages).toHaveLength(1)
+    expect(actor.getSnapshot().context.units.view().id).toBe('elce-document')
+    expect(actor.getSnapshot().context.units.view().pages).toHaveLength(1)
     expect(actor.getSnapshot().context.composition.catalogTab).toBe(CATALOG_TAB.AVAILABLE_BDCS)
 
     actor.send({ type: 'page.create', placement: { kind: PAGE_LOCATION.SCENARIO } })
-    expect(actor.getSnapshot().context.document.pages).toHaveLength(1)
+    expect(actor.getSnapshot().context.units.view().pages).toHaveLength(1)
 
     actor.send({ type: 'editor.access.activate' })
     expect(actor.getSnapshot().value).toBe('ready')
     expect(actor.getSnapshot().context.editAccess).toBe('active')
     actor.send({ type: 'page.create', placement: { kind: PAGE_LOCATION.SCENARIO } })
 
-    expect(actor.getSnapshot().context.document.pages).toHaveLength(2)
-    expect(actor.getSnapshot().context.document.pages[1]).toMatchObject({ name: 'Page B', chapterId: null })
-    expect(actor.getSnapshot().context.document.scenarioPageIds).toEqual([
+    expect(actor.getSnapshot().context.units.view().pages).toHaveLength(2)
+    expect(actor.getSnapshot().context.units.view().pages[1]).toMatchObject({ name: 'Page B', chapterId: null })
+    expect(actor.getSnapshot().context.units.view().scenarioPageIds).toEqual([
       'page-a',
-      actor.getSnapshot().context.document.pages[1]?.id,
+      actor.getSnapshot().context.units.view().pages[1]?.id,
     ])
-    expect(actor.getSnapshot().context.selection.selectedPageId).toBe(actor.getSnapshot().context.document.pages[1]?.id)
+    expect(actor.getSnapshot().context.selection.selectedPageId).toBe(actor.getSnapshot().context.units.view().pages[1]?.id)
 
     actor.send({ type: 'page.create', placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-1' }, name: 'Page nommée' })
 
-    expect(actor.getSnapshot().context.document.pages[2]).toMatchObject({ name: 'Page nommée', chapterId: 'chapter-1' })
-    expect(actor.getSnapshot().context.document.chapters[0]?.pageIds).toEqual(['page-a', actor.getSnapshot().context.document.pages[2]?.id])
-    expect(actor.getSnapshot().context.document.scenarioPageIds).toEqual([
+    expect(actor.getSnapshot().context.units.view().pages[2]).toMatchObject({ name: 'Page nommée', chapterId: 'chapter-1' })
+    expect(actor.getSnapshot().context.units.view().chapters[0]?.pageIds).toEqual(['page-a', actor.getSnapshot().context.units.view().pages[2]?.id])
+    expect(actor.getSnapshot().context.units.view().scenarioPageIds).toEqual([
       'page-a',
-      actor.getSnapshot().context.document.pages[2]?.id,
-      actor.getSnapshot().context.document.pages[1]?.id,
+      actor.getSnapshot().context.units.view().pages[2]?.id,
+      actor.getSnapshot().context.units.view().pages[1]?.id,
     ])
-    assertDocumentInvariants(actor.getSnapshot().context.document)
+    assertDocumentInvariants(actor.getSnapshot().context.units.view())
 
     actor.stop()
   })
@@ -326,10 +390,10 @@ describe('Elcé controller', () => {
     actor.send({ type: 'document.apply', command: { type: 'bdc.delete', bdcId: 'bdc-catalog-image-1' } })
 
     expect(actor.getSnapshot().context.composition.catalogTab).toBe(CATALOG_TAB.MEDIA)
-    expect(actor.getSnapshot().context.document.data.catalogBdcIds).toEqual([])
-    expect(actor.getSnapshot().context.document.bdcs.map((bdc) => bdc.id)).toEqual(['bdc-section-1'])
-    expect(actor.getSnapshot().context.document.medias.map((media) => media.id)).toEqual(['media-image-1'])
-    assertDocumentInvariants(actor.getSnapshot().context.document)
+    expect(actor.getSnapshot().context.units.view().data.catalogBdcIds).toEqual([])
+    expect(actor.getSnapshot().context.units.view().bdcs.map((bdc) => bdc.id)).toEqual(['bdc-section-1'])
+    expect(actor.getSnapshot().context.units.view().medias.map((media) => media.id)).toEqual(['media-image-1'])
+    assertDocumentInvariants(actor.getSnapshot().context.units.view())
     actor.stop()
   })
 
@@ -349,22 +413,22 @@ describe('Elcé controller', () => {
     await flush()
 
     expect(store.pending.map(({ media }) => media.id)).toEqual([firstTarget.media.id])
-    expect(actor.getSnapshot().context.document.bdcs).toHaveLength(1)
+    expect(actor.getSnapshot().context.units.view().bdcs).toHaveLength(1)
 
     store.pending[0]?.resolve()
     await flush()
     expect(store.pending.map(({ media }) => media.id)).toEqual([firstTarget.media.id, secondTarget.media.id])
-    expect(actor.getSnapshot().context.document.bdcs).toHaveLength(2)
+    expect(actor.getSnapshot().context.units.view().bdcs).toHaveLength(2)
 
     store.pending[1]?.resolve()
     await flush()
-    expect(actor.getSnapshot().context.document.bdcs).toHaveLength(3)
-    expect(actor.getSnapshot().context.document.pages[0]?.bdcIds).toEqual([
+    expect(actor.getSnapshot().context.units.view().bdcs).toHaveLength(3)
+    expect(actor.getSnapshot().context.units.view().pages[0]?.bdcIds).toEqual([
       'bdc-section-1',
     ])
-    expect(actor.getSnapshot().context.document.bdcs[0]?.section?.markup).toContain('data-elce-anchor="true"')
-    expect(actor.getSnapshot().context.document.medias.map((media) => media.name)).toEqual(['one.png', 'two.png'])
-    assertDocumentInvariants(actor.getSnapshot().context.document)
+    expect(actor.getSnapshot().context.units.view().bdcs[0]?.section?.markup).toContain('data-elce-anchor="true"')
+    expect(actor.getSnapshot().context.units.view().medias.map((media) => media.name)).toEqual(['one.png', 'two.png'])
+    assertDocumentInvariants(actor.getSnapshot().context.units.view())
     actor.stop()
   })
 
@@ -384,15 +448,15 @@ describe('Elcé controller', () => {
     actor.send({ type: 'editor.access.suspend' })
     actor.send({ type: 'page.create', placement: { kind: PAGE_LOCATION.SCENARIO } })
     expect(actor.getSnapshot().context.editAccess).toBe('waiting')
-    expect(actor.getSnapshot().context.document.pages).toHaveLength(1)
+    expect(actor.getSnapshot().context.units.view().pages).toHaveLength(1)
 
     store.pending[0]?.resolve()
     await flush()
 
     expect(actor.getSnapshot().value).toBe('suspended')
-    expect(actor.getSnapshot().context.document.pages).toHaveLength(1)
-    expect(actor.getSnapshot().context.document.bdcs).toHaveLength(2)
-    expect(actor.getSnapshot().context.document.medias.map((media) => media.id)).toEqual([target.media.id])
+    expect(actor.getSnapshot().context.units.view().pages).toHaveLength(1)
+    expect(actor.getSnapshot().context.units.view().bdcs).toHaveLength(2)
+    expect(actor.getSnapshot().context.units.view().medias.map((media) => media.id)).toEqual([target.media.id])
     actor.stop()
   })
 
@@ -419,7 +483,7 @@ describe('Elcé controller', () => {
     })
     await flush()
 
-    const document = actor.getSnapshot().context.document
+    const document = actor.getSnapshot().context.units.view()
     const imageBdcs = document.bdcs.filter((bdc) => bdc.type === BDC_TYPE.CARD)
     expect(store.pending).toHaveLength(1)
     expect(store.media.size).toBe(1)
@@ -470,11 +534,11 @@ describe('Elcé controller', () => {
     })
     await flush()
 
-    expect(actor.getSnapshot().context.document.pages[0]?.bdcIds).toEqual(['bdc-section-1'])
-    expect(actor.getSnapshot().context.document.data.catalogBdcIds).toEqual([])
-    expect(actor.getSnapshot().context.document.bdcs.map((bdc) => bdc.id)).toEqual(['bdc-section-1'])
-    expect(actor.getSnapshot().context.document.medias.map((media) => media.id)).toEqual(['media-image-1'])
-    assertDocumentInvariants(actor.getSnapshot().context.document)
+    expect(actor.getSnapshot().context.units.view().pages[0]?.bdcIds).toEqual(['bdc-section-1'])
+    expect(actor.getSnapshot().context.units.view().data.catalogBdcIds).toEqual([])
+    expect(actor.getSnapshot().context.units.view().bdcs.map((bdc) => bdc.id)).toEqual(['bdc-section-1'])
+    expect(actor.getSnapshot().context.units.view().medias.map((media) => media.id)).toEqual(['media-image-1'])
+    assertDocumentInvariants(actor.getSnapshot().context.units.view())
     actor.stop()
   })
 
@@ -503,7 +567,7 @@ describe('Elcé controller', () => {
     actor.send({ type: 'document.apply', command: { type: 'bdc.card.media.set', bdcId: 'bdc-catalog-image-1', mediaId: 'media-image-1' } })
 
     const mediaTarget = service.createCatalogDropTarget(
-      actor.getSnapshot().context.document.data,
+      actor.getSnapshot().context.units.view().data,
       { kind: CATALOG_REFERENCE.MEDIA, mediaId: 'media-image-1' },
       'page-a',
       'bdc-section-1',
@@ -513,7 +577,7 @@ describe('Elcé controller', () => {
     await flush()
 
     const secondMediaTarget = service.createCatalogDropTarget(
-      actor.getSnapshot().context.document.data,
+      actor.getSnapshot().context.units.view().data,
       { kind: CATALOG_REFERENCE.MEDIA, mediaId: 'media-image-1' },
       'page-a',
       'bdc-section-1',
@@ -526,13 +590,13 @@ describe('Elcé controller', () => {
     })
     await flush()
 
-    const document = actor.getSnapshot().context.document
+    const document = actor.getSnapshot().context.units.view()
     expect(secondMediaTarget.bdcId).not.toBe(mediaTarget.bdcId)
     expect(document.pages[0]?.bdcIds).toEqual(['bdc-section-1'])
     expect(document.bdcs.filter((bdc) => bdc.type === BDC_TYPE.CARD && bdc.pageId === null && bdc.parentBdcId === 'bdc-section-1').map((bdc) => bdc.card?.mediaId))
       .toEqual(['media-image-1', 'media-image-1'])
     expect(document.data.catalogBdcIds).toEqual(['bdc-catalog-image-1'])
-    expect(actor.getSnapshot().context.document.medias.map((media) => media.id)).toEqual(['media-image-1'])
+    expect(actor.getSnapshot().context.units.view().medias.map((media) => media.id)).toEqual(['media-image-1'])
     expect(store.pending).toHaveLength(0)
     assertDocumentInvariants(document)
     actor.stop()
@@ -564,18 +628,18 @@ describe('Elcé controller', () => {
     await flush()
 
     expect(store.pending.map(({ media }) => media.id)).toEqual([mediaImport.media.id])
-    expect(actor.getSnapshot().context.document.medias).toEqual([])
+    expect(actor.getSnapshot().context.units.view().medias).toEqual([])
     store.pending[0]?.resolve()
     await flush()
 
-    const document = actor.getSnapshot().context.document
+    const document = actor.getSnapshot().context.units.view()
     expect(document.medias).toEqual([mediaImport.media])
     expect(document.bdcs.find((bdc) => bdc.id === 'bdc-question-1')?.question?.mediaId).toBe(mediaImport.media.id)
     expect(document.data.catalogBdcIds).toEqual([])
     expect(actor.getSnapshot().context.mediaSources[mediaImport.media.id]).toMatch(/^blob:/)
 
     actor.send({ type: 'page.create', placement: { kind: PAGE_LOCATION.SCENARIO } })
-    const secondPage = actor.getSnapshot().context.document.pages[1]
+    const secondPage = actor.getSnapshot().context.units.view().pages[1]
     if (secondPage === undefined) throw new Error('La page de test doit être créée.')
     actor.send({
       type: 'document.apply',
@@ -597,7 +661,7 @@ describe('Elcé controller', () => {
     })
     await flush()
 
-    const afterDuplicateImport = actor.getSnapshot().context.document
+    const afterDuplicateImport = actor.getSnapshot().context.units.view()
     expect(store.pending).toHaveLength(1)
     expect(store.media.size).toBe(1)
     expect(afterDuplicateImport.medias).toEqual([mediaImport.media])
@@ -623,11 +687,11 @@ describe('Elcé controller', () => {
     })
     await flush()
     expect(store.pending.map(({ media }) => media.id)).toEqual([mediaImport.media.id])
-    expect(actor.getSnapshot().context.document.medias).toHaveLength(0)
+    expect(actor.getSnapshot().context.units.view().medias).toHaveLength(0)
     store.pending[0]?.resolve()
     await flush()
 
-    const document = actor.getSnapshot().context.document
+    const document = actor.getSnapshot().context.units.view()
     expect(document.medias).toEqual([mediaImport.media])
     expect(document.data.summary.backgroundMediaId).toBe(mediaImport.media.id)
     expect(actor.getSnapshot().context.mediaSources[mediaImport.media.id]).toMatch(/^blob:/)
@@ -642,8 +706,8 @@ describe('Elcé controller', () => {
     })
     await flush()
     expect(store.pending).toHaveLength(1)
-    expect(actor.getSnapshot().context.document.medias).toEqual([mediaImport.media])
-    expect(actor.getSnapshot().context.document.data.summary.backgroundMediaId).toBe(mediaImport.media.id)
+    expect(actor.getSnapshot().context.units.view().medias).toEqual([mediaImport.media])
+    expect(actor.getSnapshot().context.units.view().data.summary.backgroundMediaId).toBe(mediaImport.media.id)
     actor.stop()
   })
 
@@ -671,7 +735,7 @@ describe('Elcé controller', () => {
     actor.send({ type: 'document.apply', command: { type: 'bdc.card.media.set', bdcId: 'bdc-image-1', mediaId: 'media-image-1' } })
 
     const target = service.createCatalogDropTarget(
-      actor.getSnapshot().context.document.data,
+      actor.getSnapshot().context.units.view().data,
       { kind: CATALOG_REFERENCE.BDC, bdcId: 'bdc-image-1' },
       'page-a',
       'bdc-section-1',
@@ -680,7 +744,7 @@ describe('Elcé controller', () => {
     actor.send({ type: 'section.change', sectionBdcId: 'bdc-section-1', change: catalogDrop(target, 'Image existante') })
     await flush()
 
-    const document = actor.getSnapshot().context.document
+    const document = actor.getSnapshot().context.units.view()
     expect(document.pages[0]?.bdcIds).toEqual(['bdc-section-1'])
     expect(document.data.catalogBdcIds).toEqual([])
     expect(document.bdcs.find((bdc) => bdc.id === 'bdc-image-1')).toMatchObject({
@@ -736,7 +800,7 @@ describe('Elcé controller', () => {
     })
     await flush()
 
-    const document = actor.getSnapshot().context.document
+    const document = actor.getSnapshot().context.units.view()
     expect(document.pages[0]?.bdcIds).toEqual(['bdc-section-1'])
     expect(document.data.catalogBdcIds).toEqual(['bdc-image-1'])
     expect(document.bdcs.find((bdc) => bdc.id === 'bdc-image-1')).toMatchObject({

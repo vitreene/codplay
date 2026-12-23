@@ -1,4 +1,6 @@
+import { createActor } from 'xstate'
 import { PROJECT_EDIT_ACCESS_CHECK_MS } from '../persistence/project-api/project-api-config'
+import { projectEditorLockMachine } from './project-editor-lock-machine'
 
 type ProjectEditorLockMessage =
   | Readonly<{ type: 'request'; projectId: string; senderId: string }>
@@ -28,23 +30,14 @@ export class ProjectEditorLock {
   private readonly lifecycle: ProjectEditorLockLifecycle
   private readonly channel: BroadcastChannel
   private readonly lockName: string
+  private readonly actor = createActor(projectEditorLockMachine).start()
   private accessRequest: Promise<void> | null = null
   private releaseLock: (() => void) | null = null
-  private ownsAccess = false
-  private grantReady = false
-  private wantsAccess = false
-  private started = false
   private releaseTask: Promise<void> | null = null
-  private releaseFailed = false
   private accessWaitTimer: ReturnType<typeof setTimeout> | null = null
   private accessCheckTimer: ReturnType<typeof setInterval> | null = null
   private accessCheckTask: Promise<void> | null = null
-  private forceInProgress = false
   private priorityRequest: Promise<void> | null = null
-  private priorityFailureCount = 0
-  private filePickerOpen = false
-  private filePickerEventReceived = false
-  private filePickerHandoffPending = false
   private filePickerFocusTimer: ReturnType<typeof setTimeout> | null = null
 
   public constructor(projectId: string, lifecycle: ProjectEditorLockLifecycle) {
@@ -57,8 +50,8 @@ export class ProjectEditorLock {
 
   /** Starts lock requests only while this visible window has focus. */
   public start(): void {
-    if (this.started) return
-    this.started = true
+    if (this.isRunning()) return
+    this.actor.send({ type: 'START' })
     this.channel.addEventListener('message', this.onMessage)
     document.addEventListener('visibilitychange', this.onVisibilityChange)
     document.addEventListener('click', this.onFilePickerClick, true)
@@ -76,25 +69,24 @@ export class ProjectEditorLock {
 
   /** Bypasses a held browser lock and asks the server to replace its current grant. */
   public forceAccess(): void {
-    if (!this.pageCanEdit() || this.ownsAccess || this.forceInProgress) return
+    if (!this.pageCanEdit() || this.ownsAccess() || this.forceIsInProgress()) return
     this.clearAccessWaitTimer()
-    this.forceInProgress = true
-    this.wantsAccess = true
+    this.actor.send({ type: 'FORCE.START' })
     this.lifecycle.onAccessWaiting()
     this.channel.postMessage({ type: 'force', projectId: this.projectId, senderId: this.instanceId } satisfies ProjectEditorLockMessage)
     void this.holdAccess(false, true).finally(() => {
-      this.forceInProgress = false
-      if (this.wantsAccess && this.pageCanEdit() && !this.ownsAccess) this.requestAccess()
+      this.actor.send({ type: 'FORCE.COMPLETE' })
+      if (this.wantsAccess() && this.pageCanEdit() && !this.ownsAccess()) this.requestAccess()
     })
   }
 
   /** Suspends this window before releasing its project lock. */
   public async stop(): Promise<void> {
-    if (!this.started) return
-    this.wantsAccess = false
+    if (!this.isRunning()) return
+    this.actor.send({ type: 'ACCESS.UNWANT' })
     this.clearAccessWaitTimer()
     await this.releaseAccess()
-    this.started = false
+    this.actor.send({ type: 'STOP' })
     this.channel.removeEventListener('message', this.onMessage)
     document.removeEventListener('visibilitychange', this.onVisibilityChange)
     document.removeEventListener('click', this.onFilePickerClick, true)
@@ -108,20 +100,21 @@ export class ProjectEditorLock {
     window.removeEventListener('pagehide', this.onPageHide)
     this.clearFilePickerFocusTimer()
     this.channel.close()
+    this.actor.stop()
   }
 
   /** Requests or releases access as this window changes visibility. */
   private readonly onVisibilityChange = (): void => {
     if (document.visibilityState === 'hidden') {
-      if (this.filePickerOpen) return
-      this.wantsAccess = false
+      if (this.filePickerIsOpen()) return
+      this.actor.send({ type: 'ACCESS.UNWANT' })
       this.clearAccessWaitTimer()
       void this.releaseAccess().catch(() => undefined)
       return
     }
     if (document.visibilityState === 'visible') {
-      if (this.filePickerOpen && this.pageCanEdit()) {
-        if (this.filePickerEventReceived) this.finishFilePicker()
+      if (this.filePickerIsOpen() && this.pageCanEdit()) {
+        if (this.filePickerEventReceived()) this.finishFilePicker()
         else this.scheduleFilePickerFocusFallback()
         return
       }
@@ -131,16 +124,16 @@ export class ProjectEditorLock {
 
   /** Suspends editing on focus loss unless the native file chooser is still open. */
   private readonly onBlur = (): void => {
-    if (this.filePickerOpen) return
-    this.wantsAccess = false
+    if (this.filePickerIsOpen()) return
+    this.actor.send({ type: 'ACCESS.UNWANT' })
     this.clearAccessWaitTimer()
     void this.releaseAccess().catch(() => undefined)
   }
 
   /** Closes a returned file chooser or requests an active lock after ordinary focus loss. */
   private readonly onFocus = (): void => {
-    if (this.filePickerOpen) {
-      if (this.filePickerEventReceived) this.finishFilePicker()
+    if (this.filePickerIsOpen()) {
+      if (this.filePickerEventReceived()) this.finishFilePicker()
       else this.scheduleFilePickerFocusFallback()
       return
     }
@@ -151,26 +144,25 @@ export class ProjectEditorLock {
   private readonly onFilePickerClick = (event: Event): void => {
     if (!isFileInputEvent(event)) return
     this.clearFilePickerFocusTimer()
-    this.filePickerOpen = true
-    this.filePickerEventReceived = false
+    this.actor.send({ type: 'PICKER.OPEN' })
   }
 
   /** Records selection after input handlers and closes the focus exception when focus returns. */
   private readonly onFilePickerEnd = (event: Event): void => {
-    if (!this.filePickerOpen || !isFileInputEvent(event)) return
+    if (!this.filePickerIsOpen() || !isFileInputEvent(event)) return
     queueMicrotask(() => {
-      this.filePickerEventReceived = true
+      this.actor.send({ type: 'PICKER.EVENT' })
       if (this.pageCanEdit()) this.finishFilePicker()
     })
   }
 
   /** Requests edit priority after interaction in a confirmed, focused reader. */
   private readonly onUserInteraction = (): void => {
-    if (!this.pageCanEdit() || this.ownsAccess || this.forceInProgress || this.priorityRequest !== null) return
+    if (!this.pageCanEdit() || this.ownsAccess() || this.forceIsInProgress() || this.priorityRequest !== null) return
     this.priorityRequest = (async () => {
       try {
         if (await this.lifecycle.onAccessPriorityRequest?.() !== true) return
-        if (!this.pageCanEdit() || this.ownsAccess || this.forceInProgress) return
+        if (!this.pageCanEdit() || this.ownsAccess() || this.forceIsInProgress()) return
         this.forceAccess()
       } catch (error) {
         this.recordPriorityFailure(error)
@@ -187,9 +179,9 @@ export class ProjectEditorLock {
 
   /** Retries a retained lock handoff or requests an available local lock. */
   public retry(): void {
-    if (this.pageCanEdit()) this.wantsAccess = true
-    if (this.ownsAccess && this.grantReady) {
-      if (this.releaseFailed) {
+    if (this.pageCanEdit()) this.actor.send({ type: 'ACCESS.WANT' })
+    if (this.ownsAccess() && this.grantReady()) {
+      if (this.releaseFailed()) {
         void this.releaseAccess().catch(() => undefined)
         return
       }
@@ -201,7 +193,7 @@ export class ProjectEditorLock {
 
   /** Releases ownership on page navigation or closure. */
   private readonly onPageHide = (): void => {
-    this.wantsAccess = false
+    this.actor.send({ type: 'ACCESS.UNWANT' })
     this.clearAccessWaitTimer()
     void this.releaseAccess().catch(() => undefined)
   }
@@ -211,25 +203,25 @@ export class ProjectEditorLock {
     const message = readLockMessage(event.data)
     if (message === null || message.projectId !== this.projectId || message.senderId === this.instanceId) return
     if (message.type === 'force') {
-      this.wantsAccess = false
+      this.actor.send({ type: 'ACCESS.UNWANT' })
       this.clearAccessWaitTimer()
       void this.loseAccess(new Error('edit_access_lost'))
       return
     }
-    if (this.ownsAccess) {
-      if (this.filePickerOpen) {
-        this.filePickerHandoffPending = true
+    if (this.ownsAccess()) {
+      if (this.filePickerIsOpen()) {
+        this.actor.send({ type: 'PICKER.HANDOFF' })
         return
       }
-      this.wantsAccess = false
+      this.actor.send({ type: 'ACCESS.UNWANT' })
       void this.releaseAccess().catch(() => undefined)
     }
   }
 
   /** Queues an exclusive native lock and announces the request to its current owner. */
   private requestAccess(): void {
-    if (!this.pageCanEdit() || this.forceInProgress) return
-    this.wantsAccess = true
+    if (!this.pageCanEdit() || this.forceIsInProgress()) return
+    this.actor.send({ type: 'ACCESS.REQUEST' })
     if (this.accessRequest !== null) {
       this.startAccessWaitTimer()
       return
@@ -239,63 +231,63 @@ export class ProjectEditorLock {
     this.channel.postMessage({ type: 'request', projectId: this.projectId, senderId: this.instanceId } satisfies ProjectEditorLockMessage)
 
     this.accessRequest = navigator.locks.request(this.lockName, { mode: 'exclusive' }, async (lock) => {
-      if (lock === null || this.ownsAccess || this.forceInProgress || !this.wantsAccess || !this.pageCanEdit()) return
+      if (lock === null || this.ownsAccess() || this.forceIsInProgress() || !this.wantsAccess() || !this.pageCanEdit()) return
       this.clearAccessWaitTimer()
       await this.holdAccess(true, false)
     }).catch((error: unknown) => {
-      this.wantsAccess = false
+      this.actor.send({ type: 'ACCESS.UNWANT' })
+      this.actor.send({ type: 'ACCESS.GRANT.FAILED' })
       this.clearAccessWaitTimer()
       this.lifecycle.onAccessError(error)
     }).finally(() => {
       this.accessRequest = null
-      if (this.wantsAccess && !this.forceInProgress && this.pageCanEdit()) this.requestAccess()
+      if (this.wantsAccess() && !this.forceIsInProgress() && this.pageCanEdit()) this.requestAccess()
     })
   }
 
   /** Keeps the editor session until it is safely suspended, with or without a native lock. */
   private async holdAccess(nativeLockOwned: boolean, force: boolean): Promise<void> {
-    if (this.ownsAccess) return
+    if (this.ownsAccess()) return
     this.clearAccessWaitTimer()
     let release!: () => void
     const released = new Promise<void>((resolve) => { release = resolve })
     this.releaseLock = release
-    this.ownsAccess = true
-    this.grantReady = false
+    this.actor.send({ type: 'ACCESS.GRANT.START' })
 
     try {
       const granted = await this.lifecycle.onAccessGranted(force)
       if (granted === false) {
-        this.wantsAccess = false
+        this.actor.send({ type: 'ACCESS.UNWANT' })
+        this.actor.send({ type: 'ACCESS.GRANT.DENIED' })
         if (force) this.recordPriorityFailure(new Error('edit_access_occupied'))
         release()
         return
       }
-      this.priorityFailureCount = 0
-      this.grantReady = true
+      this.actor.send({ type: 'ACCESS.GRANT.SUCCEEDED' })
       this.startAccessChecks()
-      if (!this.wantsAccess || !this.pageCanEdit()) await this.releaseAccess().catch(() => undefined)
+      if (!this.wantsAccess() || !this.pageCanEdit()) await this.releaseAccess().catch(() => undefined)
       await released
     } catch (error) {
-      this.wantsAccess = false
+      this.actor.send({ type: 'ACCESS.UNWANT' })
+      this.actor.send({ type: 'ACCESS.GRANT.FAILED' })
       if (force) this.recordPriorityFailure(error)
       else this.lifecycle.onAccessError(error)
       release()
     } finally {
       this.stopAccessChecks()
-      this.ownsAccess = false
-      this.grantReady = false
       this.releaseLock = null
-      if (!nativeLockOwned && this.wantsAccess && this.pageCanEdit()) this.requestAccess()
+      this.actor.send({ type: 'ACCESS.RELEASED' })
+      if (!nativeLockOwned && this.wantsAccess() && this.pageCanEdit()) this.requestAccess()
     }
   }
 
   /** Checks the current grant and suspends local editing if another page replaced it. */
   private checkAccess(): Promise<void> {
-    if (!this.ownsAccess || !this.grantReady) return Promise.resolve()
+    if (!this.ownsAccess() || !this.grantReady()) return Promise.resolve()
     if (this.accessCheckTask !== null) return this.accessCheckTask
     this.accessCheckTask = (async () => {
       try {
-        const renewalRequired = this.filePickerOpen || this.lifecycle.onAccessBusy?.() === true
+        const renewalRequired = this.filePickerIsOpen() || this.lifecycle.onAccessBusy?.() === true
         const accessState = renewalRequired
           ? await this.lifecycle.onAccessRenewal?.() ?? await this.lifecycle.onAccessCheck?.()
           : await this.lifecycle.onAccessCheck?.()
@@ -327,7 +319,7 @@ export class ProjectEditorLock {
     if (this.accessWaitTimer !== null || this.lifecycle.onAccessRecoveryRequired === undefined) return
     this.accessWaitTimer = setTimeout(() => {
       this.accessWaitTimer = null
-      if (this.accessRequest === null || !this.wantsAccess || !this.pageCanEdit() || this.ownsAccess) return
+      if (this.accessRequest === null || !this.wantsAccess() || !this.pageCanEdit() || this.ownsAccess()) return
       this.lifecycle.onAccessRecoveryRequired?.(new Error('edit_access_wait_timeout'))
     }, ACCESS_WAIT_RECOVERY_MS)
   }
@@ -341,9 +333,9 @@ export class ProjectEditorLock {
 
   /** Suspends local editing without publishing through an unavailable or revoked grant. */
   private async loseAccess(error: unknown): Promise<void> {
-    if (!this.ownsAccess || !this.grantReady) return
-    this.wantsAccess = false
-    this.grantReady = false
+    if (!this.ownsAccess() || !this.grantReady()) return
+    this.actor.send({ type: 'ACCESS.UNWANT' })
+    this.actor.send({ type: 'ACCESS.LOST.START' })
     this.stopAccessChecks()
     try {
       await this.lifecycle.onAccessLost?.(error)
@@ -351,20 +343,67 @@ export class ProjectEditorLock {
       this.lifecycle.onAccessError(lossError)
     } finally {
       this.lifecycle.onAccessError(error)
+      this.actor.send({ type: 'ACCESS.LOST.COMPLETE' })
       this.releaseLock?.()
     }
   }
 
   /** Delays recovery messaging until repeated interaction requests have failed. */
   private recordPriorityFailure(error: unknown): void {
-    this.priorityFailureCount += 1
-    if (this.priorityFailureCount < ACCESS_RECOVERY_FAILURE_LIMIT) return
+    this.actor.send({ type: 'PRIORITY.FAILURE' })
+    if (this.actor.getSnapshot().context.priorityFailureCount < ACCESS_RECOVERY_FAILURE_LIMIT) return
     this.lifecycle.onAccessRecoveryRequired?.(error)
+  }
+
+  /** Reads whether the lock lifecycle accepts browser focus events. */
+  private isRunning(): boolean {
+    return this.actor.getSnapshot().matches({ window: 'running' })
+  }
+
+  /** Reads whether this window is acquiring, holding, or releasing local edit access. */
+  private ownsAccess(): boolean {
+    const snapshot = this.actor.getSnapshot()
+    return snapshot.matches({ access: 'granting' })
+      || snapshot.matches({ access: 'active' })
+      || snapshot.matches({ access: 'suspending' })
+      || snapshot.matches({ access: 'lost' })
+  }
+
+  /** Reads whether access has been confirmed and can be suspended or checked. */
+  private grantReady(): boolean {
+    const snapshot = this.actor.getSnapshot()
+    return snapshot.matches({ access: 'active' }) || snapshot.matches({ access: 'suspending' })
+  }
+
+  /** Reads whether this window still intends to acquire edit access. */
+  private wantsAccess(): boolean {
+    return this.actor.getSnapshot().context.wantsAccess
+  }
+
+  /** Reads whether a forced server-grant request is running. */
+  private forceIsInProgress(): boolean {
+    return this.actor.getSnapshot().context.forceInProgress
+  }
+
+  /** Reads whether the native file chooser currently owns focus. */
+  private filePickerIsOpen(): boolean {
+    const snapshot = this.actor.getSnapshot()
+    return snapshot.matches({ filePicker: 'awaitingEvent' }) || snapshot.matches({ filePicker: 'eventReceived' })
+  }
+
+  /** Reads whether the native file chooser delivered its change or cancel event. */
+  private filePickerEventReceived(): boolean {
+    return this.actor.getSnapshot().matches({ filePicker: 'eventReceived' })
+  }
+
+  /** Reads whether the latest suspension attempt failed and can be retried. */
+  private releaseFailed(): boolean {
+    return this.actor.getSnapshot().matches({ access: { active: 'releaseFailed' } })
   }
 
   /** Checks whether this running editor window is currently eligible to edit. */
   private pageCanEdit(): boolean {
-    return this.started && document.visibilityState === 'visible' && document.hasFocus()
+    return this.isRunning() && document.visibilityState === 'visible' && document.hasFocus()
   }
 
   /** Delays picker completion briefly so a browser can dispatch its file change event first. */
@@ -378,14 +417,13 @@ export class ProjectEditorLock {
 
   /** Ends the focus exception and performs any normal access handoff that was waiting. */
   private finishFilePicker(): void {
-    if (!this.filePickerOpen) return
+    if (!this.filePickerIsOpen()) return
     if (!this.pageCanEdit()) return
-    this.filePickerOpen = false
-    this.filePickerEventReceived = false
+    const handoffPending = this.actor.getSnapshot().context.filePickerHandoffPending
+    this.actor.send({ type: 'PICKER.FINISH' })
     this.clearFilePickerFocusTimer()
-    if (this.filePickerHandoffPending) {
-      this.filePickerHandoffPending = false
-      this.wantsAccess = false
+    if (handoffPending) {
+      this.actor.send({ type: 'ACCESS.UNWANT' })
       void this.releaseAccess().catch(() => undefined)
       return
     }
@@ -401,18 +439,18 @@ export class ProjectEditorLock {
 
   /** Waits for XState and IndexedDB to settle before handing the lock over. */
   private async releaseAccess(): Promise<void> {
-    if (!this.ownsAccess || !this.grantReady || this.releaseLock === null) return
+    if (!this.ownsAccess() || !this.grantReady() || this.releaseLock === null) return
     if (this.releaseTask !== null) return this.releaseTask
 
     this.releaseTask = (async () => {
+      this.actor.send({ type: 'ACCESS.SUSPEND.START' })
       try {
         await this.lifecycle.onAccessSuspending()
-        this.releaseFailed = false
-        this.grantReady = false
+        this.actor.send({ type: 'ACCESS.SUSPEND.SUCCEEDED' })
         this.stopAccessChecks()
         this.releaseLock?.()
       } catch (error) {
-        this.releaseFailed = true
+        this.actor.send({ type: 'ACCESS.SUSPEND.FAILED' })
         this.lifecycle.onAccessError(error)
         throw error
       } finally {

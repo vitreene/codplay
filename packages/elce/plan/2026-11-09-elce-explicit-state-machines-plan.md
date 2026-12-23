@@ -1,200 +1,197 @@
 # Plan — machines à états explicites dans Elcé
 
-**Statut : A relire.** Le périmètre et les invariants sont établis ; le choix
-d’intégration XState et le découpage de la machine de preview doivent être
-validés avant toute modification du code.
+**Décisions : Fixe. Avancement : En cours.** Les conversions sont intégrées.
+Dans Brave, le sélecteur et son import, le transfert d’accès et le player sont
+vérifiés. Il reste à observer `visibilitychange` entre une page cachée et son
+retour visible. Le détail est à l’étape 5.
 
 ## Objectif
 
-Rendre explicites les cycles de vie Elcé actuellement encodés par des
-combinaisons de booléens, de promesses et de minuteries. Une machine doit
-nommer ses états, ses événements, ses transitions permises et ses effets
-asynchrones. Cette évolution formalise les circuits existants ; elle ne change
-pas leurs contrats d’accès, de synchronisation, de preview ou de persistance.
+Rendre explicites les cycles de vie Elcé déjà décrits par des contrats vérifiés,
+sans changer leur comportement ni leurs interfaces publiques. Les machines
+portent les transitions ; les classes existantes gardent les effets navigateur,
+IndexedDB, API et player.
 
-## Périmètre
+## Périmètre et frontières retenues
 
-La première tranche couvre les trois circuits repérés :
+1. **Session documentaire.** Le `controllerMachine` reste l’unique machine de
+   session : ses états `suspended`, `ready`, `projectOperation` et
+   `resumeProjectAccess` possèdent déjà la sérialisation des opérations et
+   l’accès au document. `ProjectSessionCoordinator.perform()` reste l’adaptateur
+   d’effets appelé par cet acteur. Ne pas ajouter de seconde machine de session,
+   de second document, ni refondre le coordinateur en propriétaire parallèle.
+2. **Verrou de fenêtre.** `ProjectEditorLock` devient une façade d’acteur XState
+   pour ses transitions d’attente, acquisition, droit prêt, suspension, perte,
+   reprise et exception du sélecteur natif. Web Locks, `BroadcastChannel`, les
+   événements du navigateur et les minuteries restent ses effets.
+3. **Persistance locale.** `DocumentPersistence` reçoit une machine interne pour
+   la restauration, l’écoute des commits, la file d’écriture, la compaction,
+   l’échec récupérable et le détachement. La façade retournée par
+   `attachDocumentPersistence` garde les mêmes méthodes et résultats.
+4. **Synchronisation.** `ProjectSyncCoordinator` reçoit une machine interne
+   pour le délai, l’écriture active, le travail regroupé, la suspension, la
+   reprise et l’échec. Ses méthodes publiques restent la façade utilisée par la
+   session projet et le verrou.
+5. **Preview.** La session commune `PreviewSession` et sa machine XState sont
+   déjà réalisées et vérifiées. Learning et Quiz Hunt restent leurs adaptateurs.
+   `PopupPreviewHost` reste le relais de protocole côté éditeur ; il ne possède
+   pas le cycle requête/réponse du lecteur et ne reçoit pas une seconde machine.
 
-1. **Accès éditeur par fenêtre** — `ProjectEditorLock` : attente et acquisition
-   du Web Lock, droit accordé, suspension/libération, perte du droit, reprise,
-   forçage et exception du sélecteur de fichiers.
-2. **Synchronisation locale** — `ProjectSyncCoordinator` : attente temporisée,
-   synchronisation, travail regroupé, suspension, reprise et échec.
-3. **Preview popup** — les sessions Learning et Quiz Hunt : démarrage, attente
-   d’instantané, requête en cours, synchronisation regroupée, lecture, erreur,
-   arrêt du suivi et destruction.
+## Décisions acceptées
 
-L’inventaire initial examinera aussi `PopupPreviewHost`. Il ne sera converti que
-si ses échanges `ready`/`snapshot` constituent un cycle de transitions
-indépendant qui n’est pas déjà possédé par la machine des sessions preview.
-
-## Décisions proposées
-
-- Réutiliser **XState 5**, déjà dépendance directe d’Elcé et utilisé par le
-  contrôleur auteur. Ne pas ajouter de bibliothèque.
-- Garder les effets navigateur, HTTP, IndexedDB, timers et player derrière les
-  adaptateurs existants ; les machines décident des transitions et déclenchent
-  ces effets par des acteurs/actions injectés.
-- Garder l’acteur `controllerMachine` comme propriétaire du document, de la
-  sélection et de l’autorisation des commandes. Les nouvelles machines ne
-  contiennent pas de copie de ces données.
-- Garder `ExclusiveSyncSession` (`@codplay/exclusive-sync`) comme propriétaire
-  du protocole de droit serveur, de publication complète et d’installation de
-  révision. La machine de fenêtre coordonne les signaux locaux et appelle ce
-  circuit ; elle ne réimplémente pas le droit.
-- Préserver le protocole `postMessage`, les identifiants de requête, le
-  regroupement des notifications et l’interface visible de preview. Réutiliser
-  le protocole partagé existant ; ne pas créer de navigation ou de player
-  parallèle.
-- Ne pas transformer `ProjectSessionCoordinator` en seconde machine : les
-  opérations de projet sont déjà sérialisées par l’acteur XState auteur.
+- Réutiliser XState 5, déjà dépendance directe d’Elcé et déjà employé par le
+  contrôleur et `PreviewSession`. N’ajouter aucune bibliothèque.
+- Garder le contrôleur comme propriétaire du document, de la sélection, de
+  l’accès logique et de la sérialisation des opérations de projet.
+- Garder `ExclusiveSyncSession` comme propriétaire du droit serveur, de la
+  publication complète, de la lecture de révision et de son installation.
+  `ProjectEditorLock` ne décide que de l’accès local et des signaux du navigateur.
+- Garder les signatures publiques de `ProjectEditorLock`,
+  `AttachedDocumentPersistence` et `ProjectSyncCoordinator`. Les acteurs
+  internes remplacent les booléens et promesses servant d’état métier ; les
+  références à un timer, canal, Web Lock ou promesse d’effet restent des
+  ressources d’exécution.
+- Ne pas changer le protocole `postMessage`, l’API projet, le format IndexedDB,
+  les statuts de synchronisation, les commandes, l’historique ou le comportement
+  SCORM.
+- Ne pas modifier `packages/authoring/exclusive-sync`, `packages/codplay` ni les
+  démos. Leurs contrats et l’intégration réelle d’Elcé restent les frontières
+  de validation.
 
 ## Invariants à préserver
 
-- L’édition reste suspendue jusqu’à l’acquisition valide du verrou local, du
-  droit serveur et l’installation de la révision confirmée.
-- Un transfert ordinaire attend la fin des commandes acceptées et la
-  publication complète du document et des médias ; un échec conserve l’accès
-  lorsque le contrat l’exige.
-- Blur, visibilité, réseau, forçage et sélecteur natif gardent leurs règles
-  actuelles, notamment l’exception de focus pendant l’import de fichier.
-- Une seule publication serveur est active à la fois. Les changements survenus
-  pendant celle-ci sont regroupés et le dernier document local est publié
-  ensuite. La suspension attend l’opération en cours.
-- Une réponse de preview n’est acceptée que pour la session et la requête
-  actives. Une notification pendant un chargement déclenche au plus une
-  synchronisation suivante vers le dernier instantané.
-- La navigation indépendante arrête le suivi ; reprendre le suivi demande le
-  document et la sélection actuels de l’éditeur. Une réponse automatique déjà
-  arrêtée ne remplace pas la lecture courante.
-- Aucun format de document, endpoint, contrat partagé ou comportement SCORM ne
-  change dans cette évolution.
+- L’édition ne devient active qu’après acquisition du verrou local, confirmation
+  du droit serveur et installation de la révision confirmée.
+- Transfert ordinaire, `blur`, visibilité, réseau, forçage, fermeture de page et
+  sélecteur natif gardent leurs séquences actuelles. En particulier, une erreur
+  de publication retient le droit quand le contrat l’exige, et l’import accepté
+  dans le sélecteur finit avant une suspension ordinaire.
+- La persistance garde un seul écrivain par document, attend les écritures
+  antérieures, écrit un lot par geste, remplace l’image après trou du journal,
+  conserve les blobs de l’historique et compacte au calme ou au détachement.
+- La synchronisation garde une seule publication active, publie le dernier
+  document après le travail regroupé, transfère ses médias, préserve le
+  checkpoint local et les conflits, et attend l’écriture active lors d’une
+  suspension.
+- Une opération projet continue d’être sérialisée par `controllerMachine`.
+  Un échec garde le projet et l’accès courants selon le contrat de session.
+- Une réponse de preview reste liée à la session et à la requête actives ; les
+  notifications pendant une lecture sont regroupées et le suivi arrêté ne
+  remplace pas la lecture courante.
 
 ## Étapes
 
-### 1. Établir les graphes de transitions de référence
+### 1. Frontières et acceptance de référence — Fini
 
-- Relever les événements, états observables, transitions, effets en cours et
-  règles d’échec des trois circuits ciblés, à partir des spécifications et des
-  tests existants.
-- Séparer les états exclusifs des axes indépendants (par exemple suivi
-  automatique et état de chargement) afin d’éviter l’énumération de combinaisons
-  artificielles.
-- Identifier les invariants que les tests actuels ne prouvent pas encore ; ne
-  pas déduire de nouveaux comportements du seul code.
-- Examiner `PopupPreviewHost` et décider s’il reste un hôte de protocole simple
-  ou s’il doit partager une machine avec les sessions.
+- Prendre les contrats des spécifications propriétaires comme autorité.
+- Garder `controllerMachine` comme machine de session existante ; ne pas créer
+  de machine de projet concurrente dans `ProjectSessionCoordinator`.
+- Considérer la machine de preview comme réalisée ; garder l’hôte popup comme
+  transport.
+- Porter les tests actuels de chaque frontière comme non-régression, puis
+  ajouter des tests de transition ciblés pour chaque acteur introduit. Un test
+  isolé ne remplace pas les parcours intégrés acteur → service → API/IndexedDB.
 
-### 2. Convertir le verrou de fenêtre
+### 2. Convertir `ProjectEditorLock` — Implémenté
 
-- Introduire une machine XState dans le propriétaire Elcé de
-  `ProjectEditorLock`, sans déplacer Web Locks, `BroadcastChannel`, focus ou
-  visibilité hors de leurs adaptateurs.
-- Mapper chaque callback de cycle de vie vers un événement typé et chaque
-  réponse asynchrone vers une complétion/erreur de l’acteur.
-- Garder `ExclusiveSyncSession` comme propriétaire du droit serveur et vérifier
-  qu’aucune transition de la nouvelle machine ne peut activer les commandes
-  avant sa confirmation.
-- Remplacer les indicateurs d’état redondants par l’état de l’acteur ; ne garder
-  des références locales que pour les ressources d’exécution (canal, timer,
-  promesse ou fonction de libération) dont l’état n’est pas métier.
+- Ajouter la machine au propriétaire existant et faire envoyer des événements
+  typés par les callbacks du navigateur et les résultats des effets.
+- Modéliser l’attente du Web Lock, l’acquisition et la confirmation du droit,
+  l’état actif, la suspension, la perte et la reprise. Garder l’exception du
+  sélecteur natif et la demande de transfert comme états ou axes explicites,
+  sans réduire leurs règles à un booléen global.
+- Retirer les indicateurs métier redondants une fois leurs lectures migrées vers
+  l’état acteur. Garder uniquement les handles et tâches d’effets nécessaires.
 
-### 3. Convertir la file de synchronisation
+### 3. Convertir `DocumentPersistence` — Implémenté
 
-- Modéliser les phases temporisées, active, en attente d’un nouveau document,
-  suspendue et en échec dans `ProjectSyncCoordinator`.
-- Conserver l’écriture séquentielle du document et des médias, le checkpoint
-  IndexedDB et les statuts `pending`, `conflict`, `synced` existants.
-- Garder `waitUntilCurrentDocumentSynced`, `flushNow`, `suspend`, `resume` et
-  `destroy` comme façades du circuit ; leurs résultats et erreurs restent
-  compatibles.
+- **Acceptance du journal :** après un échec, une écriture déjà en file doit
+  aussi remplacer l'image complète. `local-cache-journal.test.ts` couvre ce
+  parcours sous le contrat existant de `document-store-spec.md`.
+- Ajouter la machine interne sans déplacer la possession du document hors du
+  contrôleur ni modifier `DocumentStore`.
+- Faire traverser à l’acteur les phases de restauration et d’attachement, les
+  commits mis en file, l’écriture sérialisée, la compaction temporisée, l’erreur
+  récupérable et le détachement.
+- Préserver `flushLocalChanges`, `restoreCurrentDocument`,
+  `installServerDocument` et `detach`, y compris l’ordre des remplacements de
+  magasin, des sources média et des écritures IndexedDB.
 
-### 4. Convertir le protocole de session preview
+### 4. Convertir `ProjectSyncCoordinator` — Implémenté
 
-- Modéliser le protocole commun de requête/réponse et de suivi automatique en
-  réutilisant les types et gardes de `popup-preview-messages.ts`.
-- Garder Learning et Quiz Hunt responsables du décodage, des médias, de l’état
-  test éventuel et du montage de leur vrai player.
-- Partager une machine générique uniquement si le graphe démontre que les deux
-  sessions ont les mêmes transitions ; sinon conserver deux machines nommées
-  utilisant les mêmes événements de protocole.
-- Éviter de reconstruire le player sur une notification sans changement
-  pertinent et préserver les règles de destruction et de libération des
-  ressources.
+- Ajouter la machine interne dans le propriétaire actuel. Le coordinateur garde
+  les façades `schedule`, `waitUntilCurrentDocumentSynced`, `flushNow`,
+  `suspend`, `resume`, `hasPendingWork` et `destroy`.
+- Remplacer par l’état acteur les indicateurs `running`, `queued`, `suspended`
+  et l’échec métier ; conserver les promesses et timers uniquement comme
+  handles d’effets en cours.
+- Préserver le patch d’unités, le remplacement complet, les uploads, la fusion
+  de média, le `412`/conflit, le dernier document, le checkpoint et la reprise
+  réseau tels que définis par les spécifications de session et de cache.
 
-### 5. Mettre à jour les références
+### 5. Vérifier les compositions et consolider les références — En cours
 
-- Après validation de chaque tranche, consolider la spécification propriétaire
-  (`editor-window-access-spec.md`, `player-preview-spec.md`, et la référence de
-  synchronisation locale/documentaire concernée) pour décrire les états,
-  événements, effets et limites désormais vérifiés.
-- Retirer des spécifications toute affirmation devenue fausse ; ne pas y
-  consigner le déroulé des travaux ou les résultats d’exécution.
-- Garder ce plan pour les tranches non appliquées et leurs critères
-  d’acceptation.
+- Garder `ProjectSessionCoordinator` comme frontière d’intégration de
+  `controllerMachine`, du verrou, de la persistance, de la synchronisation et de
+  `ExclusiveSyncSession`. N’en extraire un adaptateur que si une dépendance
+  d’effet des machines l’exige ; aucune seconde orchestration d’état.
+- Les suites Elcé, le typecheck et le build passent avec les services et ports
+  établis. Dans Brave, le transfert d’accès entre deux pages et la fermeture du
+  projet sont observés. La popup de preview suit les mises à jour de la page.
+- Le clic du libellé de média dans Brave a produit `click`, `blur` et `focus`.
+  `upload_file` ciblé sur son texte accessible a suivi `waitForFileChooser` puis
+  `accept`, et le navigateur a produit `change`. Le transfert vers une seconde
+  page a produit `cancel` et passé la première en lecture seule ; la seconde a
+  reçu l’accès. L’API média a répondu `201` et le player a rendu l’image.
+- Le cycle réel `visibilitychange` `hidden`/`visible` reste à observer. Le MCP
+  lance sa propre instance de Brave, distincte de la fenêtre Brave habituelle.
+  Après activation de cette instance, la minimisation manuelle a fait passer
+  macOS à Code, mais l’onglet contrôlé par le MCP n’a consigné aucun
+  `visibilitychange` ; son évaluation a continué de renvoyer `visible` et
+  `hasFocus() === true`. `select_page` n’a pas davantage fait changer l’état de
+  la page. Garder C9 ouvert jusqu’à une observation réelle dans le même onglet,
+  sans simuler l’état ni élargir les autorisations macOS.
+- Consolider les contrats vérifiés dans
+  `editor-window-access-spec.md`, `document-store-spec.md` et
+  `project-session-spec.md`. `player-preview-spec.md` reste la référence de la
+  machine déjà réalisée. Supprimer ce plan quand les trois conversions sont
+  vérifiées et que les références entrantes sont mises à jour.
 
-## Fichiers et propriétaires concernés
+## Acceptance
 
-- `packages/elce/src/core/sync/project-editor-lock.ts` et ses tests ; contrat
-  propriétaire : `packages/elce/specs/editor-window-access-spec.md`.
-- `packages/elce/src/core/sync/project-sync-coordinator.ts` et
-  `packages/elce/src/mods/learning/integration/project-sync-coordinator.test.ts` ;
-  circuit documenté dans le plan local-first et les spécifications de session
-  et stockage.
-- `packages/elce/src/mods/learning/preview/learning-preview-session.ts`,
-  `packages/elce/src/mods/quiz-hunt/preview/quiz-hunt-preview-session.ts`, les
-  tests d’intégration de ces sessions et, si nécessaire,
-  `packages/elce/src/core/preview/popup-preview-host.ts` ; contrat propriétaire :
-  `packages/elce/specs/player-preview-spec.md`.
-- `packages/elce/src/core/controller/controller-machine.ts` reste un
-  propriétaire existant et une frontière à vérifier, pas une cible de
-  refonte.
-- `packages/authoring/exclusive-sync` reste hors périmètre de modification ; sa
-  spécification fait foi pour le protocole de droit.
-
-## Acceptation
-
-- Pour chaque machine, un test de transitions vérifie états initiaux, événements
-  acceptés/refusés, transitions réussies, échecs et destruction.
-- Verrou : couvrir acquisition normale et forcée, demande concurrente,
-  suspension/récupération après focus et réseau, perte du droit, import par
-  sélecteur natif et erreur de publication sans activation prématurée.
-- Synchronisation : couvrir regroupement, changement pendant une écriture,
-  sérialisation document/médias, suspension pendant une requête, reprise,
-  conflit et erreur réseau avec conservation du cache.
-- Preview : couvrir handshake, réponse périmée ou étrangère, timeout,
-  notifications regroupées, désactivation du suivi avant application d’une
-  réponse, retour au document édité, navigation indépendante et destruction.
-- Exercer les frontières intégrées acteur XState → session/coordinator → API et
-  IndexedDB réels avec fixtures possédées par les tests ; ne pas s’appuyer sur
-  les scènes ou données des démos.
-- Exécuter les tests ciblés, les tests de non-régression existants, les
-  typechecks et builds Elcé. Pour les parcours navigateur concernés, vérifier
-  le vrai focus/visibilité, les transferts, le player réel et la fermeture des
-  sessions selon les règles MCP du dépôt.
-- Vérifier que les documents ouverts, checkpoints, révisions, requêtes réseau et
-  comportements d’interface restent identiques hors transitions explicitement
-  couvertes.
-
-## Décisions ouvertes avant implémentation
-
-1. **Validation de XState comme mécanisme des trois machines.** C’est la
-   proposition de ce plan, appuyée par la dépendance existante et l’usage
-   applicatif déjà établi.
-2. **Portée de la machine de preview partagée.** Confirmer si seul le handshake
-   et le suivi communs sont mutualisés, ou si les deux sessions conservent des
-   machines propres au mod. La logique du player et l’état de test Learning
-   restent dans leurs propriétaires actuels dans les deux cas.
-3. **`PopupPreviewHost`.** Confirmer son inclusion après l’inventaire : aucune
-   machine supplémentaire ne doit dupliquer le cycle de requête/réponse des
-   sessions.
+- **Verrou :** tests de transition pour attente, acquisition, refus, perte,
+  suspension réussie/échouée, reprise et destruction ; conserver les parcours
+  existants de focus pendant transfert, fenêtre visible sans focus, sélecteur
+  `change`/`cancel`, forçage, priorité après interaction, renouvellement,
+  réseau et droit serveur. Aucune commande ne s’active avant confirmation.
+- **Persistance :** couvrir restauration de cache absent/identique/différent,
+  installation serveur après file locale, commits en ordre, remplacement
+  complet, échec puis reprise par image, blobs de l’historique, compaction au
+  calme et au détachement. Les tests existants sont
+  `document-persistence.test.ts` et `local-cache-journal.test.ts`.
+- **Synchronisation :** couvrir délai et `flushNow`, regroupement, modification
+  pendant une requête, séquence document/médias, suspension pendant l’écriture,
+  reprise, conflit, panne réseau et checkpoint conservé. Le test intégré de
+  référence est `project-sync-coordinator.test.ts`.
+- **Session :** garder les tests `controller-machine.test.ts` et
+  `project-session-coordinator.test.ts` verts pour l’ordre des opérations,
+  l’accès avant/après transfert, l’échec et l’installation de révision. La
+  session documentaire ne reçoit pas de machine concurrente.
+- **Intégration :** suites ciblées et non-régression, typecheck et build Elcé
+  passés. Dans Brave, le transfert, le clic du libellé, `change`/`cancel`, la
+  persistance du média et le rendu player passent par les vraies façades. Garder
+  en attente le cycle `visibilitychange` `hidden`/`visible`.
+- Vérifier que les contenus documentaires, checkpoints, révisions, requêtes,
+  messages de preview et rendus visibles restent inchangés hors transitions
+  explicitement testées.
 
 ## Références contractuelles
 
 - [Accès d’édition et synchronisation par focus](../specs/editor-window-access-spec.md)
-- [Session de projet](../specs/project-session-spec.md)
+- [Cache documentaire IndexedDB](../specs/document-store-spec.md)
+- [Gestion de la session documentaire](../specs/project-session-spec.md)
 - [Surface de preview](../specs/player-preview-spec.md)
 - [Session de synchronisation exclusive](../../authoring/exclusive-sync/specs/exclusive-sync-spec.md)
 - [Plan de synchronisation locale-first](./2026-10-06-elce-local-first-synchronisation-plan.md)
 - [Plan d’accès exclusif inter-navigateurs](./2026-10-11-elce-acces-exclusif-inter-navigateurs-plan.md)
+- [Réalignement du domaine](./2026-12-16-elce-realignement-domaine-plan.md)

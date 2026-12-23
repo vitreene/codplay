@@ -501,6 +501,55 @@ remplace pas.
    - Alimenter le menu et la page Sommaire depuis la même projection et les
      mêmes décisions d’accès. Quand elle est activée, elle précède les pages
      dans la lecture et la séquence Précédent/Suivant.
+   - **Menu latéral en liste longue — Fini.** Le host remplit le slot et
+     `.elce-player-menu__scroll` reste l’unique zone de défilement. Brave valide
+     les 1501 entrées en mode `pages` sur ordinateur, puis le mode `chapters`
+     sur ordinateur et dans le tiroir mobile ; chaque liste atteint sa fin sans
+     agrandir le lecteur ni ajouter de pagination.
+   - **Mode `chapters` — décision acceptée, appliquée et vérifiée.** Le menu
+     latéral et la page Sommaire démarrent avec chaque branche repliée. Le
+     chevron précède le libellé et reste distinct du lien titre. Il révèle les
+     chapitres descendants et leurs pages dans l’ordre du scénario. Chaque
+     titre de chapitre garde sa navigation vers sa première page retenue ;
+     cette page n’est pas répétée comme entrée de page dans la branche. Lorsqu’une
+     page devient active dans le menu, les branches de ses chapitres ancêtres
+     s’ouvrent pour la révéler. Les gardes et événements existants restent
+     propriétaires des liens. Les liens verrouillés affichent le curseur
+     d’interdiction dans le menu et sur la page Sommaire. La densité réduite
+     concerne seulement les chapitres du menu latéral.
+   - **Espacement du menu — décision acceptée, appliquée et vérifiée.** Garder
+     l’écart de liste de `.3rem` et celui des pages imbriquées. Pour les
+     chapitres, le cumul des marges du groupe, du titre et du bouton créait
+     l’écart excessif. Supprimer la marge de groupe et les paddings verticaux
+     superposés ; aligner la ligne sur les `2rem` du chevron.
+   - **Fixture de preview — appliqué via l’éditeur :** dans
+     `C11 validation – 1500 pages`, le chapitre initial a été renommé
+     `Introduction` pour le distinguer du chapitre 1 généré. Les chapitres
+     distincts d’un document auteur restent distincts.
+   - **Acceptation :** tests du renderer et de la composition pour le contrôle,
+     sa position avant le libellé, l’état initial, l’ouverture et la fermeture
+     indépendantes, le dépliage automatique du chemin actif, les routes de tous
+     les niveaux de chapitre, l’absence d’entrées page dupliquant une route de
+     chapitre, l’accessibilité et le curseur d’interdiction sur les cibles
+     verrouillées ; preview réelle du menu et de la page Sommaire
+     sur grand écran et petit écran, avec les pages révélées et les espacements
+     resserrés dans le seul menu.
+   - **Validé :** 110 tests ciblés et typecheck ; Brave sur le document de 1500
+     pages confirme les branches fermées par défaut, le chemin actif déplié, les
+     chevrons avant les titres et les curseurs verrouillés, sur ordinateur et
+     téléphone. La suite complète a passé ses 907 tests non liés aux sockets ;
+     les deux fichiers qui ouvrent `127.0.0.1` passent leurs 30 tests avec
+     l’accès loopback requis. Build et contrôle d’architecture passent.
+   - **Ouverture du Sommaire sur document long — décision à valider.** Sur
+     C11/1500 pages, Brave mesure 2,50 s à la première ouverture et 0,24 s à la
+     suivante. La scène montée contient 1 470 entrées, 30 disclosures et 1 501
+     liens, même si les chapitres sont repliés. Proposition : matérialiser les
+     descendants au premier dépliage de chaque chapitre, en gardant les routes
+     et gardes existantes. Implémentation à étudier dans
+     `learning-summary-scene-builder.ts` et le rendu de scène Learning ; tests
+     de scène et de composition. Acceptation proposée : première ouverture
+     sous 500 ms dans Brave sur C11/1500, pages disponibles à l’ouverture de
+     chaque chapitre et navigation/accès inchangés.
    - Afficher une liste défilante en colonnes sur une page, sans pagination.
      En « niveaux seuls », afficher uniquement les chapitres ; un chapitre ouvre
      sa première page retenue si elle est accessible.

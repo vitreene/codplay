@@ -1,6 +1,5 @@
 import type { RemixNode } from 'remix/component'
 
-import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { SCENARIO_ENTRY_KIND } from '../organization/learning-organization-config'
 import type { PagePlacement } from '../organization/learning-page-placement'
 import type { ScenarioEntry } from '../organization/learning-scenario-entry-types'
@@ -11,23 +10,26 @@ import { renderScenarioPanel } from './scenario-panel'
 import type { EditorWorkspaceViewProps, WorkspacePanelName } from './learning-workspace-types'
 import type { ScenarioPanelProps } from './scenario-panel-types'
 import { renderSummaryProfileSettings } from './summary-profile-settings'
-import { CLIPBOARD_TAB } from './learning-authoring-config'
-import type { ClipboardTab } from './learning-authoring-config'
+import { CLIPBOARD_TAB, PAGE_LOCATION } from './learning-authoring-config'
 import { renderEditorFrame } from '../../../core/authoring/layout/editor-frame'
-import type { DraggedScenarioEntry } from './learning-workspace-types'
-import { editorPanelVisibilityFromResponsiveState } from '../../../core/authoring/layout/editor-panel-state'
+import { IsolatedRegion } from '../../../core/authoring/layout/isolated-region'
+import { editorPanelVisibilityFromResponsiveState } from '../../../core/authoring/layout/editor-panel-facade'
 import { createLearningTextFieldFeature } from '../inline-text/learning-inline-text-field'
-import type { ProfileDefinition } from '../profile/domain/learning-profile-types'
 
-/** Holds Learning-only workspace state that the shared project view does not own. */
-export class LearningWorkspaceState {
-  public summarySettingsOpen = false
-  public clipboardTab: ClipboardTab = CLIPBOARD_TAB.PAGES
-  public profileDraft: ProfileDefinition | null = null
-  public profileTokenTargetId: string | null = null
-  public selectedInlineLabel = null as import('../profile/authoring/profile-token-events').InlineTextLabelSelection | null
-  public draggedEntry: DraggedScenarioEntry = null
-}
+const EMPTY_ADMIN_THEME_PANEL = {
+  projectId: '',
+  themes: [],
+  settings: { assignedThemeIds: [], activeThemeIds: [] },
+  name: '',
+  loading: false,
+  saving: false,
+  error: null,
+  onNameChange: () => undefined,
+  onCreate: () => undefined,
+  onDelete: () => undefined,
+  onAssign: () => undefined,
+  onActivate: () => undefined,
+} as const
 
 /** Composes the native Remix scenario, chapter-settings and catalog surfaces. */
 export function renderEditorWorkspace(props: EditorWorkspaceViewProps): RemixNode {
@@ -35,13 +37,15 @@ export function renderEditorWorkspace(props: EditorWorkspaceViewProps): RemixNod
   const setClipboardTab = props.onSetClipboardTab ?? (() => {})
   const panelVisibility = props.panelVisibility
     ?? editorPanelVisibilityFromResponsiveState(props.responsivePanel, typeof window === 'undefined' ? 1280 : window.innerWidth)
-  const scenarioPageIds = new Set(props.view.documentModel.scenarioPageIds)
-  const textFieldFeature = createLearningTextFieldFeature(
-    props.view.documentModel.data.profile.properties,
-    props.view.documentModel.pages.filter((page) => scenarioPageIds.has(page.id)),
-  )
+  const chapterView = props.view.selectedChapterId === null
+    ? null
+    : props.unitRegion.currentChapterView()
   const scenarioProps: ScenarioPanelProps = {
-    workspace: props,
+    workspace: {
+      ...props,
+      selectedPageId: props.view.selectedPageId,
+      selectedChapterId: props.view.selectedChapterId,
+    },
     getDraggedEntry: props.getDraggedEntry,
     onSetDropTarget: props.onSetDropTarget,
     onDragStartPage: (event, pageId) => beginPageDrag(event, { kind: SCENARIO_ENTRY_KIND.PAGE, pageId }, props.onSetDraggedEntry),
@@ -55,47 +59,77 @@ export function renderEditorWorkspace(props: EditorWorkspaceViewProps): RemixNod
   }
   const center = props.summarySettingsOpen
     ? <div id="elce-summary-profile-settings-host" className="elce-remix-center-column">
-      {renderSummaryProfileSettings({
-        document: props.view.documentModel,
-        mediaSources: props.view.mediaSources,
-        actions: props.actions,
-        profileDraft: props.profileDraft,
-        getProfileDraft: props.getProfileDraft,
-        onProfileDraftChange: props.onSetProfileDraft,
-        error: props.authoringError,
-        onClose: () => props.onSetSummarySettingsOpen(false),
-        onError: props.onSetAuthoringError,
-      })}
+      <IsolatedRegion
+        id="elce-summary-profile-settings-content-region"
+        controller={props.unitRegion.controller}
+        kinds={['catalog']}
+        keys={() => props.unitRegion.currentSummaryProfileView().unitKeys}
+        subscribeTo={(listener) => props.workspaceState.subscribeToSummaryProfile(listener)}
+        signature={[props.view.mediaSourceKey]}
+        render={() => {
+          const state = props.workspaceState.getState()
+          return renderSummaryProfileSettings({
+            view: props.unitRegion.currentSummaryProfileView(),
+            mediaSources: props.view.mediaSources,
+            actions: props.actions,
+            profileDraft: state.profileDraft,
+            getProfileDraft: props.getProfileDraft,
+            onProfileDraftChange: props.onSetProfileDraft,
+            error: state.authoringError,
+            onClose: () => props.onSetSummarySettingsOpen(false),
+            onError: props.onSetAuthoringError,
+          })
+        }}
+      />
     </div>
-    : props.view.selectedChapter === undefined
+    : props.view.selectedChapterId === null
     ? <div
       id="elce-remix-page-editor-host-container"
       className="elce-remix-page-editor-host elce-remix-center-column"
     >
       {props.pageEditorHost}
     </div>
-    : <div
+    : chapterView?.chapter === undefined ? null : <div
       id="elce-remix-chapter-settings-host"
       className="elce-remix-center-column"
     >
       {renderChapterSettings({
-        chapter: props.view.selectedChapter,
+        chapter: chapterView.chapter,
         actions: props.actions,
-        textFieldFeature,
+        textFieldFeature: createLearningTextFieldFeature(
+          chapterView.profileProperties,
+          chapterView.scenarioPages,
+        ),
       })}
     </div>
 
-  return renderEditorFrame({
-    leftPanel: renderScenarioPanel(scenarioProps),
-    center,
-    rightPanel: renderLearningContentCatalogPanel({
-      view: props.view,
+  const properties = <IsolatedRegion
+    id="elce-properties-content-region"
+    controller={props.unitRegion.controller}
+    kinds={[]}
+    signature={[
+      props.view.selectedPageId,
+      props.view.selectedChapterId,
+      props.view.catalogTab,
+      props.sidePanelTab,
+      props.appearanceTarget.kind,
+      props.appearanceTarget.kind === 'page' ? props.appearanceTarget.pageId : null,
+      props.appearanceTarget.kind === 'bdc' ? props.appearanceTarget.bdcId : null,
+      props.clipboardTab,
+      props.profileTokenTargetId,
+      props.selectedInlineLabel,
+    ]}
+    render={() => renderLearningContentCatalogPanel({
       actions: props.actions,
+      unitRegion: props.unitRegion,
+      selectedPageId: props.view.selectedPageId,
       responsivePanel: props.responsivePanel,
       panelOpen: panelVisibility.properties,
       onSetPanelVisibility: props.onSetPanelVisibility,
       onSetResponsivePanel: props.onSetResponsivePanel,
       sidePanelTab: props.sidePanelTab,
+      adminEnabled: props.adminEnabled ?? false,
+      adminThemePanel: props.adminThemePanel ?? EMPTY_ADMIN_THEME_PANEL,
       appearanceTarget: props.appearanceTarget,
       onSetSidePanelTab: props.onSetSidePanelTab,
       profileTokenTargetId: props.profileTokenTargetId,
@@ -108,7 +142,13 @@ export function renderEditorWorkspace(props: EditorWorkspaceViewProps): RemixNod
       onSetDropTarget: props.onSetDropTarget,
       onSetDraggedEntry: props.onSetDraggedEntry,
       onOpenAppearanceTarget: props.onOpenAppearanceTarget,
-    }),
+    })}
+  />
+
+  return renderEditorFrame({
+    leftPanel: renderScenarioPanel(scenarioProps),
+    center,
+    rightPanel: properties,
     workspaceAction: null,
     workspaceOverlay: null,
     panelVisibility,

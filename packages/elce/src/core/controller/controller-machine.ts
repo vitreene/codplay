@@ -1,7 +1,10 @@
 import { assign, fromPromise, setup } from 'xstate'
 import type { ChapterId, MediaId, PageId } from '../document/content-document-types'
 import { EMPTY_DOCUMENT_HISTORY, rebaseMediaMergeHistory, recordDocumentHistory, redoDocumentHistory, undoDocumentHistory } from '../history/document-history'
-import type { DocumentHistoryPosition } from '../history/document-history'
+import type { DocumentUnitStore } from '../units/document-unit-store'
+import type { ChangeBatch } from '../units/unit-types'
+import type { UnitReader } from '../units/unit-types'
+import type { UnitPatch } from '../units/unit-patch'
 import type {
   ControllerContext,
   ControllerEvent,
@@ -43,32 +46,43 @@ export interface ControllerMachineServices<
 > {
   readonly document: Readonly<{
     createInitialDocument(): TDocument
-    createPageCommand(document: TDocument, event: TPageCreateEvent): TCommand
-    applyCommand(document: TDocument, command: TCommand): TDocument
-    mergeMedia(document: TDocument, canonicalMediaId: MediaId, duplicateMediaIds: readonly MediaId[]): TDocument | null
+    /** Builds the unit store that holds a document. */
+    createUnits(document: TDocument): DocumentUnitStore<TDocument>
+    createPageCommand(units: UnitReader, event: TPageCreateEvent): TCommand
+    /** Applies a command to the document held by the unit store and returns what it changed. */
+    applyCommand(units: DocumentUnitStore<TDocument>, command: TCommand): ChangeBatch
+    /** Merges duplicate media into the canonical one in the held document and returns what changed, or `null` when a media is absent. */
+    mergeMedia(units: DocumentUnitStore<TDocument>, canonicalMediaId: MediaId, duplicateMediaIds: readonly MediaId[]): ChangeBatch | null
   }>
   readonly changes: Readonly<{
     documentChangeForEvent(
       event: ControllerEvent<TDocument, TCommand, TPageCreateEvent, TProject, TProjectOperation, TCompositionEvent>,
       recordedAt: number,
     ): TChange | null
-    prepare(change: TChange, document: TDocument, store: TStore | null, signal: AbortSignal): Promise<PreparedDocumentChange<TChange>>
-    commandForChange(change: TChange, mediaCreated: boolean, document: TDocument): TCommand
+    prepare(change: TChange, units: UnitReader, store: TStore | null, signal: AbortSignal): Promise<PreparedDocumentChange<TChange>>
+    commandForChange(change: TChange, mediaCreated: boolean, units: UnitReader): TCommand
     isImportChange(change: TChange | undefined): boolean
     historyMetadata(change: TChange, selection: TSelection): ControllerHistoryMetadata<TSelection>
   }>
   readonly selection: Readonly<{
-    initial(document: TDocument): TSelection
-    afterReplace(document: TDocument, current: TSelection): TSelection
-    afterCommand(document: TDocument, command: TCommand, current: TSelection, selectCreatedPage: boolean, selectionAfter?: TSelection): TSelection
-    selectPage(document: TDocument, current: TSelection, pageId: PageId): TSelection
-    selectChapter(document: TDocument, current: TSelection, chapterId: ChapterId): TSelection
+    initial(units: UnitReader): TSelection
+    afterReplace(units: UnitReader, current: TSelection): TSelection
+    afterCommand(
+      units: UnitReader,
+      command: TCommand,
+      batch: ChangeBatch,
+      current: TSelection,
+      selectCreatedPage: boolean,
+      selectionAfter?: TSelection,
+    ): TSelection
+    selectPage(units: UnitReader, current: TSelection, pageId: PageId): TSelection
+    selectChapter(units: UnitReader, current: TSelection, chapterId: ChapterId): TSelection
   }>
   readonly queuedEventTypes: readonly TCompositionEvent['type'][]
   readonly additionalEventTypes: readonly TCompositionEvent['type'][]
   createInitialCompositionState(
     input: ControllerMachineInput<TStore, TProjectSession> | undefined,
-    document: TDocument,
+    units: UnitReader,
   ): TCompositionState
   handleAdditionalEvent(
     context: ControllerContext<TDocument, TChange, TSelection, TProject, TProjectOperation, TStore, TProjectSession> & { composition: TCompositionState },
@@ -89,7 +103,7 @@ interface ProjectOperationWorkerInput<TDocument, TProject, TProjectOperation, TP
 interface DocumentChangeWorkerInput<TDocument, TChange, TStore> {
   readonly operation: TChange
   readonly store: TStore | null
-  readonly document: TDocument
+  readonly units: DocumentUnitStore<TDocument>
 }
 
 /** Creates the shared authoring actor while the selected composition supplies its document behavior. */
@@ -130,6 +144,7 @@ export function createControllerMachine<
   const isSyncStatusEvent = (event: MachineEvent): event is Readonly<{ type: 'document.sync.status'; status: DocumentSyncStatus }> => event.type === 'document.sync.status'
   const isMediaSourceRegisterEvent = (event: MachineEvent): event is Readonly<{ type: 'media.source.register'; mediaId: MediaId; source: string }> => event.type === 'media.source.register'
   const isDocumentReplaceEvent = (event: MachineEvent): event is Readonly<{ type: 'document.replace'; document: TDocument }> => event.type === 'document.replace'
+  const isUnitsApplyEvent = (event: MachineEvent): event is Readonly<{ type: 'document.units.apply'; projectId: string; patch: UnitPatch }> => event.type === 'document.units.apply'
   const isMediaMergeEvent = (event: MachineEvent): event is Readonly<{ type: 'document.sync.merge'; projectId: string; canonicalMediaId: MediaId; duplicateMediaId: MediaId }> => event.type === 'document.sync.merge'
   const isProjectSummaryRefreshEvent = (event: MachineEvent): event is Readonly<{ type: 'project.summary.refresh'; project: TProject }> => event.type === 'project.summary.refresh'
   const isProjectSyncWarningEvent = (event: MachineEvent): event is Readonly<{ type: 'project.sync.warning'; message: string }> => event.type === 'project.sync.warning'
@@ -143,7 +158,7 @@ export function createControllerMachine<
   const additionalEventTypes = new Set<string>(services.additionalEventTypes)
 
   const persistDocumentChange = fromPromise<PreparedDocumentChange<TChange>, DocumentChangeWorkerInput<TDocument, TChange, TStore>>(
-    async ({ input, signal }) => services.changes.prepare(input.operation, input.document, input.store, signal),
+    async ({ input, signal }) => services.changes.prepare(input.operation, input.units.units, input.store, signal),
   )
   const performProjectOperation = fromPromise<
     ProjectOperationResult<TDocument, TProject>,
@@ -158,40 +173,32 @@ export function createControllerMachine<
     command: TCommand,
     metadata: ControllerHistoryMetadata<TSelection>,
   ): Partial<MachineContext> => {
-    const document = metadata.mediaMerge === undefined
-      ? services.document.applyCommand(context.document, command)
+    const merged = metadata.mediaMerge === undefined
+      ? null
       : services.document.mergeMedia(
-        context.document,
+        context.units,
         metadata.mediaMerge.canonicalMediaId,
         metadata.mediaMerge.duplicateMediaIds,
       )
-    if (document === null) return {}
+    if (metadata.mediaMerge !== undefined && merged === null) return {}
+    const batch = merged ?? services.document.applyCommand(context.units, command)
     const selection = services.selection.afterCommand(
-      document,
+      context.units.units,
       command,
+      batch,
       context.selection,
       metadata.selectCreatedPage,
       metadata.selectionAfter,
     )
-    const before: DocumentHistoryPosition<TDocument, TSelection> = {
-      document: context.document,
-      selection: metadata.selectionBefore ?? context.selection,
-    }
-    const after: DocumentHistoryPosition<TDocument, TSelection> = { document, selection }
+    const mediaMerge = metadata.mediaMerge
     return {
-      document,
       selection,
       historyRestore: null,
       history: metadata.recordHistory
-        ? recordDocumentHistory(context.history, before, after, metadata.groupKey, metadata.recordedAt)
-        : metadata.mediaMerge === undefined
+        ? recordDocumentHistory(context.history, batch, metadata.selectionBefore ?? context.selection, selection, metadata.groupKey, metadata.recordedAt)
+        : mediaMerge === undefined
           ? context.history
-          : rebaseMediaMergeHistory(
-            context.history,
-            metadata.mediaMerge.canonicalMediaId,
-            metadata.mediaMerge.duplicateMediaIds,
-            (snapshot, canonicalMediaId, duplicateMediaIds) => services.document.mergeMedia(snapshot, canonicalMediaId, duplicateMediaIds) ?? snapshot,
-          ),
+          : rebaseMediaMergeHistory(context.history, (entryBatch) => context.units.rebaseMediaMerge(entryBatch, mediaMerge.canonicalMediaId, mediaMerge.duplicateMediaIds)),
     }
   }
 
@@ -200,7 +207,7 @@ export function createControllerMachine<
     if (metadata.kind === 'undo' || metadata.kind === 'redo') {
       return { ...applyHistoryMovement(context, metadata.kind), documentChanges: context.documentChanges.slice(1) }
     }
-    const command = services.changes.commandForChange(output.operation, output.mediaCreated, context.document)
+    const command = services.changes.commandForChange(output.operation, output.mediaCreated, context.units.units)
     return {
       ...recordCommand(context, command, metadata),
       mediaSources: addMediaSource(context.mediaSources, output.mediaSource),
@@ -279,25 +286,25 @@ export function createControllerMachine<
       handleAdditionalEvent: assign(({ context, event }) => services.handleAdditionalEvent(context, event)),
       selectPage: assign(({ context, event }) => {
         if (!isPageSelectEvent(event)) return {}
-        return { selection: services.selection.selectPage(context.document, context.selection, event.pageId), historyRestore: null }
+        return { selection: services.selection.selectPage(context.units.units, context.selection, event.pageId), historyRestore: null }
       }),
       selectChapter: assign(({ context, event }) => {
         if (!isChapterSelectEvent(event)) return {}
-        return { selection: services.selection.selectChapter(context.document, context.selection, event.chapterId), historyRestore: null }
+        return { selection: services.selection.selectChapter(context.units.units, context.selection, event.chapterId), historyRestore: null }
       }),
       applyDocumentCommand: assign(({ context, event }) => {
         const operation = services.changes.documentChangeForEvent(event, Date.now())
         if (operation === null) return {}
         const metadata = services.changes.historyMetadata(operation, context.selection)
         if (metadata.kind !== 'commit') return {}
-        return recordCommand(context, services.changes.commandForChange(operation, false, context.document), metadata)
+        return recordCommand(context, services.changes.commandForChange(operation, false, context.units.units), metadata)
       }),
       createPage: assign(({ context, event }) => {
         if (!isPageCreateEvent(event)) return {}
         const operation = services.changes.documentChangeForEvent(event, Date.now())
         if (operation === null) return {}
         const metadata = services.changes.historyMetadata(operation, context.selection)
-        return recordCommand(context, services.document.createPageCommand(context.document, event), metadata)
+        return recordCommand(context, services.document.createPageCommand(context.units.units, event), metadata)
       }),
       undo: assign(({ context }) => applyHistoryMovement(context, 'undo')),
       redo: assign(({ context }) => applyHistoryMovement(context, 'redo')),
@@ -306,9 +313,10 @@ export function createControllerMachine<
         ? { mediaSources: { ...context.mediaSources, [event.mediaId]: event.source } } : {}),
       replaceDocument: assign(({ context, event }) => {
         if (!isDocumentReplaceEvent(event)) return {}
+        const units = services.document.createUnits(event.document)
         return {
-          document: event.document,
-          selection: services.selection.afterReplace(event.document, context.selection),
+          units,
+          selection: services.selection.afterReplace(units.units, context.selection),
           mediaSources: {},
           history: EMPTY_DOCUMENT_HISTORY,
           historyRestore: null,
@@ -317,17 +325,13 @@ export function createControllerMachine<
       }),
       mergeDocumentMedia: assign(({ context, event }) => {
         if (!isMediaMergeEvent(event)
-          || context.activeProject?.id !== event.projectId
-          || context.document.id !== event.projectId) return {}
-        const document = services.document.mergeMedia(context.document, event.canonicalMediaId, [event.duplicateMediaId])
-        if (document === null) return {}
+          || context.activeProject?.id !== event.projectId) return {}
+        const merged = services.document.mergeMedia(context.units, event.canonicalMediaId, [event.duplicateMediaId])
+        if (merged === null) return {}
         return {
-          document,
           history: rebaseMediaMergeHistory(
             context.history,
-            event.canonicalMediaId,
-            [event.duplicateMediaId],
-            (snapshot, canonicalMediaId, duplicateMediaIds) => services.document.mergeMedia(snapshot, canonicalMediaId, duplicateMediaIds) ?? snapshot,
+            (batch) => context.units.rebaseMediaMerge(batch, event.canonicalMediaId, [event.duplicateMediaId]),
           ),
         }
       }),
@@ -354,32 +358,37 @@ export function createControllerMachine<
         if (isMediaSourceRegisterEvent(event)) return { mediaSources: { ...context.mediaSources, [event.mediaId]: event.source } }
         if (isSyncStatusEvent(event)) return { syncStatus: event.status }
         if (isPageSelectEvent(event)) return {
-          selection: services.selection.selectPage(context.document, context.selection, event.pageId),
+          selection: services.selection.selectPage(context.units.units, context.selection, event.pageId),
           historyRestore: null,
         }
         if (isChapterSelectEvent(event)) return {
-          selection: services.selection.selectChapter(context.document, context.selection, event.chapterId),
+          selection: services.selection.selectChapter(context.units.units, context.selection, event.chapterId),
           historyRestore: null,
         }
-        if (isDocumentReplaceEvent(event)) return {
-          document: event.document,
-          selection: services.selection.afterReplace(event.document, context.selection),
+        if (isDocumentReplaceEvent(event)) {
+          const units = services.document.createUnits(event.document)
+          return {
+          units,
+          selection: services.selection.afterReplace(units.units, context.selection),
           mediaSources: {},
           history: EMPTY_DOCUMENT_HISTORY,
           historyRestore: null,
           syncStatus: 'pending' as const,
+          }
+        }
+        if (isUnitsApplyEvent(event)) {
+          if (context.activeProject?.id !== event.projectId) return {}
+          context.units.applyPatch(event.patch)
+          return { selection: services.selection.afterReplace(context.units.units, context.selection) }
         }
         if (isMediaMergeEvent(event)) {
-          if (context.activeProject?.id !== event.projectId || context.document.id !== event.projectId) return {}
-          const document = services.document.mergeMedia(context.document, event.canonicalMediaId, [event.duplicateMediaId])
-          if (document === null) return {}
+          if (context.activeProject?.id !== event.projectId) return {}
+          const merged = services.document.mergeMedia(context.units, event.canonicalMediaId, [event.duplicateMediaId])
+          if (merged === null) return {}
           return {
-            document,
             history: rebaseMediaMergeHistory(
               context.history,
-              event.canonicalMediaId,
-              [event.duplicateMediaId],
-              (snapshot, canonicalMediaId, duplicateMediaIds) => services.document.mergeMedia(snapshot, canonicalMediaId, duplicateMediaIds) ?? snapshot,
+              (batch) => context.units.rebaseMediaMerge(batch, event.canonicalMediaId, [event.duplicateMediaId]),
             ),
           }
         }
@@ -443,9 +452,10 @@ export function createControllerMachine<
     id: 'elce-app',
     context: ({ input }) => {
       const document = services.document.createInitialDocument()
+      const units = services.document.createUnits(document)
       const base: BaseContext = {
-        document,
-        selection: services.selection.initial(document),
+        units,
+        selection: services.selection.initial(units.units),
         mediaSources: {},
         syncStatus: 'pending',
         editAccess: 'waiting',
@@ -464,7 +474,7 @@ export function createControllerMachine<
         pendingProjectOperation: null,
         projectOperationHadAccess: false,
       }
-      return { ...base, composition: services.createInitialCompositionState(input, document) }
+      return { ...base, composition: services.createInitialCompositionState(input, units.units) }
     },
     initial: 'suspended',
     on: { '*': { actions: 'handleRootEvent' } },
@@ -501,7 +511,7 @@ export function createControllerMachine<
           input: ({ context }) => ({
             operation: context.documentChanges[0]!,
             store: context.documentStore,
-            document: context.document,
+            units: context.units,
           }),
           onDone: {
             actions: assign(({ context, event }) => commitQueuedChange(context, event.output)),
@@ -536,7 +546,7 @@ export function createControllerMachine<
           input: ({ context }) => ({
             operation: context.pendingProjectOperation!,
             session: context.projectSession,
-            document: context.document,
+            document: context.units.view(),
             activeProject: context.activeProject,
             editAccess: context.editAccess,
             hadEditAccess: context.projectOperationHadAccess,
@@ -546,12 +556,12 @@ export function createControllerMachine<
             actions: [
               assign(({ context, event }) => {
                 const output = event.output
-                const document = output.document ?? context.document
                 const replaced = output.document !== null
+                const units = replaced ? services.document.createUnits(output.document!) : context.units
                 return {
-                  document,
+                  units,
                   history: replaced ? EMPTY_DOCUMENT_HISTORY : context.history,
-                  selection: replaced ? services.selection.initial(document) : context.selection,
+                  selection: replaced ? services.selection.initial(units.units) : context.selection,
                   historyRestore: null,
                   mediaSources: replaced ? {} : context.mediaSources,
                   projects: output.projects,
@@ -598,17 +608,20 @@ export function createControllerMachine<
   })
 }
 
-/** Restores the document and selection owned by the next history entry. */
+/** Reverses or replays the next unit batch without assembling a document view. */
 function applyHistoryMovement<TDocument, TChange, TSelection, TProject, TProjectOperation, TStore, TProjectSession>(
   context: ControllerContext<TDocument, TChange, TSelection, TProject, TProjectOperation, TStore, TProjectSession>,
   kind: 'undo' | 'redo',
 ): Partial<ControllerContext<TDocument, TChange, TSelection, TProject, TProjectOperation, TStore, TProjectSession>> {
   const movement = kind === 'undo' ? undoDocumentHistory(context.history) : redoDocumentHistory(context.history)
-  return movement === null ? {} : {
-    document: movement.position.document,
-    selection: movement.position.selection,
+  if (movement === null) return {}
+  if (kind === 'undo') context.units.revert(movement.entry.batch)
+  else context.units.replay(movement.entry.batch)
+  const selection = kind === 'undo' ? movement.entry.selectionBefore : movement.entry.selectionAfter
+  return {
+    selection,
     history: movement.history,
-    historyRestore: { selection: movement.position.selection },
+    historyRestore: { selection },
   }
 }
 

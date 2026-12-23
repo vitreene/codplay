@@ -20,6 +20,7 @@ export function createProjectApiRouter<Document extends ProjectApiDocument>(
   router.get('/api/projects', () => projects.listProjects())
   router.post('/api/projects', ({ request }) => projects.createProject(request))
   router.get('/api/projects/:projectId', ({ params }) => projects.getProject(params.projectId!))
+  router.get('/api/projects/:projectId/events', ({ params, request }) => projects.watchProject(params.projectId!, request.signal))
   router.post('/api/projects/:projectId/edit-access', ({ request, params }) => projects.acquireEditAccess(request, params.projectId!))
   router.get('/api/projects/:projectId/edit-access', ({ request, params }) => projects.hasEditAccess(request, params.projectId!))
   router.put('/api/projects/:projectId/edit-access', ({ request, params }) => projects.renewEditAccess(request, params.projectId!))
@@ -35,6 +36,12 @@ export function createProjectApiRouter<Document extends ProjectApiDocument>(
     if (response.status === 200) await media?.removeUnreferencedFiles()
     return response
   })
+  router.get('/api/projects/:projectId/units', ({ request, params }) => projects.getUnits(request, params.projectId!))
+  router.patch('/api/projects/:projectId/document', async ({ request, params }) => {
+    const response = await projects.patchDocument(request, params.projectId!)
+    if (response.status === 200) await media?.removeUnreferencedFiles()
+    return response
+  })
   registerBeforeMedia?.(router)
   if (media !== undefined) {
     router.put('/api/projects/:projectId/media/:mediaId', ({ request, params }) =>
@@ -43,5 +50,5 @@ export function createProjectApiRouter<Document extends ProjectApiDocument>(
       media.read(request, params.projectId!, params.mediaId!))
   }
 
-  return router
+  return Object.assign(router, { closeProjectEvents: () => projects.closeProjectEvents() })
 }

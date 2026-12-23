@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { BDC_TYPE, DEFAULT_PRESET_ID } from '../learning-definition'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { BDC_LOCATION } from '../../../core/document/content-location'
-import { applyDocumentCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand } from './fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import type { LearningDocument } from '../document/learning-document'
 import type { LearningDocumentStore as ElceDocumentStore } from '../persistence/learning-document-store'
@@ -11,6 +11,8 @@ import type { MediaBlob } from '../../../core/persistence/indexed-db/document-st
 import { learningControllerMachine as controllerMachine } from '../authoring/learning-controller-machine'
 import { attachLearningDocumentPersistence as attachDocumentPersistence } from '../persistence/learning-document-persistence'
 import { ElceMediaResourceService } from '../../../domain/media/media-resource-service'
+import type { ChangeBatch } from '../../../core/units/unit-types'
+import { applyBatchesToDocument } from './fixtures/learning-unit-test-utils'
 
 class MemoryDocumentStore implements ElceDocumentStore {
   public document: LearningDocument | null = null
@@ -30,6 +32,14 @@ class MemoryDocumentStore implements ElceDocumentStore {
   public async saveDocument(document: LearningDocument): Promise<void> {
     this.document = document
   }
+
+  public async appendBatches(documentId: string, _currentMediaIds: readonly string[], batches: readonly ChangeBatch[], removedMediaIds: readonly string[] = []): Promise<void> {
+    const current = this.document
+    if (current === null || current.id !== documentId) throw new Error('Document de test absent du cache.')
+    await this.saveDocumentAndDeleteMedia(applyBatchesToDocument(current, batches), removedMediaIds)
+  }
+
+  public async compact(): Promise<void> { }
 
   public async saveDocumentAndDeleteMedia(document: LearningDocument, mediaIds: readonly string[]): Promise<void> {
     this.document = document
@@ -82,7 +92,7 @@ describe('Elcé document persistence boundary', () => {
     await persistence.restoreCurrentDocument()
     expect(actor.getSnapshot().context.history.past).toHaveLength(1)
     actor.send({ type: 'editor.access.suspend' })
-    const remote = applyDocumentCommand(actor.getSnapshot().context.document, { type: 'document.rename', name: 'Révision distante' })
+    const remote = applyDocumentCommand(actor.getSnapshot().context.units.view(), { type: 'document.rename', name: 'Révision distante' })
     await persistence.installServerDocument(remote, [])
     expect(actor.getSnapshot().context.history.past).toHaveLength(0)
     persistence.detach()
@@ -155,7 +165,7 @@ describe('Elcé document persistence boundary', () => {
     await flushActor()
     await persistence.flushLocalChanges()
     await store.saveSyncState({
-      documentId: actor.getSnapshot().context.document.id,
+      documentId: actor.getSnapshot().context.units.view().id,
       remoteRevision: 1,
       uploadedMediaIds: [imported.media.id],
       status: 'synced',
@@ -168,7 +178,7 @@ describe('Elcé document persistence boundary', () => {
 
     expect(store.media.has(imported.media.id)).toBe(false)
     expect(actor.getSnapshot().context.mediaSources[imported.media.id]).toBe(
-      `https://elce.test/api/projects/${actor.getSnapshot().context.document.id}/media/${imported.media.id}`,
+      `https://elce.test/api/projects/${actor.getSnapshot().context.units.view().id}/media/${imported.media.id}`,
     )
     expect(actor.getSnapshot().context.history.past).toHaveLength(100)
     persistence.detach()
@@ -206,7 +216,7 @@ describe('Elcé document persistence boundary', () => {
 
     await persistence.installServerDocument(remote, [media.id])
 
-    expect(actor.getSnapshot().context.document.data.name).toBe('Version distante')
+    expect(actor.getSnapshot().context.units.view().data.name).toBe('Version distante')
     expect(actor.getSnapshot().context.syncStatus).toBe('synced')
     expect(actor.getSnapshot().context.mediaSources[media.id]).toBe(
       `https://elce.test/api/projects/${remote.id}/media/${media.id}`,
@@ -227,7 +237,7 @@ describe('Elcé document persistence boundary', () => {
     const persistence = await attachDocumentPersistence(actor, store)
     actor.send({ type: 'editor.access.activate' })
 
-    expect(actor.getSnapshot().context.document.data.name).toBe('Document restauré')
+    expect(actor.getSnapshot().context.units.view().data.name).toBe('Document restauré')
     actor.send({ type: 'page.create', placement: { kind: PAGE_LOCATION.SCENARIO } })
     await Promise.resolve()
 
@@ -293,14 +303,14 @@ describe('Elcé document persistence boundary', () => {
     secondActor.start()
     const secondPersistence = await attachDocumentPersistence(secondActor, store)
 
-    expect(secondActor.getSnapshot().context.document.data.name).toBe('Dernière copie locale')
+    expect(secondActor.getSnapshot().context.units.view().data.name).toBe('Dernière copie locale')
     secondActor.send({ type: 'page.create', placement: { kind: PAGE_LOCATION.SCENARIO } })
-    expect(secondActor.getSnapshot().context.document.pages).toHaveLength(1)
+    expect(secondActor.getSnapshot().context.units.view().pages).toHaveLength(1)
 
     secondActor.send({ type: 'editor.access.activate' })
     expect(secondActor.getSnapshot().context.editAccess).toBe('active')
     secondActor.send({ type: 'page.create', placement: { kind: PAGE_LOCATION.SCENARIO } })
-    expect(secondActor.getSnapshot().context.document.pages).toHaveLength(2)
+    expect(secondActor.getSnapshot().context.units.view().pages).toHaveLength(2)
 
     firstPersistence.detach()
     secondPersistence.detach()

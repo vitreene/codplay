@@ -1,5 +1,6 @@
 import { PAGE_FINISHED_EVENT } from '../../../resources/pages/page-completion/page-completion-events'
 import { QUESTION_EVENTS } from '../../../resources/bdcs/question/question-config'
+import type { EvaluationResultBranch, EvaluationResultVariable } from '../evaluation/learning-evaluation-config'
 
 export const ELCE_SCENARIO = {
   ROOT_VIEW: 'main',
@@ -23,6 +24,9 @@ export const ELCE_SCENARIO = {
   EMPTY_PAGE: 'empty',
 } as const
 
+/** Context key under which Sighty holds the document-derived data read by guards and actions. */
+export const ELCE_RUNTIME_DATA_CONTEXT_KEY = 'elceRuntime'
+
 export const ELCE_EVENTS = {
   RUNTIME_INITIALIZE: 'runtime:initialize',
   MENU_PREFIX: 'elce:menu:select:',
@@ -44,9 +48,16 @@ export const ELCE_EVENTS = {
   EVALUATION_RESULT_SUCCESS: 'elce:evaluation:result:success',
   EVALUATION_RESULT_FAILURE: 'elce:evaluation:result:failure',
   EVALUATION_RESULT_ACTION: 'elce:evaluation:result:action',
+  EVALUATION_RESULT_RETRY: 'elce:evaluation:result:retry',
+  EVALUATION_RESULT_REPLAY: 'elce:evaluation:result:replay',
   PRESENTATION_REFRESH: 'elce:presentation:refresh',
   PRESENTATION_MENU: 'elce:presentation:menu',
   PRESENTATION_MENU_PAGE_PREFIX: 'elce:presentation:menu-page:',
+  PRESENTATION_CHAPTER_TITLE_PREFIX: 'elce:presentation:chapter-title:',
+  /** Puts every summary entry in its locked state with one event instead of one event per entry. */
+  PRESENTATION_MENU_ALL_LOCKED: 'elce:presentation:menu-all-locked',
+  /** Puts every summary entry back in the state its scene is authored with. */
+  PRESENTATION_MENU_ALL_AUTHORED: 'elce:presentation:menu-all-authored',
   PRESENTATION_CHAPTER_STATUS_PREFIX: 'elce:presentation:chapter-status:',
   PRESENTATION_TITLE: 'elce:presentation:title',
   PRESENTATION_NAVIGATION_PREVIOUS: 'elce:presentation:navigation-previous',
@@ -55,6 +66,12 @@ export const ELCE_EVENTS = {
   PRESENTATION_MENU_SUMMARY: 'elce:presentation:menu-summary',
 } as const
 
+/** Names the per-variable scene event emitted for a completed Evaluation branch. */
+export function evaluationResultVariableEventName(branch: EvaluationResultBranch, variable: EvaluationResultVariable): string {
+  const branchEvent = branch === 'success' ? ELCE_EVENTS.EVALUATION_RESULT_SUCCESS : ELCE_EVENTS.EVALUATION_RESULT_FAILURE
+  return `${branchEvent}:variable:${variable}`
+}
+
 export const ELCE_SCENARIO_HANDLERS = {
   REFRESH_PRESENTATION: 'action:elce:refresh-presentation',
   OPEN_MENU_DRAWER: 'action:elce:open-menu-drawer',
@@ -62,6 +79,7 @@ export const ELCE_SCENARIO_HANDLERS = {
   MARK_PAGE_FINISHED: 'action:elce:mark-page-finished',
   RECORD_QUESTION_RESULT: 'action:elce:record-question-result',
   REFRESH_EVALUATION_RESULT: 'action:elce:refresh-evaluation-result',
+  APPLY_EVALUATION_RESULT_ACTION: 'action:elce:apply-evaluation-result-action',
   NAVIGATE_SCORM_CHAPTER: 'action:elce:navigate-scorm-chapter',
   SAVE_PROFILE_VALUES: 'action:elce:save-profile-values',
   SUBMIT_PROFILE: 'action:elce:submit-profile',

@@ -479,6 +479,11 @@
   resize: vertical;
 }
 
+.elce-card-message-field {
+  display: grid;
+  gap: 0.2rem;
+}
+
 .elce-carousel-text-fields .elce-inline-text-field__editor--multiline {
   min-height: 5.5rem;
 }

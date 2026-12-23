@@ -66,6 +66,7 @@ export class ElceStatisticalGraphSceneBuilder {
   ): StatisticalGraphSceneBuild {
     const titleId = `${rootId}-svg-title`
     const tableFitRules: string[] = []
+    const responsiveLabelRules: string[] = []
     const plainContent = flattenGraphText(content)
     const renderingContent = transposeStatisticalGraphContent(plainContent)
     const renderingRichContent = transposeStatisticalGraphContent(content)
@@ -84,12 +85,21 @@ export class ElceStatisticalGraphSceneBuilder {
       : null
     contentPersos.push(...(titleMarkup?.persos ?? []), ...(overlineMarkup?.persos ?? []), ...(editorialMarkup?.persos ?? []))
     const visibleTitle = titleMarkup !== null
-      ? titleMarkup.markup.replace(`${rootId}-heading-content`, `${rootId}-heading`)
+      ? titleMarkup.markup.replace(escapeHtml(`${rootId}-heading-content`), escapeHtml(`${rootId}-heading`))
       : ''
-    const overline = overlineMarkup?.markup.replace(`${rootId}-overline-content`, `${rootId}-overline`) ?? ''
+    const overline = overlineMarkup?.markup.replace(escapeHtml(`${rootId}-overline-content`), escapeHtml(`${rootId}-overline`)) ?? ''
     const chartProjection = renderingContent.rendering === STATISTICAL_GRAPH_RENDERING.TABLE
       ? renderVisibleTable(renderingContent, renderingRichContent, rootId, tableFitRules, contentPersos, interactiveLabels, inlineTextSceneFeature)
-      : renderSvgChart(renderingContent, renderingRichContent, rootId, titleId, contentPersos, interactiveLabels, inlineTextSceneFeature)
+      : renderSvgChart(
+        renderingContent,
+        renderingRichContent,
+        rootId,
+        titleId,
+        contentPersos,
+        responsiveLabelRules,
+        interactiveLabels,
+        inlineTextSceneFeature,
+      )
     const chart = renderingContent.rendering === STATISTICAL_GRAPH_RENDERING.TABLE
       ? chartProjection
       : `${chartProjection}${renderAccessibleTable(renderingContent, rootId, tableFitRules)}`
@@ -104,7 +114,7 @@ export class ElceStatisticalGraphSceneBuilder {
       : `<!-- data-part="${escapeHtml(visualPartId)}" -->`
     const visualClassName = `elce-statistical-graph__visual${content.rendering === STATISTICAL_GRAPH_RENDERING.TABLE ? ' elce-statistical-graph__visual--table' : ''}`
     const appearanceClass = ` ${appearanceClassName ?? 'graph bdc'}`
-    const markup = `<figure id="${rootId}" class="elce-statistical-graph ${layoutClass} elce-statistical-graph--${content.rendering}${appearanceClass}">${rootPart}${overline}${visibleTitle}<div id="${rootId}-body" class="elce-statistical-graph__body"><div id="${rootId}-visual" class="${visualClassName}">${visualMarkup}</div>${textPanel}</div></figure>`
+    const markup = `<figure id="${escapeHtml(rootId)}" class="elce-statistical-graph ${layoutClass} elce-statistical-graph--${content.rendering}${escapeHtml(appearanceClass)}">${rootPart}${overline}${visibleTitle}<div id="${escapeHtml(`${rootId}-body`)}" class="elce-statistical-graph__body"><div id="${escapeHtml(`${rootId}-visual`)}" class="${visualClassName}">${visualMarkup}</div>${textPanel}</div></figure>`
     const mediaPersos = visualPartId === undefined
       ? []
       : [createViewportGraphPerso(rootId, visualPartId, chart, content.rendering)]
@@ -116,6 +126,7 @@ export class ElceStatisticalGraphSceneBuilder {
       styleSheet: [
         ...(renderingContent.rendering === STATISTICAL_GRAPH_RENDERING.TABLE ? [] : [graphColorStyleSheet()]),
         ...tableFitRules,
+        ...responsiveLabelRules,
       ].join('\n'),
     }
   }
@@ -140,7 +151,7 @@ function createViewportGraphPerso(
         role: 'group',
         tabindex: '0',
       },
-      markup: `<div id="${rootId}-visual-content" class="${className}" ${VIEWPORT_EXPANSION_CONTENT_ATTR}="graph" role="group" tabindex="0">${chart}</div>`,
+      markup: `<div id="${escapeHtml(`${rootId}-visual-content`)}" class="${className}" ${VIEWPORT_EXPANSION_CONTENT_ATTR}="graph" role="group" tabindex="0">${chart}</div>`,
     },
   }
 }
@@ -185,6 +196,7 @@ function renderSvgChart(
   rootId: string,
   titleId: string,
   persos: PersoDoc<string>[],
+  responsiveLabelRules: string[],
   interactiveLabels: boolean,
   inlineTextSceneFeature: ResourceInlineTextSceneFeature | undefined,
 ): string {
@@ -195,20 +207,27 @@ function renderSvgChart(
     : ''
   const axisLabel = content.categoryAxisLabel.trim().length === 0
     ? ''
-    : `<text id="${rootId}-category-axis-label" class="elce-statistical-graph__axis-label${!interactiveLabels || typeof richContent.categoryAxisLabel === 'string' ? '' : ' elce-statistical-graph__axis-label--rich'}" x="500" y="486" text-anchor="middle">${escapeHtml(content.categoryAxisLabel)}</text>`
+    : `<text id="${escapeHtml(`${rootId}-category-axis-label`)}" class="elce-statistical-graph__axis-label${!interactiveLabels || typeof richContent.categoryAxisLabel === 'string' ? '' : ' elce-statistical-graph__axis-label--rich'}" x="500" y="486" text-anchor="middle">${escapeHtml(content.categoryAxisLabel)}</text>`
   const seriesLabel = content.seriesAxisLabel.trim().length === 0
     ? ''
-    : `<text id="${rootId}-series-axis-label" class="elce-statistical-graph__axis-label${!interactiveLabels || typeof richContent.seriesAxisLabel === 'string' ? '' : ' elce-statistical-graph__axis-label--rich'}" x="20" y="235" text-anchor="middle" transform="rotate(-90 20 235)">${escapeHtml(content.seriesAxisLabel)}</text>`
+    : `<text id="${escapeHtml(`${rootId}-series-axis-label`)}" class="elce-statistical-graph__axis-label${!interactiveLabels || typeof richContent.seriesAxisLabel === 'string' ? '' : ' elce-statistical-graph__axis-label--rich'}" x="20" y="235" text-anchor="middle" transform="rotate(-90 20 235)">${escapeHtml(content.seriesAxisLabel)}</text>`
   const graphic = content.rendering === STATISTICAL_GRAPH_RENDERING.PIE
     ? renderPie(content, rootId)
-    : renderCartesian(content, richContent, rootId, interactiveLabels)
+    : renderCartesian(content, richContent, rootId, responsiveLabelRules, interactiveLabels)
   const legend = renderLegend(content, richContent, rootId, persos, interactiveLabels, inlineTextSceneFeature)
   const overlay = renderSvgInlineLabelOverlay(content, richContent, rootId, persos, interactiveLabels, inlineTextSceneFeature)
-  return `<div id="${rootId}-chart-frame" class="elce-statistical-graph__chart-frame"><div id="${rootId}-chart-shell" class="elce-statistical-graph__chart-shell"><svg id="${rootId}-svg" class="elce-statistical-graph__svg" viewBox="0 0 1000 500" role="img" aria-labelledby="${titleId} ${descriptionId}" preserveAspectRatio="xMidYMid meet"><title id="${titleId}">${escapeHtml(title)}</title><desc id="${descriptionId}">${renderingDescription(content.rendering)}.${transpositionDescription} Le tableau détaillé des données suit le graphique.</desc>${graphic}${content.rendering === STATISTICAL_GRAPH_RENDERING.PIE ? '' : axisLabel}${content.rendering === STATISTICAL_GRAPH_RENDERING.PIE ? '' : seriesLabel}</svg>${overlay}</div>${legend}</div>`
+  const responsiveClassName = sceneStyleClassName('graph-responsive-labels', rootId)
+  return `<div id="${escapeHtml(`${rootId}-chart-frame`)}" class="elce-statistical-graph__chart-frame ${responsiveClassName}"><div id="${escapeHtml(`${rootId}-chart-canvas`)}" class="elce-statistical-graph__chart-canvas"><svg id="${escapeHtml(`${rootId}-svg`)}" class="elce-statistical-graph__svg" viewBox="0 0 1000 500" role="img" aria-labelledby="${escapeHtml(`${titleId} ${descriptionId}`)}" preserveAspectRatio="xMidYMid meet"><title id="${escapeHtml(titleId)}">${escapeHtml(title)}</title><desc id="${escapeHtml(descriptionId)}">${renderingDescription(content.rendering)}.${transpositionDescription} Le tableau détaillé des données suit le graphique.</desc>${graphic}${content.rendering === STATISTICAL_GRAPH_RENDERING.PIE ? '' : axisLabel}${content.rendering === STATISTICAL_GRAPH_RENDERING.PIE ? '' : seriesLabel}</svg>${overlay}</div>${legend}</div>`
 }
 
 /** Draws grouped bars or lines from the same sparse values used by the data table. */
-function renderCartesian(content: PlainGraphContent, richContent: StatisticalGraphContent, rootId: string, interactiveLabels: boolean): string {
+function renderCartesian(
+  content: PlainGraphContent,
+  richContent: StatisticalGraphContent,
+  rootId: string,
+  responsiveLabelRules: string[],
+  interactiveLabels: boolean,
+): string {
   const allValues = content.values.map((entry) => entry.value)
   const scale = Math.max(1, ...allValues.map((value) => Math.abs(value)))
   const minimum = Math.min(0, ...allValues.map((value) => value / scale))
@@ -219,25 +238,61 @@ function renderCartesian(content: PlainGraphContent, richContent: StatisticalGra
   const width = 880
   const height = 400
   const zeroY = top + (maximum / range) * height
-  const grid = Array.from({ length: 5 }, (_, index) => {
-    const y = top + (height * index) / 4
-    return `<line id="${rootId}-grid-${index}" class="elce-statistical-graph__grid-line" x1="${left}" y1="${round(y)}" x2="${left + width}" y2="${round(y)}" />`
+  const preferredStep = Math.max(Number.MIN_VALUE, (range / 4) * scale)
+  const magnitude = Math.max(Number.MIN_VALUE, 10 ** Math.floor(Math.log10(preferredStep)))
+  const integerValues = allValues.every(Number.isInteger)
+  const tickStep = [1, 2, 2.5, 5, 10]
+    .map((factor) => factor * magnitude)
+    .filter((step) => step <= preferredStep && (!integerValues || Number.isInteger(step)))
+    .at(-1) ?? (integerValues ? 1 : magnitude)
+  const firstTick = Math.ceil((minimum * scale) / tickStep)
+  const lastTick = Math.floor((maximum * scale) / tickStep)
+  const ticks = Array.from({ length: lastTick - firstTick + 1 }, (_, index) => {
+    const value = (firstTick + index) * tickStep
+    const y = top + ((maximum - value / scale) / range) * height
+    return { value, y }
+  })
+  const mobileValueSkipIndexes = responsiveSkipLabelIndexes(ticks.map((_tick, index) => index))
+  const valueLabelThreshold = narrowValueLabelThreshold(ticks.map((tick) => tick.y))
+  if (valueLabelThreshold !== null) {
+    responsiveLabelRules.push(responsiveLabelRule(
+      rootId,
+      valueLabelThreshold,
+      ['elce-statistical-graph__value-label--narrow-skip'],
+    ))
+  }
+  const grid = ticks.map(({ value, y }, index) => {
+    const mobileSkipClass = mobileValueSkipIndexes.has(index) ? ' elce-statistical-graph__value-label--narrow-skip' : ''
+    return `<line id="${escapeHtml(`${rootId}-grid-${index}`)}" class="elce-statistical-graph__grid-line" x1="${left}" y1="${round(y)}" x2="${left + width}" y2="${round(y)}" /><text id="${escapeHtml(`${rootId}-value-label-${index}`)}" class="elce-statistical-graph__value-label${mobileSkipClass}" x="${left - 10}" y="${round(y)}" text-anchor="end" dominant-baseline="middle">${escapeHtml(formatValue(value))}</text>`
   }).join('')
-  const baseline = `<line id="${rootId}-baseline" class="elce-statistical-graph__baseline" x1="${left}" y1="${round(zeroY)}" x2="${left + width}" y2="${round(zeroY)}" />`
+  const baseline = `<line id="${escapeHtml(`${rootId}-baseline`)}" class="elce-statistical-graph__baseline" x1="${left}" y1="${round(zeroY)}" x2="${left + width}" y2="${round(zeroY)}" />`
   const plotted = content.rendering === STATISTICAL_GRAPH_RENDERING.LINE
     ? renderLines(content, rootId, left, top, width, height, maximum, range, scale)
     : renderBars(content, rootId, left, top, width, height, maximum, range, scale)
-  const density = labelDensity(content.categories.length)
-  const labels = content.categories.flatMap((category, index) => {
-    if (index % density !== 0 && index !== content.categories.length - 1) return []
-    if (category.label.trim().length === 0) return []
+  const categoryLabelIndexes = visibleCategoryLabelIndices(content.categories)
+  const mobileCategorySkipIndexes = responsiveSkipLabelIndexes(categoryLabelIndexes)
+  const categoryLabelThreshold = narrowCategoryLabelThreshold(content.categories, categoryLabelIndexes)
+  if (categoryLabelThreshold !== null) {
+    responsiveLabelRules.push(responsiveLabelRule(
+      rootId,
+      categoryLabelThreshold,
+      [
+        'elce-statistical-graph__tick-label--narrow-skip',
+        'elce-statistical-graph__inline-overlay-position--category-skip',
+      ],
+    ))
+  }
+  const labels = categoryLabelIndexes.map((index) => {
+    const category = content.categories[index]
+    if (category === undefined) return ''
     const x = left + (width * (index + 0.5)) / content.categories.length
     const y = top + height + 24
     const richCategory = richContent.categories.find((candidate) => candidate.id === category.id)
     const richClassName = !interactiveLabels || richCategory === undefined || typeof richCategory.label === 'string' ? '' : ' elce-statistical-graph__tick-label--rich'
-    return [`<text id="${rootId}-category-label-${index}" class="elce-statistical-graph__tick-label${richClassName}" x="${round(x)}" y="${round(y)}" text-anchor="middle">${escapeHtml(category.label)}</text>`]
+    const mobileSkipClass = mobileCategorySkipIndexes.has(index) ? ' elce-statistical-graph__tick-label--narrow-skip' : ''
+    return `<text id="${escapeHtml(`${rootId}-category-label-${index}`)}" class="elce-statistical-graph__tick-label${richClassName}${mobileSkipClass}" x="${round(x)}" y="${round(y)}" text-anchor="middle">${escapeHtml(category.label)}</text>`
   }).join('')
-  return `<g id="${rootId}-cartesian-plot" class="elce-statistical-graph__plot">${grid}${baseline}${plotted}${labels}</g>`
+  return `<g id="${escapeHtml(`${rootId}-cartesian-plot`)}" class="elce-statistical-graph__plot">${grid}${baseline}${plotted}${labels}</g>`
 }
 
 /** Renders one colored group of bars per category, including negative values. */
@@ -264,7 +319,7 @@ function renderBars(
     const x = left + categoryWidth * categoryIndex + (categoryWidth - barWidth * content.series.length) / 2 + barWidth * seriesIndex
     const y = Math.min(baseline, valueY)
     const barHeight = Math.max(1, Math.abs(valueY - baseline))
-    return [`<rect id="${rootId}-bar-${categoryIndex}-${seriesIndex}" class="elce-statistical-graph__bar ${graphColorClassName(seriesIndex)}" x="${round(x)}" y="${round(y)}" width="${round(barWidth * 0.88)}" height="${round(barHeight)}" />`]
+    return [`<rect id="${escapeHtml(`${rootId}-bar-${categoryIndex}-${seriesIndex}`)}" class="elce-statistical-graph__bar ${graphColorClassName(seriesIndex)}" x="${round(x)}" y="${round(y)}" width="${round(barWidth * 0.88)}" height="${round(barHeight)}" />`]
   }).join('')
 }
 
@@ -305,9 +360,9 @@ function renderLines(
       .join(' ')
     const line = path.length === 0
       ? ''
-      : `<path id="${rootId}-line-${seriesIndex}" class="elce-statistical-graph__line ${graphColorClassName(seriesIndex)}" d="${path}" />`
+      : `<path id="${escapeHtml(`${rootId}-line-${seriesIndex}`)}" class="elce-statistical-graph__line ${graphColorClassName(seriesIndex)}" d="${path}" />`
     const markers = points.flatMap((point) => point === null ? [] : [
-      `<circle id="${rootId}-point-${seriesIndex}-${point.categoryIndex}" class="elce-statistical-graph__point ${graphColorClassName(seriesIndex)}" cx="${point.x}" cy="${point.y}" r="3" />`,
+      `<circle id="${escapeHtml(`${rootId}-point-${seriesIndex}-${point.categoryIndex}`)}" class="elce-statistical-graph__point ${graphColorClassName(seriesIndex)}" cx="${point.x}" cy="${point.y}" r="3" />`,
     ]).join('')
     return `${line}${markers}`
   }).join('')
@@ -321,12 +376,12 @@ function renderPie(content: PlainGraphContent, rootId: string): string {
   })).filter((entry) => entry.value > 0)
   const largest = Math.max(0, ...values.map((entry) => entry.value))
   const total = values.reduce((sum, entry) => sum + entry.value / largest, 0)
-  if (total <= 0) return `<text id="${rootId}-pie-empty" class="elce-statistical-graph__empty" x="500" y="252" text-anchor="middle">Aucune valeur positive</text>`
+  if (total <= 0) return `<text id="${escapeHtml(`${rootId}-pie-empty`)}" class="elce-statistical-graph__empty" x="500" y="252" text-anchor="middle">Aucune valeur positive</text>`
   let angle = -Math.PI / 2
   return values.map((entry, index) => {
     const nextAngle = angle + ((entry.value / largest) / total) * Math.PI * 2
     const path = pieSectorPath(500, 245, 185, angle, nextAngle)
-    const sector = `<path id="${rootId}-sector-${index}" class="elce-statistical-graph__sector ${graphColorClassName(content.categories.findIndex((category) => category.id === entry.category.id))}" d="${path}" />`
+    const sector = `<path id="${escapeHtml(`${rootId}-sector-${index}`)}" class="elce-statistical-graph__sector ${graphColorClassName(content.categories.findIndex((category) => category.id === entry.category.id))}" d="${path}" />`
     angle = nextAngle
     return sector
   }).join('')
@@ -370,13 +425,13 @@ function renderLegend(
       : richContent.series.find((candidate) => candidate.id === entry.id)?.label
     const labelId = `${rootId}-legend-label-${entry.id}`
     const labelMarkup = !interactiveLabels || richLabel === undefined || typeof richLabel === 'string'
-      ? `<span id="${labelId}" class="elce-statistical-graph__legend-label">${escapeHtml(entry.label)}</span>`
+      ? `<span id="${escapeHtml(labelId)}" class="elce-statistical-graph__legend-label">${escapeHtml(entry.label)}</span>`
       : graphInlineMarkup(richLabel, labelId, 'span', 'elce-statistical-graph__legend-label', true, inlineTextSceneFeature)
     if (interactiveLabels && richLabel !== undefined && typeof richLabel !== 'string' && typeof labelMarkup !== 'string') persos.push(...labelMarkup.persos)
     const renderedLabel = typeof labelMarkup === 'string' ? labelMarkup : labelMarkup.markup
-    return `<li id="${rootId}-legend-${entry.id}" class="elce-statistical-graph__legend-item"><span id="${rootId}-legend-mark-${entry.id}" class="elce-statistical-graph__legend-mark ${graphLegendColorClassName(entry.colorIndex)}"></span>${renderedLabel}</li>`
+    return `<li id="${escapeHtml(`${rootId}-legend-${entry.id}`)}" class="elce-statistical-graph__legend-item"><span id="${escapeHtml(`${rootId}-legend-mark-${entry.id}`)}" class="elce-statistical-graph__legend-mark ${graphLegendColorClassName(entry.colorIndex)}"></span>${renderedLabel}</li>`
   }).join('')
-  return `<ul id="${rootId}-legend" class="elce-statistical-graph__legend" aria-label="${legendLabel}">${labels}</ul>`
+  return `<ul id="${escapeHtml(`${rootId}-legend`)}" class="elce-statistical-graph__legend" aria-label="${legendLabel}">${labels}</ul>`
 }
 
 /** Places accessible HTML link targets over rich labels drawn inside the SVG. */
@@ -390,25 +445,29 @@ function renderSvgInlineLabelOverlay(
 ): string {
   if (!interactiveLabels || content.rendering === STATISTICAL_GRAPH_RENDERING.PIE) return ''
   const labels: string[] = []
-  const addLabel = (value: ElceTextValue, id: string, left: number, top: number, transform: string): void => {
+  const addLabel = (value: ElceTextValue, id: string, left: number, top: number, transform: string, className = ''): void => {
+    if (typeof value === 'string') return
     if (authoredTextToPlainText(value).trim().length === 0) return
     const projection = graphInlineMarkup(value, id, 'span', 'elce-statistical-graph__inline-overlay-label', true, inlineTextSceneFeature)
     if (projection.markup.length === 0) return
-    labels.push(`<div id="${id}-position" class="elce-statistical-graph__inline-overlay-position" style="left:${left}%;top:${top}%;transform:${transform}">${projection.markup}</div>`)
+    labels.push(`<div id="${escapeHtml(`${id}-position`)}" class="elce-statistical-graph__inline-overlay-position${className}" style="left:${left}%;top:${top}%;transform:${transform}">${projection.markup}</div>`)
     persos.push(...projection.persos)
   }
   addLabel(richContent.categoryAxisLabel, `${rootId}-category-axis-inline`, 50, 97.2, 'translate(-50%, -50%)')
   addLabel(richContent.seriesAxisLabel, `${rootId}-series-axis-inline`, 2, 47, 'translate(-50%, -50%) rotate(-90deg)')
-  const density = labelDensity(content.categories.length)
-  content.categories.forEach((category, index) => {
-    if (index % density !== 0 && index !== content.categories.length - 1) return
+  const categoryIndexes = visibleCategoryLabelIndices(content.categories)
+  const mobileSkipIndexes = responsiveSkipLabelIndexes(categoryIndexes)
+  categoryIndexes.forEach((index) => {
+    const category = content.categories[index]
+    if (category === undefined) return
     const richCategory = richContent.categories.find((candidate) => candidate.id === category.id)
     if (richCategory === undefined) return
     const x = 82 + (880 * (index + 0.5)) / content.categories.length
-    addLabel(richCategory.label, `${rootId}-category-inline-${index}`, x / 10, 90.4, 'translate(-50%, -50%)')
+    const mobileSkipClass = mobileSkipIndexes.has(index) ? ' elce-statistical-graph__inline-overlay-position--category-skip' : ''
+    addLabel(richCategory.label, `${rootId}-category-inline-${index}`, x / 10, 90.4, 'translate(-50%, -50%)', mobileSkipClass)
   })
   if (labels.length === 0) return ''
-  return `<div id="${rootId}-inline-label-overlay" class="elce-statistical-graph__inline-label-overlay">${labels.join('')}</div>`
+  return `<div id="${escapeHtml(`${rootId}-inline-label-overlay`)}" class="elce-statistical-graph__inline-label-overlay">${labels.join('')}</div>`
 }
 
 /** Bounds the visible Table to populated rows and the last populated column. */
@@ -466,19 +525,19 @@ function renderTable(
     : ' elce-statistical-graph__table--dense'
   const richSeriesById = new Map(richContent?.series.map((series) => [series.id, series.label]) ?? [])
   const richCategoriesById = new Map(richContent?.categories.map((category) => [category.id, category.label]) ?? [])
-  const header = `<tr id="${rootId}-head-row"><th id="${rootId}-corner" class="elce-statistical-graph__row-heading" scope="col" title="${escapeHtml(content.categoryAxisLabel)}">${renderLabel(content.categoryAxisLabel, richContent?.categoryAxisLabel, `${rootId}-corner-label`)}</th>${content.series.map((series, index) => `<th id="${rootId}-series-${index}" scope="col" title="${escapeHtml(series.label)}">${renderLabel(series.label, richSeriesById.get(series.id), `${rootId}-series-label-${index}`)}</th>`).join('')}</tr>`
+  const header = `<tr id="${escapeHtml(`${rootId}-head-row`)}"><th id="${escapeHtml(`${rootId}-corner`)}" class="elce-statistical-graph__row-heading" scope="col" title="${escapeHtml(content.categoryAxisLabel)}">${renderLabel(content.categoryAxisLabel, richContent?.categoryAxisLabel, `${rootId}-corner-label`)}</th>${content.series.map((series, index) => `<th id="${escapeHtml(`${rootId}-series-${index}`)}" scope="col" title="${escapeHtml(series.label)}">${renderLabel(series.label, richSeriesById.get(series.id), `${rootId}-series-label-${index}`)}</th>`).join('')}</tr>`
   const body = content.categories.map((category, categoryIndex) => {
-    const rowHeading = `<th id="${rootId}-category-${categoryIndex}" class="elce-statistical-graph__row-heading" scope="row" title="${escapeHtml(category.label)}">${renderLabel(category.label, richCategoriesById.get(category.id), `${rootId}-category-label-${categoryIndex}`)}</th>`
+    const rowHeading = `<th id="${escapeHtml(`${rootId}-category-${categoryIndex}`)}" class="elce-statistical-graph__row-heading" scope="row" title="${escapeHtml(category.label)}">${renderLabel(category.label, richCategoriesById.get(category.id), `${rootId}-category-label-${categoryIndex}`)}</th>`
     const cells = content.series.map((series, seriesIndex) => {
       const value = content.values.find((entry) => entry.categoryId === category.id && entry.seriesId === series.id)
       const formattedValue = value === undefined ? '' : formatValue(value.value)
-      return `<td id="${rootId}-cell-${categoryIndex}-${seriesIndex}" title="${escapeHtml(formattedValue)}">${formattedValue}</td>`
+      return `<td id="${escapeHtml(`${rootId}-cell-${categoryIndex}-${seriesIndex}`)}" title="${escapeHtml(formattedValue)}">${formattedValue}</td>`
     }).join('')
-    return `<tr id="${rootId}-category-row-${categoryIndex}">${rowHeading}${cells}</tr>`
+    return `<tr id="${escapeHtml(`${rootId}-category-row-${categoryIndex}`)}">${rowHeading}${cells}</tr>`
   }).join('')
   const fitClassName = renderTableFitClassName(content, rootId, isVisible, tableFitRules)
   const caption = renderLabel(title, richContent?.title, `${rootId}-caption-label`)
-  return `<table id="${rootId}-table" class="${className}${denseClass}${fitClassName === '' ? '' : ` ${fitClassName}`}"><caption id="${rootId}-caption" class="elce-statistical-graph__table-caption">${caption}</caption><thead id="${rootId}-thead">${header}</thead><tbody id="${rootId}-tbody">${body}</tbody></table>`
+  return `<table id="${escapeHtml(`${rootId}-table`)}" class="${className}${denseClass}${fitClassName === '' ? '' : ` ${fitClassName}`}"><caption id="${escapeHtml(`${rootId}-caption`)}" class="elce-statistical-graph__table-caption">${caption}</caption><thead id="${escapeHtml(`${rootId}-thead`)}">${header}</thead><tbody id="${escapeHtml(`${rootId}-tbody`)}">${body}</tbody></table>`
 }
 
 /** Creates a class rule with the text dimensions used to fit the visible table. */
@@ -521,7 +580,7 @@ function renderAxisCaptions(
   if (category !== '' && interactiveLabels) persos.push(...category.persos)
   if (series !== '' && interactiveLabels) persos.push(...series.persos)
   if (category === '' && series === '') return ''
-  return `<div id="${rootId}-table-axis-captions" class="elce-statistical-graph__table-axis-captions">${category === '' ? '' : category.markup}${series === '' ? '' : series.markup}</div>`
+  return `<div id="${escapeHtml(`${rootId}-table-axis-captions`)}" class="elce-statistical-graph__table-axis-captions">${category === '' ? '' : category.markup}${series === '' ? '' : series.markup}</div>`
 }
 
 /** Creates one safe Graph text projection and its Elcé inline-link targets. */
@@ -556,7 +615,7 @@ function graphEditorialMarkup(
   if (typeof value === 'string' || !interactiveLabels) {
     const plainValue = authoredTextToPlainText(value)
     return {
-      markup: `<div id="${id}" class="elce-statistical-graph__editorial">${renderParagraphs(plainValue, id)}</div>`,
+      markup: `<div id="${escapeHtml(id)}" class="elce-statistical-graph__editorial">${renderParagraphs(plainValue, id)}</div>`,
       persos: [],
     }
   }
@@ -572,7 +631,7 @@ function graphEditorialMarkup(
 function renderParagraphs(text: string, idPrefix: string): string {
   return text.split(/\n\s*\n/)
     .filter((paragraph) => paragraph.trim().length > 0)
-    .map((paragraph, index) => `<p id="${idPrefix}-paragraph-${index}">${escapeHtml(paragraph).replaceAll('\n', '<br>')}</p>`)
+    .map((paragraph, index) => `<p id="${escapeHtml(`${idPrefix}-paragraph-${index}`)}">${escapeHtml(paragraph).replaceAll('\n', '<br>')}</p>`)
     .join('')
 }
 
@@ -581,6 +640,50 @@ function labelDensity(count: number): number {
   if (count > 20) return 10
   if (count > 10) return 5
   return 1
+}
+
+/** Returns the category labels already selected by the chart's density rule. */
+function visibleCategoryLabelIndices(categories: PlainGraphContent['categories']): number[] {
+  const density = labelDensity(categories.length)
+  return categories.flatMap((category, index) => category.label.trim().length > 0
+    && (index % density === 0 || index === categories.length - 1)
+    ? [index]
+    : [])
+}
+
+/** Selects every other visible label while keeping the first and last labels. */
+function responsiveSkipLabelIndexes(indexes: readonly number[]): ReadonlySet<number> {
+  return new Set(indexes.filter((_index, labelIndex) => labelIndex % 2 === 1 && labelIndex < indexes.length - 1))
+}
+
+/** Estimates the width below which the currently visible category labels collide. */
+function narrowCategoryLabelThreshold(
+  categories: PlainGraphContent['categories'],
+  visibleIndexes: readonly number[],
+): number | null {
+  if (visibleIndexes.length < 3) return null
+  const distances = visibleIndexes.slice(1).map((index, position) => index - visibleIndexes[position]!)
+  const minimumGap = Math.min(...distances)
+  const maximumLabelLength = Math.max(...visibleIndexes.map((index) => Array.from(categories[index]?.label ?? '').length))
+  const averageCharacterWidthRem = 0.55 * 0.875
+  const plotWidthRatio = 0.88
+  const categoryGapRatio = (minimumGap * plotWidthRatio) / categories.length
+  return (maximumLabelLength * averageCharacterWidthRem) / categoryGapRatio
+}
+
+/** Estimates the width below which vertical value labels collide. */
+function narrowValueLabelThreshold(tickPositions: readonly number[]): number | null {
+  if (tickPositions.length < 3) return null
+  const gaps = tickPositions.slice(1).map((position, index) => Math.abs(position - tickPositions[index]!))
+  const minimumGap = Math.min(...gaps)
+  return (0.875 * 1.15 * 1000) / minimumGap
+}
+
+/** Creates a width-scoped rule for compacting labels without removing chart data. */
+function responsiveLabelRule(rootId: string, thresholdRem: number, labelClassNames: readonly string[]): string {
+  const scopeClassName = sceneStyleClassName('graph-responsive-labels', rootId)
+  const selectors = labelClassNames.map((className) => `.${scopeClassName} .${className}`).join(',\n  ')
+  return `@container elce-graph (max-width: ${round(thresholdRem)}rem) {\n  .${scopeClassName} { --elce-graph-label-scale: 0.96; }\n  ${selectors} { visibility: hidden; }\n}`
 }
 
 /** Returns the SVG chart description announced to assistive technology. */
@@ -629,7 +732,7 @@ function round(value: number): string {
   return Number.isFinite(value) ? String(Math.round(value * 100) / 100) : '0'
 }
 
-/** Escapes text before inserting it into static graph markup. */
+/** Escapes text and attribute values before inserting them into graph markup. */
 function escapeHtml(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
 }

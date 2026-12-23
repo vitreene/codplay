@@ -1,10 +1,5 @@
 # Positionnement d’un bdc ancré dans un Flux
 
-## Statut
-
-**En cours — ratio image, resize, vidéo réelle et retour A → B → A avec deux
-vidéos vérifiés dans Safari le 2026-10-03 ; autres interactions restent à valider.**
-
 Cette spécification décrit le raccord entre l’ancre métier Elcé, la cible
 `data-part` de CodPlay et le positionnement visuel du bdc. Le placement
 structurel et le placement visuel du slot sont faits par CodPlay ; le builder
@@ -138,7 +133,7 @@ Les snapshots et lectures de géométrie utilisés par le runner motion restent
 internes à CodPlay, conformément aux spécifications `layout`, `move` et
 `scroll-container`.
 
-## Preuves
+## Tests de référence
 
 - `flux-anchor-player-markup.test.ts` vérifie le slot `data-part`, le nom CSS
   d’ancre et la conservation du pourcentage de réservation.
@@ -153,34 +148,11 @@ internes à CodPlay, conformément aux spécifications `layout`, `move` et
   normal de Section. `remix-section-production.test.tsx` vérifie le ratio
   résultant dans le document XState et dans la déclaration `flowReservations`
   du builder Flux.
-- Safari confirme que l’image réelle de `1200 × 981 px` met à jour le
-  `padding-bottom` de l’ancre à `81.75%` et le cadre à `1.22324159 / 1`, avec
-  `object-fit:cover`. Après rechargement, ces valeurs restent dans le document
-  Elcé ; le slot player réserve `calc(81.75% + 2rem)` et contient une seule
-  image. Le typecheck et le build passent.
-- Safari confirme aussi une image unique dans la preview réelle, `846 px` puis
-  `670 px` de largeur, `16 px` de marge en haut et en bas, le texte continu
-  avant le média et sa reprise après celui-ci. Un démontage/remontage de la
-  preview conserve un seul slot et un seul perso.
-- Brave DevTools confirme le 8 octobre 2026 sur Page A du Projet 1 que la
-  racine Photo et l’image gardent la hauteur déterminée par leur ratio après
-  rechargement et redimensionnement ; le slot conserve séparément les deux
-  marges configurées. Le détail des dimensions et de la réponse média est dans
-  la [spécification d’ancre Elcé](./anchor-spec.md).
+- Le détail des dimensions et de la réponse média est dans la [spécification
+  d’ancre Elcé](./anchor-spec.md).
 - Le cycle réel A → B → A a reproduit le déplacement des deux vidéos avant le
-  texte au retour sur A. Après correction, Safari refait le cycle dans la vraie
-  preview : le `innerHTML`, la structure des nœuds, le texte et l’ordre des deux
-  slots sont identiques avant et après. Le test `HtmlPlayerRunner.seek(0)` vérifie
-  que `afterSeek` appelle `refresh()` et conserve aussi les enfants des slots.
-- Safari confirme le 3 octobre 2026 le parcours d’une vidéo MP4 réelle déposée
-  par l’éditeur : une ancre et un bdc sont sauvegardés, puis restaurés après
-  rechargement IndexedDB. Le player monte le perso CodPlay `media` dans le slot
-  existant, avec une réserve `56.25%` et un cadre `16 / 9`. Le contrôle Play
-  démarre le clip. Le fichier d’essai mesure `442 × 300 px` et dure `5,89 s` ;
-  la surface d’édition emploie `contain`, le player `cover`. L’édition de texte
-  près de l’ancre, la parité de cadrage et le Seek direct des contrôles vidéo
-  restent à valider dans le plan actif. Le replay de page A → B → A est vérifié
-  séparément et n’est pas désactivé.
+  texte au retour sur A. Le test `HtmlPlayerRunner.seek(0)` vérifie que
+  `afterSeek` appelle `refresh()` et conserve aussi les enfants des slots.
 
 ## Limites
 

@@ -1,5 +1,5 @@
 import type { CodPlayOptions } from 'codplay'
-import { applyDocumentCommand, createPageCommand, createQuestionBdcCommand, createStandaloneCardBdcCommand } from '../../../../domain/commands/document-commands'
+import { applyDocumentCommand, createPageCommand, createQuestionBdcCommand, createStandaloneCardBdcCommand } from '../fixtures/learning-command-fixture'
 import { DEFAULT_PRESET_ID } from '../../learning-definition'
 import { PAGE_LOCATION } from '../../organization/learning-page-placement'
 import { learningDocumentService } from '../../document/learning-document-service'
@@ -32,7 +32,17 @@ fixtureStage.style.height = 'calc(100vh - 96px)'
 fixtureStage.style.width = '100%'
 fixtureStage.style.overflow = 'hidden'
 const pendingFrames = new Map<number, () => void>()
-let nextFrameRequestId = 0
+/** Owns the fixture's frame counter, consultation state, and mounted reader. */
+class BrowserFixtureState {
+  /** Counter used to identify pending runtime frames. */
+  public nextFrameRequestId = 0
+  /** In-memory progress carried between mounting and continuing the fixture. */
+  public testState: ProjectTestState = INITIAL_PROJECT_TEST_STATE
+  /** Reader currently mounted in the fixture stage. */
+  public player: LearningPlayer | undefined
+}
+
+const fixture = new BrowserFixtureState()
 
 /** Creates a Learning document with a required profile, a long Flux page, a Question, and a next page. */
 function createFixtureDocument() {
@@ -119,10 +129,10 @@ function createFixtureDocument() {
 function createMcpFrameScheduler(): NonNullable<CodPlayOptions['frameScheduler']> {
   return {
     request: (callback) => {
-      nextFrameRequestId += 1
-      pendingFrames.set(nextFrameRequestId, callback)
+      fixture.nextFrameRequestId += 1
+      pendingFrames.set(fixture.nextFrameRequestId, callback)
       fixtureStatus.dataset.pendingFrameCount = String(pendingFrames.size)
-      return nextFrameRequestId
+      return fixture.nextFrameRequestId
     },
     cancel: (requestId) => {
       pendingFrames.delete(requestId)
@@ -133,8 +143,6 @@ function createMcpFrameScheduler(): NonNullable<CodPlayOptions['frameScheduler']
 
 const fixtureDocument = createFixtureDocument()
 const frameScheduler = createMcpFrameScheduler()
-let testState: ProjectTestState = INITIAL_PROJECT_TEST_STATE
-let player: LearningPlayer | undefined
 
 /** Flushes runtime frames after yielding so native scroll observations can reach CodPlay. */
 async function flushScheduledFrames(remainingBatches = 64): Promise<void> {
@@ -153,17 +161,17 @@ async function flushScheduledFrames(remainingBatches = 64): Promise<void> {
 
 /** Mounts a fresh real LearningPlayer with the current in-memory consultation state. */
 function createPlayer(startPageId?: string): void {
-  player = new LearningPlayer({
+  const player = new LearningPlayer({
     stage: fixtureStage,
     document: fixtureDocument,
     ...(startPageId === undefined ? {} : { startPageId }),
-    testState,
+    testState: fixture.testState,
     mediaSources: {
       'l6-media-b': `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#168f56" /></svg>')}`,
     },
     frameScheduler,
     onTestStateChange: (nextState) => {
-      testState = nextState
+      fixture.testState = nextState
       fixtureStatus.dataset.profileSubmitted = String(nextState.profileSubmitted)
       fixtureStatus.dataset.finishedPageIds = nextState.finishedPageIds.join(',')
       fixtureStatus.dataset.questionAnswerCount = String(Object.keys(nextState.questionAnswers).length)
@@ -173,6 +181,7 @@ function createPlayer(startPageId?: string): void {
       if (level === 'error') fixtureStatus.textContent = `Erreur du player : ${message}`
     },
   })
+  fixture.player = player
   fixtureDestroyButton.disabled = false
   void player.initialize().then(() => {
     fixtureStatus.textContent = startPageId === undefined
@@ -184,8 +193,8 @@ function createPlayer(startPageId?: string): void {
 }
 
 fixtureContinueButton.addEventListener('click', () => {
-  if (!testState.profileSubmitted) return
-  player?.destroy()
+  if (!fixture.testState.profileSubmitted) return
+  fixture.player?.destroy()
   createPlayer('page-a')
 })
 
@@ -194,11 +203,11 @@ fixtureFlushButton.addEventListener('click', () => {
 })
 
 fixtureDestroyButton.addEventListener('click', () => {
-  player?.destroy()
-  player = undefined
+  fixture.player?.destroy()
+  fixture.player = undefined
   fixtureDestroyButton.disabled = true
   fixtureStatus.textContent = 'Player détruit.'
 })
 
-window.addEventListener('pagehide', () => player?.destroy(), { once: true })
+window.addEventListener('pagehide', () => fixture.player?.destroy(), { once: true })
 createPlayer()

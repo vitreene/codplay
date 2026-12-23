@@ -1,13 +1,5 @@
 # Elcé — organisation et titres dans l’éditeur
 
-## Statut
-
-**En cours — création contextualisée des chapitres et des pages Flux/Diapo,
-ordre mixte page/chapitre, déplacement par séparateurs, sélection centrale d’un
-chapitre et catalogue dans la colonne droite. Le geste de retour d’un BDC posé
-au catalogue vient d’être remplacé ; son parcours de validation reste ouvert
-dans le plan de construction.**
-
 Cette spécification décrit les commandes visibles pour créer des pages et des
 chapitres, ainsi que l’édition de leurs titres dans la zone centrale.
 
@@ -50,10 +42,6 @@ création à la racine produit une page sans chapitre du type indiqué, celle du
 chapitre l’ajoute à ce chapitre avec le type indiqué. Aucune création ne
 choisit implicitement le premier chapitre. Sans nom fourni, la page reçoit le
 prochain nom automatique et devient la page sélectionnée.
-
-Le 8 novembre 2026, Safari MCP sur Projet 3 confirme les commandes, le menu et
-sa fermeture lorsqu’un clic vise le rail de page. Les comportements de dépôt
-dans Corbeille et Catalogue restent à valider dans le plan actif.
 
 Les listes des chapitres et des pages n’affichent pas de puces. Leur texte est
 plus petit que le titre « Scénario » ; les pages n’ont pas de corbeille répétée
@@ -115,13 +103,7 @@ dans le menu exécute toujours sa commande. La fermeture après création reste
 propre au mod : Learning ferme après la création ; Quiz Hunt laisse le menu
 ouvert après l’ajout d’un bloc Texte.
 
-Le 9 novembre 2026, Safari Technology Preview vérifie dans Learning l’ajout
-d’une vue Carte depuis le Carousel, les clics extérieur et concurrent, ainsi
-que les menus Projet et Scénario. Dans Quiz Hunt, il vérifie l’ajout d’un bloc
-Texte, le clic extérieur, l’ouverture du sélecteur Projet, le changement de
-page puis le rechargement avec le menu fermé. Quand il est ouvert, le menu reste
-au premier plan au-dessus des en-têtes et barres d’outils collants des BDC, y
-compris la barre de mise en forme d’une Section.
+Quand il est ouvert, le menu reste au premier plan au-dessus des en-têtes et barres d’outils collants des BDC, y compris la barre de mise en forme d’une Section.
 
 ### Cadres des BDC directs
 
@@ -134,13 +116,10 @@ un double cadre. Cela couvre Section, Question, Résultat, Carousel, Carte
 gardent leur style intérieur. Les séparateurs d’insertion restent les cibles
 de déplacement entre les cadres.
 
-Le 8 novembre 2026, Safari MCP sur Projet 3 confirme sur les BDC Avatar et
-Carousel les dimensions calculées du conteneur : padding de `16px`, bordure
-pleine de `1px` couleur `#d9d4c9`, coins de `6.4px` et fond `#fffdf8`. À 800 px
-et 1139 px, les cadres gardent leur largeur disponible et le document ne
-déborde pas horizontalement. L’outil de capture Safari MCP a renvoyé une image
-entièrement vide ; la vérification porte donc sur le DOM et les styles
-calculés, pas sur une inspection visuelle de la capture.
+Le conteneur des BDC Avatar et Carousel a un padding de `16px`, une bordure
+pleine de `1px` couleur `#d9d4c9`, des coins de `6.4px` et un fond `#fffdf8`. À
+800 px et 1139 px, les cadres gardent leur largeur disponible et le document ne
+déborde pas horizontalement.
 
 Les règles de l’arborescence Scénario partagée appartiennent à
 [`scenario-tree.css`](../src/core/authoring/layout/scenario-tree.css) ; le
@@ -152,18 +131,14 @@ chargé directement ne reçoit que la feuille de son mod, les feuilles core et
 les feuilles de ressources ; le sélecteur `/` ou `/new` reçoit les deux feuilles
 de mod car le choix se fait dans le navigateur.
 
-Le 9 novembre 2026, Safari Technology Preview vérifie l’interface des deux
-mods sur des documents temporaires isolés. La page Quiz Hunt garde ses commandes
-de scénario et le même cadre central et rail BDC que Learning. Le calcul des
-styles confirme à 1201 px le cadre central de `561 × 544 px`, l’écart intérieur
-de `16 px`, la grille BDC de `519 px` avec un écart de `3.2 × 20 px`, et le rail
-de `32 px`. Quiz Hunt garde ses écarts propres pour les lignes de page. À 800,
-801, 1200 et 1201 px, son arborescence et la grille centrale suivent les seuils
-établis. Une requête HTML directe finale sur la route Quiz Hunt, après le
-retrait des feuilles d’apparence Learning, confirme qu’elles ne sont pas
-chargées ; la sélection de ces feuilles est aussi couverte par
-[`elce-local-server.test.ts`](../src/server/elce-local-server.test.ts). Les
-documents temporaires et le serveur isolé ont été supprimés après le contrôle.
+La page Quiz Hunt garde ses commandes de scénario et le même cadre central et
+rail BDC que Learning. À 1201 px, le cadre central mesure `561 × 544 px`, avec un
+écart intérieur de `16 px`, une grille BDC de `519 px` d’écart `3.2 × 20 px` et un
+rail de `32 px`. Quiz Hunt garde ses écarts propres pour les lignes de page. À
+800, 801, 1200 et 1201 px, son arborescence et la grille centrale suivent les
+seuils établis. La route Quiz Hunt ne charge pas les feuilles d’apparence
+Learning ; la sélection de ces feuilles est couverte par
+[`elce-local-server.test.ts`](../src/server/elce-local-server.test.ts).
 
 L’onglet « Profil » apparaît quand un champ textuel compatible a le focus et que
 le document contient des propriétés de profil. Il contient l’unique contrôle
@@ -206,11 +181,10 @@ Au-delà de 1200 px, seul
 L’erreur d’ouverture de la fenêtre de lecture y reste annoncée avec `role="alert"`.
 Le bouton continue d’appeler la même action de preview du workspace, affiche une
 icône Œil à côté de son libellé et a la même hauteur minimale de 2,25 rem que le
-bouton Catalogue adjacent. Le 8 novembre 2026, Safari MCP sur Projet 3 confirme
-une hauteur calculée de 36 px pour chacun. Une marge basse de `0.5rem` sépare
-cette rangée du contenu central. Safari MCP mesure 8 px entre le bas de la barre
-et le haut de la page à 800 px et à 1139 px, sans débordement horizontal à
-800 px.
+bouton Catalogue adjacent, soit une hauteur calculée de 36 px pour chacun. Une
+marge basse de `0.5rem` sépare cette rangée du contenu central, soit 8 px entre
+le bas de la barre et le haut de la page à 800 px et à 1139 px, sans
+débordement horizontal à 800 px.
 
 La barre d’ajout de page est rendue dans
 `#elce-remix-page-editor-host-container`, hors de `#elce-work-area` et avant
@@ -274,7 +248,7 @@ les façades XState existantes ; les Cartes enfants partagent les champs Carte.
 Le Scénario, le catalogue et les réglages de chapitre restent des vues Remix
 séparées.
 
-## Preuves
+## Tests de référence
 
 - [`app-layout.test.tsx`](../src/app/layout/app-layout.test.tsx) vérifie les
   icônes accessibles pour chapitre standard, chapitre Évaluation et pages,
@@ -305,34 +279,15 @@ séparées.
   en la faisant glisser depuis sa poignée de placement vers l’onglet « Blocs
   disponibles ». Le test vérifie aussi que la rangée d’actions précède le groupe
   des titres dans l’éditeur de page.
-- Le 9 octobre 2026, Brave confirme dans l’éditeur que la colonne ne contient
-  plus le groupe « Blocs dans la page » : le retour au catalogue se fait depuis
-  la poignée de placement du BDC.
-- Le 9 octobre 2026, Brave vérifie le layout responsive sur 5175 : à 1024 px,
-  l’ouverture de Contenus garde les trois colonnes visibles ; à
-  390 px, les deux panneaux fermés laissent la zone centrale seule, et chaque
-  panneau ouvert prend sa propre colonne (137/205 px pour Scénario,
-  205/137 px pour Contenus). Échap ferme le panneau et rend le
-  focus au bouton. Le document ne déborde pas horizontalement.
-- Le 2 novembre 2026, Brave vérifie la réduction indépendante à 1280 px : chaque
-  réduction agrandit le centre de 640 à 944 px sans déplacer l’autre panneau.
-  À 800 px, les deux panneaux sont fermés par défaut ; ouvrir Contenus après
-  Scénario referme Scénario, et le document reste à 800 px sans débordement.
-  À 855 px, Entrée ouvre Contenus et place le focus sur sa commande de réduction ;
+- À 800 px, les deux panneaux sont fermés par défaut ; ouvrir Contenus après
+  Scénario referme Scénario, et le document reste à 800 px sans débordement. À
+  855 px, Entrée ouvre Contenus et place le focus sur sa commande de réduction ;
   Échap le réduit et rend le focus à sa commande de réouverture. Le module
   `workspace-panel-state.ts` et son contrôle sont servis sans 404. À 855 px avec
   Scénario ouvert, Contenus reste dans la colonne de droite malgré le bouton
   Scénario masqué ; Prévisualiser demeure centré. À 780 px, les trois commandes
   restent respectivement à gauche, au centre et à droite ; à 1280 px, la preview
   reste centrée lorsque les deux commandes latérales sont masquées.
-- Le 2 novembre 2026, Brave confirme que le bouton de style adjacent au titre
-  d’une page cible cette page et ouvre l’onglet « Style » du panneau droit.
-- Le 2 novembre 2026, Brave vérifie les commandes « Réduire le panneau
-  Scénario » et « Réduire le panneau Contenus », leurs icônes de repli latérales
-  et leur alignement au même coin supérieur droit, contre le bord du conteneur,
-  à 855 px. Dans Contenus, la commande est dans une rangée au-dessus des onglets.
-  Réduire puis rouvrir chaque panneau met à jour son état et restitue le focus à
-  la commande correspondante.
 - [`remix-section-production.test.tsx`](../src/app/editor/section/remix-section-production.test.tsx)
   vérifie l’édition Section et les parcours d’ancre/média dans le page editor
   de production.
@@ -343,54 +298,15 @@ séparées.
 - [`editor-actions-facade.test.ts`](../src/app/facades/editor-actions-facade.test.ts)
   vérifie que la création, le renommage et la sélection de pages empruntent
   l’acteur XState existant.
-- [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+- [`document-commands.test.ts`](../src/mods/learning/commands/learning-document-commands.test.ts)
   vérifie le renommage immuable, le refus d’un nom vide et la validation des
   réglages persistés d’un chapitre Évaluation.
-- Safari MCP sur l’application Elcé confirme les icônes de création côte à
-  côte, les listes sans puces, le retrait des pages sous les chapitres et les
-  corbeilles compactes à droite des lignes, ainsi que les champs centraux des
-  titres de page et de chapitre. Le 4 octobre 2026, Safari vérifie que l’icône
-  et le champ de titre du chapitre occupent la même ligne centrale.
-- Brave DevTools, le 22 octobre 2026, vérifie dans l’éditeur de Demo5 la rangée
-  d’actions au-dessus des titres, le titre de page en 1,5 rem / graisse 750 et
-  son espacement distinct du titre de chapitre en 0,82 rem / graisse 500. Le
-  document reste « Synchronisé » pendant cette vérification visuelle.
-- Le 4 octobre, Safari MCP confirme qu’une page racine créée apparaît comme
-  sœur du chapitre, qu’elle peut être déplacée avant et après celui-ci par les
-  gestionnaires de glisser-déposer de l’application, puis que sa suppression
-  rétablit le document de test.
-- Le 4 octobre, Safari MCP exerce les gestionnaires des séparateurs de la
-  racine et d’un chapitre : le dépôt réordonne les entrées, le dépôt sur une
-  ligne ne le fait pas, et le séparateur actif reçoit la couleur de trait
-  prévue par la feuille CSS. Une capture Safari montre ce trait ; après
-  `dragleave`, le séparateur redevient transparent. La suite actuelle compte
-  15 fichiers de tests et 104 tests ; le typecheck et le build passent.
-- Le 4 octobre, Safari MCP clique l’icône « Ajouter un chapitre Évaluation »
-  et confirme l’apparition du chapitre dans la liste. Le chapitre vide est
-  supprimé ensuite par son action de suppression afin de restaurer le document
-  utilisé pour le test. Le type, le seuil et les réglages persistés sont
-  vérifiés dans [`chapter-settings.test.tsx`](../src/app/remix/workspace/chapter-settings.test.tsx)
+- Le chapitre vide est supprimé ensuite par son action de suppression afin de
+  restaurer le document utilisé pour le test. Le type, le seuil et les réglages
+  persistés sont vérifiés dans
+  [`chapter-settings.test.tsx`](../src/app/remix/workspace/chapter-settings.test.tsx)
   contre le document détenu par XState.
-- Safari MCP, le 25 octobre, vérifie que les SVG Lucide de l’éditeur n’ont plus
-  d’attributs de taille fixes, que leur classe applique `block-size: 1cap` et
-  que Safari prend en charge cette unité. Les 78 icônes présentes suivent
-  ainsi la police de leur commande ; les dimensions de bouton restent propres
-  à chaque action.
-- Le 4 octobre, Safari MCP crée une page temporaire dans un chapitre standard,
-  supprime son BDC Texte initial, confirme que la page reste éditable et ajoute
-  une Question avec l’icône ListChecks. La page temporaire est ensuite supprimée.
-- Le 4 octobre, Safari MCP clique un chapitre Évaluation déjà présent dans le
-  document, affiche le formulaire central avec le seuil de 80 %, la limite
-  illimitée et la reprise de toutes les questions, et confirme le catalogue
-  dans la colonne droite. Aucun réglage du document de navigateur n’a été
-  modifié pendant ce contrôle. Le typecheck, les 16 fichiers de tests (111
-  tests) et le build passent.
-- Safari Technology Preview via MCP vérifie dans la surface Remix la création
-  d’une Diapo à la racine, le dépôt sur un séparateur racine, les onglets du
-  catalogue et l’absence d’identifiants DOM dupliqués. Le test du runtime Remix
-  vérifie aussi la sélection de chapitre et le remplacement de la zone de
-  travail par ses réglages ; la lecture de ces réglages dans Safari reste à
-  confirmer.
+- La page temporaire est ensuite supprimée.
 - `app-layout.test.tsx` vérifie qu’une page Évaluation expose une icône unique
   pour le BDC Résultat, que son clic crée un seul BDC avec ses deux branches,
   que les messages/actions modifiés passent par les commandes XState, et que sa
@@ -398,21 +314,10 @@ séparées.
   commandes et leurs invariants. `flux-scene-builder.test.ts` vérifie qu’un
   Résultat configuré compile au travers de CodPlay en une story portant les
   deux issues. Le raccord des événements d’issue au player n’est pas certifié.
-- Le 8 octobre, Brave DevTools sélectionne un chapitre Évaluation du projet
-  temporaire et vérifie dans la zone centrale le seuil fixe de 80 %, les
-  tentatives illimitées et la reprise de toutes les questions. Le projet de
-  validation est supprimé ensuite.
-- À 1408 px, les trois colonnes restent visibles.
+- Le projet de validation est supprimé ensuite.
 - [`learning-project-application.test.tsx`](../src/mods/learning/authoring/learning-project-application.test.tsx)
   vérifie qu’un titre de page met à jour le modèle et la ligne du Scénario
   pendant la saisie, qu’un brouillon vide ne renomme pas le modèle, que le blur
-  restaure la valeur valide et qu’une Annuler regroupe les frappes en une
-  étape. [`chapter-settings.test.tsx`](../src/mods/learning/authoring/chapter-settings.test.tsx)
-  vérifie la mise à jour immédiate du titre de chapitre. Le 2 novembre 2026,
-  Brave sur la copie isolée confirme que les titres de page et de chapitre se
-  reflètent immédiatement dans la Preview synchronisée et le sommaire, que la
-  page affichée reste la même et que les brouillons vides sont restaurés au
-  blur.
-- Le 4 octobre, Safari MCP a sélectionné une page Flux d’Évaluation, ajouté le
-  BDC Résultat avec son icône BadgeCheck puis supprimé le bloc temporaire depuis
-  sa corbeille. Le retrait a conservé la séquence précédente de la page.
+  restaure la valeur valide et qu’une Annuler regroupe les frappes en une étape.
+  [`chapter-settings.test.tsx`](../src/mods/learning/authoring/chapter-settings.test.tsx)
+  vérifie la mise à jour immédiate du titre de chapitre.

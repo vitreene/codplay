@@ -1,13 +1,18 @@
+import { unitReaderOf } from '../integration/fixtures/learning-unit-test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import type { SceneDoc } from 'codplay/scene/types'
 import { BDC_TYPE, DEFAULT_PRESET_ID } from '../learning-definition'
 import { CHAPTER_TYPE } from '../organization/learning-organization-config'
-import { ELCE_EVENTS, ELCE_SCENARIO, ELCE_SCENARIO_HANDLERS } from './learning-reading-events'
+import {
+  ELCE_EVENTS,
+  ELCE_RUNTIME_DATA_CONTEXT_KEY,
+  ELCE_SCENARIO,
+  ELCE_SCENARIO_HANDLERS,
+} from './learning-reading-events'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { QUESTION_TYPE } from '../../../resources/bdcs/question/question-config'
 import { BDC_LOCATION } from '../../../core/document/content-location'
-import { ELCE_EDITOR_SETTINGS } from '../../../config/editor-settings'
-import { applyDocumentCommand, createDefaultPageCommand, createEvaluationResultBdcCommand, createPageCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand, createDefaultPageCommand, createEvaluationResultBdcCommand, createPageCommand } from '../integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { ElceQuestionService } from '../../../resources/bdcs/question/domain/question-service'
 import type { ProjectTestState } from './learning-test-state-types'
@@ -28,6 +33,14 @@ import {
 
 const emptyScene: SceneDoc<string> = { id: 'empty-scene', stories: {} }
 
+/** Gives a guard or action the Sighty context its host builds: the test's reader state plus the scenario's runtime data. */
+function withRuntimeData(
+  data: Readonly<Record<string, unknown>>,
+  context: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  return { ...context, [ELCE_RUNTIME_DATA_CONTEXT_KEY]: data }
+}
+
 describe('Elcé scenario builder', () => {
   it('records page completion from the marker payload without requiring a scene source', async () => {
     const document = learningDocumentService.createInitialDocument()
@@ -37,7 +50,7 @@ describe('Elcé scenario builder', () => {
       view: { path: `${ELCE_SCENARIO.ROOT_VIEW}/main/page-a` },
       sceneKey: 'scene-page-a',
     }
-    const context = { finishedPages: [] as string[] }
+    const context = { finishedPages: [] as string[], [ELCE_RUNTIME_DATA_CONTEXT_KEY]: scenario.data ?? {} }
     const actionContext = {
       event: { name: ELCE_EVENTS.PAGE_FINISHED, data: { pageId: 'page-a' } },
       data: scenario.data ?? {},
@@ -46,7 +59,7 @@ describe('Elcé scenario builder', () => {
       scenarioState: {
         active: selection,
         current: [selection],
-        context: {},
+        context: withRuntimeData(scenario.data ?? {}, {}),
         canAccess: async () => true,
         canExit: async () => true,
       },
@@ -126,7 +139,7 @@ describe('Elcé scenario builder', () => {
         },
       },
       data: scenario.data ?? {},
-      context: { [ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY]: scormSink },
+      context: withRuntimeData(scenario.data ?? {}, { [ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY]: scormSink }),
       state: {},
       scenarioState: {
         active: selection,
@@ -223,7 +236,7 @@ describe('Elcé scenario builder', () => {
         },
       },
       data: scenario.data ?? {},
-      context: { [ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY]: scormSink },
+      context: withRuntimeData(scenario.data ?? {}, { [ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY]: scormSink }),
       state: {},
       scenarioState: {
         active: selection,
@@ -358,7 +371,7 @@ describe('Elcé scenario builder', () => {
       data: scenario.data ?? {},
       sceneKey: 'scene-page-b' as const,
       event: { name: `${ELCE_EVENTS.MENU_PREFIX}page-b` },
-      context: { profileEnabled: true, finishedPages: ['page-a'] },
+      context: withRuntimeData(scenario.data ?? {}, { profileEnabled: true, finishedPages: ['page-a'] }),
     }
 
     expect(pageAccessGuard(accessInput)).toBe(false)
@@ -368,7 +381,7 @@ describe('Elcé scenario builder', () => {
     })).toBe(false)
     expect(pageAccessGuard({
       ...accessInput,
-      context: { profileEnabled: true, finishedPages: ['page-a', 'page-c'] },
+      context: withRuntimeData(scenario.data ?? {}, { profileEnabled: true, finishedPages: ['page-a', 'page-c'] }),
     })).toBe(true)
   })
 
@@ -411,7 +424,7 @@ describe('Elcé scenario builder', () => {
     const sourceInput = {
       data: scenario.data ?? {},
       sceneKey: 'scene-page-a' as const,
-      context: { finishedPages: [] },
+      context: withRuntimeData(scenario.data ?? {}, { finishedPages: [] }),
       state: {},
     }
     expect(pageExitGuard({
@@ -426,14 +439,14 @@ describe('Elcé scenario builder', () => {
       data: scenario.data ?? {},
       sceneKey: 'scene-page-link-target',
       event: { name: `${ELCE_EVENTS.MENU_PREFIX}page-link-target` },
-      context: { finishedPages: [] },
+      context: withRuntimeData(scenario.data ?? {}, { finishedPages: [] }),
       state: {},
     })).toBe(false)
     expect(pageAccessGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-link-target',
       event: { name: `${ELCE_EVENTS.PAGE_LINK_PREFIX}page-link-target` },
-      context: { finishedPages: [] },
+      context: withRuntimeData(scenario.data ?? {}, { finishedPages: [] }),
       state: {},
     })).toBe(true)
 
@@ -446,12 +459,13 @@ describe('Elcé scenario builder', () => {
       ...sourceInput,
       data: blockedSourceScenario.data ?? {},
       event: { name: `${ELCE_EVENTS.PAGE_LINK_PREFIX}page-link-target` },
+      context: withRuntimeData(blockedSourceScenario.data ?? {}, {}),
     })).toBe(false)
     expect(blockedSourceExit({
       ...sourceInput,
       data: blockedSourceScenario.data ?? {},
       event: { name: `${ELCE_EVENTS.PAGE_LINK_PREFIX}page-link-target` },
-      context: { finishedPages: [sourcePage.id] },
+      context: withRuntimeData(blockedSourceScenario.data ?? {}, { finishedPages: [sourcePage.id] }),
     })).toBe(true)
 
     const noLinkDocument = applyDocumentCommand(learningDocumentService.createInitialDocument(), {
@@ -463,7 +477,7 @@ describe('Elcé scenario builder', () => {
       data: noLinkScenario.data ?? {},
       sceneKey: 'scene-page-a',
       event: { name: ELCE_EVENTS.NAVIGATION_NEXT },
-      context: { finishedPages: [] },
+      context: withRuntimeData(noLinkScenario.data ?? {}, { finishedPages: [] }),
       state: {},
     })).toBe(true)
   })
@@ -476,14 +490,12 @@ describe('Elcé scenario builder', () => {
       name: 'Évaluation',
       chapterType: CHAPTER_TYPE.EVALUATION,
     })
-    const questionPage = createDefaultPageCommand(
-      document,
+    const questionPage = createDefaultPageCommand(unitReaderOf(document),
       { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-evaluation-link' },
       'Question',
     )
     document = applyDocumentCommand(document, questionPage)
-    const resultPage = createDefaultPageCommand(
-      document,
+    const resultPage = createDefaultPageCommand(unitReaderOf(document),
       { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-evaluation-link' },
       'Résultat',
     )
@@ -497,7 +509,7 @@ describe('Elcé scenario builder', () => {
       data: scenario.data ?? {},
       sceneKey: `scene-${resultPage.pageId}`,
       event: { name: `${ELCE_EVENTS.PAGE_LINK_PREFIX}${resultPage.pageId}` },
-      context: { finishedPages: [] },
+      context: withRuntimeData(scenario.data ?? {}, { finishedPages: [] }),
       state: {},
     })).toBe(false)
   })
@@ -558,14 +570,14 @@ describe('Elcé scenario builder', () => {
       data: scenario.data ?? {},
       sceneKey: `scene-${pageId}`,
       event: { name: `${ELCE_EVENTS.MENU_PREFIX}${pageId}` },
-      context,
+      context: withRuntimeData(scenario.data ?? {}, context),
     })
 
     expect(pageExitGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-a',
       event: { name: ELCE_EVENTS.NAVIGATION_NEXT },
-      context: { profileEnabled: true },
+      context: withRuntimeData(scenario.data ?? {}, { profileEnabled: true }),
     })).toBe(true)
     expect(accessPage('page-c', { profileEnabled: true, finishedPages: [] })).toBe(false)
     expect(accessPage('page-c', { profileEnabled: true, finishedPages: ['page-a'] })).toBe(true)
@@ -613,23 +625,23 @@ describe('Elcé scenario builder', () => {
       data: scenario.data ?? {},
       sceneKey: 'scene-page-a',
       event: { name: `${ELCE_EVENTS.MENU_PREFIX}page-a` },
-      context: { profileEnabled: true, profileValues: { 'profile-region': 'student' } },
+      context: withRuntimeData(scenario.data ?? {}, { profileEnabled: true, profileValues: { 'profile-region': 'student' } }),
     })).toBe(false)
     expect(pageAccessGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-a',
       event: { name: `${ELCE_EVENTS.PAGE_LINK_PREFIX}page-a` },
-      context: { profileEnabled: true, profileValues: { 'profile-region': 'student' } },
+      context: withRuntimeData(scenario.data ?? {}, { profileEnabled: true, profileValues: { 'profile-region': 'student' } }),
     })).toBe(false)
     expect(pageAccessGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-a',
       event: { name: `${ELCE_EVENTS.MENU_PREFIX}page-a` },
-      context: { profileEnabled: true, profileValues: { 'profile-region': 'teacher' } },
+      context: withRuntimeData(scenario.data ?? {}, { profileEnabled: true, profileValues: { 'profile-region': 'teacher' } }),
     })).toBe(true)
   })
 
-  it('projects the shared summary title and description in its menu and root presentations', () => {
+  it('projects the shared summary title and description into the plugin menu and root presentation', () => {
     const initial = learningDocumentService.createInitialDocument()
     const document = applyDocumentCommand(initial, {
       type: 'summary.settings.update',
@@ -638,29 +650,26 @@ describe('Elcé scenario builder', () => {
     const scenario = learningScenarioBuilder.build(document, {})
     const menuScene = scenario.scenes?.[ELCE_SCENARIO.SUMMARY_MENU_SCENE]
     const rootScene = scenario.scenes?.[ELCE_SCENARIO.SUMMARY_SCENE]
-    const getMarkup = (scene: typeof menuScene): string => scene !== undefined && 'stories' in scene
+    const getMarkup = (scene: typeof rootScene): string => scene !== undefined && 'stories' in scene
       ? scene.stories.main?.persos.flatMap((perso) => perso.initial !== undefined && 'markup' in perso.initial
         ? [String(perso.initial.markup)]
         : []).join('\n') ?? ''
       : ''
-
-    expect(getMarkup(menuScene)).toContain('Parcours auteur')
-    expect(getMarkup(menuScene)).toContain('Choisissez une page.')
+    const menuInitial = menuScene !== undefined && 'stories' in menuScene
+      ? menuScene.stories.main?.persos[0]?.initial
+      : undefined
     expect(getMarkup(rootScene)).not.toContain('Parcours auteur')
     expect(getMarkup(rootScene)).not.toContain('elce-summary__title')
     expect(getMarkup(rootScene)).toContain('Choisissez une page.')
-
-    const menuPersos = menuScene !== undefined && 'stories' in menuScene
-      ? menuScene.stories.main?.persos ?? []
-      : []
-    const drawer = menuPersos.find((perso) => perso.id === `${document.id}-menu-drawer`)
-    const panel = menuPersos.find((perso) => perso.id === `${document.id}-menu-panel`)
-    const motion = ELCE_EDITOR_SETTINGS.player.navigation.summaryDrawerMotion
-
-    expect(drawer?.actions?.[ELCE_EVENTS.MENU_DRAWER_OPEN]).toMatchObject({ style: { opacity: motion.open.opacity } })
-    expect(panel?.actions?.[ELCE_EVENTS.MENU_DRAWER_OPEN]).toMatchObject({ style: { translateX: motion.open.translateX } })
-    expect(drawer?.actions?.[ELCE_EVENTS.MENU_DRAWER_CLOSE]).toMatchObject({ style: { opacity: motion.close.opacity } })
-    expect(panel?.actions?.[ELCE_EVENTS.MENU_DRAWER_CLOSE]).toMatchObject({ style: { translateX: motion.close.translateX } })
+    expect(menuScene !== undefined && 'stories' in menuScene ? menuScene.stories.main?.persos[0]?.type : undefined)
+      .toBe('elce-summary-menu')
+    expect(menuInitial).toMatchObject({
+      documentId: document.id,
+      title: [{ kind: 'text', html: 'Parcours auteur' }],
+      description: [{ kind: 'text', html: 'Choisissez une page.' }],
+      showSummaryLink: false,
+      entries: [{ kind: 'chapter', id: 'chapter-1', children: [{ kind: 'page', id: 'page-a', pageId: 'page-a', label: 'Page A' }] }],
+    })
   })
 
   it('gates an Evaluation chapter on answered Questions and the configured 80 percent threshold', () => {
@@ -724,7 +733,7 @@ describe('Elcé scenario builder', () => {
       data: scenario.data ?? {},
       sceneKey: 'scene-page-evaluation-summary' as const,
       event: { name: ELCE_EVENTS.NAVIGATION_NEXT },
-      context: { finishedPages: document.scenarioPageIds },
+      context: withRuntimeData(scenario.data ?? {}, { finishedPages: document.scenarioPageIds }),
     }
     const passingResults = Object.fromEntries(questionPageIds.map((pageId, index) => [pageId, index < 4]))
     const failingResults = Object.fromEntries(questionPageIds.map((pageId, index) => [pageId, index < 3]))
@@ -734,27 +743,39 @@ describe('Elcé scenario builder', () => {
     expect(pageExitGuard({
       ...summaryInput,
       sceneKey: 'scene-page-a',
-      context: { finishedPages: document.scenarioPageIds },
+      context: withRuntimeData(summaryInput.data, { finishedPages: document.scenarioPageIds }),
     })).toBe(false)
-    expect(pageExitGuard({
-      ...summaryInput,
+    const authorScenario = learningScenarioBuilder.build(document, {}, undefined, { previewAccessMode: 'author' })
+    const authorInput = { ...summaryInput, data: authorScenario.data ?? {}, context: withRuntimeData(authorScenario.data ?? {}, {}), state: {} }
+    expect(scenario.guards?.[ELCE_SCENARIO_HANDLERS.PAGE_ACCESS]({
+      ...authorInput,
+      data: scenario.data ?? {},
+      context: withRuntimeData(scenario.data ?? {}, {}),
+    })).toBe(false)
+    expect(authorScenario.guards?.[ELCE_SCENARIO_HANDLERS.PAGE_ACCESS](authorInput)).toBe(true)
+    expect(authorScenario.guards?.[ELCE_SCENARIO_HANDLERS.PAGE_EXIT]({
+      ...authorInput,
       sceneKey: 'scene-page-a',
-      context: {
-        finishedPages: document.scenarioPageIds.filter((pageId) => pageId !== 'page-a'),
-        questionResults: { 'page-a': true },
-      },
-    })).toBe(false)
-    expect(pageExitGuard({
-      ...summaryInput,
-      context: { finishedPages: document.scenarioPageIds, questionResults: passingResults },
     })).toBe(true)
     expect(pageExitGuard({
       ...summaryInput,
-      context: { finishedPages: document.scenarioPageIds, questionResults: failingResults },
+      sceneKey: 'scene-page-a',
+      context: withRuntimeData(summaryInput.data, {
+        finishedPages: document.scenarioPageIds.filter((pageId) => pageId !== 'page-a'),
+        questionResults: { 'page-a': true },
+      }),
     })).toBe(false)
     expect(pageExitGuard({
       ...summaryInput,
-      context: {
+      context: withRuntimeData(summaryInput.data, { finishedPages: document.scenarioPageIds, questionResults: passingResults }),
+    })).toBe(true)
+    expect(pageExitGuard({
+      ...summaryInput,
+      context: withRuntimeData(summaryInput.data, { finishedPages: document.scenarioPageIds, questionResults: failingResults }),
+    })).toBe(false)
+    expect(pageExitGuard({
+      ...summaryInput,
+      context: withRuntimeData(summaryInput.data, {
         finishedPages: document.scenarioPageIds,
         questionResults: failingResults,
         [ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY]: {
@@ -762,7 +783,7 @@ describe('Elcé scenario builder', () => {
           recordEvaluationResult: async () => undefined,
           getEvaluationThresholdOverride: () => 0.6,
         },
-      },
+      }),
     })).toBe(true)
 
     const freeDocument = applyDocumentCommand(document, {
@@ -775,12 +796,12 @@ describe('Elcé scenario builder', () => {
       ...summaryInput,
       data: freeScenario.data ?? {},
       sceneKey: 'scene-page-a',
-      context: {},
+      context: withRuntimeData(freeScenario.data ?? {}, {}),
     })).toBe(true)
     expect(freePageExitGuard({
       ...summaryInput,
       data: freeScenario.data ?? {},
-      context: { finishedPages: document.scenarioPageIds, questionResults: failingResults },
+      context: withRuntimeData(freeScenario.data ?? {}, { finishedPages: document.scenarioPageIds, questionResults: failingResults }),
     })).toBe(false)
   })
 
@@ -809,7 +830,7 @@ describe('Elcé scenario builder', () => {
       data: scenario.data ?? {},
       sceneKey: 'scene-page-a',
       event: { name: ELCE_EVENTS.NAVIGATION_NEXT },
-      context: { finishedPages: ['page-a'] },
+      context: withRuntimeData(scenario.data ?? {}, { finishedPages: ['page-a'] }),
     })).toBe(true)
   })
 
@@ -841,13 +862,9 @@ describe('Elcé scenario builder', () => {
       'scene-page-b': emptyScene,
     }, 'page-root')
     const summaryMenuScene = scenario.scenes?.[ELCE_SCENARIO.SUMMARY_MENU_SCENE]
-    const menuPersos = summaryMenuScene !== undefined && 'stories' in summaryMenuScene
-      ? summaryMenuScene.stories.main?.persos ?? []
-      : []
-    const menuMarkup = menuPersos.flatMap((perso) => perso.initial !== undefined && 'markup' in perso.initial
-      ? [String(perso.initial.markup)]
-      : []).join('\n')
-    const summaryMarkup = menuMarkup
+    const menuModel = summaryMenuScene !== undefined && 'stories' in summaryMenuScene
+      ? summaryMenuScene.stories.main?.persos[0]?.initial
+      : undefined
 
     expect(scenario.data?.pageIds).toEqual(['page-a', 'page-root', 'page-b'])
     expect(scenario.data?.pagePaths).toMatchObject({
@@ -878,19 +895,14 @@ describe('Elcé scenario builder', () => {
     expect(scenarioGraph !== undefined && 'views' in scenarioGraph
       ? scenarioGraph.views['chapter-chapter-2']?.view.slots?.['slot-content']
       : undefined).toMatchObject({ start: 'page-b' })
-    expect(menuMarkup).toContain('elce-document-menu-scroll')
-    expect(menuMarkup).not.toContain('elce-menu-scenario-entries')
-    expect(summaryMarkup).toContain(`<!-- data-part="${document.id}:summary:menu:entry:page-a" -->`)
-    expect(summaryMarkup).toContain(`<!-- data-part="${document.id}:summary:menu:entry:page-root" -->`)
-    expect(summaryMarkup).toContain(`<!-- data-part="${document.id}:summary:menu:entry:page-b" -->`)
-    expect(summaryMarkup.indexOf(`data-part="${document.id}:summary:menu:entry:page-a"`))
-      .toBeLessThan(summaryMarkup.indexOf(`data-part="${document.id}:summary:menu:entry:page-root"`))
-    expect(summaryMarkup.indexOf(`data-part="${document.id}:summary:menu:entry:page-root"`))
-      .toBeLessThan(summaryMarkup.indexOf(`data-part="${document.id}:summary:menu:entry:page-b"`))
-    expect(summaryMarkup).not.toContain('page-catalog')
-    expect(summaryMenuScene !== undefined && 'stories' in summaryMenuScene
-      ? summaryMenuScene.stories.main?.persos.some((perso) => perso.id === `${document.id}:summary:menu-button-page-catalog`)
-      : false).toBe(false)
+    expect(menuModel).toMatchObject({
+      entries: [
+        { kind: 'chapter', id: 'chapter-1', children: [{ kind: 'page', id: 'page-a' }] },
+        { kind: 'page', id: 'page-root' },
+        { kind: 'chapter', id: 'chapter-2', children: [{ kind: 'page', id: 'page-b' }] },
+      ],
+    })
+    expect(JSON.stringify(menuModel)).not.toContain('page-catalog')
   })
 
   it('keeps multi-SCO navigation and page access within the launched chapter', () => {
@@ -918,35 +930,35 @@ describe('Elcé scenario builder', () => {
       data: scenario.data ?? {},
       sceneKey: 'scene-page-a',
       event: { name: `${ELCE_EVENTS.MENU_PREFIX}page-a` },
-      context: chapterContext,
+      context: withRuntimeData(scenario.data ?? {}, chapterContext),
       state: {},
     })).toBe(false)
     expect(pageAccessGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-b',
       event: { name: `${ELCE_EVENTS.MENU_PREFIX}page-b` },
-      context: chapterContext,
+      context: withRuntimeData(scenario.data ?? {}, chapterContext),
       state: {},
     })).toBe(true)
     expect(pageAccessGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-a',
       event: { name: ELCE_EVENTS.RUNTIME_INITIALIZE },
-      context: chapterContext,
+      context: withRuntimeData(scenario.data ?? {}, chapterContext),
       state: {},
     })).toBe(true)
     expect(pageExitGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-a',
       event: { name: `${ELCE_EVENTS.MENU_PREFIX}page-b` },
-      context: chapterContext,
+      context: withRuntimeData(scenario.data ?? {}, chapterContext),
       state: {},
     })).toBe(true)
     expect(pageExitGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-b',
       event: { name: ELCE_EVENTS.NAVIGATION_PREVIOUS },
-      context: chapterContext,
+      context: withRuntimeData(scenario.data ?? {}, chapterContext),
       state: {},
     })).toBe(true)
     const scormChapterContext = {
@@ -965,42 +977,42 @@ describe('Elcé scenario builder', () => {
       data: scenario.data ?? {},
       sceneKey: 'scene-page-b',
       event: { name: ELCE_EVENTS.NAVIGATION_PREVIOUS },
-      context: scormChapterContext,
+      context: withRuntimeData(scenario.data ?? {}, scormChapterContext),
       state: {},
     })).toBe(true)
     expect(pageExitGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-b',
       event: { name: ELCE_EVENTS.NAVIGATION_NEXT },
-      context: scormChapterContext,
+      context: withRuntimeData(scenario.data ?? {}, scormChapterContext),
       state: {},
     })).toBe(true)
     expect(pageExitGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-b',
       event: { name: ELCE_EVENTS.NAVIGATION_NEXT },
-      context: chapterContext,
+      context: withRuntimeData(scenario.data ?? {}, chapterContext),
       state: {},
     })).toBe(true)
     expect(pageExitGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-b',
       event: { name: ELCE_EVENTS.NAVIGATION_NEXT },
-      context: { [ELCE_SCORM_CHAPTER_CONTEXT_KEY]: 'chapter-sco-b' },
+      context: withRuntimeData(scenario.data ?? {}, { [ELCE_SCORM_CHAPTER_CONTEXT_KEY]: 'chapter-sco-b' }),
       state: {},
     })).toBe(false)
     expect(pageExitGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-b',
       event: { name: `${ELCE_EVENTS.MENU_PREFIX}page-a` },
-      context: chapterContext,
+      context: withRuntimeData(scenario.data ?? {}, chapterContext),
       state: {},
     })).toBe(false)
     expect(pageExitGuard({
       data: scenario.data ?? {},
       sceneKey: 'scene-page-b',
       event: { name: `${ELCE_EVENTS.MENU_PREFIX}page-b` },
-      context: chapterContext,
+      context: withRuntimeData(scenario.data ?? {}, chapterContext),
       state: {},
     })).toBe(true)
   })
@@ -1032,6 +1044,7 @@ describe('Elcé scenario builder', () => {
     const canExit = vi.fn(async () => false)
     const canAccess = vi.fn(async () => true)
     const readerContext: Record<string, unknown> = {
+      [ELCE_RUNTIME_DATA_CONTEXT_KEY]: scenario.data ?? {},
       [ELCE_SCORM_CHAPTER_CONTEXT_KEY]: 'chapter-sco-b',
       [ELCE_SCORM_CHAPTER_SCO_IDENTIFIERS_CONTEXT_KEY]: {
         'chapter-1': 'ITEM-a',
@@ -1121,12 +1134,12 @@ describe('Elcé scenario builder', () => {
     const context = {
       event: { name: ELCE_EVENTS.NAVIGATION_NEXT, sourceSceneKey: ELCE_SCENARIO.NAVIGATION_SCENE },
       data: scenario.data ?? {},
-      context: {
+      context: withRuntimeData(scenario.data ?? {}, {
         [ELCE_SCORM_CHAPTER_CONTEXT_KEY]: 'chapter-1',
         [ELCE_SCORM_CHAPTER_SCO_IDENTIFIERS_CONTEXT_KEY]: { 'chapter-sco-b': 'ITEM-b' },
         [ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY]: scormSink,
         finishedPages: ['page-a'],
-      },
+      }),
       state: {},
       scenarioState: {
         active: selection,

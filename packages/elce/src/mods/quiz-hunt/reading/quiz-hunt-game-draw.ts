@@ -16,6 +16,8 @@ export interface QuizHuntGameDraw {
   readonly finalPageId: string | null
 }
 
+export type QuizHuntGameDrawSource = Pick<QuizHuntDocument, 'chapters' | 'pages' | 'settings'>
+
 /** Keeps authoring reproducible and renews the seed only for randomized release games. */
 export function resolveQuizHuntRunSeed(
   settings: QuizHuntDocument['settings'],
@@ -30,7 +32,7 @@ export function resolveQuizHuntRunSeed(
 }
 
 /** Resolves all seed-dependent Quiz Hunt selections from the authored banks. */
-export function createQuizHuntGameDraw(document: QuizHuntDocument, seed: number): QuizHuntGameDraw {
+export function createQuizHuntGameDraw(document: QuizHuntGameDrawSource, seed: number): QuizHuntGameDraw {
   const random = createSeededRandom(seed)
   const questionBank = document.chapters.find((chapter) => chapter.type === 'questions')
   const finalBank = document.chapters.find((chapter) => chapter.type === 'finals')
@@ -78,7 +80,7 @@ export function createQuizHuntGameDraw(document: QuizHuntDocument, seed: number)
 
 /** Selects up to four pages, keeping mandatory pages in bank order before filling the slots. */
 function drawColorSlots(
-  document: QuizHuntDocument,
+  document: QuizHuntGameDrawSource,
   bankPageIds: readonly string[],
   colorId: string,
   random: () => number,

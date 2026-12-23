@@ -1,4 +1,6 @@
 import type { ElceTextValue, RichTextDocument, RichTextNode } from '../../../resources/document/rich-text-types'
+import { isEvaluationResultVariable } from '../evaluation/learning-evaluation-config'
+import type { EvaluationResultVariable } from '../evaluation/learning-evaluation-config'
 
 export type PageLinkPresentation = 'text' | 'button'
 export type LocalDateLabelKind = 'today' | 'time' | 'relative'
@@ -15,18 +17,22 @@ export interface LocalDateLabelAttributes {
   readonly offsetDays: number
 }
 
+export interface EvaluationResultLabelAttributes {
+  readonly variable: EvaluationResultVariable
+}
+
 export interface InlineTextSelection {
   readonly from: number
   readonly to: number
   readonly mark?: 'bold' | 'italic'
 }
 
-const TOKEN_PATTERN = /\{\{profile:([^{}]+)\}\}|\{\{page-link:([^{}]+)\}\}|\{\{local-date:(today|time|relative:-?\d+)\}\}/g
+const TOKEN_PATTERN = /\{\{profile:([^{}]+)\}\}|\{\{page-link:([^{}]+)\}\}|\{\{local-date:(today|time|relative:-?\d+)\}\}|\{\{evaluation-result:(score|correctCount|questionCount|passed|attempt)\}\}/g
 
 /** Promotes legacy profile tokens and temporary insertions to one Tiptap document. */
 export function parseInlineTextTokens(
   value: string,
-  options: Readonly<{ allowPageLinks?: boolean }> = {},
+  options: Readonly<{ allowPageLinks?: boolean; allowEvaluationResultVariables?: boolean }> = {},
 ): RichTextDocument | null {
   const content: RichTextNode[] = []
   let cursor = 0
@@ -39,6 +45,7 @@ export function parseInlineTextTokens(
     const profilePropertyId = match[1]
     const pagePayload = match[2]
     const dateToken = match[3]
+    const resultVariable = match[4]
     if (profilePropertyId !== undefined) {
       content.push({ type: 'profileLabel', attrs: { profilePropertyId } })
       recognizedToken = true
@@ -53,6 +60,11 @@ export function parseInlineTextTokens(
     } else if (dateToken !== undefined) {
       content.push({ type: 'localDateLabel', attrs: { ...dateAttributesFromToken(dateToken) } })
       recognizedToken = true
+    } else if (resultVariable !== undefined && options.allowEvaluationResultVariables === true && isEvaluationResultVariable(resultVariable)) {
+      content.push({ type: 'evaluationResultLabel', attrs: { variable: resultVariable } })
+      recognizedToken = true
+    } else {
+      appendPlainText(content, match[0])
     }
     cursor = index + match[0].length
   }
@@ -80,6 +92,11 @@ export function createLocalDateToken(attributes: LocalDateLabelAttributes): stri
     ? `relative:${Math.trunc(attributes.offsetDays)}`
     : attributes.kind
   return `{{local-date:${value}}}`
+}
+
+/** Encodes one Evaluation result variable as a transient token for a native field. */
+export function createEvaluationResultToken(attributes: EvaluationResultLabelAttributes): string {
+  return `{{evaluation-result:${attributes.variable}}}`
 }
 
 /** Returns a display-safe text approximation for a rich authored value. */
@@ -167,6 +184,8 @@ function plainTextFromNode(node: RichTextNode): string {
       return String(node.attrs?.resolvedLabel ?? node.attrs?.label ?? node.attrs?.fallbackLabel ?? '')
     case 'localDateLabel':
       return localDateAuthorLabel(node.attrs)
+    case 'evaluationResultLabel':
+      return `{{evaluation-result:${String(node.attrs?.variable ?? '')}}}`
     default:
       return node.content === undefined ? '' : plainTextFromNodes(node.content)
   }
@@ -185,6 +204,7 @@ function countRichTextNodes(nodes: readonly RichTextNode[]): number {
       case 'profileLabel':
       case 'pageLinkLabel':
       case 'localDateLabel':
+      case 'evaluationResultLabel':
       case 'hardBreak':
         return count + blockSeparator + 1
       default:

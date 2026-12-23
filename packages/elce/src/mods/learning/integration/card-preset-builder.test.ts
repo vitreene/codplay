@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CARD_LAYOUT_IDS } from '../../../resources/bdcs/card/card-config'
 import { DEFAULT_PRESET_ID } from '../learning-definition'
 import { LEARNING_PRESETS } from '../learning-presets'
-import { applyDocumentCommand, createCarouselBdcCommand, createStandaloneCardBdcCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand, createCarouselBdcCommand, createStandaloneCardBdcCommand } from './fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { ElceCardPresetBuilder } from '../../../core/presets/card-preset-builder'
 import { ElceCardBdcSceneBuilder } from '../../../resources/bdcs/card/reading/card-bdc-scene-builder'
@@ -16,7 +16,6 @@ describe('ElceCardPresetBuilder', () => {
     expect(Object.keys(LEARNING_PRESETS).sort()).toEqual([
       ...CARD_LAYOUT_IDS,
       DEFAULT_PRESET_ID.CAROUSEL,
-      DEFAULT_PRESET_ID.EVALUATION_RESULT,
       DEFAULT_PRESET_ID.QUESTION,
       DEFAULT_PRESET_ID.SECTION,
     ].sort())

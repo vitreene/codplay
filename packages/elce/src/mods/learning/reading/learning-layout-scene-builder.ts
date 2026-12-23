@@ -75,7 +75,7 @@ export class LearningLayoutSceneBuilder {
     }
   }
 
-  /** Creates the layout-owned menu trigger with its accessible state actions. */
+  /** Creates the layout-owned menu trigger; the reader binder owns its accessible state. */
   private createMenuTogglePerso(documentId: string, target: string): PersoDoc<string> {
     return {
       id: `${documentId}-menu-toggle`,
@@ -89,10 +89,6 @@ export class LearningLayoutSceneBuilder {
         </button>`,
       },
       emit: { click: { event: { name: ELCE_EVENTS.MENU_DRAWER_OPEN, visibility: 'public' } } },
-      actions: {
-        [ELCE_EVENTS.MENU_DRAWER_OPEN]: { attr: { 'aria-expanded': 'true' } },
-        [ELCE_EVENTS.MENU_DRAWER_CLOSE]: { attr: { 'aria-expanded': 'false' } },
-      },
     }
   }
 

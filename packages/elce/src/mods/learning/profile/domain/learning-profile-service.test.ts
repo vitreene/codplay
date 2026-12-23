@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyDocumentCommand } from '../../../../domain/commands/document-commands'
+import { applyDocumentCommand } from '../../integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../../document/learning-document-service'
 import { LearningDocument } from '../../document/learning-document'
 import type { ProfileDefinition, ProfileProperty } from './learning-profile-types'

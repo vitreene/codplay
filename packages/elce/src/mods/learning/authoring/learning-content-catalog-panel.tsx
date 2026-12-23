@@ -5,14 +5,14 @@ import type { LearningContentCatalogPanelProps } from './learning-content-catalo
 import { renderAppearancePanel } from './learning-appearance-panel'
 import { renderWorkspacePanelReduceButton } from './workspace-panel-controls'
 import { renderLearningClipboardPanel } from './learning-clipboard-panel'
+import { renderLearningAdminThemePanel } from './learning-admin-theme-panel'
+import { IsolatedRegion } from '../../../core/authoring/layout/isolated-region'
 
 /** Renders the right-side Presse-papiers, Variables and Style panels. */
 export function renderLearningContentCatalogPanel(props: LearningContentCatalogPanelProps): RemixNode {
-  const { view, actions, profileTokenTargetId } = props
+  const { actions, profileTokenTargetId, unitRegion } = props
   const panelOpen = props.panelOpen ?? true
   const selectedInlineLabel = props.selectedInlineLabel
-  const linkablePageIds = new Set(view.documentModel.scenarioPageIds)
-  const linkablePages = view.documentModel.pages.filter((page) => linkablePageIds.has(page.id))
 
   return <aside
     id="elce-properties"
@@ -72,6 +72,15 @@ export function renderLearningContentCatalogPanel(props: LearningContentCatalogP
         >
           Style
         </button>
+        {props.adminEnabled ? <button
+          id="elce-side-panel-tab-admin"
+          className={props.sidePanelTab === 'admin' ? 'elce-side-panel-tab elce-side-panel-tab--active' : 'elce-side-panel-tab'}
+          type="button"
+          role="tab"
+          aria-selected={props.sidePanelTab === 'admin'}
+          aria-controls="elce-admin-tabpanel"
+          mix={on<HTMLButtonElement, 'click'>('click', () => props.onSetSidePanelTab('admin'))}
+        >Admin</button> : null}
       </div>
     </div>
     <section
@@ -81,18 +90,25 @@ export function renderLearningContentCatalogPanel(props: LearningContentCatalogP
       aria-labelledby="elce-side-panel-tab-clipboard"
       hidden={props.sidePanelTab !== 'clipboard'}
     >
-      {renderLearningClipboardPanel({
-        view,
-        actions,
-        scenario: props.scenario,
-        activeTab: props.clipboardTab,
-        dropTarget: props.dropTarget,
-        getDraggedEntry: props.getDraggedEntry,
-        onSetTab: props.onSetClipboardTab,
-        onSetDropTarget: props.onSetDropTarget,
-        onSetDraggedEntry: props.onSetDraggedEntry,
-        onOpenAppearanceTarget: props.onOpenAppearanceTarget,
-      })}
+      <IsolatedRegion
+        id="elce-clipboard-content-region"
+        controller={unitRegion.controller}
+        kinds={['catalog', 'media']}
+        keys={() => unitRegion.currentCatalogView().unitKeys}
+        signature={[props.selectedPageId, props.clipboardTab, props.dropTarget]}
+        render={() => renderLearningClipboardPanel({
+          view: unitRegion.currentCatalogView(),
+          actions,
+          scenario: props.scenario,
+          activeTab: props.clipboardTab,
+          dropTarget: props.dropTarget,
+          getDraggedEntry: props.getDraggedEntry,
+          onSetTab: props.onSetClipboardTab,
+          onSetDropTarget: props.onSetDropTarget,
+          onSetDraggedEntry: props.onSetDraggedEntry,
+          onOpenAppearanceTarget: props.onOpenAppearanceTarget,
+        })}
+      />
     </section>
     <section
       id="elce-variables-tabpanel"
@@ -101,20 +117,25 @@ export function renderLearningContentCatalogPanel(props: LearningContentCatalogP
       aria-labelledby="elce-side-panel-tab-variables"
       hidden={props.sidePanelTab !== 'variables'}
     >
-      <header id="elce-variables-heading" className="elce-properties-heading">
-        <h1 id="elce-variables-title">Variables</h1>
-      </header>
-      {profileTokenTargetId === null
-        ? <p id="elce-variables-empty" className="elce-muted">
-          Sélectionner un champ de texte pour afficher ses variables.
-        </p>
-        : renderProfileTokenInsertion(
-          'elce-profile-token-insertion',
-          view.documentModel.data.profile.properties,
-          profileTokenTargetId,
-          linkablePages,
-          selectedInlineLabel,
-        )}
+      <IsolatedRegion
+        id="elce-variables-content-region"
+        controller={unitRegion.controller}
+        kinds={['document', 'scenario', 'chapter', 'page']}
+        signature={[profileTokenTargetId, selectedInlineLabel]}
+        render={() => {
+          if (profileTokenTargetId === null) return <p id="elce-variables-empty" className="elce-muted">
+            Sélectionner un champ de texte pour afficher ses variables.
+          </p>
+          const scenarioView = unitRegion.currentView()
+          return renderProfileTokenInsertion(
+            'elce-profile-token-insertion',
+            scenarioView.profileProperties,
+            profileTokenTargetId,
+            scenarioView.scenarioPages,
+            selectedInlineLabel,
+          )
+        }}
+      />
     </section>
     <section
       id="elce-appearance-tabpanel"
@@ -123,12 +144,28 @@ export function renderLearningContentCatalogPanel(props: LearningContentCatalogP
       aria-labelledby="elce-side-panel-tab-style"
       hidden={props.sidePanelTab !== 'style'}
     >
-      {renderAppearancePanel({
-        view,
-        actions,
-        target: props.appearanceTarget,
-      })}
+      <IsolatedRegion
+        id="elce-appearance-content-region"
+        controller={unitRegion.controller}
+        kinds={[]}
+        keys={() => unitRegion.currentAppearanceView(props.appearanceTarget).unitKeys}
+        signature={[props.appearanceTarget.kind, props.appearanceTarget.kind === 'page' ? props.appearanceTarget.pageId : props.appearanceTarget.kind === 'bdc' ? props.appearanceTarget.bdcId : null]}
+        render={() => renderAppearancePanel({
+          view: unitRegion.currentAppearanceView(props.appearanceTarget),
+          actions,
+          target: props.appearanceTarget,
+        })}
+      />
     </section>
+    {props.adminEnabled ? <section
+      id="elce-admin-tabpanel"
+      className="elce-properties-tabpanel"
+      role="tabpanel"
+      aria-labelledby="elce-side-panel-tab-admin"
+      hidden={props.sidePanelTab !== 'admin'}
+    >
+      {renderLearningAdminThemePanel(props.adminThemePanel)}
+    </section> : null}
   </aside>
 }
 
@@ -136,10 +173,12 @@ export function renderLearningContentCatalogPanel(props: LearningContentCatalogP
 function rightPanelLabelId(tab: LearningContentCatalogPanelProps['sidePanelTab']): string {
   switch (tab) {
     case 'clipboard':
-      return 'elce-clipboard-title'
+      return 'elce-side-panel-tab-clipboard'
     case 'variables':
-      return 'elce-variables-title'
+      return 'elce-side-panel-tab-variables'
     case 'style':
       return 'elce-appearance-title'
+    case 'admin':
+      return 'elce-side-panel-tab-admin'
   }
 }

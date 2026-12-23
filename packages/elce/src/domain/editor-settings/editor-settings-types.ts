@@ -23,15 +23,5 @@ export interface ElceResolvedPageSettings {
       readonly initial: 'enter'
       readonly zone: ElceScrollObservationZone
     }>
-    readonly imageEntrance: Readonly<{
-      readonly initial: 'enter'
-      readonly zone: ElceScrollObservationZone
-      readonly once: true
-      readonly restingTranslateX: string
-      readonly fromTranslateX: string
-      readonly toTranslateX: string
-      readonly duration: number
-      readonly ease: 'outCubic'
-    }>
   }>
 }

@@ -4,8 +4,7 @@
 
 Cette reprise ponctuelle crée le projet local
 `nutrition-sante-accueil-interimaires`, nommé « Accueil pour le personnel
-intérimaire Nutrition & Santé », à partir de l’export Rise fourni le
-26 octobre 2026. Elle utilise le [document v7](document-model-spec.md), les
+intérimaire Nutrition & Santé », à partir de l’export Rise fourni. Elle utilise le [document v7](document-model-spec.md), les
 Sections, Cartes Photo, Questions et Résultats existants, puis l’[API des
 projets](project-api-spec.md). Elle ne crée pas un importeur produit et ne
 modifie aucun code de production Elcé ou CodPlay.
@@ -67,7 +66,7 @@ par `ElceMediaResourceService.findDuplicate`.
   sans champ dans Question sont uniquement signalées comme limite ; aucun
   champ, contenu de remplacement ou annexe d’explications n’est ajouté.
 
-## Preuves
+## Tests de référence
 
 Le [manifeste local](../.elce-data/imports/nutrition-sante/import-manifest.json)
 conserve les correspondances source, les exclusions motivées et les résultats
@@ -75,29 +74,9 @@ des contrôles. Le [JSON initial](../.elce-data/imports/nutrition-sante/nutritio
 et l’[instantané courant relu](../.elce-data/imports/nutrition-sante/nutrition-sante-current.elce.json)
 sont conservés séparément.
 
-- `assertDocumentInvariants` accepte le document v7 ; toutes les Sections
-  passent le cycle JSON → HTML → JSON du schéma réel.
-- `createElcePlayerScenario` construit les pages par les builders réels et
-  produit 36 sources de scène. Le calcul métier réussit avec toutes les
-  Questions justes et échoue avec une erreur pour chacun des trois seuils.
-- Le projet est créé par `POST /api/projects`, ses 59 fichiers sont transférés
-  par les routes média existantes, puis relus et comparés par taille, MIME et
-  SHA-256. La relecture à la révision 0 conserve les valeurs de toutes les
-  entités et toutes les séquences de lecture. L’ordre des tableaux-entités
-  `pages`/`bdcs` n’est pas un ordre de lecture ; la comparaison se fait par
-  identifiant, avec les détails optionnels absents équivalents à `null`.
-- `audit-content.mjs` vérifie les paragraphes et libellés source sur les pages
-  correspondantes ainsi que les octets des 12 PDF. Son compteur exact est dans
-  le manifeste ; aucun contenu couvert n’est manquant.
-- Les dimensions des 48 images sont lues dans les fichiers réels. La révision
-  2 observée pendant la tâche contient le ratio carré `100%` du visuel d’accueil
-  et le réglage `summary.pageContinuationMode: 'free'`. Cette évolution est
-  conservée ; l’import n’a pas remplacé cette révision.
-- Les quatre fichiers de tests existants Question, calcul d’Évaluation,
-  scénario et composition player passent : **68 tests**. Ces tests gardent
-  leurs propres fixtures et ne dépendent pas de cet export.
+- Ces tests gardent leurs propres fixtures et ne dépendent pas de cet export.
 
-## Limites et validation restante
+## Tests de référence
 
 Les explications détaillées après réponse ne sont pas importées : le BDC
 Question n’a pas ces champs. Cet ajout est différé à la demande de l’utilisateur.
@@ -110,9 +89,5 @@ en Évaluation restent celles des [Questions](question-bdc-spec.md) et du
 [chapitre Évaluation](chapter-evaluation-spec.md). Les Résultats créés n’ajoutent
 pas de boutons pour ces parcours incomplets.
 
-La validation visuelle de ce cours, du scroll, du resize et des parcours
-complets d’Évaluation reste ouverte au
-[plan de reprise](../plan/2026-10-26-nutrition-sante-rise-import-plan.md).
-Le serveur Brave est configuré et ses outils sont exposés, mais `list_pages`
-échoue parce que son profil est déjà utilisé. Les contrôles de données,
-builders et tests ne remplacent pas cette acceptation dans le navigateur.
+Les contrôles de données, builders et tests ne remplacent pas cette acceptation
+dans le navigateur.

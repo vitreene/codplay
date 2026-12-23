@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createStableId } from '../../../core/document/stable-id'
-import { applyDocumentCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand } from '../integration/fixtures/learning-command-fixture'
 import { createQuestionBdcCommand } from '../../../resources/bdcs/question/authoring/question-command-factory'
 import { CHAPTER_TYPE, CHAPTER_TYPE_CONFIG } from '../organization/learning-organization-config'
 import { ELCE_DOCUMENT_VERSION, LearningDocument } from './learning-document'
@@ -22,6 +22,16 @@ describe('Learning document model and creation service', () => {
     })
     expect(rehydrated.toJSON()).toEqual(document.toJSON())
     expect(rehydrated.scenarioPageIds).toEqual(['page-a'])
+  })
+
+  it('finds a BDC or a page by identifier and computes the scenario order once', () => {
+    const document = learningDocumentService.createInitialDocument()
+
+    expect(document.bdc('bdc-section-1')).toBe(document.bdcs[0])
+    expect(document.bdc('missing')).toBeUndefined()
+    expect(document.page('page-a')).toBe(document.pages[0])
+    expect(document.page('missing')).toBeUndefined()
+    expect(document.scenarioPageIds).toBe(document.scenarioPageIds)
   })
 
   it('rejects a document version outside the current Learning format', () => {

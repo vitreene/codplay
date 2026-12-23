@@ -78,9 +78,9 @@ function readBroadcastAction(action: CompiledRecord): BroadcastAction | null {
   const broadcast = value as CompiledRecord
   const type = broadcast.type
   const transition = readMediaTransition(broadcast.transition)
-  if (type !== 'START' && type !== 'PAUSE' && type !== 'STOP' && transition === undefined) return null
+  if (type !== 'START' && type !== 'RESUME' && type !== 'PAUSE' && type !== 'STOP' && transition === undefined) return null
   return {
-    ...(type === 'START' || type === 'PAUSE' || type === 'STOP' ? { type } : {}),
+    ...(type === 'START' || type === 'RESUME' || type === 'PAUSE' || type === 'STOP' ? { type } : {}),
     startAt: typeof broadcast.startAt === 'number' ? broadcast.startAt : undefined,
     endAt: typeof broadcast.endAt === 'number' ? broadcast.endAt : undefined,
     transition,

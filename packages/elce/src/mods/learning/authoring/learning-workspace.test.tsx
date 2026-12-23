@@ -7,12 +7,81 @@ import { CHAPTER_TYPE } from '../organization/learning-organization-config'
 import { learningControllerMachine as controllerMachine } from './learning-controller-machine'
 import { LearningEditorFacade } from './learning-editor-facade'
 import { renderEditorWorkspace } from './learning-workspace'
+import { createLearningWorkspaceState } from './learning-workspace-state-facade'
+import { LearningEditorContextProvider } from '../composition/learning-editor-context'
+import { LearningPageEditor } from './learning-page-editor'
+import type { AppearanceTarget } from '../../../domain/appearance/appearance-target-types'
 import type { DraggedScenarioEntry, ResponsivePanel, SidePanelTab } from './learning-workspace-types'
 
 describe('Remix editor workspace', () => {
+  it('updates Summary/Profile state through the selected Store subscription only', async () => {
+    const workspace = createWorkspace()
+    workspace.workspaceState.summarySettingsOpen = true
+    const rendered = workspace.mount()
+    const scenarioRegion = rendered.$('#elce-outline-scroll-content')
+    expect(rendered.$('#elce-summary-profile-settings')).not.toBeNull()
+
+    await rendered.act(() => { workspace.workspaceState.authoringError = 'Profil invalide.' })
+
+    expect(rendered.$('#elce-summary-profile-error')?.textContent).toBe('Profil invalide.')
+    expect(rendered.$('#elce-outline-scroll-content')).toBe(scenarioRegion)
+    rendered.cleanup()
+    workspace.cleanup()
+  })
+
+  it('updates one Section and its exact-key Style view without redrawing the Scenario or sibling BDC', async () => {
+    const workspace = createWorkspace(undefined, null, false, null, null, true)
+    const page = workspace.controller.getSnapshot().context.units.view().pages[0]
+    if (page === undefined) throw new Error('Workspace fixture page is missing.')
+    const sectionId = page.bdcIds[0]
+    if (sectionId === undefined) throw new Error('Workspace fixture Section is missing.')
+    workspace.actions.createQuestion(page.id, page.bdcIds.length)
+    const questionId = workspace.controller.getSnapshot().context.units.view().pages[0]?.bdcIds[1]
+    if (questionId === undefined) throw new Error('Workspace fixture Question was not created.')
+    workspace.actions.selectPage(page.id)
+    workspace.setAppearanceTarget({ kind: 'bdc', bdcId: sectionId })
+    workspace.setSidePanelTab('style')
+
+    const rendered = workspace.mount()
+    const scenarioListId = page.chapterId === null
+      ? 'elce-scenario-entry-list'
+      : `elce-scenario-entry-list-${page.chapterId}`
+    const scenarioRow = rendered.$(`#${scenarioListId}-row-${page.id}`)
+    const sectionRow = rendered.$(`#elce-page-bdc-${sectionId}`)
+    const questionRow = rendered.$(`#elce-page-bdc-${questionId}`)
+    if (scenarioRow === null || sectionRow === null || questionRow === null) {
+      throw new Error(`The composed workspace rows are missing: Scenario=${scenarioRow !== null}, Section=${sectionRow !== null}, Question=${questionRow !== null}.`)
+    }
+    const scenarioProjection = vi.spyOn(workspace.actions.authoring, 'selectScenarioViewModel')
+    const pageProjection = vi.spyOn(workspace.actions.authoring, 'selectPageEditorViewModel')
+    const scenarioProjectionCalls = scenarioProjection.mock.calls.length
+    const pageProjectionCalls = pageProjection.mock.calls.length
+    const section = workspace.controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === sectionId)
+    if (section?.section == null) throw new Error('Workspace fixture Section content is missing.')
+
+    await rendered.act(() => workspace.actions.submitSectionChange(sectionId, {
+      kind: 'content',
+      title: 'Section modifiée',
+      markup: '<p id="workspace-section-updated">Texte de la Section</p>',
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Texte de la Section' }] }] },
+    }))
+    await flushActorEvents()
+
+    expect(scenarioProjection).toHaveBeenCalledTimes(scenarioProjectionCalls)
+    expect(pageProjection.mock.calls.length).toBeGreaterThan(pageProjectionCalls)
+    expect(rendered.$(`#${scenarioListId}-row-${page.id}`)).toBe(scenarioRow)
+    expect(rendered.$(`#elce-page-bdc-${sectionId}`)).toBe(sectionRow)
+    expect(rendered.$(`#elce-page-bdc-${questionId}`)).toBe(questionRow)
+    expect(rendered.$('#elce-appearance-target-context')?.textContent).toBe('Section · Section modifiée')
+
+    rendered.cleanup()
+    workspace.cleanup()
+    workspace.controller.stop()
+  })
+
   it('keeps the summary first in the scenario without changing document pages or insertion positions', async () => {
     const { controller, mount, cleanup } = createWorkspace()
-    const initial = controller.getSnapshot().context.document
+    const initial = controller.getSnapshot().context.units.view()
     let rendered = mount()
     expect(rendered.$('#elce-scenario-entry-list')?.firstElementChild?.id).toBe('elce-scenario-summary-entry')
     rendered.cleanup()
@@ -34,8 +103,8 @@ describe('Remix editor workspace', () => {
     rendered.cleanup()
     rendered = mount()
     expect(rendered.$('#elce-scenario-entry-list')?.firstElementChild?.id).toBe('elce-scenario-summary-entry')
-    expect(controller.getSnapshot().context.document.pages).toEqual(initial.pages)
-    expect(controller.getSnapshot().context.document.data.scenarioEntries).toEqual(initial.data.scenarioEntries)
+    expect(controller.getSnapshot().context.units.view().pages).toEqual(initial.pages)
+    expect(controller.getSnapshot().context.units.view().data.scenarioEntries).toEqual(initial.data.scenarioEntries)
 
     rendered.cleanup()
     cleanup()
@@ -55,7 +124,7 @@ describe('Remix editor workspace', () => {
     await rendered.act(() => rendered.$('#elce-preview-open')?.dispatchEvent(new Event('click', { bubbles: true })))
     expect(onPreview).toHaveBeenCalledOnce()
 
-    const evaluationChapter = controller.getSnapshot().context.document.chapters.find((chapter) => chapter.type === CHAPTER_TYPE.EVALUATION)
+    const evaluationChapter = controller.getSnapshot().context.units.view().chapters.find((chapter) => chapter.type === CHAPTER_TYPE.EVALUATION)
     if (evaluationChapter === undefined) throw new Error('Evaluation fixture chapter is missing.')
     rendered.cleanup()
     rendered = mount()
@@ -94,7 +163,7 @@ describe('Remix editor workspace', () => {
   it('opens chapter settings and moves a page to the catalogue through the Scenario drop target', async () => {
     const { controller, mount, cleanup } = createWorkspace()
     let rendered = mount()
-    const evaluationChapter = controller.getSnapshot().context.document.chapters.find((chapter) => chapter.type === CHAPTER_TYPE.EVALUATION)
+    const evaluationChapter = controller.getSnapshot().context.units.view().chapters.find((chapter) => chapter.type === CHAPTER_TYPE.EVALUATION)
 
     if (evaluationChapter === undefined) throw new Error('Evaluation fixture chapter is missing.')
     await rendered.act(() => rendered.$(`#elce-chapter-select-${evaluationChapter.id}`)?.dispatchEvent(new Event('click', { bubbles: true })))
@@ -106,8 +175,8 @@ describe('Remix editor workspace', () => {
 
     rendered.cleanup()
     rendered = mount()
-    const pageId = controller.getSnapshot().context.document.pages[0]?.id
-    const pageChapterId = controller.getSnapshot().context.document.pages[0]?.chapterId
+    const pageId = controller.getSnapshot().context.units.view().pages[0]?.id
+    const pageChapterId = controller.getSnapshot().context.units.view().pages[0]?.chapterId
     if (pageId === undefined || pageChapterId === null || pageChapterId === undefined) throw new Error('Workspace fixture page is missing.')
     const pageRow = rendered.$(`#elce-scenario-entry-list-${pageChapterId}-row-${pageId}`)
     expect(pageRow?.querySelector('.elce-delete-button')).toBeNull()
@@ -122,7 +191,7 @@ describe('Remix editor workspace', () => {
     const catalogDrop = new Event('drop', { bubbles: true, cancelable: true })
     Object.defineProperty(catalogDrop, 'dataTransfer', { value: dataTransfer })
     await rendered.act(() => rendered.$('#elce-scenario-catalog')?.dispatchEvent(catalogDrop))
-    const movedDocument = controller.getSnapshot().context.document
+    const movedDocument = controller.getSnapshot().context.units.view()
     expect(movedDocument.pages.some((page) => page.id === pageId)).toBe(true)
     expect(movedDocument.catalogPageIds).toContain(pageId)
     expect(movedDocument.scenarioPageIds).not.toContain(pageId)
@@ -133,7 +202,7 @@ describe('Remix editor workspace', () => {
   })
 
   it('opens the Sommaire and profile editor and commits a stable profile property through XState', async () => {
-    const { controller, mount, cleanup, setProfileTokenTargetId } = createWorkspace()
+    const { controller, mount, cleanup, workspaceState, setProfileTokenTargetId } = createWorkspace()
     let rendered = mount()
 
     expect(rendered.$('#elce-scenario-summary-page')).not.toBeNull()
@@ -145,12 +214,20 @@ describe('Remix editor workspace', () => {
     expect((rendered.$('#elce-summary-title') as HTMLInputElement | null)?.value).toBe('Sommaire')
 
     await rendered.act(() => rendered.$('#elce-profile-property-add')?.dispatchEvent(new Event('click', { bubbles: true })))
-    expect(controller.getSnapshot().context.document.data.profile.properties).toHaveLength(1)
-    expect(controller.getSnapshot().context.document.data.profile.fieldPropertyIds).toEqual([
-      controller.getSnapshot().context.document.data.profile.properties[0]?.id,
+    expect(workspaceState.profileDraft?.properties).toHaveLength(1)
+    expect(controller.getSnapshot().context.units.view().data.profile.properties).toHaveLength(0)
+    const propertyId = workspaceState.profileDraft?.properties[0]?.id
+    if (propertyId === undefined) throw new Error('The profile property draft was not created.')
+    await rendered.act(() => rendered.$('#elce-profile-constraints-form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(controller.getSnapshot().context.units.view().data.profile.properties).toHaveLength(1)
+    expect(controller.getSnapshot().context.units.view().data.profile.fieldPropertyIds).toEqual([
+      controller.getSnapshot().context.units.view().data.profile.properties[0]?.id,
     ])
-    const propertyId = controller.getSnapshot().context.document.data.profile.properties[0]?.id
-    if (propertyId === undefined) throw new Error('The profile property was not created.')
+    expect(controller.getSnapshot().context.units.view().data.profile.properties[0]?.id).toBe(propertyId)
+    expect(workspaceState.profileDraft).toBeNull()
+    rendered.cleanup()
+    rendered = mount()
+    await rendered.act(() => rendered.$('#elce-scenario-summary-page')?.dispatchEvent(new Event('click', { bubbles: true })))
     rendered.cleanup()
     rendered = mount()
     expect(rendered.$('#elce-profile-property-list')?.children).toHaveLength(1)
@@ -158,7 +235,7 @@ describe('Remix editor workspace', () => {
     await rendered.act(() => rendered.$('#elce-scenario-summary-page')?.dispatchEvent(new Event('click', { bubbles: true })))
     rendered.cleanup()
     rendered = mount()
-    expect(rendered.$('#elce-variables-title')?.textContent).toBe('Variables')
+    expect(rendered.$('#elce-variables-title')).toBeNull()
     expect(rendered.$('#elce-workspace-profile-token-insertion')).toBeNull()
     expect(rendered.$('#elce-profile-token-insertion')).toBeNull()
     setProfileTokenTargetId('elce-test-profile-target')
@@ -196,17 +273,18 @@ function createWorkspace(
   exportBusy = false,
   exportError: string | null = null,
   exportNotice: string | null = null,
+  withPageEditor = false,
 ) {
   const controller = createActor(controllerMachine, { input: {} })
   controller.start()
   controller.send({ type: 'editor.access.activate' })
   const actions = new LearningEditorFacade(controller)
-  actions.createEvaluationChapter(controller.getSnapshot().context.document)
+  const workspaceState = createLearningWorkspaceState()
+  actions.createEvaluationChapter()
   let responsivePanel: ResponsivePanel = null
   let sidePanelTab: SidePanelTab = 'clipboard'
-  let summarySettingsOpen = false
+  let appearanceTarget: AppearanceTarget = { kind: 'document' }
   let profileTokenTargetId: string | null = null
-  let authoringError: string | null = null
   let dropTarget: string | null = null
   let draggedEntry: DraggedScenarioEntry = null
 
@@ -214,25 +292,49 @@ function createWorkspace(
     id="elce-remix-workspace-test-host"
   >
     {renderEditorWorkspace({
-      view: actions.authoring.selectEditorViewModel(controller.getSnapshot()),
+      view: actions.authoring.selectWorkspaceViewModel(controller.getSnapshot()),
+      workspaceState,
       actions,
-      pageEditorHost: <div id="elce-test-page-editor">
-        <textarea id="elce-test-profile-target" data-elce-profile-token-target="true" defaultValue="Bonjour monde" />
-      </div>,
+      unitRegion: {
+        controller,
+        currentView: () => actions.authoring.selectScenarioViewModel(controller.getSnapshot()),
+        currentCatalogView: () => actions.authoring.selectCatalogViewModel(controller.getSnapshot()),
+        currentAppearanceView: (target) => actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), target),
+        currentChapterView: () => actions.authoring.selectChapterSettingsViewModel(controller.getSnapshot()),
+        currentSummaryProfileView: () => actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
+      },
+      pageEditorHost: withPageEditor
+        ? <LearningEditorContextProvider controller={controller} actions={actions}>
+          <LearningPageEditor onOpenAppearanceTarget={(target) => {
+            appearanceTarget = target
+            sidePanelTab = 'style'
+          }} />
+        </LearningEditorContextProvider>
+        : <div id="elce-test-page-editor">
+          <textarea id="elce-test-profile-target" data-elce-profile-token-target="true" defaultValue="Bonjour monde" />
+        </div>,
       responsivePanel,
       sidePanelTab,
-      appearanceTarget: { kind: 'document' },
-      summarySettingsOpen,
+      appearanceTarget,
+      summarySettingsOpen: workspaceState.summarySettingsOpen,
+      profileDraft: workspaceState.profileDraft,
+      getProfileDraft: () => workspaceState.profileDraft,
+      onSetProfileDraft: (profile) => { workspaceState.profileDraft = profile },
       profileTokenTargetId,
       selectedInlineLabel: null,
-      authoringError,
+      authoringError: workspaceState.authoringError,
       dropTarget,
       visible: true,
       onSetResponsivePanel: (panel) => { responsivePanel = panel },
       onSetSidePanelTab: (tab) => { sidePanelTab = tab },
       onOpenAppearanceTarget: () => undefined,
-      onSetSummarySettingsOpen: (open) => { summarySettingsOpen = open },
-      onSetAuthoringError: (error) => { authoringError = error },
+      onSetSummarySettingsOpen: (open) => {
+        workspaceState.summarySettingsOpen = open
+        if (open) return
+        workspaceState.profileDraft = null
+        workspaceState.authoringError = null
+      },
+      onSetAuthoringError: (error) => { workspaceState.authoringError = error },
       onSetDropTarget: (target) => { dropTarget = target },
       onSetDraggedEntry: (entry) => { draggedEntry = entry },
       getDraggedEntry: () => draggedEntry,
@@ -248,20 +350,29 @@ function createWorkspace(
   </div>)
   const cleanup = (): void => {
     responsivePanel = null
-    summarySettingsOpen = false
+    workspaceState.summarySettingsOpen = false
     profileTokenTargetId = null
-    authoringError = null
+    workspaceState.authoringError = null
     dropTarget = null
     draggedEntry = null
   }
 
   return {
     controller,
+    actions,
+    workspaceState,
     mount,
     cleanup,
     setProfileTokenTargetId: (targetId: string | null) => {
       profileTokenTargetId = targetId
       if (targetId !== null) sidePanelTab = 'variables'
     },
+    setAppearanceTarget: (target: AppearanceTarget) => { appearanceTarget = target },
+    setSidePanelTab: (tab: SidePanelTab) => { sidePanelTab = tab },
   }
+}
+
+/** Allows queued actor document changes and their component updates to settle. */
+async function flushActorEvents(): Promise<void> {
+  for (let turn = 0; turn < 5; turn += 1) await new Promise<void>((resolve) => setTimeout(resolve, 0))
 }

@@ -10,7 +10,9 @@ import { renderLucideIcon } from '../../../core/authoring/lucide-static-icon'
 import { SUMMARY_PROFILE_ACCESS_ICON } from '../../../app/remix/summary-profile-access-icon'
 import { getLearningPageTypeIcon } from './learning-page-type-icon'
 import type { ScenarioPanelProps } from './scenario-panel-types'
+import type { ScenarioViewModel } from './learning-authoring-service'
 import { renderAppearanceTrigger } from '../../../core/authoring/appearance-trigger'
+import { IsolatedRegion } from '../../../core/authoring/layout/isolated-region'
 import { plainTextFromValue } from '../inline-text/learning-inline-text-value'
 import { renderWorkspacePanelReduceButton } from './workspace-panel-controls'
 import { editorPanelVisibilityFromResponsiveState } from '../../../core/authoring/layout/editor-panel-state'
@@ -23,7 +25,7 @@ const SCENARIO_CATALOG_DROP_TARGET = 'elce-scenario-catalog-drop'
 /** Renders the ordered scenario and its native Remix page/chapter controls. */
 export function renderScenarioPanel(props: ScenarioPanelProps): RemixNode {
   const { workspace } = props
-  const { view, responsivePanel } = workspace
+  const { responsivePanel } = workspace
   const panelVisibility = workspace.panelVisibility
     ?? editorPanelVisibilityFromResponsiveState(responsivePanel, typeof window === 'undefined' ? 1280 : window.innerWidth)
   return <section
@@ -65,23 +67,20 @@ export function renderScenarioPanel(props: ScenarioPanelProps): RemixNode {
         onOpen: workspace.onOpenAppearanceTarget,
       })}
     </div>
-    <div
+    <IsolatedRegion
       id="elce-outline-scroll-content"
       className="elce-outline-scroll-content"
-    >
-      <h2
-        id="elce-document-name"
-      >
-        {view.documentModel.data.name}
-      </h2>
-      {renderScenarioEntryList(props, view.documentModel.data.scenarioEntries, null)}
-    </div>
+      controller={workspace.unitRegion.controller}
+      kinds={SCENARIO_LIST_UNIT_KINDS}
+      signature={[workspace.dropTarget, workspace.summarySettingsOpen, workspace.selectedPageId, workspace.selectedChapterId]}
+      render={() => renderScenarioContent(props)}
+    />
   </section>
 }
 
 /** Renders the horizontal plus menu with the existing scenario creation actions. */
 function renderScenarioAddMenu(props: ScenarioPanelProps): RemixNode {
-  const { view, actions } = props.workspace
+  const { actions } = props.workspace
   return <details
     id="elce-scenario-add"
     className="elce-scenario-add elce-page-bdc-add"
@@ -101,10 +100,10 @@ function renderScenarioAddMenu(props: ScenarioPanelProps): RemixNode {
       role="group"
       aria-label="Ajouter un élément au scénario"
     >
-      {renderScenarioCreateButton('elce-create-chapter', CHAPTER_TYPE_CONFIG[CHAPTER_TYPE.STANDARD].createLabel, 'Chapitre', FolderPlus, () => runScenarioCreateAction(() => actions.createChapter(view.documentModel)))}
+      {renderScenarioCreateButton('elce-create-chapter', CHAPTER_TYPE_CONFIG[CHAPTER_TYPE.STANDARD].createLabel, 'Chapitre', FolderPlus, () => runScenarioCreateAction(() => actions.createChapter()))}
       {renderScenarioCreateButton('elce-create-scenario-page', 'Ajouter une Page à la racine du scénario', 'Page', getLearningPageTypeIcon(PAGE_TYPE.FLUX), () => runScenarioCreateAction(() => actions.createPage({ kind: PAGE_LOCATION.SCENARIO }, PAGE_TYPE.FLUX)))}
       {renderScenarioCreateButton('elce-create-scenario-diapo', 'Ajouter une Diapo à la racine du scénario', 'Diapo', getLearningPageTypeIcon(PAGE_TYPE.DIAPO), () => runScenarioCreateAction(() => actions.createPage({ kind: PAGE_LOCATION.SCENARIO }, PAGE_TYPE.DIAPO)))}
-      {renderScenarioCreateButton('elce-create-evaluation-chapter', CHAPTER_TYPE_CONFIG[CHAPTER_TYPE.EVALUATION].createLabel, 'Évaluation', ClipboardCheck, () => runScenarioCreateAction(() => actions.createEvaluationChapter(view.documentModel)))}
+      {renderScenarioCreateButton('elce-create-evaluation-chapter', CHAPTER_TYPE_CONFIG[CHAPTER_TYPE.EVALUATION].createLabel, 'Évaluation', ClipboardCheck, () => runScenarioCreateAction(() => actions.createEvaluationChapter()))}
     </div>
   </details>
 }
@@ -219,7 +218,7 @@ function canDropScenarioEntry(
   if (entry === null) return false
   if (target === 'catalog') return entry.kind === SCENARIO_ENTRY_KIND.PAGE
   if (entry.kind === SCENARIO_ENTRY_KIND.PAGE) return true
-  return props.workspace.view.documentModel.chapters.find((chapter) => chapter.id === entry.chapterId)?.entries.length === 0
+  return props.workspace.unitRegion.currentView().scenarioTree.chapters.find((chapter) => chapter.id === entry.chapterId)?.entries.length === 0
 }
 
 /** Clears a Scenario drop highlight only after leaving its target surface. */
@@ -229,34 +228,52 @@ function leaveScenarioTarget(event: DragEvent, targetId: string, props: Scenario
   if (props.workspace.dropTarget === targetId) props.onSetDropTarget(null)
 }
 
-/** Renders the existing page catalog list for the floating catalog palette. */
+/** Renders the available page drop list inside the clipboard tab. */
 export function renderScenarioPageCatalog(props: ScenarioPanelProps): RemixNode {
-  const { view } = props.workspace
+  const view = props.workspace.unitRegion.currentView()
   const selectedPageId = view.selectedChapter === undefined ? view.selectedPage?.id : undefined
   return <section
     id="elce-catalog-pages"
     className="elce-outline-group"
+    aria-label="Pages disponibles"
   >
-    <h2 id="elce-catalog-pages-title">Catalogue de pages</h2>
     {renderPageList(
       props,
       'elce-catalog-page-list',
-      view.documentModel.data.catalogPageIds,
-      'Déposer une page ici',
+      view.catalogPageIds,
       () => ({ kind: PAGE_LOCATION.CATALOG }),
       selectedPageId,
+      true,
+      view,
     )}
   </section>
+}
+
+/** Unit kinds the scenario list shows: the project name and Summary title, the entries, the chapters and the pages' names. */
+const SCENARIO_LIST_UNIT_KINDS = ['document', 'scenario', 'chapter', 'page'] as const
+
+/** Renders the document name and the scenario list: what the isolated region draws and redraws. */
+function renderScenarioContent(props: ScenarioPanelProps): RemixNode {
+  const view = props.workspace.unitRegion.currentView()
+  return <>
+    <h2
+      id="elce-document-name"
+    >
+      {view.documentName}
+    </h2>
+    {renderScenarioEntryList(props, view, view.scenarioTree.scenarioEntries, null)}
+  </>
 }
 
 /** Renders root pages and chapters between their explicit insertion separators. */
 function renderScenarioEntryList(
   props: ScenarioPanelProps,
+  view: ScenarioViewModel,
   entries: readonly ScenarioEntry[],
   parentChapterId: string | null,
 ): RemixNode {
   const { workspace, onDropScenarioEntry, onDragOverScenarioEntry, onDragLeave } = props
-  const { view, dropTarget } = workspace
+  const { dropTarget } = workspace
   const listId = parentChapterId === null ? 'elce-scenario-entry-list' : `elce-scenario-entry-list-${parentChapterId}`
   const children: RemixNode[] = []
 
@@ -265,13 +282,13 @@ function renderScenarioEntryList(
     children.push(renderDropSeparator(`${listId}-drop-${index}`, dropTarget, onDragOverScenarioEntry, onDragLeave, (event) => onDropScenarioEntry(event, placement), undefined, parentChapterId === null))
     switch (entry.kind) {
       case SCENARIO_ENTRY_KIND.PAGE: {
-        const page = view.documentModel.pages.find((candidate) => candidate.id === entry.pageId)
+        const page = view.pageById.get(entry.pageId)
         if (page !== undefined) children.push(renderPageItem(props, listId, page, view.selectedChapter === undefined ? view.selectedPage?.id : undefined, false))
         return
       }
       case SCENARIO_ENTRY_KIND.CHAPTER: {
-        const chapter = view.documentModel.chapters.find((candidate) => candidate.id === entry.chapterId)
-        if (chapter !== undefined) children.push(renderChapterItem(props, chapter))
+        const chapter = view.scenarioTree.chapters.find((candidate) => candidate.id === entry.chapterId)
+        if (chapter !== undefined) children.push(renderChapterItem(props, view, chapter))
         return
       }
     }
@@ -303,7 +320,7 @@ function renderScenarioEntryList(
             mix={on<HTMLButtonElement, 'click'>('click', () => workspace.onSetSummarySettingsOpen(!workspace.summarySettingsOpen))}
           >
             {renderLucideIcon(SUMMARY_PROFILE_ACCESS_ICON, 'elce-scenario-summary-page-icon')}
-            <span id="elce-scenario-summary-page-title">{plainTextFromValue(view.documentModel.data.summary.title)}</span>
+            <span id="elce-scenario-summary-page-title">{plainTextFromValue(view.summaryTitle)}</span>
           </button>
         </li>
       : null}
@@ -312,9 +329,9 @@ function renderScenarioEntryList(
 }
 
 /** Renders one chapter row and its nested page insertion list. */
-function renderChapterItem(props: ScenarioPanelProps, chapter: LearningChapter): RemixNode {
+function renderChapterItem(props: ScenarioPanelProps, view: ScenarioViewModel, chapter: LearningChapter): RemixNode {
   const { workspace, onDragStartChapter, onDragEnd } = props
-  const { view, actions } = workspace
+  const { actions } = workspace
   const isSelected = view.selectedChapter?.id === chapter.id
   const itemId = `elce-chapter-${chapter.id}`
   const chapterName = plainTextFromValue(chapter.name)
@@ -364,15 +381,15 @@ function renderChapterItem(props: ScenarioPanelProps, chapter: LearningChapter):
         id={`elce-chapter-actions-${chapter.id}`}
         className="elce-outline-item-actions"
       >
-        {chapter.type === CHAPTER_TYPE.STANDARD && scenarioChapterDepth(view.documentModel.data, chapter.id) < MAX_SCENARIO_CHAPTER_DEPTH
-          ? renderIconButton(`elce-create-chapter-${chapter.id}`, `Ajouter un sous-chapitre dans ${chapter.name}`, FolderPlus, () => actions.createChapter(view.documentModel, chapter.id), 'elce-location-page-action')
+        {chapter.type === CHAPTER_TYPE.STANDARD && scenarioChapterDepth(view.scenarioTree, chapter.id) < MAX_SCENARIO_CHAPTER_DEPTH
+          ? renderIconButton(`elce-create-chapter-${chapter.id}`, `Ajouter un sous-chapitre dans ${chapter.name}`, FolderPlus, () => actions.createChapter(chapter.id), 'elce-location-page-action')
           : null}
         {renderIconButton(`elce-create-page-${chapter.id}`, `Ajouter une Page dans ${chapter.name}`, getLearningPageTypeIcon(PAGE_TYPE.FLUX), () => onAddChapterPage(chapter.id, PAGE_TYPE.FLUX), 'elce-location-page-action')}
         {renderIconButton(`elce-create-diapo-${chapter.id}`, `Ajouter une Diapo dans ${chapter.name}`, getLearningPageTypeIcon(PAGE_TYPE.DIAPO), () => onAddChapterPage(chapter.id, PAGE_TYPE.DIAPO), 'elce-location-page-action')}
         {renderDeleteButton(`elce-chapter-delete-${chapter.id}`, () => actions.deleteChapter(chapter.id), chapter.entries.length > 0)}
       </div>
     </div>
-    {renderScenarioEntryList(props, chapter.entries, chapter.id)}
+    {renderScenarioEntryList(props, view, chapter.entries, chapter.id)}
   </li>
 }
 
@@ -381,16 +398,16 @@ function renderPageList(
   props: ScenarioPanelProps,
   id: string,
   pageIds: readonly string[],
-  emptyLabel: string,
   placementAt: (index: number) => PagePlacement,
   selectedPageId: string | undefined,
   showDelete = true,
+  view = props.workspace.unitRegion.currentView(),
 ): RemixNode {
   const children: RemixNode[] = []
   const { workspace, onDragOverPage, onDragLeave, onDropPage } = props
 
   pageIds.forEach((pageId, index) => {
-    const page = workspace.view.documentModel.pages.find((candidate) => candidate.id === pageId)
+    const page = view.pageById.get(pageId)
     if (page === undefined) return
     const placement = placementAt(index)
     children.push(renderDropSeparator(`${id}-drop-${index}`, workspace.dropTarget, onDragOverPage, onDragLeave, (event) => onDropPage(event, placement)))
@@ -403,7 +420,6 @@ function renderPageList(
     onDragOverPage,
     onDragLeave,
     (event) => onDropPage(event, placementAt(pageIds.length)),
-    pageIds.length === 0 ? emptyLabel : undefined,
   ))
   return <ul
     id={id}

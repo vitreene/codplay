@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { BDC_TYPE } from '../learning-definition'
-import { applyDocumentCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand } from '../integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { LearningDocument } from '../document/learning-document'
 import { requestLearningSightyPackage } from './learning-sighty-export-client'

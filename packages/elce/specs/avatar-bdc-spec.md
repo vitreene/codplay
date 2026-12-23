@@ -106,7 +106,7 @@ La modale garde les mêmes dimensions en passant entre « Réglages », « Captu
 et les onglets de source. Sa largeur et sa hauteur sont limitées par la fenêtre ;
 son contenu défile à l’intérieur.
 
-## Preuves
+## Tests de référence
 
 - [`avatar-authoring.test.ts`](../src/mods/learning/integration/avatar-authoring.test.ts)
   vérifie la cardinalité, la conversion d’un document v11 vers les durées du
@@ -125,37 +125,3 @@ son contenu défile à l’intérieur.
   et que les durées des vues sont recalculées automatiquement.
 - [`diapo-scene-builder.test.ts`](../src/mods/learning/integration/diapo-scene-builder.test.ts)
   vérifie l’overlay et la projection du placement avec ses propres fixtures.
-- Safari MCP vérifie dans la preview du Projet 3 le BDC configuré en haut à
-  droite à 1280 × 756 et 390 × 844, avec le Carousel plein cadre et l’Avatar
-  affiché après Play. Les mesures et les bords visibles du canvas sont dans le
-  [relevé d’acceptation](../notes/assets/talking-head/elce-project-3-acceptance.json).
-- Safari MCP vérifie dans l’éditeur du Projet 3 que les 41 mots de la deuxième
-  carte apparaissent dans la zone pleine largeur bordée, avec la flèche de bascule en haut à
-  droite. Le cadre est ouvert par défaut ; le clic replie réellement la liste,
-  masque les mots et inverse la flèche, puis rouvre la liste. Le build Elcé
-  passe.
-- Le 8 novembre, Safari MCP vérifie dans le Projet 3 le choix réel d’un mot
-  sur la troisième carte (`humaine.` à 9 044 ms), puis d’un mot plus tardif sur
-  la deuxième (`La` à 10 031 ms). Le second choix est accepté, retire
-  l’association dépassée de la troisième carte, recalcule sa durée à 1,193 s
-  et laisse les mots postérieurs sélectionnables. Les deux écritures API
-  répondent 200. Deux annulations restaurent les associations et durées
-  initiales ; après rechargement, le Projet 3 est synchronisé et la première
-  carte affiche sa durée de 0,743 s.
-- Le 5 novembre, Safari MCP a vérifié visuellement l’éditeur du Projet 3 en
-  lecture seule : « Avatar » reste le seul titre du BDC ; le lecteur audio et
-  « Capture live » partagent une ligne, le bouton étant à droite et coloré ;
-  le transcript précède le bilan statistique avec 6 px entre les deux blocs.
-  L’affichage n’a modifié aucune donnée du projet.
-- Le 6 novembre, Safari MCP confirme que la modale garde 608 × 672 px sur
-  « Réglages » et « Capture » à grande largeur, puis 411 × 672 px sur les deux
-  onglets principaux et les trois sources audio à largeur réduite. Aucun appel
-  API ni changement du document projet n’a été effectué.
-- Le 6 novembre, Safari MCP confirme que la modale expose les sources Micro et
-  Caméra et que le panneau Caméra affiche son action sans réglage facial. Aucun
-  appareil n’a été démarré pendant ce contrôle visuel ; le flux de captation reste à accepter dans le
-  [plan talking-head](../plan/2026-11-04-talking-head-plan.md).
-
-La suite complète de persistance, Undo/Redo, réassociation et affichage initial
-du rig reste à vérifier dans le
-[plan talking head](../plan/2026-11-04-talking-head-plan.md#lot-4--intégration-auteur--implémentation-en-cours).

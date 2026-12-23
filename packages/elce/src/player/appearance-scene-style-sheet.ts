@@ -2,7 +2,9 @@ import type { AppearanceTarget } from '../mods/learning/commands/learning-docume
 import type { AppearanceDensity } from '../config/appearance/appearance-types'
 import type { LearningBdc, LearningPage } from '../mods/learning/document/learning-document-types'
 import type { LearningDocument } from '../mods/learning/document/learning-document'
+import type { ResourceDocumentData } from '../resources/document/resource-document-types'
 import { BDC_TYPE } from '../mods/learning/learning-definition'
+import { LIST_BDC_TYPE } from '../resources/list/list-config'
 import {
   appearanceScopeClassName,
   appearanceSurfaceRoleForTarget,
@@ -14,7 +16,7 @@ import {
 } from '../domain/appearance/appearance-resolver'
 import { generateAppearanceColors } from '../domain/appearance/appearance-color-generator'
 import { appearanceFontAssetsForIds, appearanceFontFaceStyleSheet } from './appearance-font-assets'
-import { appearanceBackgroundGradientCss } from '../config/appearance/appearance-config'
+import { appearanceBackgroundGradientCss, getAppearanceFont } from '../config/appearance/appearance-config'
 import {
   appearanceThemeCssAssetPaths,
   appearanceThemeCssImport,
@@ -33,16 +35,21 @@ export function createDocumentAppearanceStyleSheet(document: LearningDocument, f
     appearanceDensities(resolved),
   )
   const fonts = appearanceFontAssetsForIds(fontIds)
+  const defaultStyles = generatedAppearanceStyleSheet(document, [{ kind: 'document' }])
+  const authoredTargets = targets.filter((target) => target.kind !== 'document'
+    && appearanceSettingsForTarget(document, target) !== undefined)
   return [
     ...(fontSourcePrefix === './' ? themeCssPaths.map(appearanceThemeCssImport) : []),
-    appearanceFontFaceStyleSheet(fonts, fontSourcePrefix),
-    generatedAppearanceStyleSheet(document, targets),
+    '@layer elce.base, elce.defaults, elce.admin, elce.author;',
+    `@layer elce.defaults {\n${appearanceFontFaceStyleSheet(fonts, fontSourcePrefix)}\n${defaultStyles}\n}`,
+    `@layer elce.author {\n${generatedAppearanceStyleSheet(document, authoredTargets, false)}\n}`,
   ].filter((styleSheet) => styleSheet.length > 0).join('\n')
 }
 
 /** Builds only one target's generated color rules for a scoped author preview. */
-export function createAppearanceTargetStyleSheet(document: LearningDocument, target: AppearanceTarget): string {
-  return generatedAppearanceStyleSheet(document, [target], false)
+export function createAppearanceTargetStyleSheet(document: LearningDocument | ResourceDocumentData, target: AppearanceTarget): string {
+  const data = 'data' in document ? document.data : document
+  return `@layer elce.author {\n${generatedAppearanceStyleSheet({ id: data.id, data }, [target], false)}\n}`
 }
 
 /** Returns each used project, page and BDC theme stylesheet once. */
@@ -81,11 +88,18 @@ function appearanceTargetsForDocument(document: LearningDocument): readonly Appe
   return targets
 }
 
+/** Reads the sparse settings owned by one document, page, or BDC target. */
+function appearanceSettingsForTarget(document: LearningDocument, target: AppearanceTarget) {
+  if (target.kind === 'document') return document.data.appearance
+  if (target.kind === 'page') return document.pages.find((page) => page.id === target.pageId)?.appearance
+  return document.bdcs.find((bdc) => bdc.id === target.bdcId)?.appearance
+}
+
 /** Returns a page and its direct scene BDC targets. */
 function pageAppearanceTargets(page: LearningPage, bdcs: readonly LearningBdc[]): readonly AppearanceTarget[] {
   return [
     { kind: 'page', pageId: page.id },
-    ...bdcs.flatMap((bdc) => bdc.pageId === page.id || bdc.parentBdcId !== null
+    ...bdcs.flatMap((bdc) => bdc.type !== LIST_BDC_TYPE && (bdc.pageId === page.id || bdc.parentBdcId !== null)
       ? [{ kind: 'bdc' as const, bdcId: bdc.id }]
       : []),
   ]
@@ -93,18 +107,20 @@ function pageAppearanceTargets(page: LearningPage, bdcs: readonly LearningBdc[])
 
 /** Maps generated semantic colors to CSS variables and paints each effective background. */
 function generatedAppearanceStyleSheet(
-  document: LearningDocument,
+  document: Readonly<{ id: string; data: ResourceDocumentData }>,
   targets: readonly AppearanceTarget[],
   includeStage = true,
 ): string {
   const rules = targets.flatMap((target) => {
     const resolved = resolveAppearance(document.data, target)
     const role = appearanceSurfaceRoleForTarget(document.data, target, (bdc) => {
-      if (bdc.type === BDC_TYPE.EVALUATION_RESULT) return 'evaluation-result'
+      if (bdc.type === BDC_TYPE.EVALUATION_RESULT) return 'card-text-short'
       return undefined
     })
     const contrastBackground = resolveAppearanceContrastContext(document.data, target).color
     const colors = generateAppearanceColors(resolved, contrastBackground)
+    const headingFont = getAppearanceFont(resolved.headingFontId.value)
+    const bodyFont = getAppearanceFont(resolved.bodyFontId.value)
     const className = appearanceScopeClassName(document.data, target)
     const variables = Object.entries({
       background: colors.background,
@@ -124,6 +140,8 @@ function generatedAppearanceStyleSheet(
       'menu-foreground': colors.menuForeground,
       'navigation-background': colors.navigationBackground,
       'navigation-foreground': colors.navigationForeground,
+      'heading-font': JSON.stringify(headingFont.family),
+      'body-font': JSON.stringify(bodyFont.family),
     }).map(([name, value]) => `  --elce-appearance-${name}: ${value};`)
     const selectors = paintedSurfaceSelectors(className, role)
     const paintRule = resolved.density.value !== 'none'

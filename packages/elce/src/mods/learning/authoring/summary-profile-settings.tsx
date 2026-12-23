@@ -7,10 +7,8 @@ import type { ScenarioEntry } from '../organization/learning-scenario-entry-type
 import { scenarioChapterAncestors, scenarioChapterPageIds } from '../organization/learning-scenario-tree'
 import { LEARNING_AUTHORING_CONFIG } from './learning-authoring-config'
 import { createStableId } from '../../../core/document/stable-id'
-import type { LearningDocument } from '../document/learning-document'
-import { applyDocumentCommand } from '../../../domain/commands/document-commands'
+import type { LearningChapter } from '../document/learning-document-types'
 import type { ProfileCondition, ProfileConditionRow, ProfileConstraint, ProfileDefinition, ProfileProperty, ProfilePropertyType, ProfileTarget, ReadingRequirement, SummarySettings } from '../profile/domain/learning-profile-types'
-import { learningProfileService } from '../profile/domain/learning-profile-service'
 import { mediaTypeFromMimeType } from '../../../domain/media/media-resource-service'
 import { renderRemixMediaPicker } from '../../../core/authoring/media/remix-media-picker'
 import type { LearningEditorFacade } from './learning-editor-facade'
@@ -18,11 +16,15 @@ import { renderLucideIcon } from '../../../core/authoring/lucide-static-icon'
 import { plainTextFromValue } from '../inline-text/learning-inline-text-value'
 import { renderInlineTextField, setLearningInlineTextFieldContext } from '../inline-text/learning-inline-text-field'
 import { authoredTextToPlainText } from '../../../core/document/rich-text-utils'
+import type { LearningSummaryProfileViewModel } from './learning-authoring-service'
 
 export interface SummaryProfileSettingsProps {
-  readonly document: LearningDocument
+  readonly view: LearningSummaryProfileViewModel
   readonly mediaSources: Readonly<Record<string, string>>
-  readonly actions: Pick<LearningEditorFacade, 'importSummaryBackgroundFile' | 'updateProfileDefinition' | 'updateSummarySettings'>
+  readonly actions: Pick<LearningEditorFacade,
+    'importSummaryBackgroundFile' | 'updateProfileDefinition' | 'updateSummarySettings'
+    | 'validateSummarySettings' | 'validateProfileDefinition' | 'profilePropertyUsages'
+  >
   readonly profileDraft?: ProfileDefinition | null
   readonly getProfileDraft?: () => ProfileDefinition | null
   readonly onProfileDraftChange?: (profile: ProfileDefinition | null) => void
@@ -82,13 +84,10 @@ export function renderSummaryProfileSettings(props: SummaryProfileSettingsProps)
 
 /** Edits the unique summary presentation settings through the document facade. */
 function renderSummarySettings(props: SummaryProfileSettingsProps): RemixNode {
-  const summary = props.document.data.summary
+  const summary = props.view.summary
   setLearningInlineTextFieldContext(
     profileForEditing(props).properties,
-    props.document.scenarioPageIds.flatMap((pageId) => {
-      const page = props.document.pages.find((candidate) => candidate.id === pageId)
-      return page === undefined ? [] : [page]
-    }),
+    props.view.scenarioPages,
   )
   const change = (patch: Partial<SummarySettings>): void => {
     const next = { ...summary, ...patch }
@@ -118,10 +117,10 @@ function renderSummarySettings(props: SummaryProfileSettingsProps): RemixNode {
           promptLabel: 'Image de fond',
           emptyHint: 'Déposer ici',
           removeLabel: 'Retirer l’image de fond',
-          media: props.document.medias.find((candidate) => candidate.id === summary.backgroundMediaId) ?? null,
+          media: props.view.medias.find((candidate) => candidate.id === summary.backgroundMediaId) ?? null,
           mediaType: summary.backgroundMediaId === null
             ? null
-            : mediaTypeFromMimeType(props.document.medias.find((candidate) => candidate.id === summary.backgroundMediaId)?.mimeType ?? ''),
+            : mediaTypeFromMimeType(props.view.medias.find((candidate) => candidate.id === summary.backgroundMediaId)?.mimeType ?? ''),
           mediaSource: summary.backgroundMediaId === null ? null : props.mediaSources[summary.backgroundMediaId] ?? null,
           onImport: (file) => props.actions.importSummaryBackgroundFile(file),
           onClear: () => change({ backgroundMediaId: null }),
@@ -217,7 +216,7 @@ function renderProfileProperties(props: SummaryProfileSettingsProps): RemixNode 
 /** Renders one property and blocks its deletion while references remain. */
 function renderProfileProperty(props: SummaryProfileSettingsProps, property: ProfileProperty): RemixNode {
   const profile = profileForEditing(props)
-  const usages = learningProfileService.profilePropertyUsages(props.document, property.id)
+  const usages = props.actions.profilePropertyUsages(property.id)
   const update = (patch: Partial<ProfileProperty>): void => {
     const current = profileForEditing(props)
     const properties = current.properties.map((entry) => entry.id === property.id ? { ...entry, ...patch } : entry)
@@ -367,7 +366,7 @@ function renderChoices(
     <legend id={`elce-profile-choices-title-${property.id}`}>Options</legend>
     <ul id={`elce-profile-choice-list-${property.id}`}>
       {property.choices.map((choice) => {
-        const uses = props.document.data.profile.constraints.filter((constraint) => constraint.conditions.some((row) =>
+        const uses = props.view.profile.constraints.filter((constraint) => constraint.conditions.some((row) =>
           row.propertyId === property.id
           && (row.condition.kind === 'choice-one' || row.condition.kind === 'choice-many')
           && row.condition.choiceIds.includes(choice.id)))
@@ -444,9 +443,9 @@ function renderConstraintWorkspace(props: SummaryProfileSettingsProps): RemixNod
 
 /** Renders the scenario hierarchy with checkboxes and without structural actions. */
 function renderConstraintTargetTree(props: SummaryProfileSettingsProps): RemixNode {
-  const document = props.document
-  const pages = new Map(document.pages.map((page) => [page.id, page]))
-  const chapters = new Map(document.chapters.map((chapter) => [chapter.id, chapter]))
+  const view = props.view
+  const pages = new Map(view.scenarioPages.map((page) => [page.id, page]))
+  const chapters = new Map(view.scenarioTree.chapters.map((chapter) => [chapter.id, chapter]))
   const renderEntries = (scenarioEntries: readonly ScenarioEntry[]): RemixNode[] => scenarioEntries.flatMap((entry) => {
     if (entry.kind === SCENARIO_ENTRY_KIND.PAGE) {
       const page = pages.get(entry.pageId)
@@ -460,7 +459,7 @@ function renderConstraintTargetTree(props: SummaryProfileSettingsProps): RemixNo
       renderEntries(chapter.entries),
     )]
   })
-  const entries = renderEntries(document.data.scenarioEntries)
+  const entries = renderEntries(view.scenarioTree.scenarioEntries)
   return <ul id="elce-profile-constraint-target-tree" className="elce-outline-list">
     {entries}
   </ul>
@@ -473,7 +472,7 @@ function renderConstraintTargetItem(
   label: string,
   children?: readonly RemixNode[],
 ): RemixNode {
-  const document = props.document
+  const view = props.view
   const value = `${target.kind}:${target.id}`
   const itemId = `elce-profile-target-item-${safeId(value)}`
   return <li id={itemId} key={value}>
@@ -487,8 +486,8 @@ function renderConstraintTargetItem(
           const form = event.currentTarget.form
           if (form === null) return
           if (target.kind === 'chapter') {
-            const chapter = document.chapters.find((candidate) => candidate.id === target.id)
-            const pageIds = new Set(chapter === undefined ? [] : scenarioChapterPageIds(document.data, chapter.id))
+            const chapter = view.scenarioTree.chapters.find((candidate) => candidate.id === target.id)
+            const pageIds = new Set(chapter === undefined ? [] : scenarioChapterPageIds(view.scenarioTree, chapter.id))
             for (const checkbox of form.querySelectorAll<HTMLInputElement>('input[name="targets"]')) {
               const childTarget = parseTarget(checkbox.value)
               if (childTarget?.kind === 'page' && pageIds.has(childTarget.id)) {
@@ -497,11 +496,11 @@ function renderConstraintTargetItem(
             }
             event.currentTarget.indeterminate = false
           } else {
-            syncParentChapterSelection(form, document, target.id)
+            syncParentChapterSelection(form, view, target.id)
           }
-          syncConstraintEditorState(form, document)
-          refreshProfileVisibilityRows(form, document, profileForEditing(props).properties)
-          refreshReadingRuleState(form, document)
+          syncConstraintEditorState(form, view)
+          refreshProfileVisibilityRows(form, view, profileForEditing(props).properties)
+          refreshReadingRuleState(form, view)
         })}
       />
       <span id={`${itemId}-name`}>{label}</span>
@@ -559,8 +558,8 @@ function renderProfileConstraintEditor(props: SummaryProfileSettingsProps): Remi
 
 /** Renders the exclusive previous-or-multiple-chapters prerequisite selector. */
 function renderReadingConstraintEditor(props: SummaryProfileSettingsProps): RemixNode {
-  const chapters = props.document.chapters
-  const canConfigureReadingRules = chapters.length > 1 || hasPreviousScenarioEntry(props.document.data.scenarioEntries, new Map(chapters.map((chapter) => [chapter.id, chapter])))
+  const chapters = props.view.scenarioTree.chapters
+  const canConfigureReadingRules = chapters.length > 1 || hasPreviousScenarioEntry(props.view.scenarioTree.scenarioEntries, new Map(chapters.map((chapter) => [chapter.id, chapter])))
   return <fieldset
     id="elce-reading-rule-editor"
     className="elce-summary-profile-settings__subgroup"
@@ -695,12 +694,12 @@ function updatePropertyType(props: SummaryProfileSettingsProps, property: Profil
 
 /** Removes a choice after checking that no saved condition still uses it. */
 function removeChoice(props: SummaryProfileSettingsProps, property: ProfileProperty, choiceId: string): void {
-  const uses = props.document.data.profile.constraints.filter((constraint) => constraint.conditions.some((row) =>
+  const uses = props.view.profile.constraints.filter((constraint) => constraint.conditions.some((row) =>
     row.propertyId === property.id
     && (row.condition.kind === 'choice-one' || row.condition.kind === 'choice-many')
     && row.condition.choiceIds.includes(choiceId)))
   if (uses.length > 0) {
-    props.onError(`Suppression bloquée : option utilisée par ${uses.map((entry) => targetLabel(props.document, entry.target)).join(' ; ')}.`)
+    props.onError(`Suppression bloquée : option utilisée par ${uses.map((entry) => targetLabel(props.view, entry.target)).join(' ; ')}.`)
     return
   }
   const profile = profileForEditing(props)
@@ -715,7 +714,7 @@ function removeChoice(props: SummaryProfileSettingsProps, property: ProfilePrope
 /** Applies a settings change only after the document command validates it. */
 function commitSummary(props: SummaryProfileSettingsProps, summary: SummarySettings): void {
   try {
-    applyDocumentCommand(props.document, { type: 'summary.settings.update', summary })
+    props.actions.validateSummarySettings(summary)
     props.actions.updateSummarySettings(summary)
     props.onError(null)
   } catch (error) {
@@ -727,9 +726,9 @@ function commitSummary(props: SummaryProfileSettingsProps, summary: SummarySetti
 function setSummaryBackgroundFromCatalog(props: SummaryProfileSettingsProps, serializedReference: string): void {
   const mediaId = readCatalogMediaId(serializedReference)
   if (mediaId === null) return
-  const media = props.document.medias.find((candidate) => candidate.id === mediaId)
+  const media = props.view.medias.find((candidate) => candidate.id === mediaId)
   if (media === undefined || mediaTypeFromMimeType(media.mimeType) !== MEDIA_TYPE.IMAGE) return
-  commitSummary(props, { ...props.document.data.summary, backgroundMediaId: mediaId })
+  commitSummary(props, { ...props.view.summary, backgroundMediaId: mediaId })
 }
 
 /** Reads a shared catalogue media reference without accepting other catalogue items. */
@@ -747,7 +746,7 @@ function readCatalogMediaId(serializedReference: string): string | null {
 /** Applies a profile change only after references and chapter dependencies validate. */
 function updateProfile(props: SummaryProfileSettingsProps, profile: ProfileDefinition): boolean {
   try {
-    applyDocumentCommand(props.document, { type: 'profile.definition.update', profile })
+    props.actions.validateProfileDefinition(profile)
     props.actions.updateProfileDefinition(profile)
     props.onError(null)
     return true
@@ -759,7 +758,7 @@ function updateProfile(props: SummaryProfileSettingsProps, profile: ProfileDefin
 
 /** Returns the latest staged profile definition, or the document definition. */
 function profileForEditing(props: SummaryProfileSettingsProps): ProfileDefinition {
-  return stagedProfile(props) ?? props.document.data.profile
+  return stagedProfile(props) ?? props.view.profile
 }
 
 /** Reads the latest staged profile instead of a possibly stale render snapshot. */
@@ -795,18 +794,18 @@ function selectedTargets(form: HTMLFormElement): ProfileTarget[] {
 }
 
 /** Marks the parent chapter partial without selecting its chapter-level target. */
-function syncParentChapterSelection(form: HTMLFormElement, document: LearningDocument, pageId: string): void {
-  const page = document.pages.find((candidate) => candidate.id === pageId)
+function syncParentChapterSelection(form: HTMLFormElement, view: LearningSummaryProfileViewModel, pageId: string): void {
+  const page = view.scenarioPages.find((candidate) => candidate.id === pageId)
   if (page?.chapterId === null || page?.chapterId === undefined) return
   const checkboxes = new Map(
     Array.from(form.querySelectorAll<HTMLInputElement>('input[name="targets"]'), (input) => [input.value, input]),
   )
-  const chapter = document.chapters.find((candidate) => candidate.id === page.chapterId)
+  const chapter = view.scenarioTree.chapters.find((candidate) => candidate.id === page.chapterId)
   if (chapter === undefined) return
-  for (const ancestor of [...scenarioChapterAncestors(document.data, chapter.id), chapter]) {
+  for (const ancestor of [...scenarioChapterAncestors(view.scenarioTree, chapter.id), chapter]) {
     const chapterCheckbox = checkboxes.get(`chapter:${ancestor.id}`)
     if (chapterCheckbox === undefined) continue
-    const descendantPageIds = scenarioChapterPageIds(document.data, ancestor.id)
+    const descendantPageIds = scenarioChapterPageIds(view.scenarioTree, ancestor.id)
     const selectedPageCount = descendantPageIds.filter((childPageId) => checkboxes.get(`page:${childPageId}`)?.checked === true).length
     chapterCheckbox.checked = false
     chapterCheckbox.indeterminate = selectedPageCount > 0
@@ -814,15 +813,16 @@ function syncParentChapterSelection(form: HTMLFormElement, document: LearningDoc
 }
 
 /** Enables the constraint editor only while the author has selected a target. */
-function syncConstraintEditorState(form: HTMLFormElement, document: LearningDocument): void {
+function syncConstraintEditorState(form: HTMLFormElement, view: LearningSummaryProfileViewModel): void {
   const targets = selectedTargets(form)
   const editor = form.querySelector<HTMLFieldSetElement>('#elce-constraints-editor')
   const state = form.querySelector<HTMLElement>('#elce-constraints-selection-state')
   const readingEditor = form.querySelector<HTMLFieldSetElement>('#elce-reading-rule-editor')
   const selectedChapterCount = targets.filter((target) => target.kind === 'chapter').length
   if (editor !== null) editor.disabled = targets.length === 0
-  const canConfigureReadingRules = document.chapters.length > 1
-    || hasPreviousScenarioEntry(document.data.scenarioEntries, new Map(document.chapters.map((chapter) => [chapter.id, chapter])))
+  const chapters = view.scenarioTree.chapters
+  const canConfigureReadingRules = chapters.length > 1
+    || hasPreviousScenarioEntry(view.scenarioTree.scenarioEntries, new Map(chapters.map((chapter) => [chapter.id, chapter])))
   if (readingEditor !== null) readingEditor.disabled = !canConfigureReadingRules || selectedChapterCount === 0
   if (state !== null) {
     state.textContent = targets.length === 0
@@ -834,7 +834,7 @@ function syncConstraintEditorState(form: HTMLFormElement, document: LearningDocu
 /** Checks whether a chapter has any preceding page or chapter at its own level. */
 function hasPreviousScenarioEntry(
   entries: readonly ScenarioEntry[],
-  chapters: ReadonlyMap<string, LearningDocument['chapters'][number]>,
+  chapters: ReadonlyMap<string, LearningChapter>,
 ): boolean {
   return entries.some((entry, index) => {
     if (entry.kind !== SCENARIO_ENTRY_KIND.CHAPTER) return false
@@ -925,7 +925,7 @@ function appendVisibilityConditionRow(
 /** Loads saved or inherited conditions for the selected target set. */
 function refreshProfileVisibilityRows(
   form: HTMLFormElement,
-  document: LearningDocument,
+  view: LearningSummaryProfileViewModel,
   properties: readonly ProfileProperty[],
 ): void {
   const container = form.querySelector<HTMLElement>('#elce-profile-visibility-conditions')
@@ -946,7 +946,7 @@ function refreshProfileVisibilityRows(
     return
   }
 
-  const states = targets.map((target) => effectiveProfileVisibility(document, target))
+  const states = targets.map((target) => effectiveProfileVisibility(view, target))
   const signatures = new Set(states.map((state) => JSON.stringify({
     conditions: state?.rule.conditions ?? [],
     unmetBehavior: state?.rule.unmetBehavior ?? 'hide',
@@ -1072,7 +1072,7 @@ function profileAfterConstraintChanges(
         requirement = { kind: 'previous-chapter' }
       } else if (selectedRequirements.every((value) => value.startsWith('chapter:'))) {
         const chapterIds = selectedRequirements.map((value) => value.slice('chapter:'.length))
-        if (chapterIds.some((chapterId) => !props.document.chapters.some((chapter) => chapter.id === chapterId))) {
+        if (chapterIds.some((chapterId) => !props.view.scenarioTree.chapters.some((chapter) => chapter.id === chapterId))) {
           props.onError('Choisissez des chapitres requis existants.')
           return null
         }
@@ -1111,14 +1111,14 @@ function sameTarget(left: ProfileTarget, right: ProfileTarget): boolean {
 
 /** Resolves a target's local visibility list or its chapter's inherited list. */
 function effectiveProfileVisibility(
-  document: LearningDocument,
+  view: LearningSummaryProfileViewModel,
   target: ProfileTarget,
 ): Readonly<{ rule: ProfileConstraint; inherited: boolean }> | undefined {
-  const constraints = document.data.profile.constraints
+  const constraints = view.profile.constraints
   const local = constraints.find((entry) => sameTarget(entry.target, target))
   if (local !== undefined) return { rule: local, inherited: false }
   if (target.kind !== 'page') return undefined
-  const chapterId = document.pages.find((page) => page.id === target.id)?.chapterId
+  const chapterId = view.scenarioPages.find((page) => page.id === target.id)?.chapterId
   const inherited = chapterId === null || chapterId === undefined
     ? undefined
     : constraints.find((entry) => entry.target.kind === 'chapter' && entry.target.id === chapterId)
@@ -1126,7 +1126,7 @@ function effectiveProfileVisibility(
 }
 
 /** Shows the saved prerequisite state for selected chapter targets. */
-function refreshReadingRuleState(form: HTMLFormElement | null, document: LearningDocument): void {
+function refreshReadingRuleState(form: HTMLFormElement | null, view: LearningSummaryProfileViewModel): void {
   if (form === null) return
   const status = form.querySelector<HTMLElement>('#elce-reading-rule-current-state')
   const select = form.querySelector<HTMLSelectElement>('#elce-reading-prerequisites')
@@ -1139,7 +1139,7 @@ function refreshReadingRuleState(form: HTMLFormElement | null, document: Learnin
     }
     return
   }
-  const states = chapters.map((target) => document.data.profile.readingConstraints.find((entry) => entry.target.id === target.id)?.requirement)
+  const states = chapters.map((target) => view.profile.readingConstraints.find((entry) => entry.target.id === target.id)?.requirement)
   const signatures = new Set(states.map((state) => JSON.stringify(state ?? null)))
   if (signatures.size > 1) {
     status.textContent = 'Valeurs mixtes : enregistrer appliquera le même prérequis à tous les chapitres cochés.'
@@ -1156,7 +1156,7 @@ function refreshReadingRuleState(form: HTMLFormElement | null, document: Learnin
   }
   status.textContent = current === undefined
     ? 'Aucun prérequis actuel pour les chapitres sélectionnés.'
-    : `Même prérequis actuellement appliqué : ${readingRequirementLabel(document, current)}.`
+    : `Même prérequis actuellement appliqué : ${readingRequirementLabel(view, current)}.`
 }
 
 /** Synchronizes the multiselect and its previous-selection snapshot. */
@@ -1276,14 +1276,14 @@ function syncVisibilityConditionControls(
 }
 
 /** Resolves a stable target to its readable label. */
-function targetLabel(document: LearningDocument, target: ProfileTarget): string {
+function targetLabel(view: LearningSummaryProfileViewModel, target: ProfileTarget): string {
   switch (target.kind) {
     case 'chapter': {
-      const chapter = document.chapters.find((entry) => entry.id === target.id)
+      const chapter = view.scenarioTree.chapters.find((entry) => entry.id === target.id)
       return `Chapitre ${chapter === undefined ? target.id : plainTextFromValue(chapter.name)}`
     }
     case 'page': {
-      const page = document.pages.find((entry) => entry.id === target.id)
+      const page = view.scenarioPages.find((entry) => entry.id === target.id)
       return `Page ${page === undefined ? target.id : plainTextFromValue(page.name)}`
     }
     case 'bdc': return `BDC ${target.id}`
@@ -1291,16 +1291,16 @@ function targetLabel(document: LearningDocument, target: ProfileTarget): string 
 }
 
 /** Resolves one chapter identifier to its author-facing name. */
-function chapterLabel(document: LearningDocument, chapterId: string): string {
-  const name = document.chapters.find((chapter) => chapter.id === chapterId)?.name
+function chapterLabel(view: LearningSummaryProfileViewModel, chapterId: string): string {
+  const name = view.scenarioTree.chapters.find((chapter) => chapter.id === chapterId)?.name
   return name === undefined ? chapterId : authoredTextToPlainText(name)
 }
 
 /** Describes one chapter-reading prerequisite. */
-function readingRequirementLabel(document: LearningDocument, requirement: ReadingRequirement): string {
+function readingRequirementLabel(view: LearningSummaryProfileViewModel, requirement: ReadingRequirement): string {
   return requirement.kind === 'previous-chapter'
     ? 'élément précédent au même niveau'
-    : requirement.chapterIds.map((chapterId) => chapterLabel(document, chapterId)).join(' et ')
+    : requirement.chapterIds.map((chapterId) => chapterLabel(view, chapterId)).join(' et ')
 }
 
 /** Commits a checkbox while preserving its explicit label and DOM identity. */

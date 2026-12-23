@@ -1,3 +1,4 @@
+import { QuizHuntWorkspaceOrganization } from './quiz-hunt-workspace-organization'
 import type { Actor } from 'xstate'
 import { CoreEditorFacade, runProjectOperationAndWait } from '../../../core/authoring/core-editor-facade'
 import type { QuestionContent } from '../../../resources/bdcs/question/domain/question-types'
@@ -15,9 +16,13 @@ import type { SectionChangeSelection } from '../../../resources/anchoring/author
 import type { QuizHuntCommand } from './quiz-hunt-controller'
 import { createQuizHuntControllerMachine } from './quiz-hunt-controller'
 import type { QuizHuntGroup, QuizHuntSettings } from '../document/quiz-hunt-document-types'
+import type { QuizHuntDocument } from '../document/quiz-hunt-document-types'
+import { bdcUnitKey } from '../units/quiz-hunt-unit-types'
 
 /** Routes Quiz Hunt authoring intentions through its controller and shared resource rules. */
 export class QuizHuntEditorFacade {
+  /** Keeps scenario metadata available across edits to individual BDCs. */
+  public readonly workspaceOrganization = new QuizHuntWorkspaceOrganization()
   public readonly core: CoreEditorFacade
   private readonly controller: Actor<ReturnType<typeof createQuizHuntControllerMachine>>
   private readonly questionFacade: ElceQuestionFacade
@@ -167,13 +172,13 @@ export class QuizHuntEditorFacade {
 
   /** Reads the current Question without retaining authoring state in the view. */
   private currentQuestion(bdcId: string): QuestionContent | null {
-    const bdc = this.controller.getSnapshot().context.document.bdcs.find((candidate) => candidate.id === bdcId)
+    const bdc = this.controller.getSnapshot().context.units.units.read(bdcUnitKey(bdcId)) as QuizHuntDocument['bdcs'][number] | undefined
     return bdc?.type === QUESTION_BDC_TYPE ? bdc.question : null
   }
 
   /** Reads the current Card without retaining authoring state in the view. */
   private currentCard(bdcId: string): CardContent | null {
-    const bdc = this.controller.getSnapshot().context.document.bdcs.find((candidate) => candidate.id === bdcId)
+    const bdc = this.controller.getSnapshot().context.units.units.read(bdcUnitKey(bdcId)) as QuizHuntDocument['bdcs'][number] | undefined
     return bdc?.type === CARD_BDC_TYPE ? bdc.card ?? null : null
   }
 

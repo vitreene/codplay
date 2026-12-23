@@ -1,3 +1,4 @@
+import { unitReaderOf } from './fixtures/learning-unit-test-utils'
 /** @vitest-environment jsdom */
 
 import { describe, expect, it } from 'vitest'
@@ -17,7 +18,7 @@ import {
   createSectionBdcCommand,
   createStatisticalGraphBdcCommand,
   createStandaloneCardBdcCommand,
-} from '../../../domain/commands/document-commands'
+} from './fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { mediaTypeFromMimeType } from '../../../domain/media/media-resource-service'
 import { ElceAnchorDropService } from '../../../resources/anchoring/domain/anchor-drop-service'
@@ -123,10 +124,9 @@ describe('ElceAnchorDropService', () => {
     document = applyDocumentCommand(document, createCarouselBdcCommand('bdc-carousel', fluxPage.id, 2, 'bdc-carousel-card'))
     document = applyDocumentCommand(document, createStatisticalGraphBdcCommand('bdc-graph', fluxPage.id, 3))
 
-    const evaluationChapter = createChapterCommand(document, 'Évaluation', CHAPTER_TYPE.EVALUATION)
+    const evaluationChapter = createChapterCommand(unitReaderOf(document), 'Évaluation', CHAPTER_TYPE.EVALUATION)
     document = applyDocumentCommand(document, evaluationChapter)
-    const evaluationPage = createDefaultPageCommand(
-      document,
+    const evaluationPage = createDefaultPageCommand(unitReaderOf(document),
       { kind: PAGE_LOCATION.CHAPTER, chapterId: evaluationChapter.chapterId },
       'Résultat',
     )

@@ -14,7 +14,7 @@ Tous les chemins de travail ci-dessous sont relatifs à `packages/elce/`.
 Le point de départ est la branche `elce`, commit `891aefce`, après l’intégration
 de `elce-avatar` et les changements de routage par document. Les décisions de
 routage Learning/Quiz Hunt sont maintenant fixes dans le
-[plan de routage](../../plan/2026-11-09-elce-document-routing-plan.md). Le plan
+[spécification de session de projet](../../specs/project-session-spec.md). Le plan
 de machines à états explicites reste `A relire` ; aucun lot de cette
 consolidation ne modifie l’accès inter-fenêtres, la synchronisation ou le cycle
 de vie de la preview qu’il couvre. Conserver les modifications locales déjà

@@ -1,5 +1,5 @@
 import type { ElceSectionChange, ElceAnchorDropTarget } from '../domain/anchor-types'
-import type { ElceAnchorDropService } from '../domain/anchor-drop-service'
+import type { ElceAnchorCatalogDropContext, ElceAnchorDropService } from '../domain/anchor-drop-service'
 import type { ResourceDocumentData } from '../../document/resource-document-types'
 import type { ElceCatalogContents, ElceCatalogDropTarget, ElceCatalogReference } from '../../../core/catalog/catalog-types'
 import type { PageId } from '../../../core/document/content-document-types'
@@ -34,6 +34,11 @@ export class ElceAnchorDropFacade {
     return this.targetService.createFileDropTarget(file, pageId)
   }
 
+  /** Prepares an empty Photo using the same service as file insertion. */
+  public createImageCardTarget(pageId: PageId) {
+    return this.targetService.createImageCardTarget(pageId)
+  }
+
   /** Lists draggable media references and unused media bdcs from the document. */
   public catalogContents(document: ResourceDocumentData): ElceCatalogContents {
     return this.targetService.catalogContents(document)
@@ -41,12 +46,12 @@ export class ElceAnchorDropFacade {
 
   /** Resolves a catalogue reference for the currently edited Flux Section. */
   public createCatalogDropTarget(
-    document: ResourceDocumentData,
+    context: ElceAnchorCatalogDropContext | ResourceDocumentData,
     reference: ElceCatalogReference,
     pageId: PageId | null,
     sectionBdcId: string,
   ): ElceCatalogDropTarget | null {
-    return this.targetService.createCatalogDropTarget(document, reference, pageId, sectionBdcId)
+    return this.targetService.createCatalogDropTarget(context, reference, pageId, sectionBdcId)
   }
 
   /** Sends the complete drop/edit intention to the XState command boundary. */

@@ -1,14 +1,5 @@
 # Elcé — builder de scène Flux
 
-## Statut
-
-**En cours — projection Flux et scénario racine mixte construits ; la
-structure du graphe et de l’ordre est vérifiée. La navigation visible entre
-un chapitre et une page racine reste à valider dans le player.**
-
-L’observation du repère et le parcours dans un navigateur restent la preuve
-d’intégration visuelle de la tranche 2 du plan.
-
 Le parcours complet du slot inline et du montage du perso média est détaillé
 dans la [spécification d’intégration CodPlay](./codplay-anchor-integration-spec.md).
 Le montage d’un Carousel dans la séquence Flux est décrit dans la
@@ -107,6 +98,17 @@ sur sa racine. Le défaut des nouveaux projets est la paire Capsule `swipe-right
 remplacements enregistrés sur le parent ou le placement restent prioritaires.
 Les racines de Graphe ancré gardent
 `initial: 'enter'` pour signaler un graphe déjà visible.
+
+Une Liste référencée dans le texte d’une Section observe son propre conteneur
+dans le scrollport Flux avec le `emit.observe` partagé. Son observateur, ses
+items et leur strap sont montés dans la story de page, qui contient ce
+scroll-container ; la story de Section conserve les persos de ses liens. Ce
+raccord est assemblé par
+[`learning-inline-text-scene.ts`](../src/mods/learning/inline-text/learning-inline-text-scene.ts)
+et [`flux-scene-builder.ts`](../src/resources/pages/flux/flux-scene-builder.ts).
+L’entrée et la sortie de la Liste pilotent les délais de ses items au moyen du
+strap Liste, sans observer la story Section ni créer un circuit d’observation
+distinct.
 
 - un perso `scroll-container` racine, placé sur `@root` ;
 - un perso `layout` article, placé dans ce scrollport, dont le markup possède
@@ -223,7 +225,7 @@ Les contrats de sortie sont isolés dans
 [`learning-scenario-types.ts`](../src/mods/learning/reading/learning-scenario-types.ts) ; les
 builders ne déclarent que leur comportement d’exécution.
 
-## Preuves
+## Tests de référence
 
 - [`flux-scene-builder.test.ts`](../src/mods/learning/integration/flux-scene-builder.test.ts)
   vérifie les stories, le scrollport, les commentaires d’insertion et la compilation avec le
@@ -239,66 +241,17 @@ builders ne déclarent que leur comportement d’exécution.
   vérifie que la révélation cible la Carte entière lorsqu’elle ne porte pas
   de média.
 - [`elce-player-composition.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
-  exerce le chemin de composition existant entre l’événement du perso média,
-  le strap et le déplacement. Ce test ne couvre pas la cible native choisie par
-  le navigateur dans le slot ; le relevé Brave ci-dessous vérifie ce point.
-- Brave DevTools, le 23 octobre 2026, vérifie dans la preview Elcé qu’avant le
-  `z-index`, le centre du média ancré était ciblé par le `h2` suivant, dont la
-  boîte recouvrait la réserve visuelle. Après correction, `elementFromPoint`
-  cible l’image ; un clic réel ouvre le host et déplace l’image dans le
-  viewport. Le clic de fermeture puis Échap ramènent le host à l’état fermé.
-  Cette preuve porte sur une image ancrée dans une page Flux.
+  exerce le chemin de composition existant entre l’événement du perso média, le
+  strap et le déplacement.
 
-La validation ciblée du correctif le 23 octobre 2026 passe les deux suites de
-builder (18 tests), la composition player (48 tests), le typecheck et le build
-Elcé.
-- [`card-preset-builder.test.ts`](../src/core/presets/card-preset-builder.test.ts)
-  vérifie les presets, les identifiants des éléments parents, les commentaires
-  d’insertion, l’identité des zones et l’omission des textes facultatifs vides.
-- [`flux-scene-builder.test.ts`](../src/mods/learning/integration/flux-scene-builder.test.ts)
-  vérifie qu’une Section sans titre ne crée pas de `h2` et qu’un Résultat sans
-  message ne crée pas de paragraphe vide ; les tests Flux et player couvrent les
-  presets projetés dans ces parcours.
-- `PlayerPreview` fournit la preuve navigateur dans l’application : le dépôt
-  réel depuis `SectionEditor` passe par XState, puis la preview monte le
-  builder, Sighty et CodPlay avec le slot projeté.
-- Safari confirme le 3 octobre 2026 qu’un MP4 réel déposé dans `SectionEditor`
-  passe par XState, survit au rechargement et se monte comme perso `media` dans
-  la part du slot d’ancre. Le cadre reste en `16 / 9` avec une réserve de
-  `56.25%` ; la source testée mesure `442 × 300 px` pour `5,89 s`. Le cadrage
-  diffère actuellement entre l’éditeur (`contain`) et le player (`cover`).
-- [`learning-scenario-builder.test.ts`](../src/mods/learning/reading/learning-scenario-builder.test.ts)
-  vérifie les scènes persistantes, le graphe Sighty, les routes, l’ordre racine
-  mélangé des entrées page/chapitre, le menu correspondant, et l’exclusion des
-  pages du catalogue.
-- [`elce-player-composition.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
-  vérifie le montage réel du cadre complet, du menu, du titre, de la
-  navigation, du slot et de la page Flux par Sighty et CodPlay dans un DOM de
-  test, ainsi que
-  le montage de Cartes avec les composants `img` et `media`, d’une Carte dans
-  une ancre de texte et d’un média selon le layout de Carte.
-- Le 15 octobre 2026, le style Flux a été dépouillé des déclarations de snap.
-  Les 41 tests de composition, le typecheck et le build passent. La vérification
-  navigateur d’un BDC plus haut que le viewport restait ouverte dans le
-  [plan de construction](../plan/2026-10-01-elce-construction-plan.md).
-- Brave DevTools, le 26 octobre 2026, a reproduit puis corrigé le chaînage de
-  fin de page dans la preview : PageDown fait défiler un long scrollport Flux ;
-  une fois en bas, un autre PageDown ne déplace ni le scrollport ni le document
-  parent, et le cadre de lecture reste en place. Le repère de fin active
-  « Suivant ». `elce-player-composition.test.ts` vérifie la règle du scrollport ;
-  ses 47 tests, le typecheck et le build passent.
-- Brave DevTools, le 3 novembre 2026, reproduit le débordement horizontal à
-  855 px : avant correction, le scrollport de 823 px calculait
-  `overflow-x: auto` et `scrollWidth: 1007` pendant la translation d’une Carte
-  ancrée. Après correction, `overflow-x: hidden` et `overflow-y: auto` gardent
-  le document à `scrollWidth: 855`, sans défilement horizontal exposé ; la
-  translation de la Carte reste active dans le scrollport vertical. Celui-ci
-  peut encore mesurer une largeur de contenu supérieure à sa largeur visible,
-  mais l’utilisateur ne peut plus la parcourir horizontalement.
+Le cadre reste en `16 / 9` avec une réserve de `56.25%` ; la source testée
+mesure `442 × 300 px` pour `5,89 s`. Le repère de fin active « Suivant ». Après
+correction, `overflow-x: hidden` et `overflow-y: auto` gardent le document à
+`scrollWidth: 855`, sans défilement horizontal exposé ; la translation de la
+Carte reste active dans le scrollport vertical. Celui-ci peut encore mesurer une
+largeur de contenu supérieure à sa largeur visible, mais l’utilisateur ne peut
+plus la parcourir horizontalement.
 
-Le 26 octobre 2026, après résolution de fusion, les 481 tests Elcé dans
-73 fichiers passent, ainsi que le typecheck et le build. Les tests Flux et
-Graphe vérifient aussi la priorité `z-index: 1` dans les classes de géométrie ;
-les tests player exercent les transitions Capsule sur le média avec une
-racine observée fixe. La validation navigateur après fusion reste dans le
-[plan Style](../plan/2026-10-22-elce-style-tab-plan.md).
+Les tests Flux et Graphe vérifient aussi la priorité `z-index: 1` dans les
+classes de géométrie ; les tests player exercent les transitions Capsule sur le
+média avec une racine observée fixe.

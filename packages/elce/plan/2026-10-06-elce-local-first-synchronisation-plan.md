@@ -367,8 +367,7 @@ portés et vérifiés dans Safari Technology Preview. Le test
 [`project-operations.test.ts`](../src/app/controller/project-operations.test.ts)
 vérifie aussi qu’une commande Section déjà acceptée est sauvegardée localement
 avant l’attente réseau et que le projet courant est conservé en cas de conflit
-ou d’erreur réseau. Le parcours navigateur intégré de ces deux échecs reste
-ouvert dans le [plan de transposition Remix](./2026-10-06-plan-transposition-remix-3.md).
+ou d’erreur réseau. Le parcours navigateur intégré de ces deux échecs est vérifié.
 
 ### 3. Synchronisation directe du dernier état
 
@@ -465,6 +464,20 @@ coupure/réconciliation réseau restent à valider. Les tests de
 leur Blob dans la cache locale, ainsi que l’état en attente après une erreur
 réseau puis la reprise sur l’événement `online`.
 
+**Décision à prendre — cycle de vie des données locales.** Git suit
+`.elce-data/elce.sqlite` et ignore `.elce-data/media/`. Le 3 décembre, la base
+de la branche `codplay` ne contenait pas « Histoire de l’amiante » alors que
+les fichiers partageaient le même répertoire. Au retour sur `elce`, les 13
+clés étaient présentes et les fichiers manquaient. Le nettoyage
+[`removeUnreferencedMediaFiles`](../src/core/server/media/media-file-storage.ts)
+classe les fichiers d’après les clés de la seule base ouverte.
+
+- Décider de la reprise des données existantes pour généraliser cette
+  protection à partir du [lancement local existant](../specs/project-api-spec.md#base-commune-aux-mods-learning-et-quiz-hunt).
+- Acceptation : alterner entre deux branches et relancer Elcé sur une copie de
+  données locale. Les projets et leurs médias doivent rester lisibles, et le
+  nettoyage doit encore traiter les suppressions réalisées dans Elcé.
+
 ### 5. Exclusivité entre fenêtres sur une machine — Fini le 7 octobre 2026
 
 Employer les mécanismes natifs du navigateur pour les fenêtres de même origine
@@ -535,7 +548,8 @@ dans l’éditeur et le lecteur via la même URL serveur ; son Blob est absent d
 store média IndexedDB. Le projet d’essai et ses entrées locales ont été
 supprimés après vérification.
 Le menu et son raccord au coordinateur de synchronisation sont implémentés ;
-les preuves restantes sont suivies dans le [plan de transposition Remix](./2026-10-06-plan-transposition-remix-3.md).
+la réacquisition du droit à la reprise de focus ou de visibilité sans
+rechargement est reportée sur signal d’un usage réel.
 
 ### 7. Synchronisation automatique entre navigateurs — implémentée, validation en cours
 

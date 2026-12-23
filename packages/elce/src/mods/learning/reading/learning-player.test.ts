@@ -1,14 +1,16 @@
+import { unitReaderOf } from '../integration/fixtures/learning-unit-test-utils'
 /** @vitest-environment jsdom */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../learning-definition'
 import { CAROUSEL_PLAYBACK_MODE } from '../../../resources/bdcs/carousel/carousel-config'
 import { CHAPTER_TYPE } from '../organization/learning-organization-config'
+import { EVALUATION_RESULT_ACTION } from '../evaluation/learning-evaluation-config'
 import { ELCE_EVENTS } from './learning-reading-events'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { QUESTION_TYPE } from '../../../resources/bdcs/question/question-config'
 import { BDC_LOCATION } from '../../../core/document/content-location'
-import { applyDocumentCommand, createCardBdcCommand, createCarouselBdcCommand, createChapterCommand, createDefaultPageCommand, createEvaluationResultBdcCommand, createPageCommand, createQuestionBdcCommand, createSectionBdcCommand, createStandaloneCardBdcCommand, createStatisticalGraphBdcCommand, createStatisticalGraphCarouselBdcCommand, createSummaryBdcCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand, createCardBdcCommand, createCarouselBdcCommand, createChapterCommand, createDefaultPageCommand, createEvaluationResultBdcCommand, createPageCommand, createQuestionBdcCommand, createSectionBdcCommand, createStandaloneCardBdcCommand, createStatisticalGraphBdcCommand, createStatisticalGraphCarouselBdcCommand, createSummaryBdcCommand } from '../integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { ElceQuestionService } from '../../../resources/bdcs/question/domain/question-service'
 import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
@@ -77,6 +79,11 @@ async function waitForPlayerActions(): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, 35))
 }
 
+/** Waits past the enlargement `move` (320 ms by default): inputs given before then are ignored. */
+async function waitForViewportTransition(): Promise<void> {
+  await new Promise<void>((resolve) => setTimeout(resolve, 600))
+}
+
 describe('Elcé player composition', () => {
   let composition: LearningPlayer | undefined
 
@@ -87,6 +94,7 @@ describe('Elcé player composition', () => {
     document.body.replaceChildren()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1024 })
   })
 
   it('contains vertical scroll chaining at the Flux scrollport boundary', () => {
@@ -97,7 +105,7 @@ describe('Elcé player composition', () => {
   it.each(['flux', 'diapo'] as const)('restores current Question answers while reusing the %s page resource', async (pageType) => {
     const initial = learningDocumentService.createInitialDocument()
     const pageCommand = pageType === 'diapo'
-      ? createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, 'Question', PAGE_TYPE.DIAPO)
+      ? createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO }, 'Question', PAGE_TYPE.DIAPO)
       : undefined
     const pageId = pageCommand?.pageId ?? 'page-a'
     const questionId = `question-cache-${pageType}`
@@ -169,7 +177,7 @@ describe('Elcé player composition', () => {
 
   it('reuses unchanged page scenes across organization changes and rebuilds only an edited page scene', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const pageCommand = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO })
+    const pageCommand = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO })
     const withPages = applyDocumentCommand(initial, pageCommand)
     const cache: PageSceneCache = new Map()
     const first = new LearningPageSceneCatalog().build(withPages, {}, cache)
@@ -448,7 +456,7 @@ describe('Elcé player composition', () => {
       })
     }
     if (pageType === 'diapo') {
-      const pageCommand = createDefaultPageCommand(documentModel, { kind: PAGE_LOCATION.SCENARIO }, 'Diapo Sommaire', PAGE_TYPE.DIAPO)
+      const pageCommand = createDefaultPageCommand(unitReaderOf(documentModel), { kind: PAGE_LOCATION.SCENARIO }, 'Diapo Sommaire', PAGE_TYPE.DIAPO)
       pageId = pageCommand.pageId
       documentModel = applyDocumentCommand(documentModel, pageCommand)
       documentModel = applyDocumentCommand(documentModel, { type: 'bdc.carousel.delete', bdcId: pageCommand.bdcId })
@@ -521,6 +529,69 @@ describe('Elcé player composition', () => {
     await waitForPlayerActions()
 
     expect(stage.querySelector('.elce-summary--root')).not.toBeNull()
+  })
+
+  it('uses the existing menu binder for plugin focus, ARIA, summary close, and breakpoint changes', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
+    const initial = learningDocumentService.createInitialDocument()
+    const documentModel = applyDocumentCommand(initial, {
+      type: 'summary.settings.update',
+      summary: { ...initial.data.summary, showAtRoot: true, showInMenu: true, permanentAccess: true },
+    })
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    composition = new LearningPlayer({ stage, document: documentModel })
+    await composition.initialize()
+
+    const drawer = stage.querySelector<HTMLElement>('.elce-player-menu-drawer')
+    const toggle = stage.querySelector<HTMLButtonElement>('.elce-player-menu-toggle')
+    const close = stage.querySelector<HTMLButtonElement>('.elce-player-menu-close')
+    expect(drawer?.getAttribute('role')).toBe('dialog')
+    expect(drawer?.getAttribute('aria-hidden')).toBe('true')
+    expect(drawer?.hasAttribute('inert')).toBe(true)
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false')
+
+    toggle?.click()
+    await vi.waitFor(() => expect(drawer?.dataset.open).toBe('true'))
+    await vi.waitFor(() => expect(drawer?.getAttribute('aria-hidden')).toBe('false'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(close))
+    const focusable = Array.from(drawer?.querySelectorAll<HTMLButtonElement>(
+      '.elce-player-menu-close, .elce-player-menu__chapter-button, .elce-player-menu__page-button',
+    ) ?? []).filter((button) => !button.disabled)
+    const last = focusable.at(-1)
+    if (last === undefined) throw new Error('Le menu doit fournir une dernière cible de focus.')
+    last.focus()
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    last.dispatchEvent(tab)
+    expect(tab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(close)
+
+    close?.click()
+    await vi.waitFor(() => expect(drawer?.getAttribute('aria-hidden')).toBe('true'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(toggle))
+    expect(drawer?.hasAttribute('inert')).toBe(true)
+
+    toggle?.click()
+    await vi.waitFor(() => expect(drawer?.dataset.open).toBe('true'))
+    drawer?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await vi.waitFor(() => expect(drawer?.getAttribute('aria-hidden')).toBe('true'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(toggle))
+
+    toggle?.click()
+    await vi.waitFor(() => expect(drawer?.dataset.open).toBe('true'))
+    stage.querySelector<HTMLButtonElement>('[data-menu-summary="true"]')?.click()
+    await vi.waitFor(() => expect(stage.querySelector('.elce-summary--root')).not.toBeNull())
+    await vi.waitFor(() => expect(drawer?.getAttribute('aria-hidden')).toBe('true'))
+
+    toggle?.click()
+    await vi.waitFor(() => expect(drawer?.dataset.open).toBe('true'))
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1024 })
+    window.dispatchEvent(new Event('resize'))
+    await vi.waitFor(() => expect(drawer?.dataset.open).toBe('false'))
+    expect(drawer?.hasAttribute('role')).toBe(false)
+    expect(drawer?.getAttribute('aria-hidden')).toBe('false')
+    expect(drawer?.hasAttribute('inert')).toBe(false)
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('opens a sequentially locked destination from a Section page link', async () => {
@@ -686,6 +757,80 @@ describe('Elcé player composition', () => {
     expect(stage.querySelectorAll('.elce-player-menu__page-button')).toHaveLength(0)
   })
 
+  it('reveals chapter contents independently in the root Summary and the menu', async () => {
+    let documentModel = learningDocumentService.createInitialDocument()
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'chapter.create', chapterId: 'chapter-foldable', name: 'Chapitre dépliant',
+    })
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'page.move', pageId: 'page-a', placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-foldable' },
+    })
+    documentModel = applyDocumentCommand(documentModel, createPageCommand({
+      pageId: 'page-b', bdcId: 'bdc-section-b', name: 'Page B',
+      placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-foldable' },
+    }))
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'chapter.create', chapterId: 'chapter-nested', name: 'Chapitre imbriqué', parentChapterId: 'chapter-foldable',
+    })
+    documentModel = applyDocumentCommand(documentModel, createPageCommand({
+      pageId: 'page-c', bdcId: 'bdc-section-c', name: 'Page C',
+      placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-nested' },
+    }))
+    documentModel = applyDocumentCommand(documentModel, createPageCommand({
+      pageId: 'page-d', bdcId: 'bdc-section-d', name: 'Page D',
+      placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-nested' },
+    }))
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'summary.settings.update',
+      summary: { ...documentModel.data.summary, displayMode: 'chapters', showAtRoot: true, showInMenu: true },
+    })
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    const preview = learningPreviewService.createPlayer(stage, {
+      documentModel,
+      selectedPageId: null,
+      mediaSources: {},
+      previewAccessMode: 'author',
+    })
+    if (preview === null) throw new Error('La composition de prévisualisation est absente.')
+    composition = preview
+
+    await preview.initialize()
+
+    const runtime = (preview as unknown as { readonly runtime: { readonly api: SightyRuntimeApi } }).runtime.api
+    const emittedEvents: string[] = []
+    const removeEventListener = runtime.events.onEvent((event) => emittedEvents.push(event.name))
+
+    const rootDisclosure = stage.querySelector<HTMLDetailsElement>('.elce-summary--root .elce-summary__chapter-disclosure')!
+    const menuDisclosures = Array.from(stage.querySelectorAll<HTMLDetailsElement>('.elce-player-menu__chapter-disclosure'))
+    const menuDisclosure = menuDisclosures[0]!
+    const nestedMenuDisclosure = menuDisclosures[1]!
+    expect(rootDisclosure.open).toBe(false)
+    expect(menuDisclosure.open).toBe(false)
+    rootDisclosure.querySelector('summary')?.click()
+    expect(rootDisclosure.open).toBe(true)
+    expect(stage.querySelector('.elce-summary--root .elce-summary__entry-link--page[data-page-id="page-b"]')).not.toBeNull()
+    const nestedRootDisclosure = stage.querySelector<HTMLDetailsElement>('.elce-summary--root .elce-summary__chapter-disclosure[id$="chapter-disclosure-chapter-nested"]')
+    expect(nestedRootDisclosure?.open).toBe(false)
+    nestedRootDisclosure?.querySelector('summary')?.click()
+    expect(nestedRootDisclosure?.open).toBe(true)
+    expect(stage.querySelector('.elce-summary--root .elce-summary__entry-link--page[data-page-id="page-d"]')).not.toBeNull()
+    expect(nestedMenuDisclosure.open).toBe(false)
+
+    stage.querySelector<HTMLAnchorElement>('.elce-summary--root .elce-summary__entry-link--chapter[data-page-id="page-c"]')?.click()
+    await waitForPlayerActions()
+    expect(emittedEvents).toContain(`${ELCE_EVENTS.MENU_PREFIX}page-c`)
+    expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page C')
+    expect(menuDisclosure.open).toBe(true)
+    expect(nestedMenuDisclosure.open).toBe(true)
+    const pageButton = stage.querySelector<HTMLButtonElement>('.elce-player-menu__page-button[data-page-id="page-b"]')
+    expect(pageButton).not.toBeNull()
+    pageButton?.click()
+    await waitForPlayerActions()
+    expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page B')
+    removeEventListener()
+  })
+
   it.each([
     { finishedPageIds: [], status: 'unread', label: 'Non lu' },
     { finishedPageIds: ['page-a'], status: 'partial', label: 'Lu partiellement' },
@@ -729,13 +874,12 @@ describe('Elcé player composition', () => {
 
   it('plays the default Question BDC of a page created in an Evaluation chapter', async () => {
     const initialDocument = learningDocumentService.createInitialDocument()
-    const withEvaluation = applyDocumentCommand(initialDocument, createChapterCommand(
-      initialDocument,
+    const withEvaluation = applyDocumentCommand(initialDocument, createChapterCommand(unitReaderOf(initialDocument),
       undefined,
       CHAPTER_TYPE.EVALUATION,
     ))
     const evaluationChapter = withEvaluation.chapters.at(-1)!
-    const pageCommand = createDefaultPageCommand(withEvaluation, {
+    const pageCommand = createDefaultPageCommand(unitReaderOf(withEvaluation), {
       kind: PAGE_LOCATION.CHAPTER,
       chapterId: evaluationChapter.id,
     })
@@ -854,8 +998,7 @@ describe('Elcé player composition', () => {
 
   it('renders an image-title Card as a direct Diapo block', async () => {
     const initialDocument = learningDocumentService.createInitialDocument()
-    const diapoCommand = createDefaultPageCommand(
-      initialDocument,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(initialDocument),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Titre sur image',
       PAGE_TYPE.DIAPO,
@@ -901,8 +1044,7 @@ describe('Elcé player composition', () => {
     })
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     const initialDocument = learningDocumentService.createInitialDocument()
-    const diapoCommand = createDefaultPageCommand(
-      initialDocument,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(initialDocument),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Carte',
       PAGE_TYPE.DIAPO,
@@ -983,8 +1125,7 @@ describe('Elcé player composition', () => {
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
     const initialDocument = learningDocumentService.createInitialDocument()
-    const diapoCommand = createDefaultPageCommand(
-      initialDocument,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(initialDocument),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Carousel',
       PAGE_TYPE.DIAPO,
@@ -1064,8 +1205,7 @@ describe('Elcé player composition', () => {
     })
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     const initialDocument = learningDocumentService.createInitialDocument()
-    const diapoCommand = createDefaultPageCommand(
-      initialDocument,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(initialDocument),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Quiz',
       PAGE_TYPE.DIAPO,
@@ -1164,8 +1304,7 @@ describe('Elcé player composition', () => {
       type: 'media.add',
       media: { id: 'media-diapo-carousel-card', name: 'diapo-card.svg', mimeType: 'image/svg+xml', size: 100, caption: '' },
     })
-    const diapoCommand = createDefaultPageCommand(
-      withMedia,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(withMedia),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Carousel image',
       PAGE_TYPE.DIAPO,
@@ -1250,8 +1389,7 @@ describe('Elcé player composition', () => {
       type: 'media.add',
       media: { id: 'media-diapo-replay', name: 'diapo-replay.svg', mimeType: 'image/svg+xml', size: 100, caption: '' },
     })
-    const diapoCommand = createDefaultPageCommand(
-      documentModel,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(documentModel),
       { kind: PAGE_LOCATION.CHAPTER, chapterId },
       'Diapo Carousel',
       PAGE_TYPE.DIAPO,
@@ -1481,10 +1619,91 @@ describe('Elcé player composition', () => {
       .toBe(CAROUSEL_PLAYBACK_MODE.AUTOMATIC)
   })
 
+  it('starts an automatic Carousel video and waits for its native ended event', async () => {
+    const withVideo = applyDocumentCommand(learningDocumentService.createInitialDocument(), {
+      type: 'media.add',
+      media: { id: 'media-auto-carousel-video', name: 'clip.mp4', mimeType: 'video/mp4', size: 10, caption: '' },
+    })
+    let documentModel = applyDocumentCommand(withVideo, createCarouselBdcCommand('bdc-auto-carousel-video', 'page-a', 1))
+    const carousel = documentModel.bdcs.find((bdc) => bdc.id === 'bdc-auto-carousel-video')!
+    const videoCardId = carousel.carousel!.cards[0]!.bdcId
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.card.layout.set',
+      bdcId: videoCardId,
+      layoutId: DEFAULT_PRESET_ID.PHOTO,
+    })
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.card.media.set',
+      bdcId: videoCardId,
+      mediaId: 'media-auto-carousel-video',
+    })
+    documentModel = applyDocumentCommand(documentModel, createCardBdcCommand(
+      'bdc-auto-carousel-video-card-2',
+      'bdc-auto-carousel-video',
+      1,
+      DEFAULT_PRESET_ID.PHOTO,
+    ))
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.card.media.set',
+      bdcId: 'bdc-auto-carousel-video-card-2',
+      mediaId: 'media-auto-carousel-video',
+    })
+    const carouselContent = documentModel.bdcs.find((bdc) => bdc.id === 'bdc-auto-carousel-video')!.carousel!
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.carousel.update',
+      bdcId: 'bdc-auto-carousel-video',
+      carousel: {
+        ...carouselContent,
+        playbackMode: CAROUSEL_PLAYBACK_MODE.AUTOMATIC,
+        defaultViewDurationMs: 80,
+        repeatCount: 0,
+      },
+    })
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    composition = new LearningPlayer({
+      stage,
+      document: documentModel,
+      mediaSources: { 'media-auto-carousel-video': 'data:video/mp4;base64,AA==' },
+    })
+    const playMedia = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve())
+
+    await composition.initialize()
+
+    const views = stage.querySelectorAll<HTMLElement>('.elce-carousel-view')
+    const videos = stage.querySelectorAll<HTMLVideoElement>('.elce-carousel-media video')
+    const video = videos[0]
+    expect(videos).toHaveLength(2)
+    expect(video).not.toBeNull()
+    await new Promise<void>((resolve) => setTimeout(resolve, 120))
+    expect(views[0]?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    expect(views[1]?.classList.contains('elce-carousel-view--hidden')).toBe(true)
+
+    video?.dispatchEvent(new Event('error'))
+    await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    expect(views[0]?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    expect(views[1]?.classList.contains('elce-carousel-view--hidden')).toBe(true)
+
+    video?.dispatchEvent(new Event('ended'))
+    await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    expect(views[0]?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    expect(views[1]?.classList.contains('elce-carousel-view--hidden')).toBe(true)
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 1000))
+    expect(views[0]?.classList.contains('elce-carousel-view--hidden')).toBe(true)
+    expect(views[1]?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    const playCountAtLastView = playMedia.mock.calls.length
+    videos[1]?.dispatchEvent(new Event('ended'))
+    await new Promise<void>((resolve) => setTimeout(resolve, 50))
+
+    expect(views[1]?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    expect(views[0]?.classList.contains('elce-carousel-view--hidden')).toBe(true)
+    expect(playMedia).toHaveBeenCalledTimes(playCountAtLastView)
+  })
+
   it('stops automatic progression after selecting a Diapo Carousel point', async () => {
     const initialDocument = learningDocumentService.createInitialDocument()
-    const diapoCommand = createDefaultPageCommand(
-      initialDocument,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(initialDocument),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Carousel automatique',
       PAGE_TYPE.DIAPO,
@@ -1782,6 +2001,99 @@ describe('Elcé player composition', () => {
     expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page F')
   })
 
+  it('keeps the computed Result when resuming as a visitor from author preview', async () => {
+    const pendingFrames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      pendingFrames.push(callback)
+      return pendingFrames.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
+    const { documentModel, pageFId, pageGId } = createEvaluationQuestionPages()
+    const stage = document.createElement('div')
+    const testStates: ProjectTestState[] = []
+    document.body.append(stage)
+    composition = new LearningPlayer({
+      stage,
+      document: documentModel,
+      startPageId: pageFId,
+      previewAccessMode: 'author',
+      onTestStateChange: (state) => testStates.push(state),
+    })
+    await composition.initialize()
+    await flushCompositionFrames(pendingFrames)
+
+    const answers = stage.querySelectorAll<HTMLInputElement>('.elce-card--question input[type="radio"]')
+    answers[1]!.click()
+    await flushCompositionFrames(pendingFrames)
+    const validate = stage.querySelector<HTMLButtonElement>('.elce-question-validate')!
+    expect(validate.disabled).toBe(false)
+    validate.click()
+    await flushCompositionFrames(pendingFrames)
+    const marker = stage.querySelector(`#${pageFId}-bottom-marker`)
+    const observer = ControlledIntersectionObserver.instances.find((candidate) => candidate.targets.has(marker as Element))
+    expect(observer).toBeDefined()
+    observer?.deliver({ target: marker as Element, intersectionRatio: 1, isIntersecting: true })
+    await flushCompositionFrames(pendingFrames)
+
+    const next = stage.querySelector<HTMLButtonElement>('.elce-player-navigation__button--next')!
+    expect(next.disabled).toBe(false)
+    next.click()
+    await flushCompositionFrames(pendingFrames)
+    expect(composition.getCurrentPageId()).toBe(pageGId)
+    expect(stage.querySelector('.elce-evaluation-result--failure')?.textContent).toContain('Évaluation à reprendre.')
+    const testState = testStates.at(-1)!
+    expect(testState.finishedPageIds).toContain(pageFId)
+    expect(testState.finishedPageIds).not.toContain('page-a')
+
+    composition.destroy()
+    composition = new LearningPlayer({
+      stage,
+      document: documentModel,
+      startPageId: pageGId,
+      previewAccessMode: 'visitor',
+      visitorResumePageId: pageGId,
+      testState,
+    })
+    await composition.initialize()
+    await flushCompositionFrames(pendingFrames)
+    expect(composition.getCurrentPageId()).toBe(pageGId)
+    expect(stage.querySelector('.elce-evaluation-result--failure')?.textContent).toContain('Évaluation à reprendre.')
+    expect(await composition.showPage('page-a')).toBe(true)
+    await flushCompositionFrames(pendingFrames)
+    expect(stage.querySelector<HTMLButtonElement>('.elce-player-navigation__button--next')?.disabled).toBe(false)
+    expect(await composition.showPage(pageGId)).toBe(true)
+
+    composition.destroy()
+    composition = new LearningPlayer({ stage, document: documentModel, startPageId: pageGId, previewAccessMode: 'visitor', testState })
+    await composition.initialize()
+    await flushCompositionFrames(pendingFrames)
+    expect(composition.getCurrentPageId()).toBe('page-a')
+    expect(stage.querySelector(`[data-page-id="${pageGId}"]`)?.getAttribute('data-locked')).toBe('true')
+    expect(await composition.showPage(pageGId)).toBe(false)
+  })
+
+  it('resumes on an unanswered Question with access to previous pages and keeps the Result locked', async () => {
+    const { documentModel, pageFId, pageGId, precedingQuestionPageId } = createEvaluationQuestionPages('Page D')
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    composition = new LearningPlayer({
+      stage,
+      document: documentModel,
+      startPageId: pageFId,
+      previewAccessMode: 'visitor',
+      visitorResumePageId: pageFId,
+    })
+    await composition.initialize()
+    await waitForPlayerActions()
+
+    expect(composition.getCurrentPageId()).toBe(pageFId)
+    expect(stage.querySelector(`[data-page-id="${precedingQuestionPageId}"]`)?.getAttribute('data-locked')).toBe('false')
+    expect(stage.querySelector(`[data-page-id="${pageGId}"]`)?.getAttribute('data-locked')).toBe('true')
+    expect(stage.querySelector<HTMLButtonElement>('.elce-player-navigation__button--next')?.disabled).toBe(true)
+    expect(await composition.showPage(precedingQuestionPageId!)).toBe(true)
+  })
+
   it('keeps an Evaluation Result inaccessible in free page continuation mode', async () => {
     const pendingFrames: FrameRequestCallback[] = []
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
@@ -1814,7 +2126,7 @@ describe('Elcé player composition', () => {
     await flushCompositionFrames(pendingFrames)
 
     expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page F')
-    expect(stage.querySelector('.elce-card--evaluation-result')).toBeNull()
+    expect(stage.querySelector('.elce-evaluation-result--success, .elce-evaluation-result--failure')).toBeNull()
     expect(pageGButton?.getAttribute('data-locked')).toBe('true')
   })
 
@@ -1873,11 +2185,11 @@ describe('Elcé player composition', () => {
     nextButton?.click()
     await flushCompositionFrames(pendingFrames)
     expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page G')
-    const resultCards = stage.querySelectorAll<HTMLElement>('.elce-card--evaluation-result')
-    const resultCard = resultCards[0]
-    expect(resultCards).toHaveLength(1)
-    expect(resultCard?.querySelector('.elce-evaluation-result__branch--success')).not.toBeNull()
-    expect(resultCard?.querySelector('.elce-evaluation-result__branch--failure')).toBeNull()
+    const resultCard = stage.querySelector<HTMLElement>('.elce-evaluation-result--success')
+    expect(stage.querySelector('.elce-evaluation-result--failure')).toBeNull()
+    expect(resultCard).not.toBeNull()
+    expect(resultCard?.classList.contains('elce-evaluation-result--success')).toBe(true)
+    expect(resultCard?.classList.contains('elce-evaluation-result--failure')).toBe(false)
     expect(resultCard?.closest('.elce-flux-article')).not.toBeNull()
     expect(resultCard?.textContent).toContain('Évaluation réussie.')
   })
@@ -1918,14 +2230,167 @@ describe('Elcé player composition', () => {
     stage.querySelector<HTMLButtonElement>('.elce-player-navigation__button--next')?.click()
     await flushCompositionFrames(pendingFrames)
 
-    const resultCards = stage.querySelectorAll<HTMLElement>('.elce-card--evaluation-result')
-    const resultCard = resultCards[0]
+    const resultCard = stage.querySelector<HTMLElement>('.elce-evaluation-result--failure')
     expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page G')
-    expect(resultCards).toHaveLength(1)
-    expect(resultCard?.querySelector('.elce-evaluation-result__branch--failure')).not.toBeNull()
-    expect(resultCard?.querySelector('.elce-evaluation-result__branch--success')).toBeNull()
+    expect(stage.querySelector('.elce-evaluation-result--success')).toBeNull()
+    expect(resultCard).not.toBeNull()
+    expect(resultCard?.classList.contains('elce-evaluation-result--failure')).toBe(true)
+    expect(resultCard?.classList.contains('elce-evaluation-result--success')).toBe(false)
     expect(resultCard?.closest('.elce-flux-article')).not.toBeNull()
     expect(resultCard?.textContent).toContain('Évaluation à reprendre.')
+  })
+
+  it('retries and replays an Evaluation through its configured Result actions', async () => {
+    const pendingFrames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      pendingFrames.push(callback)
+      return pendingFrames.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
+    const fixture = createEvaluationQuestionPages()
+    const resultContent = fixture.documentModel.bdcs.find((bdc) => bdc.id === 'bdc-result-g')!.evaluationResult!
+    const configuredResult = applyDocumentCommand(fixture.documentModel, {
+      type: 'bdc.evaluation-result.update',
+      bdcId: 'bdc-result-g',
+      evaluationResult: {
+        success: {
+          ...resultContent.success,
+          action: { type: EVALUATION_RESULT_ACTION.REPLAY, label: 'Relire les réponses' },
+        },
+        failure: {
+          ...resultContent.failure,
+          action: { type: EVALUATION_RESULT_ACTION.RETRY, label: 'Recommencer l’évaluation' },
+        },
+      },
+    })
+    const documentModel = [
+      { cardBdcId: resultContent.success.cardBdcId, message: 'Évaluation réussie.' },
+      { cardBdcId: resultContent.failure.cardBdcId, message: 'Évaluation à reprendre.' },
+    ].reduce((document, { cardBdcId, message }) => {
+      const card = document.bdcs.find((bdc) => bdc.id === cardBdcId)!.card!
+      return applyDocumentCommand(document, { type: 'bdc.card.update', bdcId: cardBdcId, card: { ...card, message } })
+    }, configuredResult)
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    composition = new LearningPlayer({ stage, document: documentModel })
+    await composition.initialize()
+    await flushCompositionFrames(pendingFrames)
+
+    const finishCurrentPage = async (pageId: string) => {
+      const marker = stage.querySelector(`#${pageId}-bottom-marker`)
+      const observer = ControlledIntersectionObserver.instances.find((candidate) => candidate.targets.has(marker as Element))
+      observer?.deliver({ target: marker as Element, intersectionRatio: 1, isIntersecting: true })
+      await flushCompositionFrames(pendingFrames)
+    }
+    const moveNext = async () => {
+      stage.querySelector<HTMLButtonElement>('.elce-player-navigation__button--next')?.click()
+      await flushCompositionFrames(pendingFrames)
+    }
+
+    await finishCurrentPage('page-a')
+    await moveNext()
+    expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page F')
+    const inputs = Array.from(stage.querySelectorAll<HTMLInputElement>('.elce-card--question input[type="radio"]'))
+    const validateButton = stage.querySelector<HTMLButtonElement>('.elce-question-validate')
+    expect(inputs).toHaveLength(2)
+    inputs[1]?.click()
+    await flushCompositionFrames(pendingFrames)
+    validateButton?.click()
+    await flushCompositionFrames(pendingFrames)
+    expect(inputs.every((input) => input.disabled)).toBe(true)
+    expectQuestionCorrectionHidden(stage)
+    expect(stage.querySelector('.elce-question-feedback')?.hasAttribute('hidden')).toBe(true)
+
+    await finishCurrentPage(fixture.pageFId)
+    await moveNext()
+    expect(stage.querySelector('.elce-evaluation-result--failure')).not.toBeNull()
+    stage.querySelector<HTMLButtonElement>('.elce-evaluation-result--failure button')?.click()
+    await flushCompositionFrames(pendingFrames)
+    expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page F')
+    expect(Array.from(stage.querySelectorAll<HTMLInputElement>('.elce-card--question input')).every((input) => !input.disabled)).toBe(true)
+    expectQuestionCorrectionHidden(stage)
+
+    const questionPage = documentModel.pages.find((page) => page.id === fixture.pageFId)
+    const question = documentModel.bdcs.find((bdc) => bdc.type === BDC_TYPE.QUESTION && questionPage?.bdcIds.includes(bdc.id))?.question
+    const correctAnswerId = question?.answers.find((answer) => answer.correct)?.id
+    const correctInput = Array.from(stage.querySelectorAll<HTMLInputElement>('.elce-card--question input'))
+      .find((input) => input.value === correctAnswerId)
+    correctInput?.click()
+    await flushCompositionFrames(pendingFrames)
+    stage.querySelector<HTMLButtonElement>('.elce-question-validate')?.click()
+    await flushCompositionFrames(pendingFrames)
+    expectQuestionCorrectionHidden(stage)
+    await finishCurrentPage(fixture.pageFId)
+    await moveNext()
+    expect(stage.querySelector('.elce-evaluation-result--success')).not.toBeNull()
+    stage.querySelector<HTMLButtonElement>('.elce-evaluation-result--success button')?.click()
+    await flushCompositionFrames(pendingFrames)
+    expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page F')
+    expect(stage.querySelector('.elce-question-feedback')?.textContent).toContain('Bonne réponse.')
+    expect(stage.querySelector('.input__correction-icon.is-correct')).not.toBeNull()
+  })
+
+  it.each([[false, 'failure'], [true, 'success']] as const)('returns to the root Summary from a configured Result action after a %s Evaluation outcome', async (correct, branch) => {
+    const pendingFrames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      pendingFrames.push(callback)
+      return pendingFrames.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
+    const fixture = createEvaluationQuestionPages()
+    const resultContent = fixture.documentModel.bdcs.find((bdc) => bdc.id === 'bdc-result-g')!.evaluationResult!
+    const withSummary = applyDocumentCommand(fixture.documentModel, {
+      type: 'summary.settings.update',
+      summary: { ...fixture.documentModel.data.summary, showAtRoot: true },
+    })
+    const documentModel = applyDocumentCommand(withSummary, {
+      type: 'bdc.evaluation-result.update',
+      bdcId: 'bdc-result-g',
+      evaluationResult: {
+        success: { ...resultContent.success, action: { type: EVALUATION_RESULT_ACTION.MENU, label: 'Retour au menu' } },
+        failure: { ...resultContent.failure, action: { type: EVALUATION_RESULT_ACTION.MENU, label: 'Retour au menu' } },
+      },
+    })
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    composition = new LearningPlayer({ stage, document: documentModel, startPageId: 'page-a' })
+    await composition.initialize()
+    await flushCompositionFrames(pendingFrames)
+
+    const finishCurrentPage = async (pageId: string) => {
+      const marker = stage.querySelector(`#${pageId}-bottom-marker`)
+      const observer = ControlledIntersectionObserver.instances.find((candidate) => candidate.targets.has(marker as Element))
+      observer?.deliver({ target: marker as Element, intersectionRatio: 1, isIntersecting: true })
+      await flushCompositionFrames(pendingFrames)
+    }
+    const moveNext = async () => {
+      stage.querySelector<HTMLButtonElement>('.elce-player-navigation__button--next')?.click()
+      await flushCompositionFrames(pendingFrames)
+    }
+    const answerAndReachResult = async (correct: boolean) => {
+      await finishCurrentPage('page-a')
+      await moveNext()
+      const questionPage = documentModel.pages.find((page) => page.id === fixture.pageFId)
+      const question = documentModel.bdcs.find((bdc) => bdc.type === BDC_TYPE.QUESTION && questionPage?.bdcIds.includes(bdc.id))?.question
+      const answerId = question?.answers.find((answer) => answer.correct === correct)?.id
+      Array.from(stage.querySelectorAll<HTMLInputElement>('.elce-card--question input'))
+        .find((input) => input.value === answerId)?.click()
+      await flushCompositionFrames(pendingFrames)
+      stage.querySelector<HTMLButtonElement>('.elce-question-validate')?.click()
+      await flushCompositionFrames(pendingFrames)
+      await finishCurrentPage(fixture.pageFId)
+      await moveNext()
+    }
+
+    await answerAndReachResult(correct)
+    expect(stage.querySelector(`.elce-evaluation-result--${branch}`)).not.toBeNull()
+    expect(stage.querySelector('.elce-summary--root')).toBeNull()
+    stage.querySelector<HTMLButtonElement>(`.elce-evaluation-result--${branch} button`)?.click()
+    await flushCompositionFrames(pendingFrames)
+    expect(stage.querySelector('.elce-summary--root')).not.toBeNull()
+    expect(stage.querySelector(`.elce-evaluation-result--${branch}`)).toBeNull()
   })
 
   it('validates a wrong Question answer in CodPlay, then requires scroll-end before Next', async () => {
@@ -2221,30 +2686,38 @@ describe('Elcé player composition', () => {
     expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
     expect(viewportHost?.getAttribute('aria-hidden')).toBe('false')
 
+    // Escape during the opening transition is ignored.
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await waitForPlayerActions()
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    await waitForViewportTransition()
 
+    viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
+    await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closing')).toBe(true)
     expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
+
+    // A click during the closing transition is ignored.
     dispatchPointerEvent(viewportHost!, 'pointerdown')
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
-    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
-    expect(viewportHost?.style.opacity).toBe('1')
-    expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
-    viewportHost?.dispatchEvent(new Event('transitionend', { bubbles: true }))
-    await waitForPlayerActions()
-    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
-    expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
-
-    viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
-    await new Promise<void>((resolve) => setTimeout(resolve, 360))
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closing')).toBe(true)
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(false)
+    await waitForViewportTransition()
     viewportHost?.dispatchEvent(new Event('transitionend', { bubbles: true }))
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closed')).toBe(true)
     expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(false)
     expect(focusImage).toHaveBeenCalledTimes(1)
     expect(document.activeElement).toBe(imageRoot)
+
+    // Reopening after the closing transition restores the backdrop.
+    dispatchPointerEvent(imageRoot!, 'pointerdown')
+    dispatchPointerEvent(window, 'pointerup')
+    await waitForPlayerActions()
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    expect(viewportHost?.style.opacity).toBe('1')
+    expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
   })
 
   it('moves only a direct Graph visualization and leaves its title and commentary in place', async () => {
@@ -2261,6 +2734,14 @@ describe('Elcé player composition', () => {
         ...graph.statisticalGraph,
         title: 'Ventes par région',
         editorialText: 'Les ventes progressent au nord.',
+        categoryAxisLabel: 'Région',
+        seriesAxisLabel: 'Ventes',
+        transposeEnabled: false,
+        categories: [{ id: 'north', label: 'Nord' }, { id: 'south', label: 'Sud' }],
+        series: [{ id: 'sales', label: 'Ventes' }],
+        pieSeriesId: 'sales',
+        pieCategoryId: 'north',
+        values: [{ categoryId: 'north', seriesId: 'sales', value: 7 }, { categoryId: 'south', seriesId: 'sales', value: 11 }],
       },
     })
     const stage = document.createElement('div')
@@ -2278,6 +2759,9 @@ describe('Elcé player composition', () => {
     expect(graphRoot?.parentElement).toBe(figure?.querySelector('.elce-statistical-graph__visual'))
     expect(figure?.textContent).toContain('Ventes par région')
     expect(figure?.textContent).toContain('Les ventes progressent au nord.')
+    expect(graphRoot?.querySelector('.elce-statistical-graph__inline-label-overlay')).toBeNull()
+    expect(graphRoot?.querySelectorAll('svg .elce-statistical-graph__tick-label')).toHaveLength(2)
+    expect(graphRoot?.querySelectorAll('svg .elce-statistical-graph__axis-label')).toHaveLength(2)
 
     dispatchPointerEvent(graphRoot!, 'pointerdown')
     dispatchPointerEvent(window, 'pointerup')
@@ -2288,8 +2772,12 @@ describe('Elcé player composition', () => {
     expect(graphRoot?.parentElement?.closest('.elce-viewport-expansion-host')).toBe(viewportHost)
     expect(graphRoot?.querySelector('svg')).not.toBeNull()
     expect(graphRoot?.querySelector('.elce-statistical-graph__table--visually-hidden')).not.toBeNull()
+    expect(graphRoot?.querySelector('.elce-statistical-graph__inline-label-overlay')).toBeNull()
+    expect(graphRoot?.querySelectorAll('svg .elce-statistical-graph__tick-label')).toHaveLength(2)
+    expect(graphRoot?.querySelectorAll('svg .elce-statistical-graph__axis-label')).toHaveLength(2)
     expect(figure?.textContent).toContain('Ventes par région')
     expect(figure?.textContent).toContain('Les ventes progressent au nord.')
+    await waitForViewportTransition()
 
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
@@ -2364,17 +2852,16 @@ describe('Elcé player composition', () => {
     expect(graphRoot?.querySelector('svg')).not.toBeNull()
     expect(figure?.textContent).toContain('Ventes par région')
     expect(figure?.textContent).toContain('Les ventes progressent au nord.')
+    await waitForViewportTransition()
 
-    dispatchPointerEvent(nextButton!, 'pointerdown')
-    dispatchPointerEvent(window, 'pointerup')
+    nextButton!.click()
     await waitForPlayerActions()
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
     expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain('bdc-carousel-image')
     expect(viewportHost?.querySelector('[data-elce-viewport-content="image"]')).not.toBeNull()
     expect(graphView?.classList.contains('elce-carousel-view--hidden')).toBe(true)
 
-    dispatchPointerEvent(previousButton!, 'pointerdown')
-    dispatchPointerEvent(window, 'pointerup')
+    previousButton!.click()
     await waitForPlayerActions()
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
     expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain('bdc-carousel-graph')
@@ -2449,6 +2936,7 @@ describe('Elcé player composition', () => {
     expect(figure?.textContent).toContain('Commentaire ancré.')
     expect(sectionText?.textContent).toContain('Avant')
     expect(sectionText?.textContent).toContain('après')
+    await waitForViewportTransition()
 
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
@@ -2459,7 +2947,7 @@ describe('Elcé player composition', () => {
     expect(document.activeElement).toBe(graphRoot)
   })
 
-  it('navigates only image views by arrow and swipe in an expanded Carousel', async () => {
+  it('expands only the focused Carousel media and navigates images by arrow and swipe', async () => {
     const initialDocument = learningDocumentService.createInitialDocument()
     let documentModel = applyDocumentCommand(initialDocument, {
       type: 'media.add',
@@ -2497,25 +2985,45 @@ describe('Elcé player composition', () => {
 
     const viewportHost = stage.querySelector<HTMLElement>('.elce-viewport-expansion-host')
     const firstImageRoot = stage.querySelector<HTMLElement>('.elce-carousel-view--visible [data-elce-viewport-content="image"]')
+    const firstImage = firstImageRoot?.querySelector('img')
     const nextButton = stage.querySelector<HTMLButtonElement>('.elce-viewport-expansion__arrow--next')
     const scrollport = stage.querySelector<HTMLElement>('.elce-flux-scrollport')
     expect(firstImageRoot).not.toBeNull()
     expect(nextButton).not.toBeNull()
     expect(scrollport).not.toBeNull()
-    dispatchPointerEvent(firstImageRoot!, 'pointerdown')
-    dispatchPointerEvent(window, 'pointerup')
+    const unfocusedSpace = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Space', key: ' ' })
+    stage.dispatchEvent(unfocusedSpace)
+    await waitForPlayerActions()
+    expect(unfocusedSpace.defaultPrevented).toBe(false)
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(false)
+
+    firstImageRoot!.focus()
+    const focusedSpace = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Space', key: ' ' })
+    firstImageRoot!.dispatchEvent(focusedSpace)
+    expect(focusedSpace.defaultPrevented).toBe(true)
+    await expect.poll(() => firstImageRoot?.parentElement).toBe(viewportHost)
+    expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain(firstImageBdcId)
+    expect(viewportHost?.querySelectorAll('[data-elce-viewport-content="image"]')).toHaveLength(1)
+    expect(firstImage?.style.objectFit).toBe('contain')
     await waitForPlayerActions()
     expect(nextButton?.disabled).toBe(false)
     expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(true)
+    await waitForViewportTransition()
 
-    dispatchPointerEvent(nextButton!, 'pointerdown')
-    dispatchPointerEvent(window, 'pointerup')
+    nextButton!.focus()
+    const arrowSpace = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Space', key: ' ' })
+    nextButton!.dispatchEvent(arrowSpace)
+    expect(arrowSpace.defaultPrevented).toBe(false)
+    nextButton!.click()
     await waitForPlayerActions()
-    await new Promise<void>((resolve) => setTimeout(resolve, 360))
+    await waitForViewportTransition()
 
     expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain('bdc-expansion-last-image')
     const lastImageRoot = viewportHost?.querySelector<HTMLElement>('[data-elce-viewport-content="image"]')
     expect(lastImageRoot).not.toBeNull()
+    expect(viewportHost?.querySelectorAll('[data-elce-viewport-content="image"]')).toHaveLength(1)
+    expect(firstImage?.style.objectFit).toBe('')
+    expect(lastImageRoot?.querySelector('img')?.style.objectFit).toBe('contain')
     expect(firstImageRoot?.getAttribute('aria-pressed')).toBe('false')
     expect(lastImageRoot?.getAttribute('aria-pressed')).toBe('true')
     expect(nextButton?.disabled).toBe(true)
@@ -2524,20 +3032,36 @@ describe('Elcé player composition', () => {
     dispatchPointerEvent(window, 'pointermove', { movementX: 64 })
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
-    await new Promise<void>((resolve) => setTimeout(resolve, 360))
+    await waitForViewportTransition()
 
     expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain(firstImageBdcId)
     expect(firstImageRoot?.getAttribute('aria-pressed')).toBe('true')
     expect(lastImageRoot?.getAttribute('aria-pressed')).toBe('false')
     expect(nextButton?.disabled).toBe(false)
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
-    await new Promise<void>((resolve) => setTimeout(resolve, 360))
+    await waitForViewportTransition()
     viewportHost?.dispatchEvent(new Event('transitionend', { bubbles: true }))
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closed')).toBe(true)
     expect(scrollport?.classList.contains('elce-viewport-scroll-locked')).toBe(false)
     expect(stage.querySelector('.elce-carousel-view--visible')?.id).toContain(firstImageBdcId)
     expect(document.activeElement).toBe(stage.querySelector('.elce-carousel-view--visible [data-elce-viewport-content="image"]'))
+    expect(firstImage?.style.objectFit).toBe('')
+
+    const runtime = (composition as unknown as { runtime: { api: SightyRuntimeApi } }).runtime.api
+    const instance = runtime.getInstance('scene-page-a')
+    if (instance === undefined) throw new Error('Carousel instance missing')
+    await instance.telco.pause()
+    const pausedEnter = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Enter', key: 'Enter' })
+    firstImageRoot!.dispatchEvent(pausedEnter)
+    expect(pausedEnter.defaultPrevented).toBe(false)
+    await instance.telco.seek(0)
+    await instance.telco.play()
+
+    firstImageRoot!.focus()
+    firstImageRoot!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Enter', key: 'Enter' }))
+    await expect.poll(() => firstImageRoot?.parentElement).toBe(viewportHost)
+    expect(viewportHost?.querySelectorAll('[data-elce-viewport-content="image"]')).toHaveLength(1)
   })
 
   it('pauses an automatic Carousel while expanded and resumes it on close without a manual selection', async () => {
@@ -2586,7 +3110,7 @@ describe('Elcé player composition', () => {
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
 
-    await new Promise<void>((resolve) => setTimeout(resolve, 240))
+    await waitForViewportTransition()
     expect(firstView?.classList.contains('elce-carousel-view--visible')).toBe(true)
     expect(secondView?.classList.contains('elce-carousel-view--hidden')).toBe(true)
 
@@ -2604,12 +3128,14 @@ describe('Elcé player composition', () => {
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    await waitForViewportTransition()
 
     dispatchPointerEvent(viewportHost!, 'pointerdown')
     dispatchPointerEvent(window, 'pointermove', { movementX: 64 })
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
     expect(firstView?.classList.contains('elce-carousel-view--visible')).toBe(true)
+    await waitForViewportTransition()
 
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
@@ -2695,8 +3221,7 @@ describe('Elcé player composition', () => {
       type: 'media.add',
       media: { id: 'media-diapo-direct-expansion', name: 'diapo-direct.svg', mimeType: 'image/svg+xml', size: 100, caption: '' },
     })
-    const diapoCommand = createDefaultPageCommand(
-      withMedia,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(withMedia),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo image directe',
       PAGE_TYPE.DIAPO,
@@ -2730,6 +3255,7 @@ describe('Elcé player composition', () => {
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    await waitForViewportTransition()
 
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
@@ -2745,8 +3271,7 @@ describe('Elcé player composition', () => {
       type: 'media.add',
       media: { id: 'media-diapo-question-expansion', name: 'question.svg', mimeType: 'image/svg+xml', size: 100, caption: '' },
     })
-    const diapoCommand = createDefaultPageCommand(
-      withMedia,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(withMedia),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Question image',
       PAGE_TYPE.DIAPO,
@@ -2780,9 +3305,56 @@ describe('Elcé player composition', () => {
     dispatchPointerEvent(window, 'pointerup')
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    await waitForViewportTransition()
 
     viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
     await new Promise<void>((resolve) => setTimeout(resolve, 360))
+    viewportHost?.dispatchEvent(new Event('transitionend', { bubbles: true }))
+    await waitForPlayerActions()
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closed')).toBe(true)
+    expect(document.activeElement).toBe(imageRoot)
+  })
+
+  it('opens and closes a Flux Question illustration and ignores inputs during its transitions', async () => {
+    const withMedia = applyDocumentCommand(learningDocumentService.createInitialDocument(), {
+      type: 'media.add',
+      media: { id: 'media-flux-question-expansion', name: 'question.svg', mimeType: 'image/svg+xml', size: 100, caption: '' },
+    })
+    let documentModel = applyDocumentCommand(withMedia, createQuestionBdcCommand('bdc-flux-question-expansion', 'page-a', 1))
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'bdc.question.media.set', bdcId: 'bdc-flux-question-expansion', mediaId: 'media-flux-question-expansion',
+    })
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    composition = new LearningPlayer({
+      stage,
+      document: documentModel,
+      startPageId: 'page-a',
+      mediaSources: {
+        'media-flux-question-expansion': 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 4 3%22%3E%3C/svg%3E',
+      },
+    })
+    vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
+
+    await composition.initialize()
+
+    const imageRoot = stage.querySelector<HTMLElement>('[data-elce-viewport-content="image"]')
+    const viewportHost = stage.querySelector<HTMLElement>('.elce-viewport-expansion-host')
+    expect(imageRoot).not.toBeNull()
+    dispatchPointerEvent(imageRoot!, 'pointerdown')
+    dispatchPointerEvent(window, 'pointerup')
+    await waitForPlayerActions()
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+
+    // A click during the opening transition is ignored: the host stays open.
+    dispatchPointerEvent(viewportHost!, 'pointerdown')
+    dispatchPointerEvent(window, 'pointerup')
+    await waitForPlayerActions()
+    expect(viewportHost?.classList.contains('elce-viewport-expansion-host--open')).toBe(true)
+    await waitForViewportTransition()
+
+    viewportHost?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Escape', key: 'Escape' }))
+    await waitForViewportTransition()
     viewportHost?.dispatchEvent(new Event('transitionend', { bubbles: true }))
     await waitForPlayerActions()
     expect(viewportHost?.classList.contains('elce-viewport-expansion-host--closed')).toBe(true)
@@ -2829,6 +3401,8 @@ describe('Elcé player composition', () => {
     })
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
+    // The player loads the appearance sheets by URL; this test owns an empty sheet so that only media errors are logged.
+    vi.stubGlobal('fetch', async () => new Response(''))
     let documentModel = applyDocumentCommand(learningDocumentService.createInitialDocument(), {
       type: 'media.add',
       media: { id: 'owned-video', name: 'owned.mp4', mimeType: 'video/mp4', size: 10, caption: '' },
@@ -2902,8 +3476,7 @@ function createCardWithMedia(document: ReturnType<typeof learningDocumentService
 /** Creates an Evaluation chapter with Page F and G, optionally preceded by another Question. */
 function createEvaluationQuestionPages(precedingQuestionName?: string) {
   const initialDocument = learningDocumentService.createInitialDocument()
-  let documentModel = applyDocumentCommand(initialDocument, createChapterCommand(
-    initialDocument,
+  let documentModel = applyDocumentCommand(initialDocument, createChapterCommand(unitReaderOf(initialDocument),
     'Évaluation',
     CHAPTER_TYPE.EVALUATION,
   ))
@@ -2911,11 +3484,11 @@ function createEvaluationQuestionPages(precedingQuestionName?: string) {
   const placement = { kind: PAGE_LOCATION.CHAPTER, chapterId: evaluationChapterId } as const
   const precedingQuestion = precedingQuestionName === undefined
     ? undefined
-    : createDefaultPageCommand(documentModel, placement, precedingQuestionName)
+    : createDefaultPageCommand(unitReaderOf(documentModel), placement, precedingQuestionName)
   if (precedingQuestion !== undefined) documentModel = applyDocumentCommand(documentModel, precedingQuestion)
-  const pageF = createDefaultPageCommand(documentModel, placement, 'Page F')
+  const pageF = createDefaultPageCommand(unitReaderOf(documentModel), placement, 'Page F')
   documentModel = applyDocumentCommand(documentModel, pageF)
-  const pageG = createDefaultPageCommand(documentModel, placement, 'Page G')
+  const pageG = createDefaultPageCommand(unitReaderOf(documentModel), placement, 'Page G')
   documentModel = applyDocumentCommand(documentModel, pageG)
   documentModel = applyDocumentCommand(documentModel, { type: 'bdc.question.delete', bdcId: pageG.bdcId })
   documentModel = applyDocumentCommand(documentModel, createSectionBdcCommand('bdc-result-text-g', pageG.pageId, 0))
@@ -2924,17 +3497,18 @@ function createEvaluationQuestionPages(precedingQuestionName?: string) {
     pageG.pageId,
     1,
   ))
-  documentModel = applyDocumentCommand(documentModel, {
-    type: 'bdc.evaluation-result.update',
-    bdcId: 'bdc-result-g',
-    evaluationResult: {
-      success: { message: 'Évaluation réussie.', action: null },
-      failure: { message: 'Évaluation à reprendre.', action: null },
-    },
-  })
+  const resultContent = documentModel.bdcs.find((bdc) => bdc.id === 'bdc-result-g')!.evaluationResult!
+  documentModel = [
+    { cardBdcId: resultContent.success.cardBdcId, message: 'Évaluation réussie.' },
+    { cardBdcId: resultContent.failure.cardBdcId, message: 'Évaluation à reprendre.' },
+  ].reduce((document, { cardBdcId, message }) => {
+    const card = document.bdcs.find((bdc) => bdc.id === cardBdcId)!.card!
+    return applyDocumentCommand(document, { type: 'bdc.card.update', bdcId: cardBdcId, card: { ...card, message } })
+  }, documentModel)
   return {
     documentModel,
     pageFId: pageF.pageId,
+    pageGId: pageG.pageId,
     precedingQuestionPageId: precedingQuestion?.pageId,
   }
 }

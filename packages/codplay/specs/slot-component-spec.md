@@ -139,6 +139,14 @@ relation avant son teardown, sans détruire l'autre instance. Les règles de
 remontage automatique et d'orchestration Sighty ne sont pas définies par ce
 contrat de montage.
 
+Une instance enfant détachée, par son handle ou par la destruction de son hôte,
+garde son identité, ses racines matérialisées et son état de lecture : elle
+n'est pas recréée. Elle peut être montée dans le slot d'une autre instance, avec
+les mêmes nœuds DOM et le même temps de timeline. Une instance hôte peut
+reprendre la racine fournie à `instances.create` d'une instance hôte détruite,
+créée avant ou après la destruction de celle-ci ; l'application monte les
+instances enfants détachées dans ses slots.
+
 ## Propriété du montage
 
 Le runner et le matérialiseur CodPlay possèdent les racines rendues et leur
@@ -297,6 +305,10 @@ opaque.
   Les captures motion compilées/live utilisent le hostRoot de l'enfant
   multi-racines. Les transitions de montage conservent leur temps d'opération
   pendant le Seek et le reset de l'hôte.
+- [`foreign-mount-handover.spec.ts`](../tests/facade/foreign-mount-handover.spec.ts)
+  vérifie le transfert d'une instance enfant sans recréation : hôte remplacé
+  dans la même racine, dans les deux ordres de création et de destruction, enfant remplacé à la même adresse de slot, enfant
+  détaché monté dans le slot d'une autre instance vivante.
 - [`motion-container.spec.ts`](../tests/runtime/runner-html/motion-container.spec.ts)
   vérifie le rebinding des identités de conteneur capturées.
 - Les tests consommateurs

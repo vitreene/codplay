@@ -50,7 +50,7 @@ export type BroadcastOccurrence = Readonly<{
 /** Supported media broadcast payload after boundary validation. */
 export type BroadcastAction = Readonly<{
   /** Playback command; absent for a broadcast that only carries a transition. */
-  type?: 'START' | 'PAUSE' | 'STOP'
+  type?: 'START' | 'RESUME' | 'PAUSE' | 'STOP'
   startAt?: number
   endAt?: number
   transition?: MediaTransition

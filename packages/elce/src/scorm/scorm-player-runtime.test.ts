@@ -1,8 +1,9 @@
+import { unitReaderOf } from '../mods/learning/integration/fixtures/learning-unit-test-utils'
 /** @vitest-environment jsdom */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PAGE_LOCATION } from '../mods/learning/organization/learning-page-placement'
-import { applyDocumentCommand, createDefaultPageCommand } from '../domain/commands/document-commands'
+import { applyDocumentCommand, createDefaultPageCommand } from '../mods/learning/integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../mods/learning/document/learning-document-service'
 import { INITIAL_PROJECT_TEST_STATE } from '../mods/learning/reading/learning-test-state-types'
 import { learningPreviewService } from '../mods/learning/preview/learning-preview-service'
@@ -62,7 +63,7 @@ describe('SCORM player runtime', () => {
       projectTestState: { ...INITIAL_PROJECT_TEST_STATE, finishedPageIds: ['page-a'] },
     }, '2004v4'))
     const initial = learningDocumentService.createInitialDocument()
-    const pageCommand = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO })
+    const pageCommand = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO })
     const documentModel = applyDocumentCommand(initial, pageCommand)
     const stage = document.createElement('div')
     document.body.append(stage)

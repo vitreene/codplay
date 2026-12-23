@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { ProjectPersistence, ProjectSummary } from './project-persistence'
 import { lostProjectEditGrant, missingProjectEditGrant, projectEditGrantFrom } from './project-edit-grant'
+import { ProjectRevisionEvents } from './project-revision-events'
+import { InvalidUnitPatchError, readUnitPatch } from '../../units/unit-patch'
 
 const API_ERROR = {
   INVALID_REQUEST: 'invalid_request',
@@ -31,6 +33,7 @@ export type ReadIncomingProjectDocument<Document> = (value: unknown) => Incoming
 export class ProjectApiController<Document extends ProjectApiDocument> {
   private readonly persistence: ProjectPersistence<Document>
   private readonly readIncomingDocument: ReadIncomingProjectDocument<Document>
+  private readonly revisionEvents = new ProjectRevisionEvents()
 
   public constructor(
     persistence: ProjectPersistence<Document>,
@@ -116,6 +119,22 @@ export class ProjectApiController<Document extends ProjectApiDocument> {
     }
   }
 
+  /** Subscribes to changes of a project belonging to this mod. */
+  public async watchProject(projectId: string, signal: AbortSignal): Promise<Response> {
+    if (await this.persistence.findProject(projectId) === null) return apiError(API_ERROR.PROJECT_NOT_FOUND, 404)
+    return this.revisionEvents.subscribe(projectId, signal)
+  }
+
+  /** Publishes a valid stylesheet update without advancing document revision. */
+  public publishStylesheet(projectId: string, cssText: string): void {
+    this.revisionEvents.publishStylesheet(projectId, cssText)
+  }
+
+  /** Disconnects project readers before the API stops. */
+  public closeProjectEvents(): void {
+    this.revisionEvents.close()
+  }
+
   /** Renames a project and returns the revision produced by persistence. */
   public async renameProject(request: Request, projectId: string): Promise<Response> {
     const grant = projectEditGrantFrom(request)
@@ -133,6 +152,7 @@ export class ProjectApiController<Document extends ProjectApiDocument> {
       case 'edit-access-lost':
         return lostProjectEditGrant()
       case 'updated':
+        this.revisionEvents.publish(projectId, result.project.revision)
         return projectResponse(result.project)
     }
   }
@@ -148,6 +168,7 @@ export class ProjectApiController<Document extends ProjectApiDocument> {
       case 'edit-access-lost':
         return lostProjectEditGrant()
       case 'deleted':
+        this.revisionEvents.publish(projectId, null)
         return new Response(null, { status: 204 })
     }
   }
@@ -184,17 +205,72 @@ export class ProjectApiController<Document extends ProjectApiDocument> {
       case 'revision-mismatch':
         return apiError(API_ERROR.REVISION_MISMATCH, 412)
       case 'saved':
+        this.revisionEvents.publish(projectId, result.project.revision)
         return projectResponse(result.project)
     }
   }
 
+  /** Returns the requested units with the project revision they were read at. */
+  public async getUnits(request: Request, projectId: string): Promise<Response> {
+    const keys = new URL(request.url).searchParams.get('keys')?.split(',').filter((key) => key.length > 0) ?? []
+    if (keys.length === 0) return apiError(API_ERROR.INVALID_REQUEST, 400)
+    const read = await this.persistence.readUnits(projectId, keys)
+    if (read === null) return apiError(API_ERROR.PROJECT_NOT_FOUND, 404)
+    return Response.json(
+      { project: read.project, units: read.units },
+      { headers: { ETag: revisionEtag(read.project.revision) } },
+    )
+  }
+
+  /** Applies the units of a patch only when the current revision matches If-Match. */
+  public async patchDocument(request: Request, projectId: string): Promise<Response> {
+    const grant = projectEditGrantFrom(request)
+    if (grant === null) return missingProjectEditGrant()
+    const revision = revisionFrom(request.headers.get('If-Match'))
+    switch (revision.kind) {
+      case 'missing':
+        return apiError(API_ERROR.IF_MATCH_REQUIRED, 428)
+      case 'invalid':
+        return this.invalidDocumentRequest(projectId, 'invalid_if_match', undefined, 'PATCH')
+      case 'valid':
+        break
+    }
+    const body = await readJsonBody(request)
+    if (body.kind === 'invalid') return this.invalidDocumentRequest(projectId, 'invalid_json', undefined, 'PATCH')
+
+    try {
+      const patch = readUnitPatch(body.value)
+      const keys = patch.units.map((unit) => unit.key)
+      const result = await this.persistence.patchDocument(projectId, revision.revision, patch, grant)
+      switch (result.kind) {
+        case 'edit-access-lost':
+          return lostProjectEditGrant()
+        case 'not-found':
+          return apiError(API_ERROR.PROJECT_NOT_FOUND, 404)
+        case 'revision-mismatch':
+          return apiError(API_ERROR.REVISION_MISMATCH, 412)
+        case 'saved':
+          this.revisionEvents.publishUnits(projectId, result.project.revision, keys)
+          return projectResponse(result.project)
+      }
+    } catch (error) {
+      if (error instanceof InvalidUnitPatchError) return this.invalidDocumentRequest(projectId, error.message, undefined, 'PATCH')
+      throw error
+    }
+  }
+
   /** Logs a safe rejection trace and returns its correlation details to the editor. */
-  private invalidDocumentRequest(projectId: string, diagnosticReason: string, validationFrames?: readonly string[]): Response {
+  private invalidDocumentRequest(
+    projectId: string,
+    diagnosticReason: string,
+    validationFrames?: readonly string[],
+    method: 'PUT' | 'PATCH' = 'PUT',
+  ): Response {
     const diagnosticId = randomUUID()
     console.error('Elcé API rejected project document.', {
       diagnosticId,
       projectId,
-      method: 'PUT',
+      method,
       route: '/api/projects/:projectId/document',
       diagnosticReason,
       ...(validationFrames === undefined ? {} : { validationFrames }),

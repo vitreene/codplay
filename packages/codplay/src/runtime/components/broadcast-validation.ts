@@ -16,8 +16,8 @@ export function validateBroadcast(value: unknown, context: Parameters<Validation
     reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_INVALID', 'media action broadcast must be an object.', context)
     return
   }
-  if (value.type !== undefined && value.type !== 'START' && value.type !== 'PAUSE' && value.type !== 'STOP') {
-    reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_TYPE_INVALID', 'media action broadcast.type must be START, PAUSE or STOP.', context)
+  if (value.type !== undefined && value.type !== 'START' && value.type !== 'RESUME' && value.type !== 'PAUSE' && value.type !== 'STOP') {
+    reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_TYPE_INVALID', 'media action broadcast.type must be START, RESUME, PAUSE or STOP.', context)
   }
   if (value.type === undefined && value.transition === undefined) {
     reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_EMPTY', 'media action broadcast needs a type, a transition, or both.', context)

@@ -71,19 +71,29 @@ describe('Elcé local server authoring styles', () => {
 })
 
 describe('Elcé local API reuse', () => {
-  it('rejects an old API without local CORS and reuses one that provides it', async () => {
-    let supportsLocalCors = false
+  it('rejects an API without local CORS on media responses and reuses one that provides it', async () => {
+    let supportsProjectCors = false
+    let supportsMediaCors = false
     const api = createServer((request, response) => {
-      if (request.url !== '/api/projects') {
-        response.writeHead(404).end()
+      if (request.url === '/api/projects') {
+        if (supportsProjectCors) {
+          response.setHeader('Access-Control-Allow-Origin', request.headers.origin ?? '')
+          response.setHeader('Vary', 'Origin')
+        }
+        response.setHeader('Content-Type', 'application/json')
+        response.end(JSON.stringify({ projects: [] }))
         return
       }
-      if (supportsLocalCors) {
-        response.setHeader('Access-Control-Allow-Origin', request.headers.origin ?? '')
-        response.setHeader('Vary', 'Origin')
+      if (request.url === '/api/projects/__elce_cors_probe__/media/__elce_cors_probe__') {
+        if (supportsMediaCors) {
+          response.setHeader('Access-Control-Allow-Origin', request.headers.origin ?? '')
+          response.setHeader('Vary', 'Origin')
+        }
+        response.writeHead(404, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ error: 'project_not_found' }))
+        return
       }
-      response.setHeader('Content-Type', 'application/json')
-      response.end(JSON.stringify({ projects: [] }))
+      response.writeHead(404).end()
     })
     api.listen(0, '127.0.0.1')
     await once(api, 'listening')
@@ -103,7 +113,12 @@ describe('Elcé local API reuse', () => {
         'ne fournit pas le contrat Elcé actuel (API ou CORS local)',
       )
 
-      supportsLocalCors = true
+      supportsProjectCors = true
+      await expect(startElceLocalServer()).rejects.toThrow(
+        'ne fournit pas le contrat Elcé actuel (API ou CORS local)',
+      )
+
+      supportsMediaCors = true
       const localServer = await startElceLocalServer()
       try {
         expect(localServer.reusesExistingApi).toBe(true)

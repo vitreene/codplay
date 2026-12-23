@@ -1,5 +1,7 @@
 import type { ChapterId, MediaId, PageId } from '../document/content-document-types'
 import type { DocumentHistory } from '../history/document-history'
+import type { DocumentUnitStore } from '../units/document-unit-store'
+import type { UnitPatch } from '../units/unit-patch'
 
 export type DocumentSyncStatus = 'pending' | 'synced' | 'conflict'
 export type ProjectControllerStatus = 'loading' | 'list' | 'opening' | 'active' | 'busy' | 'error'
@@ -41,14 +43,15 @@ export interface ControllerContext<
   TStore,
   TProjectSession,
 > {
-  readonly document: TDocument
+  /** Holds the document as units; the controller is the only writer. */
+  readonly units: DocumentUnitStore<TDocument>
   readonly selection: TSelection
   readonly mediaSources: Readonly<Record<MediaId, string>>
   readonly syncStatus: DocumentSyncStatus
   readonly editAccess: 'waiting' | 'active'
   readonly documentStore: TStore | null
   readonly documentChanges: readonly TChange[]
-  readonly history: DocumentHistory<TDocument, TSelection>
+  readonly history: DocumentHistory<TSelection>
   readonly historyRestore: Readonly<{ selection: TSelection }> | null
   readonly projectSession: TProjectSession | null
   readonly projects: readonly TProject[]
@@ -66,6 +69,7 @@ export interface ControllerContext<
 export type ProjectControllerEvent<TDocument, TProject, TProjectOperation> =
   | Readonly<{ type: 'media.source.register'; mediaId: MediaId; source: string }>
   | Readonly<{ type: 'document.replace'; document: TDocument }>
+  | Readonly<{ type: 'document.units.apply'; projectId: string; patch: UnitPatch }>
   | Readonly<{ type: 'document.sync.status'; status: DocumentSyncStatus }>
   | Readonly<{ type: 'document.sync.merge'; projectId: string; canonicalMediaId: MediaId; duplicateMediaId: MediaId }>
   | Readonly<{ type: 'project.summary.refresh'; project: TProject }>
@@ -95,8 +99,8 @@ export type ControllerEvent<
   | TCompositionEvent
 
 export interface ProjectControllerSnapshotContext<TDocument, TSelection, TProject> {
-  readonly document: TDocument
-  readonly history: DocumentHistory<TDocument, TSelection>
+  readonly units: DocumentUnitStore<TDocument>
+  readonly history: DocumentHistory<TSelection>
   readonly mediaSources: Readonly<Record<MediaId, string>>
   readonly activeProject: TProject | null
   readonly projects: readonly TProject[]

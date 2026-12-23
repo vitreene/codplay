@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LearningUnitCodec } from '../units/learning-unit-codec'
+import { applyDocumentCommand } from './fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { LearningDocument } from '../document/learning-document'
 import type { ElceProjectSummary } from '../../../core/persistence/project-api/project-api-types'
@@ -10,6 +12,8 @@ import { createActor } from 'xstate'
 import { learningControllerMachine as controllerMachine } from '../authoring/learning-controller-machine'
 import { LearningProjectSessionCoordinator as ProjectSessionCoordinator } from '../persistence/learning-project-session-coordinator'
 import { runProjectOperationAndWait } from '../../../core/authoring/core-editor-facade'
+import type { ChangeBatch } from '../../../core/units/unit-types'
+import { applyBatchesToDocument } from './fixtures/learning-unit-test-utils'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -34,6 +38,14 @@ class MemoryProjectStore implements ElceDocumentStore {
     const previous = await this.loadSyncState(document.id)
     await this.saveSyncState({ ...previous, status: 'pending' })
   }
+
+  public async appendBatches(documentId: string, _currentMediaIds: readonly string[], batches: readonly ChangeBatch[], removedMediaIds: readonly string[] = []): Promise<void> {
+    const current = this.documents.get(documentId)
+    if (current === undefined) throw new Error('Document de test absent du cache.')
+    await this.saveDocumentAndDeleteMedia(applyBatchesToDocument(current, batches), removedMediaIds)
+  }
+
+  public async compact(): Promise<void> { }
 
   public async saveDocumentAndDeleteMedia(document: LearningDocument, mediaIds: readonly string[]): Promise<void> {
     await this.saveDocument(document)
@@ -406,6 +418,62 @@ describe('Elcé project session lifecycle', () => {
     expect(request.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET'])
   })
 
+  it('applies only the published units to a reader window instead of reading the whole project', async () => {
+    const initial = documentForProject('elce-document', 'Version initiale')
+    const pageId = initial.pages[0]!.id
+    const remote = new Map([[initial.id, initial]])
+    const revisions = new Map([[initial.id, 0]])
+    const store = new MemoryProjectStore()
+    const { coordinator, request } = createCoordinator(remote, store, revisions)
+    const browser = installFakeBrowserEvents()
+    const sources: FakeEventSource[] = []
+    class FakeEventSource extends EventTarget {
+      public static readonly CLOSED = 2
+      public readyState = 1
+      public onopen: (() => void) | null = null
+      public onmessage: ((event: MessageEvent<string>) => void) | null = null
+      public onerror: (() => void) | null = null
+      public close(): void { this.readyState = FakeEventSource.CLOSED }
+      public constructor() {
+        super()
+        sources.push(this)
+      }
+    }
+    Object.assign(browser.window, { EventSource: FakeEventSource })
+    const actor = createActor(controllerMachine, { input: { documentStore: store, projectSession: coordinator } })
+    actor.start()
+    await coordinator.attach(actor)
+    actor.send({ type: 'project.operation', operation: { kind: 'bootstrap', rememberedProjectId: null } })
+    await vi.waitFor(() => expect(sources).toHaveLength(1))
+    sources[0]!.onopen?.()
+    await vi.waitFor(() => expect(actor.getSnapshot().context.projectStatus).toBe('active'))
+    await vi.waitFor(() => expect(request.mock.calls.filter(([url]) => new URL(url.toString()).pathname === `/api/projects/${initial.id}`)).not.toHaveLength(0))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    const renamed = applyDocumentCommand(initial, { type: 'page.rename', pageId, name: 'Page renommée ailleurs' })
+    remote.set(initial.id, renamed)
+    revisions.set(initial.id, 1)
+    const projectReads = request.mock.calls.filter(([url]) => new URL(url.toString()).pathname === `/api/projects/${initial.id}`).length
+    sources[0]!.dispatchEvent(new MessageEvent('units', { data: JSON.stringify({ revision: 1, keys: [`page:${pageId}`] }) }))
+
+    await vi.waitFor(() => expect(actor.getSnapshot().context.units.view().pages.find((page) => page.id === pageId)?.name).toBe('Page renommée ailleurs'))
+    expect(request.mock.calls.filter(([url]) => new URL(url.toString()).pathname === `/api/projects/${initial.id}`)).toHaveLength(projectReads)
+    expect(request.mock.calls.some(([url]) => new URL(url.toString()).pathname === `/api/projects/${initial.id}/units`)).toBe(true)
+    expect(actor.getSnapshot().context.activeProject?.revision).toBe(1)
+    expect(actor.getSnapshot().context.units.view().data.name).toBe('Version initiale')
+
+    const missed = applyDocumentCommand(renamed, { type: 'document.rename', name: 'Nom publié sans clés' })
+    remote.set(initial.id, applyDocumentCommand(missed, { type: 'page.rename', pageId, name: 'Page renommée de nouveau' }))
+    revisions.set(initial.id, 3)
+    sources[0]!.dispatchEvent(new MessageEvent('units', { data: JSON.stringify({ revision: 3, keys: [`page:${pageId}`] }) }))
+
+    await vi.waitFor(() => expect(actor.getSnapshot().context.units.view().data.name).toBe('Nom publié sans clés'))
+    expect(actor.getSnapshot().context.activeProject?.revision).toBe(3)
+
+    await coordinator.dispose()
+    actor.stop()
+  })
+
   it('pushes on blur and installs a newer server revision when focus returns', async () => {
     const initial = documentForProject('elce-document', 'Version initiale')
     const remote = new Map([[initial.id, initial]])
@@ -424,7 +492,7 @@ describe('Elcé project session lifecycle', () => {
     remote.set(initial.id, firstRemoteUpdate)
     revisions.set(initial.id, 1)
     browser.grantAccess(0)
-    await vi.waitFor(() => expect(actor.getSnapshot().context.document.data.name).toBe(firstRemoteUpdate.data.name))
+    await vi.waitFor(() => expect(actor.getSnapshot().context.units.view().data.name).toBe(firstRemoteUpdate.data.name))
     await vi.waitFor(() => expect(actor.getSnapshot().context.editAccess).toBe('active'))
 
     actor.send({ type: 'document.apply', command: { type: 'document.rename', name: 'Sauvegardé au blur' } })
@@ -442,7 +510,7 @@ describe('Elcé project session lifecycle', () => {
     await vi.waitFor(() => expect(browser.locks.request).toHaveBeenCalledTimes(2))
     browser.grantAccess(1)
 
-    await vi.waitFor(() => expect(actor.getSnapshot().context.document.data.name).toBe(secondRemoteUpdate.data.name))
+    await vi.waitFor(() => expect(actor.getSnapshot().context.units.view().data.name).toBe(secondRemoteUpdate.data.name))
     await vi.waitFor(() => expect(actor.getSnapshot().context.editAccess).toBe('active'))
     expect(store.checkpoints.get(initial.id)).toMatchObject({ remoteRevision: 3, status: 'synced' })
 
@@ -671,7 +739,7 @@ describe('Elcé project session lifecycle', () => {
     browser.window.dispatchEvent(new Event('pointerdown'))
 
     await vi.waitFor(() => expect(actor.getSnapshot().context.editAccess).toBe('active'))
-    expect(actor.getSnapshot().context.document.data.name).toBe('Dernière version serveur')
+    expect(actor.getSnapshot().context.units.view().data.name).toBe('Dernière version serveur')
     expect(actor.getSnapshot().context.activeProject?.revision).toBe(1)
     const forceRequest = request.mock.calls.find(([url, init]) => init?.method === 'POST'
       && new URL(url.toString()).pathname.endsWith('/edit-access')
@@ -702,7 +770,7 @@ describe('Elcé project session lifecycle', () => {
     await vi.waitFor(() => expect(actor.getSnapshot().context.recoverableLocalCopy).toBe(true))
     browser.setFocused(true)
     browser.window.dispatchEvent(new Event('keydown'))
-    await vi.waitFor(() => expect(actor.getSnapshot().context.document.data.name).toBe('Version serveur'))
+    await vi.waitFor(() => expect(actor.getSnapshot().context.units.view().data.name).toBe('Version serveur'))
 
     expect(actor.getSnapshot().context.editAccess).toBe('waiting')
     expect(request.mock.calls.some(([url, init]) => init?.method === 'POST'
@@ -730,7 +798,7 @@ describe('Elcé project session lifecycle', () => {
     actor.send({ type: 'project.operation', operation: { kind: 'save-as', name: 'Copie indépendante' } })
     await vi.waitFor(() => expect(actor.getSnapshot().context.activeProject?.id).not.toBe(source.id))
     const copyId = actor.getSnapshot().context.activeProject!.id
-    expect(actor.getSnapshot().context.document.data.name).toBe('Copie indépendante')
+    expect(actor.getSnapshot().context.units.view().data.name).toBe('Copie indépendante')
     expect(store.checkpoints.get(copyId)).toMatchObject({ independentCopyOf: source.id, status: 'pending' })
     expect(remote.get(source.id)?.data.name).toBe('Document confirmé')
 
@@ -783,7 +851,7 @@ describe('Elcé project session lifecycle', () => {
 
     actor.send({ type: 'project.operation', operation: { kind: 'bootstrap', rememberedProjectId: source.id } })
     await vi.waitFor(() => expect(actor.getSnapshot().context.recoverableLocalCopy).toBe(true))
-    expect(actor.getSnapshot().context.document.data.name).toBe('Version serveur')
+    expect(actor.getSnapshot().context.units.view().data.name).toBe('Version serveur')
     expect(actor.getSnapshot().context.editAccess).toBe('waiting')
 
     await coordinator.dispose()
@@ -846,7 +914,7 @@ describe('Elcé project session lifecycle', () => {
 
     actor.send({ type: 'project.operation', operation: { kind: 'bootstrap', rememberedProjectId: copy.id } })
     await vi.waitFor(() => expect(actor.getSnapshot().context.projectStatus).toBe('active'))
-    expect(actor.getSnapshot().context.document.data.name).toBe('Copie locale')
+    expect(actor.getSnapshot().context.units.view().data.name).toBe('Copie locale')
     expect(actor.getSnapshot().context.editAccess).toBe('waiting')
     expect(browser.locks.request).not.toHaveBeenCalled()
 
@@ -943,6 +1011,17 @@ function createCoordinator(
         remote.delete(projectId)
         revisions.delete(projectId)
         return new Response(null, { status: 204 })
+      }
+      case `GET /api/projects/${decodeURIComponent(url.pathname.split('/').at(-2) ?? '')}/units`: {
+        const projectId = decodeURIComponent(url.pathname.split('/').at(-2) ?? '')
+        const document = remote.get(projectId)
+        if (document === undefined) return Response.json({ error: 'project_not_found' }, { status: 404 })
+        const units = LearningUnitCodec.createStore(document).units
+        const revision = revisions.get(projectId) ?? 0
+        const keys = (url.searchParams.get('keys') ?? '').split(',').filter((key) => units.has(key))
+        return Response.json({ project: summaryFor(document, revision), units: Object.fromEntries(keys.map((key) => [key, units.read(key)])) }, {
+          headers: { ETag: `"${revision}"` },
+        })
       }
       default:
         throw new Error(`Requête non prévue dans ce test : ${init?.method ?? 'GET'} ${url.pathname}`)

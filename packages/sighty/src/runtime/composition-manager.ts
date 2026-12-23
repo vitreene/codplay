@@ -1,9 +1,9 @@
-import { buildComposition, resolveInitialAnchor } from '../navigation/composition'
+import { buildComposition } from '../navigation/composition'
+import { getStartEntry } from '../navigation/graph-index'
 import { sameSelection, type CompositionTransition } from '../navigation/transition'
 import type {
   ActiveComposition,
   ActiveSelection,
-  IndexedEntry,
 } from '../navigation/types'
 import {
   occurrenceKeyForSelection,
@@ -18,20 +18,28 @@ import type {
 import type { SightyRuntimeState } from './state'
 import { RuntimeBindingManager } from './binding-manager'
 import { RuntimePresentationManager } from './presentation-manager'
-import { RuntimeSceneManager } from './scene-manager'
+import { capturePlaybackState } from './playback'
+import { RuntimeSceneOccurrences } from './scene-occurrences'
 
 /** Owns logical composition calculation and delegates physical presentation. */
 export class RuntimeCompositionManager<SceneKey extends string, SlotName extends string> {
+  /** Shared state of the runtime this class belongs to. */
   private readonly state: SightyRuntimeState<SceneKey, SlotName>
-  private readonly scenes: RuntimeSceneManager<SceneKey, SlotName>
+  /** Creates and finds the occurrences of the scenes a composition selects. */
+  private readonly scenes: RuntimeSceneOccurrences<SceneKey, SlotName>
+  /** Opens and closes the event bindings between the runtime and the occurrences of the active selections. */
   private readonly bindings: RuntimeBindingManager<SceneKey, SlotName>
+  /** Mounts and detaches the physical relations between occurrences and their hosts. */
   private readonly presentation: RuntimePresentationManager<SceneKey, SlotName>
+  /** Tells the slot observers which scene a slot now shows. */
   private readonly notifySlotChange: (slotName: SlotName, sceneKey: SceneKey | undefined) => void
+  /** Latest generation each slot address has used, so that a generation is never given twice. */
+  private readonly generations = new Map<string, number>()
 
   /** Creates a composition manager with the binding and warning boundaries. */
   constructor(
     state: SightyRuntimeState<SceneKey, SlotName>,
-    scenes: RuntimeSceneManager<SceneKey, SlotName>,
+    scenes: RuntimeSceneOccurrences<SceneKey, SlotName>,
     bindings: RuntimeBindingManager<SceneKey, SlotName>,
     presentation: RuntimePresentationManager<SceneKey, SlotName>,
     notifySlotChange: (slotName: SlotName, sceneKey: SceneKey | undefined) => void,
@@ -43,26 +51,19 @@ export class RuntimeCompositionManager<SceneKey extends string, SlotName extends
     this.notifySlotChange = notifySlotChange
   }
 
-  /** Returns the required authored layout entry for physical mounting. */
-  requireLayoutEntry(): IndexedEntry<SceneKey, SlotName> {
-    const entry = this.state.layoutEntry
-    if (entry === undefined) throw new Error('Le fichier Sighty ne contient aucune vue layout.')
-    return entry
-  }
-
   /** Builds the desired composition from the current branch and optional target. */
   buildDesiredComposition(
     target?: ActiveSelection<SceneKey, SlotName>,
   ): ReadonlyMap<string, ActiveSelection<SceneKey, SlotName>> {
-    const layoutEntry = this.requireLayoutEntry()
-    const initialAnchor = this.state.initialAnchor ?? resolveInitialAnchor(this.state.viewIndex, layoutEntry)
+    const layoutEntry = this.state.views.requireLayoutEntry()
+    const initialAnchor = this.state.views.requireInitialAnchor()
     const generations = new Map<string, number>()
-    for (const slot of this.state.viewIndex.slots) {
-      const current = this.state.composition.selections.get(slot.address)
+    for (const slot of this.state.views.index.slots) {
+      const current = this.state.machine.composition.selections.get(slot.address)
       generations.set(slot.address, current?.generation ?? this.nextGenerationNumber(slot.address))
     }
     return buildComposition(
-      this.state.viewIndex,
+      this.state.views.index,
       layoutEntry.path,
       initialAnchor,
       target,
@@ -74,7 +75,7 @@ export class RuntimeCompositionManager<SceneKey extends string, SlotName extends
   withCurrentGeneration(
     target: ActiveSelection<SceneKey, SlotName>,
   ): ActiveSelection<SceneKey, SlotName> {
-    const current = this.state.composition.selections.get(target.slotAddress)
+    const current = this.state.machine.composition.selections.get(target.slotAddress)
     const generation = current !== undefined && sameSelection(current, target)
       ? current.generation
       : this.nextGenerationNumber(target.slotAddress)
@@ -83,8 +84,8 @@ export class RuntimeCompositionManager<SceneKey extends string, SlotName extends
 
   /** Returns the next monotone generation without mutating the counter. */
   nextGenerationNumber(slotAddress: string): number {
-    const current = this.state.composition.selections.get(slotAddress)?.generation ?? 0
-    return Math.max(current, this.state.generationCounters.get(slotAddress) ?? 0) + 1
+    const current = this.state.machine.composition.selections.get(slotAddress)?.generation ?? 0
+    return Math.max(current, this.generations.get(slotAddress) ?? 0) + 1
   }
 
   /** Synchronizes physical mounts and commits one logical composition. */
@@ -94,13 +95,13 @@ export class RuntimeCompositionManager<SceneKey extends string, SlotName extends
     notify: boolean,
     options: Readonly<{ exitedStates?: ReadonlyMap<string, MountedState> }> = {},
   ): SynchronizationResult<SceneKey, SlotName> {
-    const previous = this.state.composition
+    const previous = this.state.machine.composition
     if (transition.entered.length === 0 && transition.exited.length === 0) {
-      return {
-        entered: [],
-        previous,
-        next: previous,
-      }
+      // A graph mutation can replace the selected views' action scopes while keeping their occurrences.
+      const viewsChanged = [...desired].some(([address, selection]) => previous.selections.get(address)?.entry !== selection.entry)
+      const next = viewsChanged ? { ...previous, revision: previous.revision + 1, selections: desired } : previous
+      if (viewsChanged) this.state.machine.commitComposition(next)
+      return { entered: [], previous, next }
     }
 
     const desiredMap = new Map(desired)
@@ -110,12 +111,6 @@ export class RuntimeCompositionManager<SceneKey extends string, SlotName extends
       this.scenes.createSelectionInstance(selection)
       return { selection, mount: this.presentation.resolveMount(selection) }
     })
-    this.state.transitioning = true
-    this.state.composition = {
-      revision: previous.revision + 1,
-      layoutPath: previous.layoutPath,
-      selections: new Map(),
-    }
 
     try {
       this.bindings.closeBindings(transition.exited)
@@ -129,15 +124,19 @@ export class RuntimeCompositionManager<SceneKey extends string, SlotName extends
           : { host: mount.host, childInstanceId: mount.childInstanceId }
         this.mountSelection(selection, effectiveMount)
       }
-      this.state.composition = {
+      for (const exited of transition.exited) {
+        if (!desiredMap.has(exited.slotAddress) && this.hasNoVisibleView(exited.slotAddress)) {
+          this.presentation.detachEmptiedSlot(exited.slotAddress)
+        }
+      }
+      this.state.machine.commitComposition({
         revision: previous.revision + 1,
         layoutPath: previous.layoutPath,
         selections: desiredMap,
-      }
+      })
       this.bindings.openBindings(transition.entered)
       this.recordGenerations(desiredMap)
-      this.state.transitioning = false
-      const next = this.state.composition
+      const next = this.state.machine.composition
       if (notify) this.notifyCompositionChanges(previous, next)
       return { entered: transition.entered, previous, next }
     } catch (error: unknown) {
@@ -146,14 +145,19 @@ export class RuntimeCompositionManager<SceneKey extends string, SlotName extends
     }
   }
 
+  /**
+   * Tells whether a declared slot holds no visible view. Such a slot has no
+   * selection and shows nothing, unlike a slot whose branch is merely inactive,
+   * which keeps its physical relation until the branch is active again.
+   */
+  private hasNoVisibleView(slotAddress: string): boolean {
+    const slot = this.state.views.index.slotsByAddress.get(slotAddress)
+    return slot !== undefined && getStartEntry(this.state.views.index, slot.graphPath) === undefined
+  }
+
   /** Detaches all physical mounts without destroying scene occurrences. */
   detachAllMounts(): void {
     this.presentation.detachAll()
-  }
-
-  /** Removes physical relations whose occurrences are no longer retained. */
-  detachUnavailableMounts(): void {
-    this.presentation.detachUnavailable()
   }
 
   /** Captures the complete internal presentation for an operation snapshot. */
@@ -176,12 +180,7 @@ export class RuntimeCompositionManager<SceneKey extends string, SlotName extends
     for (const selection of selections) {
       const instance = this.state.instances.get(occurrenceKeyForSelection(selection))
       if (instance === undefined) continue
-      const state = instance.telco.getState()
-      states.set(selection.slotAddress, {
-        timelineMs: state.timelineMs,
-        rate: state.rate,
-        wasPlaying: state.status === 'playing' && !state.sequenceEnded,
-      })
+      states.set(selection.slotAddress, capturePlaybackState(instance))
     }
     return states
   }
@@ -211,27 +210,22 @@ export class RuntimeCompositionManager<SceneKey extends string, SlotName extends
   ): void {
     this.bindings.closeAllBindings()
     this.presentation.restore(previousPresentation)
-    this.state.composition = {
-      revision: previous.revision,
-      layoutPath: previous.layoutPath,
-      selections: new Map(),
-    }
+    this.state.machine.restoreComposition(previous)
     try {
-      this.state.composition = previous
       this.bindings.openLayoutBinding()
       this.bindings.openBindings([...previous.selections.values()])
-      this.state.transitioning = false
       for (const [slotAddress, state] of previousStates) {
         if (!state.wasPlaying) continue
         const selection = previous.selections.get(slotAddress)
         const instance = selection === undefined
           ? undefined
           : this.state.instances.get(occurrenceKeyForSelection(selection))
-        if (instance !== undefined) void instance.telco.play()
+        if (instance !== undefined) {
+          void instance.telco.play().catch((error: unknown) => reportWarning('SIGHTY_RESTORE_PLAY_FAILED', error))
+        }
       }
     } catch (restoreError: unknown) {
       this.bindings.closeAllBindings()
-      this.state.transitioning = false
       reportWarning('SIGHTY_COMPOSITION_RESTORE_FAILED', restoreError)
     }
   }
@@ -261,16 +255,32 @@ export class RuntimeCompositionManager<SceneKey extends string, SlotName extends
   }
 
   /** Records the latest generation used by every active selection. */
-  recordGenerations(selections: ReadonlyMap<string, ActiveSelection<SceneKey, SlotName>>): void {
+  private recordGenerations(selections: ReadonlyMap<string, ActiveSelection<SceneKey, SlotName>>): void {
     for (const [slotAddress, selection] of selections) {
-      const current = this.state.generationCounters.get(slotAddress) ?? 0
-      if (selection.generation > current) this.state.generationCounters.set(slotAddress, selection.generation)
+      const current = this.generations.get(slotAddress) ?? 0
+      if (selection.generation > current) this.generations.set(slotAddress, selection.generation)
     }
+  }
+
+  /** Forgets every generation used: the next composition starts again from the first. */
+  forgetGenerations(): void {
+    this.generations.clear()
+  }
+
+  /** Copies the generations used, for an operation snapshot. */
+  captureGenerations(): ReadonlyMap<string, number> {
+    return new Map(this.generations)
+  }
+
+  /** Puts back the generations an operation snapshot captured. */
+  restoreGenerations(captured: ReadonlyMap<string, number>): void {
+    this.generations.clear()
+    for (const [slotAddress, generation] of captured) this.generations.set(slotAddress, generation)
   }
 
   /** Returns the scene currently selected in one public slot. */
   getMountedSceneKey(slotName: SlotName): SceneKey | undefined {
-    return [...this.state.composition.selections.values()]
+    return [...this.state.machine.composition.selections.values()]
       .find((selection) => selection.slotName === slotName)?.sceneKey
   }
 }

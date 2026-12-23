@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { BDC_TYPE } from '../learning-definition'
 import { learningDocumentService } from '../document/learning-document-service'
-import { applyDocumentCommand, createCarouselBdcCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand, createCarouselBdcCommand } from '../integration/fixtures/learning-command-fixture'
 import type { RichTextDocument } from '../../../core/document/rich-text-types'
 import { pageAllowsEarlyExit, pageContainsInlinePageLink } from './learning-page-early-exit'
 

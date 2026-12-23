@@ -5,7 +5,9 @@ import { normalizeQuizHuntFinalColors } from '../document/quiz-hunt-final-color.
 import { ElceQuestionService } from '../../../resources/bdcs/question/domain/question-service'
 import { assertContentPlacementInvariants } from '../../../core/document/content-placement-service'
 import { CARD_PRESET_ID } from '../../../resources/bdcs/card/card-config'
+import { QuizHuntUnitCodec } from '../units/quiz-hunt-unit-codec'
 import { ListService } from '../../../resources/list/domain/list-service'
+import { assertQuizHuntDocumentIdentifiers } from '../document/quiz-hunt-document-identifiers'
 
 type RecordValue = Record<string, unknown>
 
@@ -103,6 +105,7 @@ export function readQuizHuntDocument(value: unknown): QuizHuntDocument {
       normalizeQuizHuntFinalColors(data as unknown as QuizHuntDocument),
     ),
   )
+  assertQuizHuntDocumentIdentifiers(document)
   const summaries = document.pages.filter((page) => page.type === 'summary')
   if (summaries.length !== 1 || summaries[0]!.chapterId !== null) throw new Error('Un Sommaire racine est requis.')
   const questionChapters = document.chapters.filter((chapter) => chapter.type === 'questions')
@@ -183,6 +186,7 @@ export function writeQuizHuntDocument(document: QuizHuntDocument) {
 }
 
 export const quizHuntDocumentCodec: DocumentStoreCodec<QuizHuntDocument> = {
+  units: new QuizHuntUnitCodec(),
   readDocument: readQuizHuntDocument,
   writeDocument: writeQuizHuntDocument,
   documentId: (document) => document.id,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { QuizHuntDocumentService } from '../document/quiz-hunt-document-service'
+import { applyQuizHuntCommand } from '../commands/quiz-hunt-command-test-utils'
 import { createQuizHuntGameDraw, resolveQuizHuntRunSeed } from './quiz-hunt-game-draw'
 
 describe('Quiz Hunt game draw', () => {
@@ -9,13 +10,12 @@ describe('Quiz Hunt game draw', () => {
     const questionBank = initial.chapters.find((chapter) => chapter.type === 'questions')!
     const finalBank = initial.chapters.find((chapter) => chapter.type === 'finals')!
     const group = initial.settings.groups[0]!
-    const withTrialColor = documents.setPageColor(
-      initial,
-      initial.pages.find((page) => page.chapterId === questionBank.id)!.id,
-      group.id,
-    )
-    const withFinalPage = documents.createPage(withTrialColor, finalBank.id, 'Finale rouge')
-    const authored = documents.setPageColor(withFinalPage, withFinalPage.pages.at(-1)!.id, group.id)
+    const trialPageId = initial.pages.find((page) => page.chapterId === questionBank.id)!.id
+    const withTrialColor = applyQuizHuntCommand(initial, { type: 'page.color.set', pageId: trialPageId, colorId: group.id })
+    const withFinalPage = applyQuizHuntCommand(withTrialColor, { type: 'page.create', chapterId: finalBank.id, name: 'Finale rouge' })
+    const authored = applyQuizHuntCommand(withFinalPage, {
+      type: 'page.color.set', pageId: withFinalPage.pages.at(-1)!.id, colorId: group.id,
+    })
 
     const firstDraw = createQuizHuntGameDraw(authored, authored.settings.seed)
 
@@ -25,8 +25,8 @@ describe('Quiz Hunt game draw', () => {
   it('uses the authored seed in editing and renews randomized release runs', () => {
     const documents = new QuizHuntDocumentService()
     const authored = documents.createInitialDocument()
-    const randomized = documents.updateSettings(authored, { random: true, seed: 37 })
-    const fixed = documents.updateSettings(randomized, { random: false })
+    const randomized = applyQuizHuntCommand(authored, { type: 'settings.update', settings: { random: true, seed: 37 } })
+    const fixed = applyQuizHuntCommand(randomized, { type: 'settings.update', settings: { random: false } })
 
     expect(resolveQuizHuntRunSeed(randomized.settings, 'authoring')).toBe(37)
     expect(resolveQuizHuntRunSeed(randomized.settings, 'release', 123)).toBe(123)
@@ -41,11 +41,13 @@ describe('Quiz Hunt game draw', () => {
     const initial = documents.createInitialDocument()
     const questionBank = initial.chapters.find((chapter) => chapter.type === 'questions')!
     const group = initial.settings.groups[0]!
-    const authored = Array.from({ length: 6 }).reduce<typeof initial>((document, _, index) => {
-      const created = documents.createPage(document, questionBank.id, `Trial ${index + 1}`)
-      const colored = documents.setPageColor(created, created.pages.at(-1)!.id, group.id)
-      return documents.setMandatory(colored, colored.pages.at(-1)!.id, true)
-    }, initial)
+    let authored = initial
+    for (let index = 0; index < 6; index += 1) {
+      authored = applyQuizHuntCommand(authored, { type: 'page.create', chapterId: questionBank.id, name: `Trial ${index + 1}` })
+      const pageId = authored.pages.at(-1)!.id
+      authored = applyQuizHuntCommand(authored, { type: 'page.color.set', pageId, colorId: group.id })
+      authored = applyQuizHuntCommand(authored, { type: 'page.mandatory.set', pageId, mandatory: true })
+    }
     const expectedIds = authored.pages
       .filter((page) => page.chapterId === questionBank.id && page.colorId === group.id && page.mandatory)
       .map((page) => page.id)
@@ -63,20 +65,23 @@ describe('Quiz Hunt game draw', () => {
     const finalBank = initial.chapters.find((chapter) => chapter.type === 'finals')!
     const group = initial.settings.groups[0]!
     const firstTrial = initial.pages.find((page) => page.chapterId === questionBank.id)!
-    let authored = documents.setPageColor(initial, firstTrial.id, group.id)
-    authored = documents.setMandatory(authored, firstTrial.id, true)
-    const trials = Array.from({ length: 5 }).reduce<typeof authored>((document, _, index) => {
-      const withTrial = documents.createPage(document, questionBank.id, `Trial ${index + 1}`)
-      return documents.setPageColor(withTrial, withTrial.pages.at(-1)!.id, group.id)
-    }, authored)
+    let authored = applyQuizHuntCommand(initial, { type: 'page.color.set', pageId: firstTrial.id, colorId: group.id })
+    authored = applyQuizHuntCommand(authored, { type: 'page.mandatory.set', pageId: firstTrial.id, mandatory: true })
+    let trials = authored
+    for (let index = 0; index < 5; index += 1) {
+      trials = applyQuizHuntCommand(trials, { type: 'page.create', chapterId: questionBank.id, name: `Trial ${index + 1}` })
+      trials = applyQuizHuntCommand(trials, { type: 'page.color.set', pageId: trials.pages.at(-1)!.id, colorId: group.id })
+    }
     const targetPage = trials.pages.at(-1)!
-    const withFinal = documents.createPage(trials, finalBank.id, 'Finale rouge')
-    const withFinalColor = documents.setPageColor(withFinal, withFinal.pages.at(-1)!.id, group.id)
+    const withFinal = applyQuizHuntCommand(trials, { type: 'page.create', chapterId: finalBank.id, name: 'Finale rouge' })
+    const withFinalColor = applyQuizHuntCommand(withFinal, {
+      type: 'page.color.set', pageId: withFinal.pages.at(-1)!.id, colorId: group.id,
+    })
     const drawSeeds = Array.from({ length: 20 }, (_, index) => index + 1)
 
     expect(drawSeeds.some((seed) => !createQuizHuntGameDraw(withFinalColor, seed).trialGridOrder.includes(targetPage.id))).toBe(true)
 
-    const configured = documents.updateSettings(withFinalColor, { extraTriggerPageId: targetPage.id })
+    const configured = applyQuizHuntCommand(withFinalColor, { type: 'settings.update', settings: { extraTriggerPageId: targetPage.id } })
     drawSeeds.forEach((seed) => {
       const draw = createQuizHuntGameDraw(configured, seed)
       const trialSlots = draw.trialSlotsByColor[group.id]?.flatMap((page) => page === null ? [] : [page.id]) ?? []
@@ -93,11 +98,13 @@ describe('Quiz Hunt game draw', () => {
     const finalBank = initial.chapters.find((chapter) => chapter.type === 'finals')!
     const group = initial.settings.groups[0]!
     const trial = initial.pages.find((page) => page.chapterId === questionBank.id)!
-    const withTrial = documents.setPageColor(initial, trial.id, group.id)
-    const withFinal = documents.createPage(withTrial, finalBank.id, 'Finale rouge')
-    const withFinalColor = documents.setPageColor(withFinal, withFinal.pages.at(-1)!.id, group.id)
-    const configured = documents.updateSettings(withFinalColor, { extraTriggerPageId: trial.id })
+    const withTrial = applyQuizHuntCommand(initial, { type: 'page.color.set', pageId: trial.id, colorId: group.id })
+    const withFinal = applyQuizHuntCommand(withTrial, { type: 'page.create', chapterId: finalBank.id, name: 'Finale rouge' })
+    const withFinalColor = applyQuizHuntCommand(withFinal, {
+      type: 'page.color.set', pageId: withFinal.pages.at(-1)!.id, colorId: group.id,
+    })
+    const configured = applyQuizHuntCommand(withFinalColor, { type: 'settings.update', settings: { extraTriggerPageId: trial.id } })
 
-    expect(documents.removeGroup(configured, group.id).settings.extraTriggerPageId).toBeNull()
+    expect(applyQuizHuntCommand(configured, { type: 'group.delete', colorId: group.id }).settings.extraTriggerPageId).toBeNull()
   })
 })

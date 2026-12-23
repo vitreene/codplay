@@ -4,7 +4,8 @@ import { readAvatarAudioDuration } from '../../../resources/bdcs/avatar/authorin
 import type { AvatarContent } from '../../../resources/bdcs/avatar/domain/avatar-types'
 import type { Actor } from 'xstate'
 import { CHAPTER_TYPE } from '../organization/learning-organization-config'
-import { PAGE_TYPE } from '../learning-definition'
+import { BDC_TYPE, PAGE_TYPE } from '../learning-definition'
+import { CATALOG_REFERENCE } from '../../../core/catalog/catalog-config'
 import { MEDIA_TYPE } from '../../../core/media/media-config'
 import { BDC_LOCATION } from '../../../core/document/content-location'
 import type { CatalogTabType } from './learning-authoring-config'
@@ -14,27 +15,25 @@ import {
   createChapterMoveCommand,
   createPageDeleteCommand,
   createPageMoveCommand,
-} from '../../../domain/commands/document-commands'
+} from '../commands/operations/command-factories'
 import { createCarouselBdcCommand } from '../../../resources/bdcs/carousel/authoring/carousel-command-factory'
 import { createSectionBdcCommand } from '../../../resources/bdcs/section/authoring/section-command-factory'
 import { createSummaryBdcCommand } from '../../../resources/bdcs/summary/authoring/summary-bdc-command-factory'
 import { createStandaloneCardBdcCommand } from '../../../resources/bdcs/card/authoring/card-command-factory'
-import { CARD_PRESET_ID } from '../../../resources/bdcs/card/card-config'
-import { ListService } from '../../../resources/list/domain/list-service'
 import {
   createStatisticalGraphBdcCommand,
   createStatisticalGraphCarouselBdcCommand,
 } from '../../../resources/bdcs/statistical-graph/authoring/statistical-graph-command-factory'
 import type { AppearanceProperty, AppearanceTarget, AppearanceTargetForProperty, LearningDocumentCommand } from '../commands/learning-document-command-types'
 import type { PagePlacement } from '../organization/learning-page-placement'
-import type { EvaluationResultContent } from '../evaluation/domain/learning-evaluation-result-types'
+import type { EvaluationResultContent, EvaluationResultEditorActions } from '../evaluation/domain/learning-evaluation-result-types'
+import { ElceEvaluationResultService } from '../evaluation/domain/learning-evaluation-result-service'
 import { createStableId } from '../../../core/document/stable-id'
-import type { LearningDocument } from '../document/learning-document'
 import { learningDocumentService } from '../document/learning-document-service'
 import { learningDocumentCommandService } from '../commands/learning-command-composition'
-import type { LearningBdc } from '../document/learning-document-types'
-import type { ResourceBdc, ResourceDocumentData } from '../../../resources/document/resource-document-types'
-import type { BdcId, ChapterId, PageId } from '../../../core/document/content-document-types'
+import type { LearningBdc, LearningPage } from '../document/learning-document-types'
+import type { ResourceBdc } from '../../../resources/document/resource-document-types'
+import type { BdcId, ChapterId, MediaMetadata, PageId } from '../../../core/document/content-document-types'
 import type { RevelationTransitionDefaults } from '../../../resources/revelation/revelation-types'
 import type { ElceSectionChange, ElceAnchorDropTarget } from '../../../resources/anchoring/domain/anchor-types'
 import type { ElceCatalogDropTarget, ElceCatalogReference } from '../../../core/catalog/catalog-types'
@@ -62,19 +61,41 @@ import type { StatisticalGraphEditorActions } from '../../../resources/bdcs/stat
 import { CoreEditorFacade, runProjectOperationAndWait } from '../../../core/authoring/core-editor-facade'
 import { LearningAuthoringService } from './learning-authoring-service'
 import type { ElceTextValue } from '../../../resources/document/rich-text-types'
+import type { RichTextDocument } from '../../../resources/document/rich-text-types'
+import type { ListContent } from '../../../resources/list/domain/list-types'
+import { ListService } from '../../../resources/list/domain/list-service'
+import { createListEditorActions } from '../../../resources/list/authoring/list-editor-actions'
+import type { ListEditorActions } from '../../../resources/list/authoring/list-editor-actions'
+import { pageUnitKey, bdcUnitKey, CATALOG_UNIT_KEY, DOCUMENT_UNIT_KEY, LEARNING_UNIT_KIND, mediaUnitKey } from '../units/learning-unit-types'
+import type { LearningCatalogUnit, LearningChapterUnit, LearningDocumentUnit } from '../units/learning-unit-types'
+import { learningProfileService } from '../profile/domain/learning-profile-service'
 
 /** Composes Learning document intentions with reusable resource authoring facades. */
 export class LearningEditorFacade {
+  /** Sends all edits through the active Learning actor. */
   private readonly controller: Actor<typeof learningControllerMachine>
+  /** Exposes shared project operations and history commands. */
   public readonly core: CoreEditorFacade
+  /** Reads authoring projections and placement rules from current units. */
   public readonly authoring: LearningAuthoringService
+  /** Resolves and submits anchor-related drop gestures. */
   private readonly anchorFacade: ElceAnchorDropFacade
+  /** Builds Card editor actions for the current document. */
   private readonly cardFacade: ElceCardFacade
+  /** Builds Carousel editor actions and placement checks. */
   private readonly carouselFacade: ElceCarouselFacade
+  /** Builds Question editor actions and connects media imports. */
   private readonly questionFacade: ElceQuestionFacade
+  /** Builds the graph editor actions. */
   private readonly statisticalGraphFacade: StatisticalGraphFacade
+  /** Prepares media imports before sending them to the controller. */
   private readonly mediaResourceService = new ElceMediaResourceService()
+  /** Supplies the shared List rules and default content. */
+  private readonly listService = new ListService()
+  /** Supplies the Evaluation Result branch and action rules. */
+  private readonly evaluationResultService = new ElceEvaluationResultService()
 
+  /** Connects resource facades to the same Learning authoring actor. */
   public constructor(
     controller: Actor<typeof learningControllerMachine>,
     authoring: LearningAuthoringService = new LearningAuthoringService(learningDocumentCommandService),
@@ -94,7 +115,7 @@ export class LearningEditorFacade {
     }
     /** Reads one Card from the controller's latest document snapshot. */
     const getCard = (bdcId: BdcId) => {
-      const bdc = this.controller.getSnapshot().context.document.bdcs.find((candidate) => candidate.id === bdcId)
+      const bdc = this.controller.getSnapshot().context.units.units.read(bdcUnitKey(bdcId)) as LearningBdc | undefined
       return bdc?.type === CARD_BDC_TYPE ? bdc.card ?? null : null
     }
 
@@ -108,12 +129,14 @@ export class LearningEditorFacade {
       }) },
     })
     this.cardFacade = new ElceCardFacade({
-      dispatch,
+      dispatch: (command) => dispatch(command),
+      insertListBdc: (command) => dispatch(command),
       getCard,
       importMedia: importCardMedia,
     })
     this.carouselFacade = new ElceCarouselFacade({
       dispatch,
+      insertListBdc: (command) => dispatch(command),
       getCard,
       selectCard: (bdcId) => this.selectCard(bdcId),
       importMedia: importCardMedia,
@@ -121,7 +144,7 @@ export class LearningEditorFacade {
     this.questionFacade = new ElceQuestionFacade({
       dispatch,
       getQuestion: (bdcId) => {
-        const bdc = this.controller.getSnapshot().context.document.bdcs.find((candidate) => candidate.id === bdcId)
+        const bdc = this.controller.getSnapshot().context.units.units.read(bdcUnitKey(bdcId)) as LearningBdc | undefined
         return bdc?.type === QUESTION_BDC_TYPE ? bdc.question : null
       },
       importMedia: (bdcId, mediaImport) => this.controller.send({
@@ -134,19 +157,40 @@ export class LearningEditorFacade {
     this.statisticalGraphFacade = new StatisticalGraphFacade({ dispatch }, new ElceStatisticalGraphService())
   }
 
+  /** Creates List editor actions backed by the shared List domain service. */
+  public createListEditorActions(): ListEditorActions {
+    return createListEditorActions(this.listService)
+  }
+
+  /** Creates the default List payload through the owning List service. */
+  public createDefaultList(): ListContent {
+    return this.listService.createDefault(createStableId('list-row'))
+  }
+
+  /** Creates author-facing Result operations backed by the Result domain service. */
+  public createEvaluationResultEditorActions(): EvaluationResultEditorActions {
+    return {
+      actionsFor: (branch) => this.evaluationResultService.actionsFor(branch),
+      actionLabelFor: (branch, action) => this.evaluationResultService.actionLabelFor(branch, action),
+      updateBranch: (content, branch, value) => this.evaluationResultService.updateBranch(content, branch, value),
+    }
+  }
+
   /** Creates a page at the explicit scenario or chapter placement. */
   public createPage(placement: PagePlacement, pageType: PageType = PAGE_TYPE.FLUX): void {
     this.controller.send({ type: 'page.create', placement, pageType })
   }
 
-  /** Creates a standard chapter using the current document command factory. */
-  public createChapter(document: LearningDocument, parentChapterId?: ChapterId): void {
-    this.apply(learningDocumentService.createChapterCommand(document, undefined, CHAPTER_TYPE.STANDARD, parentChapterId))
+  /** Creates a standard chapter using the current chapter units. */
+  public createChapter(parentChapterId?: ChapterId): void {
+    const units = this.controller.getSnapshot().context.units.units
+    this.apply(learningDocumentService.createChapterCommand(units, undefined, CHAPTER_TYPE.STANDARD, parentChapterId))
   }
 
-  /** Creates an Evaluation chapter using the current document command factory. */
-  public createEvaluationChapter(document: LearningDocument): void {
-    this.apply(learningDocumentService.createChapterCommand(document, undefined, CHAPTER_TYPE.EVALUATION))
+  /** Creates an Evaluation chapter using the current chapter units. */
+  public createEvaluationChapter(): void {
+    const units = this.controller.getSnapshot().context.units.units
+    this.apply(learningDocumentService.createChapterCommand(units, undefined, CHAPTER_TYPE.EVALUATION))
   }
 
   /** Moves one page to its explicit scenario or chapter placement. */
@@ -211,19 +255,21 @@ export class LearningEditorFacade {
     const durationMs = await readAvatarAudioDuration(audio)
     const take = parseAvatarTimeline(JSON.parse(await timeline.text()), { id: createStableId('take'), audioMediaId: imported.media.id, durationMs })
     await new Promise<void>((resolve, reject) => {
-      let wasQueued = false
-      let settled = false
-      let subscription: { unsubscribe(): void } | null = null
+      const request: { wasQueued: boolean; settled: boolean; subscription?: { unsubscribe(): void } } = {
+        wasQueued: false,
+        settled: false,
+      }
       const finish = (error?: Error): void => {
-        if (settled) return
-        settled = true
-        subscription?.unsubscribe()
+        if (request.settled) return
+        request.settled = true
+        request.subscription?.unsubscribe()
         if (error === undefined) resolve()
         else reject(error)
       }
       const inspectImport = (): void => {
         const context = this.controller.getSnapshot().context
-        const appliedTake = context.document.bdcs.find((bdc) => bdc.id === bdcId)?.avatar?.take
+        const bdc = context.units.units.read(bdcUnitKey(bdcId)) as LearningBdc | undefined
+        const appliedTake = bdc?.avatar?.take
         if (appliedTake?.id === take.id) {
           finish()
           return
@@ -231,14 +277,14 @@ export class LearningEditorFacade {
         const queued = context.documentChanges.some((change) =>
           change.kind === 'avatar-take-import' && change.take.id === take.id)
         if (queued) {
-          wasQueued = true
+          request.wasQueued = true
           return
         }
-        if (wasQueued) finish(new Error('Elcé n’a pas pu enregistrer la prise dans l’Avatar.'))
+        if (request.wasQueued) finish(new Error('Elcé n’a pas pu enregistrer la prise dans l’Avatar.'))
         else finish(new Error('L’éditeur Elcé n’a pas accepté la prise de l’Avatar.'))
       }
 
-      subscription = this.controller.subscribe(inspectImport)
+      request.subscription = this.controller.subscribe(inspectImport)
       this.controller.send({ type: 'avatar.take.file.import', bdcId, file: audio, media: imported.media, take })
       inspectImport()
     })
@@ -260,9 +306,12 @@ export class LearningEditorFacade {
   }
 
   /** Creates the unique Question BDC under Learning's per-page rule. */
-  public createQuestion(document: LearningDocument, pageId: PageId, index: number): void {
-    const page = document.pages.find((candidate) => candidate.id === pageId)
-    if (page === undefined || page.bdcIds.some((bdcId) => document.bdcs.find((bdc) => bdc.id === bdcId)?.type === QUESTION_BDC_TYPE)) return
+  public createQuestion(pageId: PageId, index: number): void {
+    const units = this.controller.getSnapshot().context.units.units
+    const page = units.read(pageUnitKey(pageId)) as LearningPage | undefined
+    if (page === undefined || page.bdcIds.some((bdcId) => (
+      (units.read(bdcUnitKey(bdcId)) as LearningBdc | undefined)?.type === QUESTION_BDC_TYPE
+    ))) return
     this.apply(createQuestionBdcCommand(createStableId('bdc-question'), pageId, index))
   }
 
@@ -279,12 +328,6 @@ export class LearningEditorFacade {
   /** Creates a standalone Card BDC on the requested page. */
   public createStandaloneCard(pageId: PageId): void {
     this.apply(createStandaloneCardBdcCommand(createStableId('bdc-card'), pageId))
-  }
-
-  /** Creates a standalone Card that hosts a new reusable List module. */
-  public createStandaloneListCard(pageId: PageId): void {
-    const list = new ListService().createDefault(createStableId('list-row'))
-    this.apply(createStandaloneCardBdcCommand(createStableId('bdc-card'), pageId, CARD_PRESET_ID.LIST, undefined, list))
   }
 
   /** Creates a Statistical Graph BDC at its ordered page position. */
@@ -348,6 +391,45 @@ export class LearningEditorFacade {
   /** Saves profile fields and constraints through document history. */
   public updateProfileDefinition(profile: ProfileDefinition): void {
     this.apply({ type: 'profile.definition.update', profile })
+  }
+
+  /** Validates Summary settings through the same command rules before saving. */
+  public validateSummarySettings(summary: SummarySettings): void {
+    learningDocumentCommandService.validateCommand(
+      this.controller.getSnapshot().context.units.units,
+      { type: 'summary.settings.update', summary },
+    )
+  }
+
+  /** Validates a profile definition through the same command rules before saving. */
+  public validateProfileDefinition(profile: ProfileDefinition): void {
+    learningDocumentCommandService.validateCommand(
+      this.controller.getSnapshot().context.units.units,
+      { type: 'profile.definition.update', profile },
+    )
+  }
+
+  /** Reports property usage from the current units without passing a document to the profile panel. */
+  public profilePropertyUsages(propertyId: string): readonly string[] {
+    const units = this.controller.getSnapshot().context.units.units
+    const document = units.read(DOCUMENT_UNIT_KEY) as LearningDocumentUnit
+    const source = {
+      summary: document.summary,
+      profile: document.profile,
+      chapters: units.keysOfKind(LEARNING_UNIT_KIND.CHAPTER).flatMap((key) => {
+        const chapter = units.read(key) as LearningChapterUnit | undefined
+        return chapter === undefined ? [] : [chapter]
+      }),
+      pages: units.keysOfKind(LEARNING_UNIT_KIND.PAGE).flatMap((key) => {
+        const page = units.read(key) as LearningPage | undefined
+        return page === undefined ? [] : [page]
+      }),
+      bdcs: units.keysOfKind(LEARNING_UNIT_KIND.BDC).flatMap((key) => {
+        const bdc = units.read(key) as LearningBdc | undefined
+        return bdc === undefined ? [] : [bdc]
+      }),
+    }
+    return learningProfileService.profilePropertyUsagesFromSource(source, propertyId)
   }
 
   /** Sets one explicit appearance value through the document history. */
@@ -426,14 +508,30 @@ export class LearningEditorFacade {
     return this.anchorFacade.createFileDropTarget(file, pageId)
   }
 
+  /** Delegates an empty Photo insertion target to the shared anchor facade. */
+  public createSectionImageCardTarget(pageId: PageId) {
+    return this.anchorFacade.createImageCardTarget(pageId)
+  }
+
   /** Resolves a reusable catalogue reference for one Section. */
   public createSectionCatalogDropTarget(
-    document: ResourceDocumentData,
     reference: ElceCatalogReference,
     pageId: PageId | null,
     sectionBdcId: BdcId,
   ): ElceCatalogDropTarget | null {
-    return this.anchorFacade.createCatalogDropTarget(document, reference, pageId, sectionBdcId)
+    if (pageId === null) return null
+    const units = this.controller.getSnapshot().context.units.units
+    const page = units.read(pageUnitKey(pageId)) as LearningPage | undefined
+    const section = units.read(bdcUnitKey(sectionBdcId)) as LearningBdc | undefined
+    const catalog = units.read(CATALOG_UNIT_KEY) as LearningCatalogUnit
+    const bdc = reference.kind === CATALOG_REFERENCE.BDC
+      ? units.read(bdcUnitKey(reference.bdcId)) as ResourceBdc | undefined
+      : undefined
+    const mediaId = reference.kind === CATALOG_REFERENCE.MEDIA
+      ? reference.mediaId
+      : bdc?.type === BDC_TYPE.CARD ? bdc.card?.mediaId ?? null : null
+    const media = mediaId === null ? undefined : units.read(mediaUnitKey(mediaId)) as MediaMetadata | undefined
+    return this.anchorFacade.createCatalogDropTarget({ page, section, catalogBdcIds: catalog.bdcIds, bdc, media }, reference, pageId, sectionBdcId)
   }
 
   /** Sends a Section transaction through the existing XState anchor event. */
@@ -449,6 +547,22 @@ export class LearningEditorFacade {
   /** Creates Card editor callbacks backed by the current document getter. */
   public createCardEditorActions(): ElceCardEditorActions {
     return this.cardFacade.createEditorActions()
+  }
+
+  /** Inserts one List BDC into a Card Message or Section rich-text field. */
+  public insertListBdc(
+    ownerBdcId: BdcId,
+    bdcId: BdcId,
+    content: RichTextDocument,
+    list: ListContent,
+    markup?: string,
+  ): void {
+    this.apply({ type: 'bdc.list.insert', ownerBdcId, bdcId, content, list, ...(markup === undefined ? {} : { markup }) })
+  }
+
+  /** Updates one existing embedded List BDC payload. */
+  public updateListBdc(bdcId: BdcId, list: ListContent): void {
+    this.apply({ type: 'bdc.list.update', bdcId, list })
   }
 
   /** Creates Carousel editor callbacks from its current content and Cards. */

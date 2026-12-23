@@ -1,17 +1,15 @@
+import type { LearningPage } from '../../document/learning-document-types'
+import type { LearningReadingOrganization } from '../../reading/learning-reading-organization'
 import type { PersoDoc, SceneDoc, StoryDoc } from 'codplay/scene/types'
 import { ELCE_EVENTS } from '../../reading/learning-reading-events'
-import type { ElceResolvedPlayerSettings } from '../../../../domain/editor-settings/editor-settings-types'
-import type { LearningDocument } from '../../document/learning-document'
 import type { ElceTextValue } from '../../../../resources/document/rich-text-types'
 import { plainTextFromValue } from '../../inline-text/learning-inline-text-value'
 import { createInlineTextSceneParts, wrapInlineTextSceneParts } from '../../inline-text/learning-inline-text-scene'
 import { SCENARIO_ENTRY_KIND } from '../learning-organization-config'
 import { scenarioChapterPageIds } from '../learning-scenario-tree'
 import type { ScenarioEntry } from '../learning-scenario-entry-types'
-import type { LearningPage } from '../../document/learning-document-types'
 import type { AdditionalBdcBuild } from '../../../../resources/pages/additional-bdc-types'
 
-export type SummaryPresentation = 'menu' | 'root'
 export type SummaryScope = Readonly<{ kind: 'root' }> | Readonly<{ kind: 'chapter'; chapterId: string }>
 export type SummaryChapterReadingStatus = 'locked' | 'read' | 'partial' | 'unread'
 
@@ -20,60 +18,43 @@ interface InlineMarkupProjection {
   readonly persos: readonly PersoDoc<string>[]
 }
 
-type SummaryTreeEntry =
+/** Serializable projection input shared with the summary-menu plugin model builder. */
+export type SummaryTreeEntry =
   | Readonly<{ kind: 'page'; entry: SummaryEntry }>
   | Readonly<{ kind: 'chapter'; id: string; title: ElceTextValue; entry?: SummaryEntry; children: readonly SummaryTreeEntry[] }>
 
-/** Builds an Elcé-owned CodPlay scene for either presentation of the same summary. */
+/** Builds the dedicated root-summary CodPlay scene. */
 export function buildSummaryScene(
-  document: LearningDocument,
-  presentation: SummaryPresentation,
-  drawerMotion: ElceResolvedPlayerSettings['navigation']['summaryDrawerMotion'],
+  document: LearningReadingOrganization,
   mediaSources: Readonly<Record<string, string>> = {},
 ): SceneDoc<string> {
   const summary = document.data.summary
-  const prefix = `${document.id}:summary:${presentation}`
+  const prefix = `${document.id}:summary:root`
   const scope: SummaryScope = { kind: 'root' }
-  const entries = buildSummaryEntries(document, scope)
+  const foldChapters = summary.displayMode === 'chapters'
+  const entries = buildSummaryEntries(document, scope, { includeChapterContents: foldChapters })
   const summaryTree = createSummaryTree(document, entries, scope)
-  const entryProjection = presentation === 'root'
-    ? createRootEntryListMarkup(prefix, summaryTree)
-    : createEntryListMarkup(prefix, summaryTree)
-  const descriptionProjection = presentation === 'root'
-    ? createInlineMarkup(summary.description, `${prefix}-description`, 'p', 'elce-summary__description')
-    : { markup: '', persos: [] as readonly PersoDoc<string>[] }
-  const entryPersos = presentation === 'root'
-    ? entries.map((entry) => createEntryPerso(prefix, entry, 'root'))
-    : entries.map((entry) => createEntryPerso(prefix, entry, 'menu'))
-  const chapterStatusPersos = presentation === 'root'
-    ? summaryChapterIds(summaryTree)
-      .filter((chapterId) => !entries.some((entry) => entry.kind === 'chapter' && entry.id === chapterId))
-      .map((chapterId) => createChapterStatusPerso(prefix, chapterId))
-    : []
-  const chapterStatusEvents = presentation === 'root'
-    ? summaryChapterIds(summaryTree).flatMap((chapterId) => chapterStatusEventsFor(chapterId))
-    : []
-  const menuPersos = presentation === 'menu'
-    ? createMenuDrawerPersos(
-      document.id,
-      summary.title,
-      summary.description,
-      summary.showAtRoot,
-      entries.map((entry) => entry.pageId),
-      entryProjection,
-      drawerMotion,
-    )
-    : []
+  const entryProjection = createRootEntryListMarkup(prefix, summaryTree, {
+    showChapterStatus: true,
+    groupTopLevelPages: true,
+    foldChapters,
+  })
+  const descriptionProjection = createInlineMarkup(summary.description, `${prefix}-description`, 'p', 'elce-summary__description')
+  const entryPersos = entries.map((entry) => createEntryPerso(prefix, entry))
+  const chapterStatusPersos = summaryChapterIds(summaryTree)
+    .filter((chapterId) => !entries.some((entry) => entry.kind === 'chapter' && entry.id === chapterId))
+    .map((chapterId) => createChapterStatusPerso(prefix, chapterId))
+  const chapterStatusEvents = summaryChapterIds(summaryTree).flatMap((chapterId) => chapterStatusEventsFor(chapterId))
+  const chapterTitleEvents = summaryChapterIds(summaryTree)
+    .map((chapterId) => `${ELCE_EVENTS.PRESENTATION_CHAPTER_TITLE_PREFIX}${chapterId}`)
   const story: StoryDoc<string> = {
     id: 'main',
     initial: { move: '@root' },
     listen: [...new Set([
-      ELCE_EVENTS.PRESENTATION_MENU,
-      ELCE_EVENTS.MENU_DRAWER_OPEN,
-      ELCE_EVENTS.MENU_DRAWER_CLOSE,
       ELCE_EVENTS.MENU_SUMMARY,
       ...entries.map((entry) => `${ELCE_EVENTS.PRESENTATION_MENU_PAGE_PREFIX}${entry.pageId}`),
       ...chapterStatusEvents,
+      ...chapterTitleEvents,
       ...entries.map((entry) => menuEvent(entry.pageId)),
     ])].map((eventName) => ({ on: eventName })),
     persos: [
@@ -82,27 +63,25 @@ export function buildSummaryScene(
         type: 'layout',
         initial: {
           move: '@root',
-          className: presentation === 'root' ? 'elce-summary elce-summary--root' : 'elce-player-menu-scene',
-          markup: createSummaryMarkup(prefix, descriptionProjection.markup, entryProjection.markup, presentation),
+          className: 'elce-summary elce-summary--root',
+          markup: createSummaryMarkup(prefix, descriptionProjection.markup, entryProjection.markup),
         },
-        ...(presentation === 'menu' ? { actions: { [ELCE_EVENTS.PRESENTATION_MENU]: {} } } : {}),
       },
-      ...menuPersos,
-      ...(presentation === 'root' ? entryProjection.persos : []),
+      ...entryProjection.persos,
       ...descriptionProjection.persos,
       ...chapterStatusPersos,
       ...entryPersos,
-      ...(presentation === 'root' && summary.backgroundMediaId !== null && mediaSources[summary.backgroundMediaId] !== undefined
+      ...(summary.backgroundMediaId !== null && mediaSources[summary.backgroundMediaId] !== undefined
         ? [createBackgroundImage(prefix, mediaSources[summary.backgroundMediaId]!)]
         : []),
     ],
   }
-  return { id: `${document.id}-${presentation}-summary-scene`, stories: { main: story } }
+  return { id: `${document.id}-root-summary-scene`, stories: { main: story } }
 }
 
 /** Builds the embedded, list-only Summary BDC through the page's existing additional-BDC slot. */
 export function buildSummaryBdcScene(
-  document: LearningDocument,
+  document: LearningReadingOrganization,
   page: LearningPage,
   bdcId: string,
   appearanceClassName: string,
@@ -121,16 +100,19 @@ export function buildSummaryBdcScene(
     <ol id="${prefix}-entries" class="elce-summary__entries">${projection.markup}</ol>
     ${document.data.summary.showAtRoot ? `<!-- data-part="${returnTarget}" -->` : ''}
   </section>`
-  const entryPersos = entries.map((entry) => createEntryPerso(prefix, entry, 'root'))
+  const entryPersos = entries.map((entry) => createEntryPerso(prefix, entry))
   const chapterStatusPersos = summaryChapterIds(tree)
     .filter((chapterId) => !entries.some((entry) => entry.kind === 'chapter' && entry.id === chapterId))
     .map((chapterId) => createChapterStatusPerso(prefix, chapterId))
+  const chapterTitleEvents = summaryChapterIds(tree)
+    .map((chapterId) => `${ELCE_EVENTS.PRESENTATION_CHAPTER_TITLE_PREFIX}${chapterId}`)
   const story: StoryDoc<string> = {
     id: storyId,
     listen: [...new Set([
       ...entries.map((entry) => `${ELCE_EVENTS.PRESENTATION_MENU_PAGE_PREFIX}${entry.pageId}`),
       ...entries.map((entry) => menuEvent(entry.pageId)),
       ...summaryChapterIds(tree).flatMap((chapterId) => chapterStatusEventsFor(chapterId)),
+      ...chapterTitleEvents,
       ...(document.data.summary.showAtRoot ? [ELCE_EVENTS.MENU_SUMMARY] : []),
     ])].map((eventName) => ({ on: eventName })),
     persos: [
@@ -156,17 +138,34 @@ export type SummaryEntry = Readonly<{
   readonly parentChapterId: string | null
 }>
 
+export type SummaryEntryProjectionOptions = Readonly<{
+  readonly includeChapterContents?: boolean
+}>
+
 /** Builds flat click targets while preserving depth-first scenario order. */
-export function buildSummaryEntries(document: LearningDocument, scope: SummaryScope = { kind: 'root' }): readonly SummaryEntry[] {
+export function buildSummaryEntries(
+  document: LearningReadingOrganization,
+  scope: SummaryScope = { kind: 'root' },
+  options: SummaryEntryProjectionOptions = {},
+): readonly SummaryEntry[] {
   const pages = new Map(document.pages.map((page) => [page.id, page]))
   const entries: SummaryEntry[] = []
   const chapters = new Map(document.chapters.map((chapter) => [chapter.id, chapter]))
+  const includeChapterContents = document.data.summary.displayMode === 'chapters' && options.includeChapterContents === true
+  const chapterTargetPageIds = includeChapterContents
+    ? new Set(document.chapters.flatMap((chapter) => {
+      const pageId = scenarioChapterPageIds(document.data, chapter.id)[0]
+      return pageId === undefined ? [] : [pageId]
+    }))
+    : new Set<string>()
   const visit = (scenarioEntries: readonly ScenarioEntry[], parentChapterId: string | null, depth: number): void => {
     for (const scenarioEntry of scenarioEntries) {
       switch (scenarioEntry.kind) {
         case SCENARIO_ENTRY_KIND.PAGE: {
           const page = pages.get(scenarioEntry.pageId)
-          if (document.data.summary.displayMode === 'pages' && page !== undefined) {
+          if ((document.data.summary.displayMode === 'pages'
+            || includeChapterContents && parentChapterId !== null && !chapterTargetPageIds.has(scenarioEntry.pageId))
+            && page !== undefined) {
             entries.push({ id: page.id, title: page.name, pageId: page.id, kind: 'page', parentChapterId })
           }
           break
@@ -174,7 +173,7 @@ export function buildSummaryEntries(document: LearningDocument, scope: SummarySc
         case SCENARIO_ENTRY_KIND.CHAPTER: {
           const chapter = chapters.get(scenarioEntry.chapterId)
           if (chapter === undefined) break
-          if (document.data.summary.displayMode === 'chapters' && depth === 0) {
+          if (document.data.summary.displayMode === 'chapters' && (depth === 0 || includeChapterContents)) {
             const pageId = scenarioChapterPageIds(document.data, chapter.id)[0]
             if (pageId !== undefined) entries.push({ id: chapter.id, title: chapter.name, pageId, kind: 'chapter', parentChapterId })
           }
@@ -189,8 +188,8 @@ export function buildSummaryEntries(document: LearningDocument, scope: SummarySc
 }
 
 /** Builds the presentation tree from ordered entries and their retained click targets. */
-function createSummaryTree(
-  document: LearningDocument,
+export function createSummaryTree(
+  document: LearningReadingOrganization,
   entries: readonly SummaryEntry[],
   scope: SummaryScope,
 ): readonly SummaryTreeEntry[] {
@@ -217,7 +216,7 @@ function createSummaryTree(
 }
 
 /** Starts summary projection at the root or the host chapter, without including ancestors. */
-function scenarioEntriesForScope(document: LearningDocument, scope: SummaryScope): readonly ScenarioEntry[] {
+function scenarioEntriesForScope(document: LearningReadingOrganization, scope: SummaryScope): readonly ScenarioEntry[] {
   if (scope.kind === 'root') return document.data.scenarioEntries
   const chapter = document.chapters.find((candidate) => candidate.id === scope.chapterId)
   if (chapter === undefined) throw new Error(`Le chapitre de portée du Sommaire est absent : ${scope.chapterId}`)
@@ -234,13 +233,7 @@ function createSummaryMarkup(
   prefix: string,
   descriptionMarkup: string,
   entries: string,
-  presentation: SummaryPresentation,
 ): string {
-  if (presentation === 'menu') {
-    return `<div id="${prefix}-root" class="elce-player-menu-scene">
-      <!-- data-part="${prefix}:drawer:host" -->
-    </div>`
-  }
   return `<main id="${prefix}-root" class="elce-summary elce-summary--root" aria-label="Sommaire du document">
     <div id="${prefix}-background-host" class="elce-summary__background-host"><!-- data-part="${prefix}:background" --></div>
     <div id="${prefix}-content" class="elce-summary__content">
@@ -250,148 +243,23 @@ function createSummaryMarkup(
   </main>`
 }
 
-/** Creates the menu drawer, its controls, and the external summary list host. */
-function createMenuDrawerPersos(
-  documentId: string,
-  title: ElceTextValue,
-  description: ElceTextValue,
-  showSummaryLink: boolean,
-  pageIds: readonly string[],
-  entryProjection: InlineMarkupProjection,
-  drawerMotion: ElceResolvedPlayerSettings['navigation']['summaryDrawerMotion'],
-): readonly PersoDoc<string>[] {
-  const prefix = `${documentId}:summary:menu`
-  const drawerTarget = `${prefix}:drawer:host`
-  const backdropTarget = `${prefix}:drawer:backdrop`
-  const panelTarget = `${prefix}:drawer:panel`
-  const closeTarget = `${prefix}:drawer:close`
-  const summaryTarget = `${prefix}:drawer:summary-link`
-  const titleProjection = createInlineMarkup(title, `${documentId}-menu-title`, 'h2', 'elce-player-menu__title')
-  const descriptionProjection = createInlineMarkup(description, `${documentId}-menu-description`, 'p', 'elce-player-menu__description')
-  const openDrawer = {
-    attr: { 'data-open': 'true', 'aria-hidden': 'false' },
-    style: { opacity: drawerMotion.open.opacity },
-  }
-  const closeDrawer = {
-    attr: { 'data-open': 'false', 'aria-hidden': 'true' },
-    style: { opacity: drawerMotion.close.opacity },
-  }
-  const closeEvents = Object.fromEntries([
-    ELCE_EVENTS.MENU_DRAWER_CLOSE,
-    ELCE_EVENTS.MENU_SUMMARY,
-    ...pageIds.map(menuEvent),
-  ].map((eventName) => [eventName, closeDrawer]))
-  return [
-    {
-      id: `${documentId}-menu-drawer`,
-      type: 'layout',
-      initial: {
-        move: { target: drawerTarget },
-        className: 'elce-player-menu-drawer',
-        attr: { 'data-open': 'false', 'aria-hidden': 'true' },
-        markup: `<div id="${documentId}-menu-drawer-root" class="elce-player-menu-drawer" role="dialog" aria-label="Sommaire du document" aria-modal="true" aria-hidden="true" tabindex="-1">
-          <!-- data-part="${backdropTarget}" -->
-          <!-- data-part="${panelTarget}" -->
-        </div>`,
-      },
-      actions: { [ELCE_EVENTS.MENU_DRAWER_OPEN]: openDrawer, ...closeEvents },
-      emit: {
-        keydown: {
-          keyCode: 'Escape',
-          preventDefault: true,
-          event: { name: ELCE_EVENTS.MENU_DRAWER_CLOSE, visibility: 'public' },
-        },
-      },
-    },
-    {
-      id: `${documentId}-menu-backdrop`,
-      type: 'layout',
-      initial: {
-        move: { target: backdropTarget },
-        className: 'elce-player-menu-backdrop-host',
-        markup: `<button id="${documentId}-menu-backdrop" class="elce-player-menu-backdrop" type="button" tabindex="-1" aria-label="Fermer le sommaire"></button>`,
-      },
-      emit: { click: { event: { name: ELCE_EVENTS.MENU_DRAWER_CLOSE, visibility: 'public' } } },
-    },
-    {
-      id: `${documentId}-menu-panel`,
-      type: 'layout',
-      initial: {
-        move: { target: panelTarget },
-        className: 'elce-player-menu-panel',
-        markup: `<aside id="${documentId}-menu-panel-root" class="elce-player-menu-panel">
-          <!-- data-part="${closeTarget}" -->
-          <nav id="${documentId}-menu-root" class="elce-player-menu" aria-label="Chapitres et pages du document">
-            ${titleProjection.markup}
-            ${descriptionProjection.markup}
-            <!-- data-part="${summaryTarget}" -->
-            <div id="${documentId}-menu-scroll" class="elce-player-menu__scroll">
-              <ol id="${prefix}-entries" class="elce-player-menu__entries">${entryProjection.markup}</ol>
-            </div>
-          </nav>
-        </aside>`,
-      },
-      actions: {
-        [ELCE_EVENTS.MENU_DRAWER_OPEN]: { style: { translateX: drawerMotion.open.translateX } },
-        ...Object.fromEntries(Object.keys(closeEvents).map((eventName) => [
-          eventName,
-          { style: { translateX: drawerMotion.close.translateX } },
-        ])),
-      },
-    },
-    createMenuClosePerso(documentId, closeTarget),
-    ...(showSummaryLink ? [createMenuSummaryPerso(documentId, summaryTarget)] : []),
-    ...titleProjection.persos,
-    ...descriptionProjection.persos,
-    ...entryProjection.persos,
-  ]
-}
-
-/** Creates the menu close button that returns focus to the layout toggle. */
-function createMenuClosePerso(documentId: string, target: string): PersoDoc<string> {
-  return {
-    id: `${documentId}-menu-close`,
-    type: 'layout',
-    initial: {
-      move: { target },
-      markup: `<button id="${documentId}-menu-close" class="elce-player-menu-close" type="button" aria-label="Fermer le sommaire">
-        <svg id="${documentId}-menu-close-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path id="${documentId}-menu-close-icon-path" d="M6 6l12 12M18 6L6 18" /></svg>
-      </button>`,
-    },
-    emit: { click: { event: { name: ELCE_EVENTS.MENU_DRAWER_CLOSE, visibility: 'public' } } },
-  }
-}
-
-/** Creates the optional menu button that routes to the dedicated root summary. */
-function createMenuSummaryPerso(documentId: string, target: string): PersoDoc<string> {
-  return {
-    id: `${documentId}-menu-summary-button`,
-    type: 'tag',
-    initial: { tag: 'button', content: 'Sommaire', attr: { type: 'button' }, className: 'elce-player-menu__chapter-button', move: { target } },
-    emit: { click: { event: { name: ELCE_EVENTS.MENU_SUMMARY, visibility: 'public' } } },
-  }
-}
-
 /** Formats the public page route used by menu buttons. */
 function menuEvent(pageId: string): string {
   return `${ELCE_EVENTS.MENU_PREFIX}${pageId}`
 }
 
 /** Creates one explicitly identified list row and CodPlay entry target. */
-function createEntryMarkup(prefix: string, entry: SummaryEntry, presentation: SummaryPresentation): string {
+function createEntryMarkup(prefix: string, entry: SummaryEntry): string {
   const rowId = `${prefix}-row-${entry.id}`
   const partId = `${prefix}:entry:${entry.id}`
-  const className = presentation === 'root'
-    ? 'elce-summary__entry'
-    : entry.kind === 'chapter' ? 'elce-player-menu__group' : 'elce-player-menu__page-row'
-  return `<li id="${rowId}" class="${className}" data-chapter-id="${entry.parentChapterId ?? ''}"><!-- data-part="${partId}" --></li>`
+  return `<li id="${rowId}" class="elce-summary__entry" data-chapter-id="${entry.parentChapterId ?? ''}"><!-- data-part="${partId}" --></li>`
 }
 
 /** Writes the ordered summary tree with chapter links or page links as configured. */
 function createRootEntryListMarkup(
   prefix: string,
   entries: readonly SummaryTreeEntry[],
-  options: Readonly<{ showChapterStatus: boolean; groupTopLevelPages: boolean }> = {
+  options: Readonly<{ showChapterStatus: boolean; groupTopLevelPages: boolean; foldChapters?: boolean }> = {
     showChapterStatus: true,
     groupTopLevelPages: true,
   },
@@ -399,24 +267,42 @@ function createRootEntryListMarkup(
   const persos: PersoDoc<string>[] = []
   const renderEntry = (entry: SummaryTreeEntry, depth: number): string => {
     if (entry.kind === 'page') {
-      const pageMarkup = createEntryMarkup(prefix, entry.entry, 'root')
+      const pageMarkup = createEntryMarkup(prefix, entry.entry)
       if (depth > 0 || !options.groupTopLevelPages) return pageMarkup
       return `<li id="${prefix}-chapter-row-${entry.entry.id}" class="elce-summary__chapter-row elce-summary__chapter-row--standalone"><span id="${prefix}-chapter-spacer-${entry.entry.id}" class="elce-summary__chapter-spacer" aria-hidden="true"></span><ol id="${prefix}-chapter-pages-${entry.entry.id}" class="elce-summary__chapter-pages">${pageMarkup}</ol></li>`
     }
-    const title = entry.entry === undefined
-      ? createInlineMarkup(entry.title, `${prefix}-chapter-title-${entry.id}`, 'span')
-      : undefined
-    if (title !== undefined) persos.push(...title.persos)
+    if (entry.entry === undefined) persos.push(createChapterTitlePerso(prefix, entry.id, entry.title))
     const heading = entry.entry === undefined
-      ? `<h2 id="${prefix}-chapter-heading-${entry.id}" class="elce-summary__chapter-title${options.showChapterStatus ? ' elce-summary__chapter-title--with-status' : ''}">${options.showChapterStatus ? createChapterStatusHostMarkup(prefix, entry.id) : ''}${title?.markup ?? ''}</h2>`
+      ? `<h2 id="${prefix}-chapter-heading-${entry.id}" class="elce-summary__chapter-title${options.showChapterStatus ? ' elce-summary__chapter-title--with-status' : ''}">${options.showChapterStatus ? createChapterStatusHostMarkup(prefix, entry.id) : ''}<!-- data-part="${prefix}:chapter-title:${entry.id}" --></h2>`
       : `<h2 id="${prefix}-chapter-heading-${entry.id}" class="elce-summary__chapter-title"><!-- data-part="${prefix}:entry:${entry.entry.id}" --></h2>`
     const childMarkup = entry.children.map((child) => renderEntry(child, depth + 1)).join('')
-    const children = childMarkup.length === 0 ? '' : `<ol id="${prefix}-chapter-pages-${entry.id}" class="elce-summary__chapter-pages">${childMarkup}</ol>`
-    const rowClassName = depth === 0 ? 'elce-summary__chapter-row' : 'elce-summary__chapter-row elce-summary__chapter-row--nested'
-    return `<li id="${prefix}-chapter-row-${entry.id}" class="${rowClassName}">${heading}${children}</li>`
+    const childListId = `${prefix}-chapter-pages-${entry.id}`
+    const childList = childMarkup.length === 0 ? '' : `<ol id="${childListId}" class="elce-summary__chapter-pages">${childMarkup}</ol>`
+    const foldedChildren = options.foldChapters === true && childMarkup.length > 0
+      ? `<details id="${prefix}-chapter-disclosure-${entry.id}" class="elce-summary__chapter-disclosure"><summary id="${prefix}-chapter-toggle-${entry.id}" aria-label="Afficher ou masquer le contenu de ${escapeHtmlText(plainTextFromValue(entry.title))}" aria-controls="${childListId}"></summary>${childList}</details>`
+      : childList
+    const rowClassName = [
+      depth === 0 ? 'elce-summary__chapter-row' : 'elce-summary__chapter-row elce-summary__chapter-row--nested',
+      options.foldChapters === true && childMarkup.length > 0 ? 'elce-summary__chapter-row--foldable' : '',
+    ].filter(Boolean).join(' ')
+    return `<li id="${prefix}-chapter-row-${entry.id}" class="${rowClassName}">${heading}${foldedChildren}</li>`
   }
   const markup = entries.map((entry) => renderEntry(entry, 0)).join('')
   return { markup, persos }
+}
+
+/** Creates the title perso that receives in-place chapter renames. */
+function createChapterTitlePerso(prefix: string, chapterId: string, title: ElceTextValue): PersoDoc<string> {
+  return {
+    id: `${prefix}-chapter-title-${chapterId}`,
+    type: 'tag',
+    initial: {
+      tag: 'span',
+      content: plainTextFromValue(title),
+      move: { target: `${prefix}:chapter-title:${chapterId}` },
+    },
+    actions: { [`${ELCE_EVENTS.PRESENTATION_CHAPTER_TITLE_PREFIX}${chapterId}`]: {} },
+  }
 }
 
 /** Creates the optional action that opens the configured main summary route. */
@@ -490,64 +376,53 @@ function createChapterStatusActions(
     [summaryChapterStatusEvent(chapterId, 'read')]: { attr: attrs('read') },
     [summaryChapterStatusEvent(chapterId, 'partial')]: { attr: attrs('partial') },
     [summaryChapterStatusEvent(chapterId, 'unread')]: { attr: attrs('unread') },
+    [ELCE_EVENTS.PRESENTATION_MENU_ALL_LOCKED]: { attr: attrs('locked') },
+    [ELCE_EVENTS.PRESENTATION_MENU_ALL_AUTHORED]: { attr: attrs('unread') },
   }
 }
 
-/** Writes nested menu entries in the same order as the root summary. */
-function createEntryListMarkup(
-  prefix: string,
-  entries: readonly SummaryTreeEntry[],
-): InlineMarkupProjection {
-  const persos: PersoDoc<string>[] = []
-  const renderEntry = (entry: SummaryTreeEntry): string => {
-    if (entry.kind === 'page') return createEntryMarkup(prefix, entry.entry, 'menu')
-    const title = entry.entry === undefined
-      ? createInlineMarkup(entry.title, `${prefix}-chapter-heading-${entry.id}`, 'h2', 'elce-player-menu__group-title')
-      : undefined
-    if (title !== undefined) persos.push(...title.persos)
-    const heading = entry.entry === undefined
-      ? title?.markup ?? ''
-      : `<h2 id="${prefix}-chapter-heading-${entry.id}" class="elce-player-menu__group-title"><!-- data-part="${prefix}:entry:${entry.entry.id}" --></h2>`
-    const children = entry.children.map(renderEntry).join('')
-    const list = children.length === 0 ? '' : `<ol id="${prefix}-chapter-pages-${entry.id}" class="elce-player-menu__pages">${children}</ol>`
-    return `<li id="${prefix}-chapter-${entry.id}" class="elce-player-menu__group">${heading}${list}</li>`
+/** Lists the attributes one menu or summary entry shows for its page state; every presentation site shares them. */
+export function menuPageStateAttributes(
+  page: Readonly<{ id: string; title: string; active: boolean; allowed: boolean }>,
+): Readonly<Record<string, string | boolean>> {
+  return {
+    'data-page-id': page.id,
+    'data-active': String(page.active),
+    'data-locked': String(!page.allowed),
+    'aria-label': page.allowed ? page.title : `${page.title}, verrouillé`,
+    'aria-disabled': String(!page.allowed),
+    disabled: !page.allowed,
   }
-  const markup = entries.map(renderEntry).join('')
-  return { markup, persos }
 }
 
-/** Creates a root summary link or a menu button on the existing Sighty page event. */
-function createEntryPerso(prefix: string, entry: SummaryEntry, presentation: SummaryPresentation): PersoDoc<string> {
-  const rootLink = presentation === 'root'
+/** Creates a root summary link on the existing Sighty page event. */
+function createEntryPerso(prefix: string, entry: SummaryEntry): PersoDoc<string> {
   const chapter = entry.kind === 'chapter'
   const title = plainTextFromValue(entry.title)
-  const className = rootLink
-    ? `elce-summary__entry-link elce-summary__entry-link--${entry.kind}`
-    : chapter ? 'elce-player-menu__chapter-button' : 'elce-player-menu__page-button'
+  const className = `elce-summary__entry-link elce-summary__entry-link--${entry.kind}`
   const stateEvent = `${ELCE_EVENTS.PRESENTATION_MENU_PAGE_PREFIX}${entry.pageId}`
   return {
-    id: `${prefix}-${rootLink ? 'link' : 'button'}-${entry.id}`,
+    id: `${prefix}-link-${entry.id}`,
     type: 'tag',
     initial: {
-      tag: rootLink ? 'a' : 'button',
+      tag: 'a',
       content: title,
       className,
-      attr: rootLink
-        ? {
-          href: '#',
-          'data-page-id': entry.pageId,
-          'data-locked': 'false',
-          'data-active': 'false',
-          ...(entry.kind === 'chapter' ? { 'data-reading-status': 'unread' } : {}),
-          'aria-disabled': 'false',
-          'aria-label': title,
-        }
-        : { type: 'button', 'data-page-id': entry.pageId, 'data-locked': 'false', 'data-active': 'false', 'aria-disabled': 'false', 'aria-label': title },
+      attr: {
+        href: '#',
+        'data-page-id': entry.pageId,
+        'data-locked': 'false',
+        'data-active': 'false',
+        ...(entry.kind === 'chapter' ? { 'data-reading-status': 'unread' } : {}),
+        'aria-disabled': 'false',
+        // Same label as the unread presentation state, so a chapter nobody read needs no event.
+        'aria-label': chapter ? `${title}, non lu` : title,
+      },
       move: { target: `${prefix}:entry:${entry.id}` },
     },
     emit: {
       click: {
-        ...(rootLink ? { preventDefault: true } : {}),
+        preventDefault: true,
         event: { name: `${ELCE_EVENTS.MENU_PREFIX}${entry.pageId}`, visibility: 'public' },
       },
     },
@@ -558,10 +433,22 @@ function createEntryPerso(prefix: string, entry: SummaryEntry, presentation: Sum
           'data-locked': 'false',
           'aria-disabled': 'false',
           'aria-label': title,
-          ...(rootLink ? {} : { disabled: false }),
+          disabled: false,
         },
       },
-      ...(rootLink && chapter ? createChapterStatusActions(entry.id, title, entry.pageId) : {}),
+      ...(chapter
+        ? {
+          [`${ELCE_EVENTS.PRESENTATION_CHAPTER_TITLE_PREFIX}${entry.id}`]: {},
+          ...createChapterStatusActions(entry.id, title, entry.pageId),
+        }
+        : {
+          [ELCE_EVENTS.PRESENTATION_MENU_ALL_LOCKED]: {
+            attr: menuPageStateAttributes({ id: entry.pageId, title, active: false, allowed: false }),
+          },
+          [ELCE_EVENTS.PRESENTATION_MENU_ALL_AUTHORED]: {
+            attr: menuPageStateAttributes({ id: entry.pageId, title, active: false, allowed: true }),
+          },
+        }),
     },
   }
 }

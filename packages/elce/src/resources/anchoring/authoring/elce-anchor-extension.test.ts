@@ -3,7 +3,7 @@
 import { Editor } from '@tiptap/core'
 import { Fragment, Slice } from '@tiptap/pm/model'
 import StarterKit from '@tiptap/starter-kit'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ANCHOR_RETURN } from '../anchor-config'
 import { CARD_IMAGE_FIT, CARD_PRESET_ID } from '../../bdcs/card/card-config'
 import { CAROUSEL_IMAGE_POSITION } from '../../bdcs/carousel/carousel-config'
@@ -22,9 +22,15 @@ function createElceAnchorExtension(options: Omit<ElceAnchorExtensionOptions, 'pr
 describe('Elcé anchor extension', () => {
   let editor: Editor | undefined
 
+  /** Provides the point lookup that ProseMirror calls on `dragstart` and jsdom does not implement. */
+  beforeEach(() => {
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => null })
+  })
+
   afterEach(() => {
     editor?.destroy()
     editor = undefined
+    Reflect.deleteProperty(document, 'elementFromPoint')
   })
 
   it('exports an anchor as a static span targeting a CodPlay part', () => {
@@ -49,9 +55,8 @@ describe('Elcé anchor extension', () => {
     expect(html).toContain('data-bdc-id="bdc-image-1"')
     expect(html).toContain('data-part="page-a:bdc-image-1:anchor"')
     expect(html).toContain('--elce-anchor-padding: 75%')
-    expect(html).toContain('padding-bottom: calc(75% + (1lh + 2rem + 2rem))')
+    expect(html).not.toContain('padding-bottom')
     expect(html).toContain('vertical-align: top')
-    expect(html).not.toContain('margin-inline-end')
     expect(html).not.toContain('data-media-id')
     expect(html).not.toContain('data-card-layout')
     expect(html).not.toContain('data-media-type')
@@ -89,15 +94,15 @@ describe('Elcé anchor extension', () => {
     expect(anchor?.getAttribute('draggable')).toBe('true')
     expect(anchor?.getAttribute('aria-label')).toBe('Bloc de contenu ancré')
     expect(anchor?.classList.contains('elce-anchor-placeholder')).toBe(true)
-    expect(anchor?.getAttribute('style')).toContain('width: 0px')
+    expect(anchor?.getAttribute('style')).toContain('float: left')
+    expect(anchor?.getAttribute('style')).toContain('width: 100%')
     expect(anchor?.querySelector('.elce-anchor-bdc')).not.toBeNull()
     expect(anchor?.getAttribute('style')).toContain('--elce-anchor-padding: 75%')
-    expect(anchor?.getAttribute('style')).toContain('padding-bottom: calc(75% + (1lh + 2rem + 2rem))')
+    expect(anchor?.getAttribute('style')).toContain('aspect-ratio: 4 / 3')
     expect(anchor?.getAttribute('style')).toContain('vertical-align: top')
-    expect(anchor?.getAttribute('style')).not.toContain('margin-inline-end')
     expect(anchor?.getAttribute('style')).toContain('anchor-name: --anchor-page-a-bdc-image-1-anchor')
     expect(anchor?.querySelector('.elce-anchor-bdc')?.getAttribute('style')).toContain('position-anchor: --anchor-page-a-bdc-image-1-anchor')
-    expect(anchor?.querySelector('.elce-anchor-bdc')?.getAttribute('style')).toContain('inset-block-start: calc((1lh + 2rem) + anchor(top))')
+    expect(anchor?.querySelector('.elce-anchor-bdc')?.getAttribute('style')).toContain('inset-block-start: anchor(top)')
     expect(anchor?.querySelector('.elce-anchor-handle')?.getAttribute('draggable')).toBe('true')
     expect(anchor?.querySelector('.elce-anchor-handle')?.parentElement).toBe(anchor)
     expect(anchor?.querySelector('.elce-anchor-bdc')?.querySelector('.elce-anchor-handle')).toBeNull()
@@ -156,7 +161,7 @@ describe('Elcé anchor extension', () => {
     const anchor = host.querySelector('.elce-anchor')
     const preview = host.querySelector('.elce-anchor-bdc')
     expect(anchor?.getAttribute('style')).toContain('--elce-anchor-padding: 56.25%')
-    expect(anchor?.getAttribute('style')).toContain('padding-bottom: calc(56.25% + (1lh + 2rem + 2rem))')
+    expect(anchor?.getAttribute('style')).toContain('aspect-ratio: 16 / 9')
     expect(preview?.getAttribute('style')).toContain('aspect-ratio: 16 / 9')
     expect(preview?.querySelector('video.elce-anchor-media-preview')?.getAttribute('src')).toBe('blob:video-1')
   })

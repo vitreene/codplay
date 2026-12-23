@@ -10,11 +10,11 @@ le portage ne crée pas de scène, d’état de lecture ni de commande parallèl
 ## Dépendance du workspace
 
 `packages/elce/package.json` est l’unique déclaration directe de `remix` dans
-le monorepo, fixée exactement à `3.1.0`. Cette version fournit les API
+le monorepo, fixée exactement à `3.4.0`. Cette version fournit les API
 `remix/component`, `remix/component-hmr` et `remix/spa` utilisées par les surfaces ci-dessous.
 La racine ne déclare pas de seconde version de Remix.
 
-Le lockfile résout une seule installation de `remix@3.1.0`, remontée dans le
+Le lockfile résout une seule installation de `remix@3.4.0`, remontée dans le
 `node_modules` racine par npm. Les sous-paquets `@remix-run/*` conservent les
 versions requises par cet arbre ; leurs numéros de version sont indépendants
 de celui du paquet `remix`. La branche RC4 et ses anciens runtimes `ui` et
@@ -54,7 +54,7 @@ de celui du paquet `remix`. La branche RC4 et ses anciens runtimes `ui` et
   commandes restent dans leur application ou ressource ; le helper ne déplace
   ni l’état du document ni la logique de création.
 - Les deux applications utilisent
-  [`createEditorPanelController`](../src/core/authoring/layout/editor-panel-controller.ts)
+  [`createEditorPanelFacade`](../src/core/authoring/layout/editor-panel-facade.ts)
   avec les calculs de [`editor-panel-state.ts`](../src/core/authoring/layout/editor-panel-state.ts).
   À 800 px ou moins, les panneaux sont fermés au démarrage et un seul peut être
   ouvert ; Échap le ferme et rend le focus au bouton qui l’a ouvert. De 801 à
@@ -70,6 +70,14 @@ de celui du paquet `remix`. La branche RC4 et ses anciens runtimes `ui` et
   et [`ScenarioPanel`](../src/mods/learning/authoring/scenario-panel.tsx)
   gardent le parcours et ses placements. Leurs intentions passent par la
   façade Learning et le même acteur auteur.
+- [`LearningProjectViewFacade`](../src/mods/learning/authoring/learning-project-view-facade.ts)
+  projette les valeurs d’acteur consommées par le workspace. Le
+  [`LearningWorkspaceState`](../src/mods/learning/authoring/learning-workspace-state-facade.ts)
+  possède l’état de vue local et les abonnements ciblés du workspace. Le
+  [`LearningPageEditorFacade`](../src/mods/learning/authoring/learning-page-editor-facade.ts)
+  garde la projection de page, les abonnements aux clés de ses unités et les
+  sessions Section pendant que le rendu page assemble les éditeurs de
+  ressources.
 - [`LearningPageEditor`](../src/mods/learning/authoring/learning-page-editor.tsx)
   assemble les éditeurs de ressources et les contributions propres au mod ;
   [`renderPageEditorView`](../src/core/authoring/page/page-editor-view.tsx)
@@ -122,14 +130,17 @@ de celui du paquet `remix`. La branche RC4 et ses anciens runtimes `ui` et
   puisse importer `@codplay/audio-capture` sans déplacer son code dans Elcé.
   Le mount `vendor` expose le `node_modules` racine et `elceVendor` expose
   `packages/elce/node_modules` sous `/assets/elceVendor/`. Ces deux mounts
-  suivent la résolution des workspaces npm ; Remix 3.1.0 et son runtime
+  suivent la résolution des workspaces npm ; Remix 3.4.0 et son runtime
   `component` sont servis depuis `vendor` dans l’installation actuelle.
   Si le port API est déjà occupé en mode local, le serveur ne réutilise son
   listener que si `GET /api/projects`, envoyé avec une origine locale, renvoie
   le catalogue et les en-têtes `Access-Control-Allow-Origin` et `Vary: Origin`
-  attendus. Une ancienne API sans ce contrat fait échouer le démarrage avec un
-  diagnostic explicite du port ; l’éditeur ne démarre pas avec une API qui
-  ferait échouer ses lectures navigateur.
+  attendus, et si une requête sans effet vers une ressource média inexistante
+  renvoie `404` avec les mêmes en-têtes. La sonde média vérifie le CORS de la
+  réponse réellement consommée par `fetch` sans dépendre d’un projet ou d’un
+  fichier existant. Une ancienne API sans ce contrat fait échouer le démarrage
+  avec un diagnostic explicite du port ; l’éditeur ne démarre pas avec une API
+  qui ferait échouer ses lectures navigateur.
   En développement, elle n’émet pas les `modulepreload` de l’entrée Remix :
   les modules sont chargés à leur import et le navigateur n’affiche pas les
   avertissements de préchargements inutilisés. En production, les indications
@@ -154,6 +165,45 @@ de celui du paquet `remix`. La branche RC4 et ses anciens runtimes `ui` et
   sans serveur Vite navigateur supplémentaire.
   Le chargeur de composants est `componentHmr()` depuis
   `remix/component-hmr/assets` ; il complète le chargeur JSON existant.
+
+## Rendu par unité et état de l’application
+
+Les régions d’édition reçoivent les familles d’unités ou les clés exactes
+qu’elles affichent, et lisent leur projection courante auprès de la façade
+Learning. Le détail des lots et des abonnements est décrit dans la
+[spécification des unités](./document-units-spec.md#abonnement-aux-lots-et-rendu-par-région).
+Le workspace raccorde également une sélection d’état d’interface aux régions
+qui en ont besoin. `LearningWorkspaceState` possède notamment le brouillon de
+profil, l’erreur auteur, l’erreur de preview, la cible de variables et les
+sélections locales du workspace.
+
+Le `Store` de `core/state/` tient un objet d’état d’interface : `getState` le
+lit, `setState` fusionne un changement et ne notifie pas pour une valeur
+identique, `subscribe` observe tout changement, et `subscribeTo` observe une
+projection avec égalité configurable. `Emitter` publie des événements
+ponctuels sans retenir d’état. Une région isolée peut s’abonner à une
+projection du Store et redessiner son propre sous-arbre, sans rendre le
+workspace parent. Les modifications de brouillon ou d’erreur du panneau
+Sommaire/Profil suivent ce chemin.
+
+`LearningAdminThemeFacade` possède le projet actif pour l’administration des
+thèmes, ses données asynchrones et l’observation du CSS. Il rejette les
+réponses d’un projet devenu inactif et publie les changements CSS par
+`Emitter` pour la preview déjà ouverte. `LearningExportFacade` possède l’état
+de traitement, le type d’export, le résultat et l’erreur, en réutilisant les
+clients d’export existants. Chaque export reçoit le document et les sources
+média capturés au lancement ; l’édition reste disponible pendant la
+préparation.
+
+[`store.test.ts`](../src/core/state/store.test.ts) vérifie les notifications
+globales et ciblées ainsi que le retrait d’un abonné. Les tests de
+[`LearningWorkspace`](../src/mods/learning/authoring/learning-workspace.test.tsx)
+vérifient le rendu ciblé du Sommaire/Profil et la mise à jour par unité dans
+la composition auteur. Le test
+[`learning-admin-theme-facade.test.ts`](../src/mods/learning/authoring/learning-admin-theme-facade.test.ts)
+vérifie le rejet d’une réponse de thème périmée ;
+[`learning-project-application.test.tsx`](../src/mods/learning/authoring/learning-project-application.test.tsx)
+vérifie l’export depuis un snapshot stable pendant que l’éditeur reste actif.
 
 ## Imports JSON locaux
 
@@ -228,8 +278,11 @@ HMR, la récupération après erreur et le mode production.
   ReactDOM, `@xstate/react`, `@tiptap/react` ou `lucide-react`. Vite reste un
   outil de build, de tests et de chargement SSR du point d’entrée local ; il ne
   sert pas l’interface auteur dans le navigateur.
+- La [configuration Vite](../vite.config.ts) résout le répertoire d’assets et
+  les alias à partir de `import.meta.dirname`. Les chargeurs `bundle` et
+  `native` utilisent les mêmes chemins, indépendamment du répertoire courant.
 
-## Références de validation
+## Tests de référence
 
 - [`elce-authoring-routes.test.ts`](../src/app/remix/elce-authoring-routes.test.ts)
   couvre le choix du mod, l’encodage des identifiants et les routes inconnues.
@@ -241,23 +294,11 @@ HMR, la récupération après erreur et le mode production.
 - [`outside-menu-dismissal.test.ts`](../src/core/authoring/menus/outside-menu-dismissal.test.ts)
   vérifie les clics intérieurs et extérieurs pour les menus natifs et contrôlés,
   ainsi que le retrait des listeners.
-- [`editor-panel-controller.test.ts`](../src/core/authoring/layout/editor-panel-controller.test.ts)
+- [`editor-panel-facade.test.ts`](../src/core/authoring/layout/editor-panel-facade.test.ts)
   vérifie l’exclusivité étroite, le retour du focus et les limites 800/801 et
   1200/1201 px.
 - [`learning-page-editor.test.tsx`](../src/mods/learning/authoring/learning-page-editor.test.tsx)
   vérifie la fermeture du menu Page quand une autre commande de menu s’ouvre.
-- Le 9 novembre 2026, Safari Technology Preview valide les menus et panneaux
-  dans Learning et Quiz Hunt. Il exerce l’ajout d’une Carte par le Carousel,
-  l’ajout d’un bloc Texte dans Quiz Hunt, les clics extérieurs, le sélecteur
-  Projet, le changement de page et le rechargement. Aux largeurs 800, 801, 1200
-  et 1201 px, les deux mods conservent les états de panneau prévus ; Échap
-  referme le panneau étroit et rend le focus à son bouton.
-- Le 9 novembre 2026, Safari Technology Preview ouvre en lecture seule le
-  document Quiz Hunt existant depuis son éditeur : l'URL locale porte
-  `mod=quiz-hunt`, le lecteur affiche le scénario et sa console ne contient
-  aucune erreur ni aucun avertissement. Le document Learning existant ouvre
-  une URL sans `mod` et affiche sa Section, ses Cartes ancrées et son Graphe ;
-  sa console ne contient aucune erreur ni aucun avertissement.
 - [`project-session-coordinator.test.ts`](../src/mods/learning/integration/project-session-coordinator.test.ts)
   et [`project-operations.test.ts`](../src/mods/learning/integration/project-operations.test.ts)
   couvrent la création nommée, l’ouverture demandée, la conservation de la

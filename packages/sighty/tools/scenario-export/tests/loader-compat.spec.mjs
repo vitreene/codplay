@@ -24,8 +24,8 @@ describe('Sighty scenario package loader format compatibility', () => {
 
       expect(loaded.scenario.scenes.layout).toMatchObject({ sceneDoc: { id: 'layout' } })
       expect(loaded.scenario.sceneSources).toBeUndefined()
-      expect(loaded.sceneResetHandlers.get('layout')(['all'])).toEqual({ name: 'legacy:reset' })
-      expect(loaded.preparedBuilds.has('layout')).toBe(true)
+      expect(loaded.packagedScenes.get('layout').onReset(['all'])).toEqual({ name: 'legacy:reset' })
+      expect(loaded.packagedScenes.get('layout').build.ok).toBe(true)
       expect(owner.prepare).toHaveBeenCalledTimes(1)
     } finally {
       await rm(directory, { recursive: true, force: true })
@@ -47,9 +47,9 @@ describe('Sighty scenario package loader format compatibility', () => {
       const loaded = await loadSightyScenarioPackage(owner, packageUrl(directory), root)
 
       expect(loaded.scenario.scenes).toBeUndefined()
-      expect(loaded.sceneResetHandlers.get('layout')(['all'])).toEqual({ name: 'compact:reset' })
-      expect(loaded.packagedSceneKeys).toEqual(new Set(['layout']))
-      expect(loaded.preparedBuilds.has('layout')).toBe(true)
+      expect(loaded.packagedScenes.get('layout').onReset(['all'])).toEqual({ name: 'compact:reset' })
+      expect([...loaded.packagedScenes.keys()]).toEqual(['layout'])
+      expect(loaded.packagedScenes.get('layout').build.ok).toBe(true)
       expect(owner.prepare).toHaveBeenCalledTimes(1)
     } finally {
       await rm(directory, { recursive: true, force: true })

@@ -12,6 +12,9 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   [1, `
 .elce-player-layout {
   display: grid;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -200,16 +203,30 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   [20, `
 
 .elce-player-menu__group {
-  margin-top: 0.8rem;
+  margin: 0;
+}
+
+.elce-player-menu__group--foldable {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }`],
   [21, `
 
 .elce-player-menu__group-title {
+  display: flex;
+  min-height: 2rem;
   margin: 0;
-  padding: 0.2rem 0.45rem;
+  padding: 0;
+  align-items: center;
   color: var(--elce-appearance-menu-foreground);
   font-size: 1.1562rem;
   line-height: 1.2;
+}`],
+  [21.5, `
+
+.elce-player-menu__group--foldable .elce-player-menu__group-title {
+  padding-inline-start: 2.45rem;
 }`],
   [22, `
 
@@ -224,6 +241,50 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
 
 .elce-player-menu__pages--root {
   padding-left: 0;
+}`],
+  [24.5, `
+
+.elce-player-menu__chapter-disclosure > summary,
+.elce-summary__chapter-disclosure > summary {
+  display: grid;
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: 0.35rem;
+  color: var(--elce-appearance-menu-foreground);
+  list-style: none;
+  cursor: pointer;
+}
+
+.elce-player-menu__chapter-disclosure > summary::-webkit-details-marker,
+.elce-summary__chapter-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.elce-player-menu__chapter-disclosure > summary::before,
+.elce-summary__chapter-disclosure > summary::before {
+  content: '▸';
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.elce-player-menu__chapter-disclosure[open] > summary::before,
+.elce-summary__chapter-disclosure[open] > summary::before {
+  content: '▾';
+}
+
+.elce-player-menu__chapter-disclosure > summary:hover,
+.elce-summary__chapter-disclosure > summary:hover {
+  background: color-mix(in srgb, var(--elce-appearance-menu-foreground) 12%, transparent);
+}
+
+.elce-player-menu__chapter-disclosure > summary:focus-visible,
+.elce-summary__chapter-disclosure > summary:focus-visible {
+  outline: 2px solid var(--elce-appearance-accent);
+  outline-offset: 2px;
 }`],
   [24, `
 
@@ -245,7 +306,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   [26, `
 
 .elce-player-menu__chapter-button {
-  padding: 0.48rem 0.5rem;
+  padding: 0.2rem 0.5rem;
   border-radius: 0.35rem;
 }`],
   [27, `
@@ -278,6 +339,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  cursor: not-allowed;
 }`],
   [31, `
 
@@ -299,7 +361,9 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   [33, `
 
 .elce-player-navigation {
+  box-sizing: border-box;
   display: grid;
+  min-width: 0;
   min-height: 4rem;
   grid-template-columns: auto minmax(4rem, 1fr) auto;
   grid-template-areas: 'previous status next';
@@ -390,7 +454,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   [123, `
 
 @media (max-width: 800px) {
-  .elce-player-layout {
+  .elce-player-layout[data-menu-visible='true'] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-areas: 'title' 'content' 'navigation';
@@ -414,7 +478,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
     font-size: 0.875rem;
   }
 
-  .elce-player-menu-toggle {
+  .elce-player-layout[data-menu-visible='true'] .elce-player-menu-toggle {
     display: inline-grid;
     flex: 0 0 auto;
   }
@@ -427,7 +491,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
     display: contents;
   }
 
-  .elce-player-menu-drawer {
+  .elce-player-layout[data-menu-visible='true'] .elce-player-menu-drawer {
     position: fixed;
     z-index: 1000;
     inset: 0;
@@ -439,7 +503,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
     pointer-events: none;
   }
 
-  .elce-player-menu-drawer[data-open='true'] {
+  .elce-player-layout[data-menu-visible='true'] .elce-player-menu-drawer[data-open='true'] {
     pointer-events: auto;
   }
 
@@ -478,7 +542,7 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
     flex: 1;
   }
 
-  .elce-player-menu-close {
+  .elce-player-layout[data-menu-visible='true'] .elce-player-menu-close {
     position: absolute;
     z-index: 1;
     inset-block-start: 0.5rem;
@@ -503,6 +567,25 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   [124, `
 
 @media (min-width: 801px) {
+  .elce-player-layout__menu-slot {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .elce-player-layout__menu-slot > div {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    flex: 1;
+  }
+
+  .elce-player-menu-scene {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+
   .elce-player-menu-drawer {
     display: contents;
     opacity: 1 !important;
@@ -639,6 +722,18 @@ export const LEARNING_LAYOUT_STYLE_RULES = [
   align-items: start;
   gap: 0.5rem clamp(1rem, 3vw, 2rem);
   list-style-position: outside;
+}
+
+.elce-summary__chapter-row--foldable {
+  position: relative;
+}
+
+.elce-summary__chapter-row--foldable > .elce-summary__chapter-title {
+  padding-inline-start: 2.45rem;
+}
+
+.elce-summary__chapter-row--foldable > .elce-summary__chapter-disclosure {
+  grid-column: 1 / -1;
 }
 
 .elce-summary__chapter-row--levels-only {

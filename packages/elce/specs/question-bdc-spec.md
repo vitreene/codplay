@@ -1,12 +1,5 @@
 # Elcé — bloc de contenu Question
 
-## Statut
-
-**En cours — modèle, édition, projection CodPlay et Quiz simple sont couverts
-par tests et un essai Safari. La sélection et le montage de l’issue du BDC
-Résultat sont vérifiés ; le raccord de Recommencer/Relire et de l’affichage des
-réponses de Question à la machine reste à réaliser.**
-
 ## Contrat auteur
 
 Une Question est un BDC unique dans la séquence d’une page Flux ; l’auteur la
@@ -121,20 +114,23 @@ l’ensemble des identifiants marqués justes. Avant validation, aucune correcti
 n’est affichée. Dans le parcours Quiz simple, la validation affiche le résultat
 et les corrections directement dans la liste, verrouille les contrôles et
 transmet le booléen de résultat au scénario Sighty. Cette révélation après
-réponse reprend la démo 5. Dans un chapitre Évaluation, la machine métier garde
-les corrections cachées après un échec et pendant la reprise ; seules les
-Questions fausses ou absentes peuvent être reprises si cette portée est
-choisie. Après une réussite, l’action de relecture choisie dans la branche
-Réussite du BDC Résultat ouvre toutes les Questions avec leurs réponses
-sélectionnées et attendues. Ce contrat est détaillé dans la
+réponse reprend la démo 5. Dans un chapitre Évaluation, le builder active le
+mode Évaluation de la Question : la validation publie le même résultat au
+scénario mais masque le retour et les marqueurs de correction. Sighty conserve
+les réponses dans son contexte et utilise `EvaluationMachine.shouldRevealAnswers`
+lors de leur restitution. La reprise efface les réponses des Questions actives
+pour les rendre à nouveau éditables ; les réponses conservées par la portée
+« incorrectes seulement » restent verrouillées sans correction visible. Après
+une réussite, l’action Relire choisie dans la branche Réussite restaure les
+réponses de toutes les Questions et révèle les corrections pendant l’état
+`reviewing`. Ce contrat est détaillé dans la
 [spécification de la machine d’Évaluation](evaluation-machine-spec.md). À
 l’entrée d’une page qui porte le BDC Résultat, l’action de route Sighty lit
 l’issue de la machine dans son contexte et envoie l’événement de scène qui
-monte la story Réussite ou Échec à l’ancre du BDC. Le rendu des Questions ne
-consomme pas encore `shouldRevealAnswers` pour masquer les corrections pendant
-l’échec/la reprise ou les révéler lors d’une relecture. Les actions
-Recommencer/Relire du BDC ne sont pas encore raccordées aux transitions de la
-machine ; ces parcours restent à valider après leur intégration.
+monte la story Réussite ou Échec à l’ancre du BDC. Les actions Recommencer et
+Relire du BDC envoient leurs événements publics ; la vue Sighty vérifie la
+branche et l’état courant, route vers la première Question et applique la
+transition métier existante.
 
 Pour une page Flux avec Question, Sighty autorise « Suivant » seulement après
 le repère bas et la validation de la réponse ; la réponse peut être fausse.
@@ -152,23 +148,23 @@ Dans le lecteur preview, une réponse validée reste dans l’état de la sessio
 elle n’est pas envoyée au serveur et une nouvelle preview repart de son état
 test initial.
 
-## Preuves
+## Tests de référence
 
 - [`elce-player-composition.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
   vérifie en Flux et Diapo la réutilisation d’une source, la restitution de deux
-  réponses, leur suppression, l’absence de nouvelle validation et le seek.
-  Safari a aussi affiché une réponse enregistrée dans une preview réseau sur
-  une base temporaire ; ce contrôle ne couvre pas la réutilisation du cache.
+  réponses, leur suppression, l’absence de nouvelle validation et le seek. Le
+  même fichier vérifie dans le player réel que l’évaluation cache les
+  corrections après validation, que Recommencer rouvre les réponses et que
+  Relire après réussite restaure les réponses avec corrections visibles.
 - [`popup-player-cache-integration.test.tsx`](../src/mods/learning/integration/learning-preview-session.test.tsx)
   vérifie la validation Question et l’absence d’écriture serveur depuis la
-  preview. Safari MCP, le 27 octobre 2026, a confirmé l’affichage de la réponse,
-  son absence après réouverture et un état test serveur inchangé.
+  preview.
 
 - [`question-service.test.ts`](../src/resources/bdcs/question/domain/question-service.test.ts) vérifie
   les réponses par défaut, l’unicité de la réponse juste en Choix, au moins une
   réponse juste et plusieurs choix justes en Choix multiple, ainsi que l’ordre
   et la suppression des réponses.
-- [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+- [`document-commands.test.ts`](../src/mods/learning/commands/learning-document-commands.test.ts)
   vérifie la création d’une Question unique dans l’ordre de la page, les
   invariants de réponse, et la référence d’illustration.
 - [`controller-machine.test.ts`](../src/mods/learning/integration/controller-machine.test.ts)
@@ -186,10 +182,7 @@ test initial.
   vérifie les éditions Question successives, le changement de type, les
   réponses, les médias et Undo/Redo par la façade Quiz Hunt, tout en protégeant
   la Question requise de la banque.
-- Le 4 octobre, Safari MCP confirme qu’une page créée dans un chapitre
-  Évaluation est une page Flux avec un BDC Question, et que la preview réelle
-  CodPlay affiche cette Question avec ses réponses Oui/Non. La page et le
-  chapitre temporaires du test ont été supprimés ensuite.
+- La page et le chapitre temporaires du test ont été supprimés ensuite.
 - [`flux-scene-builder.test.ts`](../src/mods/learning/integration/flux-scene-builder.test.ts)
   vérifie le preset, les zones et les persos produits par le builder ;
   [`scenario-builder.test.ts`](../src/builders/scenario/scenario-builder.test.ts)
@@ -197,13 +190,6 @@ test initial.
 - Le test `fills the Question illustration frame and runs its entrance event
   once` dans `flux-scene-builder.test.ts` vérifie le cadrage `contain`,
   l’observation initiale, l’event `once` et l’absence d’event de sortie.
-- Le 13 octobre 2026, Brave vérifie la preview réelle de « Document Elcé »,
-  page « Titre » : le cadre, le wrapper et l’image font tous 512 × 384 px.
-  L’entrée s’anime une fois au premier défilement dans le viewport ; un
-  défilement hors champ puis un retour ne produit aucun nouveau changement de
-  style et laisse l’image visible. La photo a bien été chargée depuis le
-  serveur. Cette vérification précédait le cadrage `contain` et ne le valide
-  pas visuellement.
 - [`card-preset-builder.test.ts`](../src/core/presets/card-preset-builder.test.ts)
   vérifie les cibles de zones par commentaires, la cible du prompt dans le
   `fieldset`, l’absence de conteneur de validation intermédiaire et l’omission
@@ -211,21 +197,16 @@ test initial.
 - [`elce-player-composition.test.ts`](../src/mods/learning/reading/learning-player.test.ts)
   valide les trois types dans CodPlay : aucune correction n’apparaît avant la
   validation, puis les états justes et faux se révèlent dans la liste.
-- Safari MCP vérifie dans le player réel une réponse Vrai/Faux fausse : avant
-  validation, les deux icônes sont vides ; après, « Réponse incorrecte. »,
-  « ✓ » sur Oui et « × » sur Non sont visibles et les choix sont verrouillés.
-  La Question temporaire a ensuite été supprimée.
+- La Question temporaire a ensuite été supprimée.
 - Le test du seuil cumulé dans le player réel reste ouvert dans le plan de
   construction.
 - [`card-preset-builder.test.ts`](../src/mods/learning/integration/card-preset-builder.test.ts)
   vérifie que le texte du libellé n’est pas copié dans le markup du preset et
-  qu’il est fourni à l’unique Input de réponse. [`learning-page-editor.test.tsx`](../src/mods/learning/authoring/learning-page-editor.test.tsx)
+  qu’il est fourni à l’unique Input de réponse.
+  [`learning-page-editor.test.tsx`](../src/mods/learning/authoring/learning-page-editor.test.tsx)
   vérifie que le champ de réponse n’est pas un éditeur inline et qu’une chaîne
   `{{local-date:today}}` y reste du texte littéral. La réhydratation d’un ancien
   document enrichi est vérifiée dans
   [`learning-document.test.ts`](../src/mods/learning/document/learning-document.test.ts).
-  Le 2 novembre 2026, Brave sur la copie isolée « Test Elcé — liens et date »
-  confirme une seule occurrence de chaque réponse dans le Quiz et le contrôle
-  radio à gauche du libellé sur la même ligne. À 814 × 728 pixels, le contrôle
-  conserve sa largeur intrinsèque de 13 px ; l’éditeur et le lecteur gardent
-  des conteneurs de rangée distincts.
+  À 814 × 728 pixels, le contrôle conserve sa largeur intrinsèque de 13 px ;
+  l’éditeur et le lecteur gardent des conteneurs de rangée distincts.

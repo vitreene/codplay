@@ -6,8 +6,9 @@ import { fileURLToPath } from 'node:url'
 import { zipSync } from 'fflate'
 import type { ScormVersion } from '@codplay/sighty-scorm'
 
-/** Identifies the edition and CLI mono-SCO branch requested by Elcé's export form. */
+/** Supplies the LMS title and SCORM options requested by Elcé's export form. */
 export interface ElceScormPackageOptions {
+  readonly title: string
   readonly version: ScormVersion
   readonly monoSco: boolean
 }
@@ -59,7 +60,7 @@ export async function runElceScormPackage(
 
 /** Runs the SCORM CLI against a temporary Sighty archive and captures diagnostics. */
 function runScormCli(inputPath: string, options: ElceScormPackageOptions): Promise<void> {
-  const argumentsList = [SCORM_CLI, inputPath, `--version=${options.version}`, '--zip=true']
+  const argumentsList = [SCORM_CLI, inputPath, `--title=${options.title}`, `--version=${options.version}`, '--zip=true']
   if (options.monoSco) argumentsList.push('--monoSco')
 
   return new Promise<void>((resolveProcess, rejectProcess) => {

@@ -133,6 +133,11 @@ et décrites dans la [spécification Sighty](../specs/authoring-library-spec.md#
 
 ### Autres décisions runtime
 
+- `runtime.setStyle(slot, cssText | null)` prolonge le canal CSS hôte pour
+  remplacer ou retirer une feuille sans remonter les scènes. Le code est
+  intégré et typechecké/construit ; valider sur le runtime réel le remplacement,
+  le retrait, le scope à `runtime.root` et le nettoyage après mutation et
+  destruction avant de reporter ce comportement dans la spécification.
 - Valider l’action de portée héritée : une action de vue complète les actions
   événementielles descendantes qui n’en déclarent pas ; une action locale reste
   prioritaire. L’utiliser pour les routes de Demo 5. Acceptation : tests de

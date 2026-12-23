@@ -220,6 +220,24 @@ Le suivi du cycle d’accès ne modifie pas le document auteur. Les quatre
 acceptations gestuelles ont été exécutées ensuite sur la copie temporaire
 « MCP Mods pilote presets 2026-10-27 » ; Démo 5 n’a pas été modifiée.
 
+### Sonde CORS des médias lors de la réutilisation de l’API — acceptée le 22 décembre 2026
+
+**Fini.** `isElceApiAvailable` vérifie le catalogue et une requête sans effet
+vers une ressource média inconnue. Le serveur refuse une API qui répond avec
+CORS sur le catalogue mais omet CORS sur la réponse média.
+`ProjectApiClient.downloadMedia` ignore aussi le cache navigateur pour éviter
+qu’une ancienne réponse sans CORS soit réutilisée par « Enregistrer sous… ».
+
+Fichiers : `src/server/elce-local-server.ts`,
+`src/server/elce-local-server.test.ts`,
+`src/core/persistence/project-api/project-api-client.ts`, son test,
+`specs/remix-spa-spec.md` et `specs/project-session-spec.md`.
+Acceptation vérifiée : les deux fichiers de tests ciblés passent (10 tests) ;
+le refus de l’API sans CORS média, `cache: 'no-store'`, typecheck et build
+passent. Dans Brave, une copie indépendante a téléchargé et retransféré ses
+médias, puis affiché « Synchronisé ». La copie de test a été supprimée par
+l’interface ; le projet source est resté intact.
+
 ### Contrôle MCP du 27 octobre — partiel
 
 Safari MCP a chargé `http://localhost:5175/` et ouvert le projet réel « Démo 5 —
@@ -368,7 +386,7 @@ transactions. `projects.mod_key` distingue les listes (`learning` par défaut,
 `quiz-hunt` pour les projets du mod) sans champ d’identité dans le document. Le
 dépôt Learning délègue lui aussi aux ressources BDC. Les extensions spécifiques
 restent dans leur mod. La séparation physique ou un stockage JSON spécifique au
-mod ne fait pas partie de ce choix. Le [plan de routage](../../plan/2026-11-09-elce-document-routing-plan.md)
+mod ne fait pas partie de ce choix. Le [spécification de session de projet](../../specs/project-session-spec.md)
 fixe `/` comme entrée d’orientation, Learning comme mod par défaut, « Autre… »
 pour choisir un autre mod, le catalogue filtré correspondant, l’ouverture par
 clic et la suppression par icône corbeille. `/new` demande un nom avant de

@@ -1,29 +1,24 @@
-import {
-  resolveAccessCondition,
-  resolveExitCondition,
-} from '../navigation/conditions'
+import { resolveAccessCondition } from '../navigation/conditions'
 import { createSelection, resolveRouteTarget } from '../navigation/composition'
-import { resolveViewData } from '../navigation/data'
 import { findContainingSlot, getStartEntry, isPathPrefix } from '../navigation/graph-index'
 import { resolveActionCandidates } from '../navigation/resolver'
 import { sameSelection } from '../navigation/transition'
-import type { ActiveComposition, ActiveSelection } from '../navigation/types'
+import type { ActiveSelection } from '../navigation/types'
 import type {
   SightyActionKey,
   SightyActionHandler,
-  SightyCondition,
-  SightyConditionContext,
   SightyRuntimeEvent,
   SightyRouteTarget,
   SightyScenarioSelection,
   SightyScenarioStateApi,
-  SightyViewReference,
 } from '../types'
-import { occurrenceKeyForSelection, reportWarning } from './helpers'
+import { reportWarning } from './helpers'
 import { RuntimeBindingManager } from './binding-manager'
 import { RuntimeCompositionManager } from './composition-manager'
 import { RuntimeCouplingManager } from './coupling-manager'
+import { RuntimeNavigationGuards } from './navigation-guards'
 import { RuntimeSceneEventGateway } from './scene-event-gateway'
+import type { SceneRegistry } from './scene-registry'
 import { RuntimeTransitionManager } from './transition-manager'
 import type { SightyRuntimeState } from './state'
 import type {
@@ -32,13 +27,25 @@ import type {
 
 /** Coordinates event routing, conditions, actions and declared entry events. */
 export class RuntimeNavigationManager<SceneKey extends string, SlotName extends string> {
+  /** Shared state of the runtime this class belongs to. */
   private readonly state: SightyRuntimeState<SceneKey, SlotName>
+  /** Calculates and publishes the logical composition. */
   private readonly composition: RuntimeCompositionManager<SceneKey, SlotName>
+  /** Opens and closes the event bindings between the runtime and the occurrences of the active selections. */
   private readonly bindings: RuntimeBindingManager<SceneKey, SlotName>
+  /** Decides whether a view may be entered or left, from the conditions the scenario declares. */
+  private readonly guards: RuntimeNavigationGuards<SceneKey, SlotName>
+  /** Runs the commands of the couplings declared between slots. */
   private readonly couplings: RuntimeCouplingManager<SceneKey, SlotName>
+  /** Runs the move from one composition to the next. */
   private readonly transitions: RuntimeTransitionManager<SceneKey, SlotName>
+  /** Gateway through which the events of scene occurrences reach the runtime. */
   private readonly events: RuntimeSceneEventGateway<SceneKey, SlotName>
+  /** Registry of the scene entries, by scene key. */
+  private readonly registry: SceneRegistry<SceneKey>
+  /** Scenario state surface given by the controller; absent until it is set. */
   private scenarioState: SightyScenarioStateApi<SceneKey, SlotName> | undefined
+  /** Selection that the navigation currently follows. */
   private activePointer: ActiveSelection<SceneKey, SlotName> | undefined
 
   /** Creates a navigation manager over the shared state and runtime boundaries. */
@@ -46,13 +53,17 @@ export class RuntimeNavigationManager<SceneKey extends string, SlotName extends 
     state: SightyRuntimeState<SceneKey, SlotName>,
     composition: RuntimeCompositionManager<SceneKey, SlotName>,
     bindings: RuntimeBindingManager<SceneKey, SlotName>,
+    guards: RuntimeNavigationGuards<SceneKey, SlotName>,
     couplings: RuntimeCouplingManager<SceneKey, SlotName>,
     transitions: RuntimeTransitionManager<SceneKey, SlotName>,
     events: RuntimeSceneEventGateway<SceneKey, SlotName>,
+    registry: SceneRegistry<SceneKey>,
   ) {
+    this.registry = registry
     this.state = state
     this.composition = composition
     this.bindings = bindings
+    this.guards = guards
     this.couplings = couplings
     this.transitions = transitions
     this.events = events
@@ -87,7 +98,7 @@ export class RuntimeNavigationManager<SceneKey extends string, SlotName extends 
     if (!this.isAdmissibleRequest(request)) return false
     if (await this.couplings.dispatch(request)) return true
 
-    const candidates = resolveActionCandidates(this.state.composition, request.event)
+    const candidates = resolveActionCandidates(this.state.machine.composition, request.event)
     for (const candidate of candidates) {
       const { action } = candidate
       if (action.go !== undefined) {
@@ -99,7 +110,7 @@ export class RuntimeNavigationManager<SceneKey extends string, SlotName extends 
         const target = this.composition.withCurrentGeneration(rawTarget)
         const resolved = await this.resolveAccessibleComposition(target, request.event)
         if (resolved === undefined) return false
-        if (!await this.allowsExit(this.state.composition, resolved.selections, request.event)) return false
+        if (!await this.guards.allowsExit(this.state.machine.composition, resolved.selections, request.event)) return false
         await this.transitions.execute(resolved.selections, {
           entryBehavior: 'show',
           notify: true,
@@ -111,7 +122,7 @@ export class RuntimeNavigationManager<SceneKey extends string, SlotName extends 
       if (action.reset !== undefined) await this.applyReset(action.reset)
 
       if (action.action !== undefined) {
-        const activeSelection = this.state.composition.selections.get(candidate.selection.slotAddress)
+        const activeSelection = this.state.machine.composition.selections.get(candidate.selection.slotAddress)
           ?? candidate.selection
         await this.executeAction(action.action, request.event, activeSelection)
       }
@@ -124,7 +135,7 @@ export class RuntimeNavigationManager<SceneKey extends string, SlotName extends 
   isTransitionRequest(request: DispatchRequest<SceneKey>): boolean {
     if (!this.isAdmissibleRequest(request)) return false
     if (this.couplings.hasMatch(request)) return false
-    return resolveActionCandidates(this.state.composition, request.event)
+    return resolveActionCandidates(this.state.machine.composition, request.event)
       .some((candidate) => candidate.action.go !== undefined)
   }
 
@@ -148,7 +159,7 @@ export class RuntimeNavigationManager<SceneKey extends string, SlotName extends 
 
     for (;;) {
       const desired = this.composition.buildDesiredComposition(candidateTarget)
-      const denied = await this.findDeniedSelection(desired, event)
+      const denied = await this.guards.findDeniedSelection(desired, event)
       if (denied === undefined) return { target: candidateTarget, selections: desired }
 
       const access = resolveAccessCondition(denied)
@@ -186,51 +197,12 @@ export class RuntimeNavigationManager<SceneKey extends string, SlotName extends 
       if (routed !== undefined && isPathPrefix(target.entry.path, routed.entry.path)) return routed
     }
 
-    const branchPath = target?.entry.path ?? this.state.initialAnchor?.path
+    const branchPath = target?.entry.path ?? this.state.views.initialAnchor?.path
     const candidates = [...selections.values()].filter((selection) => (
       branchPath === undefined || isPathPrefix(branchPath, selection.entry.path)
     ))
     candidates.sort((left, right) => right.entry.path.length - left.entry.path.length)
     return candidates[0]
-  }
-
-  /** Finds the first newly admitted selection whose access condition refuses it. */
-  private async findDeniedSelection(
-    desired: ReadonlyMap<string, ActiveSelection<SceneKey, SlotName>>,
-    event: SightyRuntimeEvent<SceneKey>,
-  ): Promise<ActiveSelection<SceneKey, SlotName> | undefined> {
-    for (const selection of desired.values()) {
-      const current = this.state.composition.selections.get(selection.slotAddress)
-      if (current !== undefined && sameSelection(current, selection)) continue
-      if (!await this.allowsAccess(selection, event)) return selection
-    }
-    return undefined
-  }
-
-  /** Blocks a transition when an outgoing view exit condition is false. */
-  async allowsExit(
-    previous: ActiveComposition<SceneKey, SlotName>,
-    desired: ReadonlyMap<string, ActiveSelection<SceneKey, SlotName>>,
-    event: SightyRuntimeEvent<SceneKey>,
-  ): Promise<boolean> {
-    const checked = new Set<string>()
-
-    for (const selection of previous.selections.values()) {
-      const exit = resolveExitCondition(selection)
-      const nextSelection = desired.get(selection.slotAddress)
-      if (exit === undefined || (nextSelection !== undefined && sameSelection(selection, nextSelection))) continue
-      const checkKey = `${selection.slotAddress}:${exit.path}`
-      if (checked.has(checkKey)) continue
-      checked.add(checkKey)
-      if (!await this.allowsExitForSelection(selection, event, exit)) {
-        reportWarning(
-          'SIGHTY_EXIT_BLOCKED',
-          `La sortie de la vue Sighty « ${exit.path} » est bloquée par sa condition.`,
-        )
-        return false
-      }
-    }
-    return true
   }
 
   /** Resolves directional movement from the current pointer, bubbling at graph edges. */
@@ -244,13 +216,13 @@ export class RuntimeNavigationManager<SceneKey extends string, SlotName extends 
       const origin = usePointer ? this.currentPointerSelection() : selection
       return origin === undefined ? undefined : this.resolvePointer(target.direction, origin, generation)
     }
-    return resolveRouteTarget(this.state.viewIndex, target, selection, generation)
+    return resolveRouteTarget(this.state.views.index, target, selection, generation)
   }
 
   /** Reads the pointer only while its view remains the active slot selection. */
   private currentPointerSelection(): ActiveSelection<SceneKey, SlotName> | undefined {
     if (this.activePointer === undefined) return undefined
-    const current = this.state.composition.selections.get(this.activePointer.slotAddress)
+    const current = this.state.machine.composition.selections.get(this.activePointer.slotAddress)
     return current !== undefined && sameSelection(current, this.activePointer) ? current : undefined
   }
 
@@ -260,134 +232,52 @@ export class RuntimeNavigationManager<SceneKey extends string, SlotName extends 
     selection: ActiveSelection<SceneKey, SlotName>,
     generation: number,
   ): ActiveSelection<SceneKey, SlotName> | undefined {
-    const local = resolveRouteTarget(this.state.viewIndex, { direction }, selection, generation)
+    const local = resolveRouteTarget(this.state.views.index, { direction }, selection, generation)
     if (local !== undefined) return local
 
     const offset = direction === 'next' ? 1 : -1
     for (const parent of [...selection.entry.parentViews].reverse()) {
-      const graph = this.state.viewIndex.graphs.get(parent.graphPath)
+      const graph = this.state.views.index.graphs.get(parent.graphPath)
       const parentIndex = graph?.entries.findIndex((entry) => entry.path === parent.path) ?? -1
       if (graph === undefined || parentIndex < 0) continue
 
       const adjacent = graph.entries[parentIndex + offset]
       if (adjacent === undefined) continue
 
-      const slot = this.state.viewIndex.slotsByAddress.get(`${adjacent.path}/${selection.slotName}`)
+      const slot = this.state.views.index.slotsByAddress.get(`${adjacent.path}/${selection.slotName}`)
       if (slot !== undefined) {
         const targetEntry = direction === 'next'
-          ? getStartEntry(this.state.viewIndex, slot.graphPath)
-          : this.state.viewIndex.graphs.get(slot.graphPath)?.entries.at(-1)
+          ? getStartEntry(this.state.views.index, slot.graphPath)
+          : this.state.views.index.graphs.get(slot.graphPath)?.entries.at(-1)
         if (targetEntry !== undefined) {
-          return createSelection(this.state.viewIndex, slot, targetEntry, generation)
+          return createSelection(this.state.views.index, slot, targetEntry, generation)
         }
       }
 
-      const containingSlot = findContainingSlot(this.state.viewIndex, adjacent.path)
+      const containingSlot = findContainingSlot(this.state.views.index, adjacent.path)
       if (containingSlot !== undefined) {
-        return createSelection(this.state.viewIndex, containingSlot, adjacent, generation)
+        return createSelection(this.state.views.index, containingSlot, adjacent, generation)
       }
     }
 
     return undefined
   }
 
-  /** Answers whether one authored view is admitted by its access condition. */
-  async canAccessView(
-    reference: SightyViewReference,
-    event: SightyRuntimeEvent<SceneKey>,
-  ): Promise<boolean> {
-    const target = resolveRouteTarget(this.state.viewIndex, reference, undefined, 0)
-    if (target === undefined) return false
-    return this.allowsAccess(this.composition.withCurrentGeneration(target), event)
-  }
-
-  /** Answers whether an active authored view passes its exit condition. */
-  async canExitView(
-    reference: SightyViewReference,
-    event: SightyRuntimeEvent<SceneKey>,
-  ): Promise<boolean> {
-    const target = resolveRouteTarget(this.state.viewIndex, reference, undefined, 0)
-    if (target === undefined) return false
-    const current = this.state.composition.selections.get(target.slotAddress)
-    if (current === undefined || !sameSelection(current, target)) return false
-    return this.allowsExitForSelection(current, event)
-  }
-
-  /** Reuses the navigation admission rule for active and incoming selections. */
-  private async allowsAccess(
-    selection: ActiveSelection<SceneKey, SlotName>,
-    event: SightyRuntimeEvent<SceneKey>,
-  ): Promise<boolean> {
-    const current = this.state.composition.selections.get(selection.slotAddress)
-    if (current !== undefined && sameSelection(current, selection)) return true
-    const access = resolveAccessCondition(selection)
-    return access === undefined || this.evaluateCondition(access.condition, selection, event)
-  }
-
-  /** Evaluates one active selection's resolved exit condition. */
-  private async allowsExitForSelection(
-    selection: ActiveSelection<SceneKey, SlotName>,
-    event: SightyRuntimeEvent<SceneKey>,
-    exit = resolveExitCondition(selection),
-  ): Promise<boolean> {
-    return exit === undefined || this.evaluateCondition(exit.condition, selection, event)
-  }
-
-  /** Evaluates one inline guard or a guard named by the scenario. */
-  async evaluateCondition(
-    condition: SightyCondition<SceneKey>,
-    selection: ActiveSelection<SceneKey, SlotName>,
-    event: SightyRuntimeEvent<SceneKey>,
-  ): Promise<boolean> {
-    const evaluator = typeof condition === 'function' ? condition : this.state.scenario.guards[condition]
-    if (evaluator === undefined) {
-      throw new Error(`Le guard Sighty « ${String(condition)} » n'est pas défini dans scenario.guards.`)
-    }
-    const resolvedData = this.resolveData(selection)
-    const conditionContext: SightyConditionContext<SceneKey> = {
-      event: {
-        name: event.name,
-        ...(event.sourceSceneKey === undefined ? {} : { sourceSceneKey: event.sourceSceneKey }),
-        ...(event.timeMs === undefined ? {} : { timeMs: event.timeMs }),
-        ...(event.data === undefined ? {} : { data: event.data }),
-      },
-      sceneKey: selection.sceneKey,
-      data: resolvedData,
-      context: this.state.context,
-      state: this.readState(selection),
-    }
-    return Boolean(await evaluator(conditionContext))
-  }
-
-  /** Resolves static data visible from one active selection. */
-  resolveData(selection: ActiveSelection<SceneKey, SlotName>): Readonly<Record<string, unknown>> {
-    return resolveViewData(selection, this.state.scenario.data)
-  }
-
-  /** Reads the current logical state exposed by one CodPlay instance snapshot. */
-  readState(selection: ActiveSelection<SceneKey, SlotName>): Readonly<Record<string, unknown>> {
-    const snapshot = this.state.instances.get(occurrenceKeyForSelection(selection))?.snapshot.get()
-    if (snapshot === null || snapshot === undefined) return {}
-    const state: Record<string, unknown> = {}
-    for (const item of snapshot.states) Object.assign(state, item.state)
-    return state
-  }
-
   /** Applies one context patch for guards and action handlers. */
   async applyContextPatch(patch: Readonly<Record<string, unknown>>): Promise<void> {
-    this.state.context = { ...this.state.context, ...patch }
+    this.state.machine.patchContext(patch)
   }
 
   /** Applies reset keys after routing and before the authored action handler. */
   private async applyReset(keys: readonly string[]): Promise<void> {
     if (keys.includes('all') || keys.includes('context')) {
-      this.state.context = { ...this.state.initialContext }
+      this.state.machine.resetContext()
     }
 
     if (keys.length === 0) return
     const retainedSceneKeys = new Set(this.state.instanceSceneKeys.values())
     for (const sceneKey of retainedSceneKeys) {
-      const onReset = this.state.sceneResetHandlers.get(sceneKey)
+      const onReset = this.registry.get(sceneKey)?.onReset
       if (onReset === undefined) continue
       const eventime = onReset(keys)
       if (eventime === undefined) continue
@@ -418,12 +308,12 @@ export class RuntimeNavigationManager<SceneKey extends string, SlotName extends 
       throw new Error(`L'action Sighty « ${action} » n'est pas définie dans scenario.actions.`)
     }
 
-    const resolvedData = this.resolveData(selection)
+    const resolvedData = this.guards.resolveData(selection)
     await handler({
       event,
       data: resolvedData,
-      context: this.state.context,
-      state: this.readState(selection),
+      context: this.state.machine.context,
+      state: this.guards.readState(selection),
       scenarioState: this.requireScenarioState(),
       updateContext: (patch) => this.applyContextPatch(patch),
       send: (sceneKey, eventime, target) => this.events.sendToActiveScene(sceneKey, eventime, target),

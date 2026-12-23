@@ -1,8 +1,6 @@
 # Elcé — configuration et résolution des réglages de lecture
 
-## Statut
-
-**Fixe — source centralisée et transmission aux scènes vérifiées.** Les
+Les
 transitions Flux utilisent la racine observée fixe et les actions Capsule du
 média, selon la [spécification Flux](./flux-scene-builder-spec.md).
 
@@ -69,7 +67,7 @@ La preview et l’export du scénario utilisent `createElcePlayerScenario` et la
 même résolution de page. Les valeurs initiales cachées restent centralisées ;
 elles ne sont pas recopiées comme réglages locaux dans les builders.
 
-## Preuves
+## Tests de référence
 
 - [`flux-scene-builder.test.ts`](../src/builders/flux/flux-scene-builder.test.ts)
   vérifie les zones vidéo et fin de page, les événements de visibilité portés
@@ -85,11 +83,5 @@ elles ne sont pas recopiées comme réglages locaux dans les builders.
 - Le test de composition du player couvre les interactions d’agrandissement
   image et graphe.
 - [`viewport-expansion-builder.test.ts`](../src/builders/viewport-expansion/viewport-expansion-builder.test.ts)
-  vérifie que l’action de fermeture fait passer l’opacité du layout de `1` à
-  `0` sur une durée plus courte que le `move`, sans changer l’aller-retour du
-  média. Le 23 octobre 2026, Brave mesure `0.198` à 50 ms puis `0` à 130 ms ;
-  le test de composition vérifie aussi que la réouverture rétablit `1`.
-
-La fusion du 26 octobre 2026 passe la suite Elcé complète (481 tests dans
-73 fichiers), le typecheck et le build. La vérification visuelle après fusion
-reste suivie dans le [plan Style](../plan/2026-10-22-elce-style-tab-plan.md).
+  vérifie que l’action de fermeture fait passer l’opacité du layout de `1` à `0`
+  sur une durée plus courte que le `move`, sans changer l’aller-retour du média.

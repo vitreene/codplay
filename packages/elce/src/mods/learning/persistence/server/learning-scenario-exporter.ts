@@ -21,7 +21,7 @@ const PLAYER_SCENARIO_MODULE = resolve(ELCE_PACKAGE_ROOT, 'src/mods/learning/rea
 const DOCUMENT_MODULE = resolve(ELCE_PACKAGE_ROOT, 'src/mods/learning/document/learning-document.ts')
 const SCENARIO_FUNCTIONS_MODULE = resolve(ELCE_PACKAGE_ROOT, 'src/builders/scenario/scenario-functions.ts')
 const SCENE_FUNCTIONS_MODULE = resolve(ELCE_PACKAGE_ROOT, 'src/builders/scene-functions/scene-functions.ts')
-const ENGINE_CONFIG_MODULE = resolve(ELCE_PACKAGE_ROOT, 'src/player/elce-player-engine.ts')
+const ENGINE_CONFIG_MODULE = resolve(ELCE_PACKAGE_ROOT, 'src/mods/learning/reading/learning-player-engine.ts')
 
 /** Converts one current Elcé document and its media bytes into a Sighty package ZIP. */
 export async function exportLearningSightyPackage(

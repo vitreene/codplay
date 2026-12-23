@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { Sighty } from '@codplay/sighty'
-import type { SightyScenarioMutation } from '@codplay/sighty'
+import type { SightyMutationRequest, SightyScenarioMutation } from '@codplay/sighty'
 import type { ElceSceneKey, ElceSlotName } from '../mods/learning/reading/learning-scenario-types'
 import { INITIAL_PROJECT_TEST_STATE } from '../mods/learning/reading/learning-test-state-types'
 import { BDC_TYPE, DEFAULT_PRESET_ID } from '../mods/learning/learning-definition'
@@ -13,10 +13,10 @@ import {
 } from '../core/document/content-location'
 import type { PipwerksScormApi } from '@codplay/sighty-scorm'
 import type { ScormReaderState } from './scorm-types'
-import { applyDocumentCommand, createPageCommand } from '../domain/commands/document-commands'
+import { applyDocumentCommand, createPageCommand } from '../mods/learning/integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../mods/learning/document/learning-document-service'
 import { createElcePlayerScenario } from '../mods/learning/reading/learning-player'
-import { ELCE_ENGINE_CAPABILITIES } from '../player/elce-player-engine'
+import { LEARNING_ENGINE_CAPABILITIES, runtimeOptions } from '../mods/learning/reading/learning-player-engine'
 import {
   ELCE_SCORM_CHAPTER_CONTEXT_KEY,
   ELCE_SCORM_CHAPTER_SCO_IDENTIFIERS_CONTEXT_KEY,
@@ -224,13 +224,24 @@ describe('SCORM package state restoration', () => {
             expect(root.style.visibility).toBe('hidden')
             events.push('initialize')
           },
+          events: {
+            onEvent: () => {
+              events.push('bindCarouselRuntimeEvents')
+              return () => { events.push('unbindCarouselRuntimeEvents') }
+            },
+          },
+          getMountedSceneKey: () => undefined,
+          onSlotChange: () => {
+            events.push('bindPageMediaPlayback')
+            return () => { events.push('unbindPageMediaPlayback') }
+          },
           play: async (sceneKey: string) => { events.push(`play:${sceneKey}`) },
           dispatch: async (event: Readonly<{ name: string }>) => {
             events.push(event.name)
             return true
           },
-          mutate: async (mutation: SightyScenarioMutation<ElceSceneKey, ElceSlotName>) => {
-            mutations.push(mutation)
+          mutate: async (request: SightyMutationRequest<ElceSceneKey, ElceSlotName>) => {
+            mutations.push(...[request].flat())
             return true
           },
           updateContext: async (patch: Readonly<Record<string, unknown>>) => {
@@ -238,6 +249,8 @@ describe('SCORM package state restoration', () => {
             events.push('updateContext')
           },
           getInstance: () => ({
+            events: { emit: async () => undefined, onEvent: () => () => undefined },
+            snapshot: { get: () => ({ timeMs: 0, states: [] }) },
             telco: { getProgress: () => ({ timelineMs: layoutTimelineMs, durationMs: 60_000 }) },
           }),
         },
@@ -280,6 +293,8 @@ describe('SCORM package state restoration', () => {
     })
     expect(events).toEqual([
       'initialize',
+      'bindPageMediaPlayback',
+      'bindCarouselRuntimeEvents',
       'updateContext',
       `play:${ELCE_SCENARIO.LAYOUT_SCENE}`,
       ELCE_EVENTS.PRESENTATION_REFRESH,
@@ -319,6 +334,7 @@ describe('SCORM package state restoration', () => {
     await runtime.close()
     await runtime.close()
 
+    expect(events.slice(-2)).toEqual(['unbindCarouselRuntimeEvents', 'unbindPageMediaPlayback'])
     expect(api.values.get('cmi.session_time')).toBe('PT0000H00M23S')
     expect(destroyed).toBe(1)
     expect(api.quitCount).toBe(1)
@@ -333,15 +349,16 @@ describe('SCORM package state restoration', () => {
     const mutations: SightyScenarioMutation<ElceSceneKey, ElceSlotName>[] = []
     const loadSightyPackage = vi.fn(async () => ({
       runtime: {
+        ...createIdleRuntimeBindings(),
         initialize: async () => {},
         play: async () => {},
         dispatch: async () => true,
-        mutate: async (mutation: SightyScenarioMutation<ElceSceneKey, ElceSlotName>) => {
-          mutations.push(mutation)
+        mutate: async (request: SightyMutationRequest<ElceSceneKey, ElceSlotName>) => {
+          mutations.push(...[request].flat())
           return true
         },
         updateContext: async () => {},
-        getInstance: () => ({ telco: { getProgress: () => ({ timelineMs: 0, durationMs: 0 }) } }),
+        getInstance: () => undefined,
       },
       destroy: () => {},
     }))
@@ -484,11 +501,12 @@ describe('SCORM package state restoration', () => {
       sighty = new Sighty({
         scenario,
         runtime: {
+          ...runtimeOptions,
           root: options.root,
           context: options.runtime.context,
           instanceIds: Object.fromEntries(sceneKeys.map((sceneKey) => [sceneKey, `test-${sceneKey}`])) as Record<ElceSceneKey, string>,
           codplay: {
-            engine: ELCE_ENGINE_CAPABILITIES,
+            engine: LEARNING_ENGINE_CAPABILITIES,
           },
         },
       })
@@ -600,6 +618,7 @@ describe('SCORM package state restoration', () => {
     let destroyed = 0
     const loadSightyPackage = vi.fn(async () => ({
       runtime: {
+        ...createIdleRuntimeBindings(),
         initialize: async () => { throw new Error('Sighty failed') },
         play: async () => {},
         dispatch: async () => true,
@@ -638,6 +657,15 @@ describe('SCORM package state restoration', () => {
 function flushPendingScormPlayerFrames(pendingFrames: FrameRequestCallback[]): void {
   const callbacks = pendingFrames.splice(0)
   for (const callback of callbacks) callback(performance.now())
+}
+
+/** Supplies inert event bindings for runtime unit fixtures that do not emit media events. */
+function createIdleRuntimeBindings() {
+  return {
+    events: { onEvent: () => () => undefined },
+    getMountedSceneKey: () => undefined,
+    onSlotChange: () => () => undefined,
+  }
 }
 
 /** Gives the real player event queue and Sighty presentation several frames to settle. */

@@ -47,7 +47,9 @@ export function bindLearningMenuDrawer(
       setAccessibleState(true)
       return
     }
-    if (event.name === ELCE_EVENTS.MENU_DRAWER_CLOSE || event.name.startsWith(ELCE_EVENTS.MENU_PREFIX)) {
+    if (event.name === ELCE_EVENTS.MENU_DRAWER_CLOSE
+      || event.name === ELCE_EVENTS.MENU_SUMMARY
+      || event.name.startsWith(ELCE_EVENTS.MENU_PREFIX)) {
       view.requestAnimationFrame(() => setAccessibleState(false, true))
     }
   }

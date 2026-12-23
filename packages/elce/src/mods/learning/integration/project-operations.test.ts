@@ -13,6 +13,8 @@ import type { AttachedDocumentPersistence } from '../../../core/persistence/docu
 import type { ProjectSessionOperation, ProjectSessionPort, ProjectSessionResult } from '../../../core/projects/project-session-types'
 import { runProjectOperationAndWait } from '../../../core/authoring/core-editor-facade'
 import { learningControllerMachine as controllerMachine } from '../authoring/learning-controller-machine'
+import type { ChangeBatch } from '../../../core/units/unit-types'
+import { applyBatchesToDocument } from './fixtures/learning-unit-test-utils'
 
 type LearningProjectSessionPort = ProjectSessionPort<LearningDocument, ElceProjectSummary>
 type LearningProjectSessionResult = ProjectSessionResult<LearningDocument, ElceProjectSummary>
@@ -99,6 +101,15 @@ class DeferredDocumentStore implements ElceDocumentStore {
   }
 
   /** Saves one document and removes its obsolete media in the same operation. */
+  public async appendBatches(documentId: string, _currentMediaIds: readonly string[], batches: readonly ChangeBatch[], removedMediaIds: readonly string[] = []): Promise<void> {
+    const current = this.documents.get(documentId)
+    if (current === undefined) throw new Error('Document de test absent du cache.')
+    await this.saveDocument(applyBatchesToDocument(current, batches))
+    for (const mediaId of removedMediaIds) this.media.delete(mediaId)
+  }
+
+  public async compact(): Promise<void> { }
+
   public async saveDocumentAndDeleteMedia(document: LearningDocument, mediaIds: readonly string[]): Promise<void> {
     this.persistDocument(document)
     for (const mediaId of mediaIds) this.media.delete(mediaId)
@@ -172,13 +183,13 @@ describe('Elcé project operations in the application actor', () => {
     const session = new ProjectSessionFixture()
     const actor = createActor(controllerMachine, { input: { projectSession: session } })
     actor.start()
-    const temporaryDocumentId = actor.getSnapshot().context.document.id
+    const temporaryDocumentId = actor.getSnapshot().context.units.view().id
 
     actor.send({ type: 'project.operation', operation: { kind: 'bootstrap', rememberedProjectId: null } })
     await flushActor()
 
     expect(session.operations).toEqual([{ kind: 'bootstrap', rememberedProjectId: null }])
-    expect(actor.getSnapshot().context.document.id).toBe(temporaryDocumentId)
+    expect(actor.getSnapshot().context.units.view().id).toBe(temporaryDocumentId)
     expect(actor.getSnapshot().context.activeProject).toBeNull()
     expect(actor.getSnapshot().context.projectStatus).toBe('list')
     expect(actor.getSnapshot().context.editAccess).toBe('waiting')
@@ -204,7 +215,7 @@ describe('Elcé project operations in the application actor', () => {
     actor.send({ type: 'project.operation', operation: { kind: 'open', projectId: project.id } })
     await flushActor()
 
-    expect(actor.getSnapshot().context.document).toBe(document)
+    expect(actor.getSnapshot().context.units.view()).toBe(document)
     expect(actor.getSnapshot().context.activeProject).toEqual(project)
     expect(actor.getSnapshot().context.projectStatus).toBe('opening')
     expect(session.startedLocks).toEqual([project.id])
@@ -250,7 +261,7 @@ describe('Elcé project operations in the application actor', () => {
     actor.send({ type: 'project.operation', operation: { kind: 'open', projectId: 'target-project' } })
     await flushActor()
 
-    expect(actor.getSnapshot().context.document.id).toBe(currentProject.id)
+    expect(actor.getSnapshot().context.units.view().id).toBe(currentProject.id)
     expect(actor.getSnapshot().context.activeProject).toEqual(currentProject)
     expect(actor.getSnapshot().context.projectError).toBe('Serveur indisponible')
     expect(actor.getSnapshot().context.editAccess).toBe('active')
@@ -328,7 +339,7 @@ describe('Elcé project operations in the application actor', () => {
       }
     }
 
-    const section = actor.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section
+    const section = actor.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section
     if (section === null || section === undefined) throw new Error('La fixture doit contenir une Section éditable.')
     actor.send({
       type: 'section.change',
@@ -343,7 +354,7 @@ describe('Elcé project operations in the application actor', () => {
     expect(actor.getSnapshot().context.pendingProjectOperation).toEqual({ kind: 'open', projectId: targetProject.id })
     expect(actor.getSnapshot().context.projectStatus).toBe('busy')
     expect(actor.getSnapshot().context.editAccess).toBe('waiting')
-    expect(actor.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.title).toBe('Édition en cours')
+    expect(actor.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.title).toBe('Édition en cours')
     expect(session.calls[1]?.document.bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.title).toBe('Édition en cours')
     expect(request).not.toHaveBeenCalled()
 
@@ -359,7 +370,7 @@ describe('Elcé project operations in the application actor', () => {
       remoteRevision: kind === 'conflict' ? 1 : 0,
       status: kind === 'conflict' ? 'conflict' : 'pending',
     })
-    expect(actor.getSnapshot().context.document.id).toBe(currentProject.id)
+    expect(actor.getSnapshot().context.units.view().id).toBe(currentProject.id)
     expect(actor.getSnapshot().context.activeProject).toEqual(currentProject)
     expect(actor.getSnapshot().context.editAccess).toBe('active')
     expect(actor.getSnapshot().context.syncStatus).toBe(kind === 'conflict' ? 'conflict' : 'pending')

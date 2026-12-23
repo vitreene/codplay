@@ -1,13 +1,5 @@
 # Elcé — surface de preview
 
-## Statut
-
-**En cours — la fenêtre distincte, la navigation indépendante, la
-synchronisation automatique débrayable et la composition Sighty/CodPlay sont vérifiées. Le
-lecteur est rendu par Remix sans dépendance React. Le sommaire présente encore
-un `aria-expanded` incohérent au passage de 800 à 801 px et un retour de focus
-tardif à la fermeture ; ces points restent suivis dans le plan de construction.**
-
 ## Contrat
 
 Le bouton « Prévisualiser » ouvre le lecteur dans une fenêtre distincte. Cette
@@ -63,13 +55,31 @@ dans `title` et dans le nom accessible du bouton. Au-dessus de 800 px, l’icôn
 et le libellé sont visibles ensemble.
 Le bouton « Test auteur » suit la même adaptation : son libellé est masqué sur
 petit écran, tandis que son nom accessible descriptif reste disponible.
+À 800 px et en dessous, la grille du player passe sur une seule colonne ; le
+titre de page et le bouton d’accès au sommaire restent visibles. Le bouton
+ouvre le menu dans un tiroir superposé et le contenu Flux occupe toute la
+largeur, sans colonne latérale réservée. Au-dessus de 800 px, le menu et le
+contenu reprennent leurs colonnes latérales et le bouton mobile est masqué.
+
+Le contenu de la scène persistante du menu, installée dans le slot de l’aside,
+est le plugin `elce-summary-menu` fourni par Learning. Il reçoit le graphe du
+Sommaire et les états calculés par le circuit de présentation existant, et émet
+les mêmes routes vers les actions de scénario. Son renderer tient le DOM du
+tiroir et sa transition CSS ; `bindLearningMenuDrawer` tient seul
+`aria-expanded`, le dialogue modal mobile, `aria-hidden`, `inert`, le focus, le
+piège de tabulation, le breakpoint et la fermeture après Échap, sélection ou
+route Sommaire. Le remplacement de la scène menu pendant la synchronisation
+conserve cette même source de scène plugin en preview.
 
 Le document de preview reste à la taille du viewport et ne défile pas lui-même.
+La racine flex `.elce-popup-reader` porte `height: 100vh` et `min-height: 0` :
+elle peut se contracter lorsque la fenêtre devient moins haute que 20 rem,
+sans imposer une hauteur minimale au lecteur.
 Le contenu Flux défile dans son scrollport vertical ; la barre de navigation
 reste au bord inférieur de la fenêtre. Le scrollport masque le débordement
-horizontal et conserve le défilement vertical. Brave a vérifié le scroll interne
-et la position de la navigation aux formats 855 × 783 et 1762 × 712 ; les
-mesures sont consignées dans le [plan de construction](../plan/2026-10-01-elce-construction-plan.md).
+horizontal et conserve le défilement vertical. Les changements successifs de
+largeur et de hauteur gardent ces mêmes limites ; le passage sous 800 px
+change la disposition du menu sans agrandir le document hôte.
 Les icônes d’interface du lecteur, y compris l’ouverture et la fermeture du
 sommaire Sighty/CodPlay, suivent la hauteur de capitale de la police courante
 avec `block-size: 1cap` et une largeur automatique, sans taille fixe dans les
@@ -79,6 +89,36 @@ cibles de 40 px sur mobile et le menu garde ses cibles tactiles de 44 px.
 La popup auteur propose « Test auteur » pour ouvrir les réglages du profil et
 de la progression. Son icône Lucide List est la même que celle du bouton
 « Sommaire » dans l’éditeur.
+
+Ce panneau permet de choisir le parcours « Visiteur » ou « Auteur ». Visiteur
+conserve les gardes habituelles de lecture. Auteur donne accès directement aux
+pages, sans validation des Questions ni achèvement de page ; les contraintes de
+visibilité du profil restent appliquées lorsque « Appliquer le profil et ses
+filtres » est coché. En Auteur, si le document contient un BDC Résultat, le
+panneau propose aussi Automatique, Réussite et Échec. Le choix forcé ne crée ni
+réponse, ni score, ni tentative ; il ne sert qu’à afficher la branche du BDC
+Résultat dans cette session de preview. Le parcours Automatique garde le
+résultat réel. En Auteur, les réponses peuvent être saisies depuis la première
+Question de l’Évaluation jusqu’au Résultat sans parcourir le cours précédent.
+Le Résultat Automatique utilise les réponses validées de ce chapitre.
+La diffusion et les exports conservent leurs gardes normales.
+
+Après une bascule d’Auteur à Visiteur, la preview conserve la page affichée.
+Le lecteur considère les pages qui la précèdent comme déjà parcourues pour
+l’accès et la navigation. Les filtres de visibilité continuent de s’appliquer.
+À partir de la page de reprise, avancer demande de remplir les conditions de
+progression. Cette reprise ne marque aucune page comme lue et ne crée aucune
+réponse. Elle reste propre à la session et disparaît à la réinitialisation de la
+progression. Une carte Résultat déjà calculée est restaurée à partir des réponses
+réelles. Une branche forcée en Auteur ne devient pas un résultat Visiteur.
+
+Les choix Visiteur/Auteur et Automatique/Réussite/Échec s’ouvrent sous leur
+champ dans le panneau, afin que chaque menu reste attaché au réglage concerné.
+Le panneau et ses choix sont portés par
+[`popup-preview-window.tsx`](../src/core/preview/popup-preview-window.tsx) et
+[`popup-player.css`](../src/core/preview/popup-player.css) ; l’état de parcours
+et de branche est propre à la session dans
+[`learning-preview-session.ts`](../src/mods/learning/preview/learning-preview-session.ts).
 
 Chaque instantané appliqué monte une nouvelle composition sur la page
 transmise par l’éditeur. La navigation et l’historique restent
@@ -140,18 +180,13 @@ pas la lecture.
 Les deux tests de
 [`learning-navigation-remote.test.ts`](../src/mods/learning/reading/navigation-remote/learning-navigation-remote.test.ts)
 emploient Sighty et les vraies instances avec leurs propres scènes : attente
-de Play, Pause, Seek, fin/replay et retrait/remontage des commandes. Safari MCP
-vérifie le 5 novembre 2026 la preview standard du Projet 3 : audio à zéro et
-suspendu avant Play, Pause stable pendant 1,2 s, Seek à 7,5 s avec la deuxième
-carte, fin vocale puis replay, disparition des commandes sur Page A et retour
-à zéro sans duplication. Les commandes restent dans la barre à 1280 × 756 et
-390 × 844, sans débordement horizontal. Le mode Manuel conserve la première
-carte visible à zéro avant Play. Mesures dans le
-[relevé](../notes/assets/talking-head/elce-project-3-acceptance.json).
-L’alignement est mesuré à 1280 × 756 : les six éléments visibles ont leur
-centre vertical à 724 px. À 390 × 844, chaque rangée conserve son propre
-centre commun, sans débordement horizontal. Le test de styles et le build
-passent après ce changement de CSS.
+de Play, Pause, Seek, fin/replay et retrait/remontage des commandes. Dans la preview standard, l’audio est à zéro et suspendu avant Play ; Pause est
+stable, Seek atteint la deuxième carte, la fin vocale est suivie du replay, les
+commandes disparaissent sur Page A et la lecture revient à zéro sans duplication.
+Les commandes restent dans la barre à 1280 × 756 et 390 × 844, sans débordement
+horizontal. Le mode Manuel conserve la première carte visible à zéro avant
+Play. À 1280 × 756, les six éléments visibles ont leur centre vertical commun ;
+à 390 × 844, chaque rangée conserve son propre centre commun.
 Le placement de l’Avatar et son affichage initial dans le canvas sont suivis
 dans la [spécification du BDC Avatar](./avatar-bdc-spec.md) et le lot 4 du
 [plan talking head](../plan/2026-11-04-talking-head-plan.md#lot-4--intégration-auteur--implémentation-en-cours).
@@ -169,10 +204,22 @@ servi par le routeur Elcé via le service d’assets Remix, qui le résout depui
 `/assets/elce/assets/fonts/`. Dans le package Sighty, l’exporteur copie les
 fichiers utilisés et leurs licences ; la feuille emploie `./fonts/` pour rester
 autonome après extraction.
+Le CSS de présentation d’une ressource peut être partagé avec son interface
+auteur ; sa source canonique est aussi jointe à la feuille de scène du lecteur.
+Le rendu de lecture et son export ne dépendent pas des feuilles globales de
+l’application d’édition.
 Les classes d’apparence sont lisibles, réutilisables et indépendantes des
 identifiants de cibles. Elles restent distinctes des classes de layout et de
 transition des builders. Les identifiants DOM et les cibles `data-part` ne
 changent pas.
+
+La racine du layout lecteur déclare la pile typographique de base
+`Inter, ui-sans-serif, system-ui, sans-serif`, avec
+`font-synthesis: none` et `text-rendering: optimizeLegibility`. Cette règle
+reprend la typographie de base de la preview dans la feuille partagée du
+lecteur. Les classes d’apparence du contenu gardent priorité pour les familles
+auteur choisies ; le player exporté ne dépend donc pas de la feuille globale de
+l’application pour le titre, le menu et la navigation.
 
 Les réglages d’apparence du document s’appliquent par classes et feuilles CSS
 de scène. Le fond projet cible la racine layout, tandis que sa typographie et
@@ -193,9 +240,7 @@ son circuit CSS existant.
 [`appearance-font-assets.test.ts`](../src/player/appearance-font-assets.test.ts)
 vérifie la déduplication des règles et les chemins preview/package ;
 [`elce-local-server.test.ts`](../src/server/elce-local-server.test.ts) vérifie
-le routage local des fichiers `.ttf`. La validation Safari du rendu Demo5 après
-chargement de la migration v7 reste ouverte dans le
-[plan Style](../plan/2026-10-22-elce-style-tab-plan.md).
+le routage local des fichiers `.ttf`.
 
 ### Preview réseau sur mobile
 
@@ -224,10 +269,13 @@ l’origine de sa progression en avant. Le réglage du Sommaire `endpage | free`
 détermine si la complétion est requise pour Suivant et l’accès direct aux pages
 ultérieures ; `endpage` est le défaut. `free` retire cette attente pour les
 pages ordinaires, mais les gardes Sighty continuent d’appliquer la Visibilité,
-les prérequis de chapitre et les règles d’Évaluation. Un BDC Résultat conserve
-son garde global et reste inaccessible tant que le parcours requis pour son
-évaluation n’est pas terminé. Les pages antérieures à l’origine de preview ne
-reçoivent aucune progression ni réponse.
+les prérequis de chapitre et les règles d’Évaluation. En Visiteur, une page
+Résultat reste verrouillée tant que la progression requise est incomplète.
+Sans reprise d’Auteur, cela comprend toutes les pages du cours qui la précèdent.
+Avec une reprise, un Résultat situé après la page de reprise exige la progression
+depuis cette page et les réponses validées aux Questions précédentes de sa propre
+Évaluation. Si la page Résultat demandée est verrouillée au démarrage, le lecteur
+reprend au Sommaire quand il est configuré, sinon à la première page accessible.
 
 « Précédent » dépend de l’existence d’une page précédente, sans condition de
 complétion. « Suivant » demande que la page courante puisse être quittée et que
@@ -235,6 +283,142 @@ sa destination soit accessible. En multi-SCO, la destination de bordure est
 disponible seulement avec l’identifiant stable du SCO voisin. La garde de sortie
 ne vérifie pas l’existence de cette destination ; l’action inter-SCO la
 revalide avec la complétion de la page avant d’appeler le LMS.
+
+## Mises à jour par unités
+
+Quand l'éditeur tient son document en unités, la preview suit un geste en
+recevant les seules unités qu'il a changées, au lieu d'un nouvel instantané.
+
+**Transport.** L'hôte (`PopupPreviewHost`) reçoit une source de changements qui
+lui donne le lot de chaque geste validé, avant que les abonnés de l'instantané
+ne soient notifiés. Au prochain changement du document, il envoie le message
+`units` : un rang `sequence` (de 1 en 1 dans la session) et le patch
+(`patchOfBatches`) des lots accumulés. Il envoie `editor-changed` à la place,
+donc le circuit d'instantané, quand le lecteur n'a pas encore dit `ready`,
+quand un changement n'a pas de lot (le contrôleur a remplacé son magasin
+d'unités), quand aucun lot n'est connu, ou quand la feuille de style change avec
+le document. Quand la page sélectionnée de l'éditeur change, il envoie, après le
+patch qui a éventuellement créé cette page, le message `selection`
+(`selectedPageId`). Chaque instantané porte le rang `sequence` du dernier patch
+qu'il inclut ; celui de l'ouverture ne le porte que si le document de
+l'éditeur n'a pas changé depuis.
+
+**Session commune.** Le protocole de la preview avec son éditeur appartient
+au noyau : `PreviewSession`
+([`preview-session.ts`](../src/core/preview/preview-session.ts)) relaie les
+messages de la fenêtre éditeur à un acteur XState
+([`preview-session-machine.ts`](../src/core/preview/preview-session-machine.ts))
+et expose les commandes (démarrer, revenir sur la page éditée, basculer la
+synchronisation, signaler une navigation du lecteur, détruire). La machine
+possède l'échange : échange d'ouverture (`ready`, puis premier document, délai de 3 s), demande et réponse
+numérotées, suivi de l'éditeur, regroupement en une demande suivante des
+notifications reçues pendant une demande, file ordonnée des changements
+(`units`, `selection`) et destruction. Un mod garde derrière son adaptateur
+(`PreviewSessionAdapter`) ce qui lui est propre : décodage de l'instantané,
+médias, état de consultation, lecteur. L'adaptateur dit comment charger un projet
+serveur, présenter un instantané, s'il montre déjà un document, et applique
+un changement suivi en répondant `applied`, `ignored` ou `resync` (un
+instantané est alors demandé). Les sessions de Learning et de Quiz Hunt
+sont deux adaptateurs de cette même session ; sans `applyChange`, l'adaptateur
+ne suit que des instantanés.
+
+**Réception.** Le `PreviewUnitFollower` commun initialise le magasin à
+l’ouverture et retient le rang de l’instantané. Il transmet chaque lot en
+ordre au lecteur et résout les seuls médias du lot. Un rang ancien est
+ignoré. Un trou dans les rangs, une unité `document` ou un lot refusé
+déclenche une reprise par instantané. Le remontage demandé depuis
+« Test auteur » assemble la version courante du magasin.
+
+**Application Learning.** `LearningSceneUpdatePlanner` travaille à partir du
+lot et des unités. `LearningSceneDependencyIndex` maintient les BDC, leurs
+descendants et leurs références média par page. Le calcul relit et projette
+les contenus des pages touchées. Il actualise les références de Question
+et de Résultat, les règles de sortie et les données de présentation
+concernées. La compatibilité des réponses et des tentatives est évaluée sur
+les Questions et évaluations affectées.
+
+Quand l’organisation change, le planificateur utilise les métadonnées des
+pages et les entrées de scénario pour recalculer la navigation et les
+Sommaires. Les builders des scènes lisent les BDC, le profil et les médias
+des pages qu’ils reconstruisent. Le lecteur garde une scène dont la
+signature reste identique. Ce chemin n’assemble aucun document complet.
+
+`page.rename` et `chapter.rename` mettent à jour les noms dans `elceRuntime`
+et transmettent le nouveau titre aux éléments déjà montés : titre courant,
+entrées du menu, du Sommaire racine et des BDC Sommaire actifs. Le répartiteur
+de présentation recalcule les états d'accès avec les gardes existantes, puis
+transmet les seuls états ou libellés modifiés sans reconstruire de scène. Le
+renommage ne modifie ni les identifiants,
+ni l'ordre ou l'affectation des pages, ni les BDC.
+
+Le lecteur remplace les scènes par `runtime.mutate(..., 'preserve')` :
+`add-scene` avant les vues, opérations de vue, `remove-scene` après, puis
+`replace-scene`. Les opérations de vue viennent de `ViewGraphDiff`, qui compare
+le graphe de vues affiché et celui du nouveau document (`viewGraph` du
+constructeur de scénario) : `add-view`, `remove-view`, `update-view` des seuls
+champs changés (routes Suivant et Précédent des voisines, actions de la vue
+racine). La comparaison refuse une portée de graphe modifiée (vue de départ,
+conditions d'accès, route de repli), une scène ou un jeu de slots modifié, un
+champ de vue retiré et un graphe en liste ; elle ne produit alors aucune
+opération.
+
+Les données dérivées du document (`ElceRuntimeData`) vivent dans le contexte
+Sighty sous la clé `elceRuntime`. Pour un lot de contenu traité directement,
+le lecteur ajuste les valeurs locales touchées. Pour une modification de
+structure, il recalcule aussi les routes et les entrées de Sommaire. Il
+publie les données modifiées par `runtime.updateContext`. La présentation
+(`PRESENTATION_REFRESH`) n'est actualisée que lorsque ces données changent ou
+qu'une scène affichée a été remplacée et que son état de présentation est
+restitué par l'actualisation : une scène non page (menu, titre, navigation), une
+page Question (réponse) ou une page de BDC Sommaire (menu déplié). Le
+remplacement d'une page sans l'un d'eux ne déclenche aucune actualisation.
+
+**Actualisation de la présentation.** Chaque événement envoyé à une scène
+CodPlay entre dans son journal d'événements et la rematérialise en entier :
+un événement par entrée de menu coûte entrées × personnages à chaque
+actualisation. Le lecteur prête donc à ses actions un `LearningPresentationDispatcher`
+(contexte Sighty, clé `elcePresentationDispatcher`) qui retient, par occurrence
+de scène, l'état que montre chaque entrée de menu, de Sommaire et de BDC
+Sommaire, et n'envoie que les entrées dont l'état a changé. Un état commun est
+posé par un seul événement de diffusion : `PRESENTATION_MENU_ALL_LOCKED` (toutes
+les entrées verrouillées) ou `PRESENTATION_MENU_ALL_AUTHORED` (toutes dans l'état
+du balisage). L'actualisation choisit la diffusion de l'état majoritaire, puis
+n'envoie que les entrées qui en diffèrent. Les attributs d'une entrée viennent
+d'une seule fonction (`menuPageStateAttributes`), partagée par l'envoi par
+entrée et par les actions statiques de diffusion. La mémoire du répartiteur est
+oubliée pour toute scène remplacée par `replace-scene` ; sans répartiteur dans
+le contexte, chaque entrée est envoyée.
+
+**Sélection.** Le message `selection` déplace le lecteur vers la page choisie
+dans l'éditeur sans le reconstruire : `LearningPlayer.showPage` navigue par la
+route de menu, gardée par les règles d'accès (profil, verrous, prérequis), et le
+changement de slot qui en résulte n'est pas compté comme une navigation du
+lecteur : le suivi reste actif. La page choisie doit appartenir au scénario
+(`runtimeData.pageIds`) ; sinon, ou si l'accès la refuse, la session demande un
+instantané.
+
+**Retrait de la page affichée.** Le lecteur navigue d'abord vers la page
+survivante la plus proche (la suivante, sinon la précédente dans l'ancien
+scénario), puis applique le retrait. Cette navigation passe aussi par `showPage`.
+
+**Repli.** Le lecteur répond `false`, sans rien modifier, et la session demande
+un instantané (reconstruction du lecteur) quand :
+
+- le changement contient une unité `document` (apparence, profil, Sommaire et
+  transitions touchent toutes les scènes) ;
+- le graphe de vues change d'une façon que `ViewGraphDiff` ne sait pas dire :
+  changement de page de départ d'un chapitre ou du scénario, qui est une portée
+  de graphe pour laquelle Sighty n'offre pas de mutation ; retrait de la
+  première page d'un chapitre, qui en est un cas. Une mutation refusée par
+  les gardes suit la même reprise ;
+- la page affichée est retirée sans page survivante vers laquelle naviguer ;
+- la narration d'une page Carousel change (la télécommande de navigation est
+  liée une seule fois, au démarrage du lecteur) ;
+- l'état de consultation devient incompatible avec le nouveau document (réponse
+  d'une Question qui ne correspond plus) ;
+- la page sélectionnée est refusée par les règles d'accès, ou n'appartient pas
+  au scénario (page du catalogue) ;
+- un patch manque dans la suite des rangs, ou a été reçu pendant une demande.
 
 ## Lecture des vidéos et sortie de page
 
@@ -257,7 +441,7 @@ pas une commande de reset : ses éventuelles commandes d’entrée existantes
 restent celles du builder. La destruction désabonne cette observation et
 détruit les ressources du lecteur.
 
-## Preuves
+## Tests de référence
 
 ### Médias indépendants
 
@@ -265,25 +449,14 @@ détruit les ressources du lecteur.
   exerce une vidéo Carte dans la composition Sighty/CodPlay réelle : fin de
   page par l’adaptateur d’observation, clic Suivant, `STOP` à zéro, clic
   Précédent et réutilisation du même nœud et de la même source à zéro.
-- Les tests [Flux](../src/mods/learning/integration/flux-scene-builder.test.ts) et
-  [Diapo](../src/mods/learning/integration/diapo-scene-builder.test.ts) couvrent aussi le
-  mode indépendant des vidéos de Question et les commandes de viewport Flux
-  conservées. Leurs 22 tests passent le 14 octobre 2026.
-- Safari MCP, le 14 octobre 2026, monte un document et un MP4 produits pour la
-  validation, sans modifier un projet enregistré. Les clics Suivant puis
-  Précédent donnent A → B → A ; à la sortie comme au retour, la vidéo est
-  suspendue à zéro, avec le même nœud et la même source, sans erreur du
-  lecteur. L’onglet MCP étant masqué, la fixture utilise un ordonnanceur de
-  frames par timer et injecte le signal public de fin de page dans Sighty.
-  Ce parcours vérifie navigation et transport média ; il ne certifie pas
-  l’observation native du bas de page en onglet masqué.
-- Vérification du 14 octobre : typecheck et build réussis. La suite complète
-  compte 293 succès et 9 échecs, tous reproduits sur `HEAD` avant changement :
-  sept assertions de composition/navigation, une attente de paramètres fetch
-  et un listener SQLite refusé par l’environnement (`listen EPERM`). Les
-  suites globales restent donc à corriger séparément.
-
-### Synchronisation automatique — vérification du 30 octobre 2026
+- Les tests [Flux](../src/mods/learning/integration/flux-scene-builder.test.ts)
+  et [Diapo](../src/mods/learning/integration/diapo-scene-builder.test.ts)
+  couvrent aussi le mode indépendant des vidéos de Question et les commandes de
+  viewport Flux conservées.
+- La suite complète compte 293 succès et 9 échecs, tous reproduits sur `HEAD`
+  avant changement : sept assertions de composition/navigation, une attente de
+  paramètres fetch et un listener SQLite refusé par l’environnement (`listen
+  EPERM`). Les suites globales restent donc à corriger séparément.
 
 - [`popup-preview-host.test.ts`](../src/app/player/popup-preview-host.test.ts)
   exerce l'acteur XState et les messages : commit du document, changement de
@@ -297,39 +470,73 @@ détruit les ressources du lecteur.
   de page de l’éditeur, arrêt par navigation de la preview, identité du DOM et
   du scrollport pendant cet arrêt, puis retour au dernier contenu et reprise
   du suivi des corrections et des changements de page.
-- Brave vérifie deux fenêtres réelles sur un projet de validation isolé :
-  sélectionner B dans l’éditeur affiche B dans la preview avec le suivi actif.
-  Revenir à A depuis la preview coupe ce suivi. Une correction de Section sur
-  B laisse alors A affichée, garde le même élément vidéo en lecture
-  (`paused: false`, zéro événement `pause` ou `emptied`) et le même scrollport
-  à 91 px. « Revenir sur la page éditée » ouvre ensuite B corrigée et réactive
-  la synchronisation ; sélectionner A dans l’éditeur est de nouveau suivi.
-  La vérification responsive précédente à 390 px conserve un libellé visuel
-  masqué, un nom accessible disponible et une cible de 40 px.
-  Aucun avertissement ou erreur n'est relevé dans la console de la popup.
-- Brave vérifie le 2 novembre 2026 le circuit de synchronisation sur « Test
-  Elcé — liens et date » dans la copie intégrée isolée : changer de page dans
-  le Scénario actualise la preview avec le suivi actif ; naviguer dans la
-  preview coupe le suivi ; « Revenir sur la page éditée » affiche la dernière
-  page choisie dans l’éditeur et réactive le suivi.
-- Suite Elcé : 523 tests réussis ; typecheck, build et `git diff --check`
-  réussis. L'avertissement de taille du bundle Vite reste présent.
+- Revenir à A depuis la preview coupe ce suivi. Une correction de Section sur B
+  laisse alors A affichée, garde le même élément vidéo en lecture (`paused:
+  false`, zéro événement `pause` ou `emptied`) et le même scrollport à 91 px. «
+  Revenir sur la page éditée » ouvre ensuite B corrigée et réactive la
+  synchronisation ; sélectionner A dans l’éditeur est de nouveau suivi. La
+  vérification responsive précédente à 390 px conserve un libellé visuel masqué,
+  un nom accessible disponible et une cible de 40 px. Aucun avertissement ou
+  erreur n'est relevé dans la console de la popup.
+
+### Mises à jour par unités
+
+- [`learning-preview-session.test.tsx`](../src/mods/learning/integration/learning-preview-session.test.tsx)
+  ouvre 1 500 pages et reçoit une retouche de Section, une annulation, un
+  rétablissement, un renommage et un ajout. La même composition applique
+  les cinq lots avec zéro appel au codec. Un remontage demandé ensuite
+  retrouve le dernier texte.
+- [`learning-scene-update-planner.test.ts`](../src/mods/learning/reading/learning-scene-update-planner.test.ts)
+  couvre le déplacement d'un BDC imbriqué entre deux pages, puis son retrait
+  et l'actualisation des références média.
+
+
+- [`learning-player-document-change.test.ts`](../src/mods/learning/reading/learning-player-document-change.test.ts)
+  monte la composition réelle : une édition de BDC ne remplace que la scène de
+  sa page et actualise le DOM ; une édition d'une page non affichée ne touche ni
+  le contexte ni la présentation ; un renommage de page met à jour le contexte,
+  le titre courant, le menu et l'entrée du Sommaire racine sans mutation de
+  scène ; un renommage de chapitre met à jour les titres du menu et du Sommaire
+  racine sans mutation de scène ;
+  l'ajout, le retrait et le déplacement d'une page passent par `add-scene`,
+  `add-view`, `update-view`, `remove-view` et `remove-scene` dans l'ordre
+  attendu et mettent le menu à jour ; l'unité `document` est refusée sans rien
+  modifier ; le retrait de la page affichée la remplace d'abord par la page
+  survivante la plus proche, et est refusé quand `showPage` échoue ;
+  `showPage` ne se déclare pas comme navigation du lecteur et refuse une page
+  hors du scénario.
+- [`learning-scene-update-planner.test.ts`](../src/mods/learning/reading/learning-scene-update-planner.test.ts)
+  couvre l'index des dépendances et le classement des changements.
+- [`view-graph-diff.test.ts`](../src/core/reading/view-graph-diff.test.ts)
+  couvre les opérations de vue produites et les cas refusés.
+- [`popup-preview-host.test.ts`](../src/core/preview/popup-preview-host.test.ts),
+  [`controller-unit-change-source.test.ts`](../src/core/preview/controller-unit-change-source.test.ts)
+  et [`popup-player-auto-sync.test.tsx`](../src/core/preview/popup-player-auto-sync.test.tsx)
+  couvrent l'envoi des patchs dans l'ordre, le repli sur `editor-changed`, le
+  rang porté par l'instantané, l'application d'un patch sans reconstruire le
+  lecteur ni demander d'instantané, et la demande d'instantané quand un rang
+  manque.
+- [`preview-session.test.ts`](../src/core/preview/preview-session.test.ts)
+  exerce la session commune avec un adaptateur de test : échange d'ouverture et
+  délai sans réponse, fenêtre éditeur fermée, réponse périmée ou d'une autre
+  session, regroupement des notifications, réponse automatique non présentée
+  après l'arrêt du suivi, arrêt par navigation du lecteur et reprise, patchs et
+  sélection appliqués dans l'ordre, demande d'instantané sur `resync`, échec
+  d'un instantané, projet serveur et silence après destruction.
+- [`learning-presentation-dispatcher.test.ts`](../src/mods/learning/reading/learning-presentation-dispatcher.test.ts)
+  couvre l'envoi unique d'un état inchangé, l'état de base jamais envoyé, la
+  diffusion d'une base par portée et l'oubli d'une scène remplacée.
+- Dans le navigateur, une frappe dans une Section envoie un message `units`
+  qui ne porte que l'unité `bdc:` éditée (rangs 1, 2, 3, sans `snapshot`), le
+  texte de la preview suit et la racine DOM du lecteur est conservée ; un
+  renommage de page et un renommage de chapitre envoient chacun une seule unité,
+  mettent les libellés correspondants à jour et ne remplacent aucune scène ;
+  sélectionner une autre page dans l'éditeur envoie un message `selection` seul
+  et déplace la preview sans changer son nœud racine ni demander d'instantané ;
+  le suivi reste actif.
 
 ### Preuves des étapes précédentes
 
-- [`ProjectApplication`](../src/core/authoring/layout/project-application.tsx) ouvre le
-  popup depuis la page sélectionnée et détruit sa liaison à la fermeture de
-  l’application auteur.
-- [`PopupPreviewHost`](../src/core/preview/popup-preview-host.ts) transmet les
-  instantanés et les demandes au moyen du protocole de messages existant,
-  attaché à l’acteur XState auteur.
-- [`PopupPlayer`](../src/mods/learning/preview/learning-preview-view.tsx) est rendu par le routeur
-  `remix/spa`. Il reçoit les instantanés, résout les médias confirmés par l’URL
-  de l’API Elcé et crée temporairement des URLs objet pour les transferts en
-  attente. Il remonte la composition réelle à chaque instantané.
-- [`popup-player.css`](../src/core/preview/popup-player.css) conserve les
-  libellés sur ordinateur et masque le texte au profit des icônes à 800 px et
-  en dessous.
 - [`popup-preview-host.test.ts`](../src/core/preview/popup-preview-host.test.ts)
   vérifie la page de départ, la synchronisation du document édité et la
   sélection de la page courante.
@@ -344,7 +551,9 @@ détruit les ressources du lecteur.
   réorganisation et la reconstruction de la scène d’une page éditée. Il
   vérifie aussi le départ direct à la Question D, son achèvement par réponse et
   scroll-end, l’accès à F, le maintien du verrou de G tant que ses prérequis
-  globaux restent incomplets. Le test de révélation monte la composition réelle,
+  globaux restent incomplets. Il vérifie aussi le calcul du Résultat en Auteur,
+  sa conservation après reprise en Visiteur et l’accès aux pages précédentes
+  sans simuler leur complétion. Le test de révélation monte la composition réelle,
   garde stable la racine observée, vérifie une première mesure sans animation,
   puis fait passer la Carte de `inside` à `outside` et de nouveau à `inside` ;
   il vérifie l’opacité média fixe à `0.92`, l’absence d’état `opacity` animé sur
@@ -352,70 +561,14 @@ détruit les ressources du lecteur.
   Il utilise un `IntersectionObserver` contrôlé et ne remplace pas la
   validation visuelle de l’observer natif dans le navigateur. Les contrôles de
   composition passent tous les 45.
-- Brave DevTools, le 5 octobre 2026, a vérifié l’ouverture dans une fenêtre
-  distincte, la navigation indépendante, la synchronisation manuelle, le
-  retour à la page éditée et la synchronisation unique d’une nouvelle page.
-  Il a aussi vérifié les libellés accessibles à 390 px, 800 px et 801 px.
-- Brave DevTools, le 26 octobre 2026, a vérifié la preview en largeur mobile et
-  ordinateur : le contenu passe en une colonne sur mobile sans débordement
-  horizontal ; le libellé « Test auteur » est masqué et son nom accessible
-  conservé. Sur ordinateur, le libellé réapparaît et la composition reprend
-  ses colonnes. Le test `popup-player.test.tsx` vérifie le libellé et son
-  enveloppe responsive dans le DOM.
-- Brave DevTools, le 8 octobre 2026, a vérifié le chargement d’une image
-  confirmée depuis l’URL serveur dans l’éditeur et dans le popup, sans Blob
-  conservé dans IndexedDB ; l’image y était décodée à `1 × 1 px` et la console
-  ne contenait ni alerte ni erreur.
-- Brave DevTools, le 8 octobre 2026, a lancé l’application Remix avec
-  `npm run dev:elce`, puis ouvert le popup natif depuis l’auteur. Le lecteur
-  « Lecture Elcé » a affiché la Diapo sélectionnée avec cinq images complètes
-  chargées depuis leurs URL API. « Réafficher la page éditée » a réaffiché la
-  même page. Les consoles étaient vides et aucun asset React, ReactDOM,
-  `@react-refresh` ou `react/jsx-runtime` n’a été demandé.
-- Safari MCP, le 25 octobre 2026, confirme dans l’éditeur la prise en charge de
-  `1cap` et l’absence d’attributs SVG de taille fixe sur les icônes. La feuille
-  du popup applique la même règle ; ses cibles tactiles restent configurées à
-  40 px et 44 px.
-- Brave DevTools, le 13 octobre 2026, a ouvert depuis l’éditeur synchronisé
-  `elce-document`, page « Titre », l’URL réseau
-  `http://192.168.1.47:5175/?elce-preview-project=elce-document&elce-preview-page=page-a`.
-  L’API a répondu `200` à la lecture du document, révision 10, et les médias
-  visibles ont chargé. À 390 × 844, l’en-tête et les actions de preview sont
-  absents ; le lecteur occupe l’écran et garde ses commandes de navigation.
-  L’API refuse la liste des projets (`403`) et un prévol d’écriture (`403`).
-  Brave émule ici un téléphone ; l’accès depuis un téléphone réel reste à
-  vérifier sur le même réseau local.
-- Brave DevTools, le 26 octobre 2026, a rechargé une ancienne URL de session
-  sans fenêtre émettrice. Avant correction, le secours chargeait le document
-  local par défaut v4 et affichait son erreur de version avec l’indication de
-  chargement encore visible. Désormais, le lecteur affiche seulement la
-  consigne de réouverture. Une nouvelle preview ouverte depuis l’éditeur rend
-  le document v7, sans message d’erreur ni erreur console.
-- Brave DevTools, le 26 octobre 2026, a aussi vérifié le rétablissement après
-  « L’éditeur n’a pas transmis le document » alors que la fenêtre de l’éditeur
-  restait ouverte. Un nouveau clic sur « Prévisualiser » réutilise la popup,
-  crée une nouvelle session et charge la page active (« Repérer les grandes
-  formes — itération 3 ») sans fermer la fenêtre.
-- Safari MCP, le 27 octobre 2026, a validé une réponse dans la preview réseau
-  d’un projet temporaire. À la réouverture, la Question était vierge ; une
-  lecture API a confirmé l’état serveur à la révision 0 avec
-  `questionAnswers: {}`. Un prévol `PUT` présenté avec l’origine preview a
-  répondu `403` et n’a autorisé que `GET`, `HEAD` et `OPTIONS`.
-- Safari MCP, le 28 octobre 2026, a exécuté le harnais browser du vrai
-  `LearningPlayer` dans un onglet isolé. Le harnais injecte un scheduler de
-  frames déterministe par l’option publique `frameScheduler`, car l’onglet MCP
-  reste en arrière-plan ; le player conserve son scheduler normal en
-  production. Sighty/CodPlay et l’`IntersectionObserver` natif sont réels. Le
-  harnais laisse d’abord Safari distribuer les observations natives, puis vide
-  les frames injectées ; cette attente ne change pas le runtime. Deux parcours
+- Sur ordinateur, le libellé réapparaît et la composition reprend ses colonnes.
+  Le test `popup-player.test.tsx` vérifie le libellé et son enveloppe responsive
+  dans le DOM.
+- Sighty/CodPlay et l’`IntersectionObserver` natif sont réels. Deux parcours
   dans des onglets frais, sans instrumentation de l’observer, ont soumis le
   profil, validé une réponse Question et amené le scrollport Flux au marqueur
   bas. La progression et « Suivant » se sont déverrouillés ; Page A → Page B →
   Page A a conservé le profil soumis, les deux pages terminées et la réponse.
-  L’image locale de Page B est chargée (`complete`, largeur intrinsèque 8).
-  Dans les deux parcours, la destruction vide le stage et l’inspecteur réseau
-  ne compte aucune requête `/test-state`.
-- Pour ce parcours, 114 tests ciblés sur 9 fichiers, le typecheck et le build
-  passent. Le build conserve son avertissement existant de chunk JavaScript
-  supérieur à 500 kB. La vérification browser du départ direct dans Projet 1
-  reste suivie au plan de construction.
+  L’image locale de Page B est chargée (`complete`, largeur intrinsèque 8). Dans
+  les deux parcours, la destruction vide le stage et l’inspecteur réseau ne
+  compte aucune requête `/test-state`.

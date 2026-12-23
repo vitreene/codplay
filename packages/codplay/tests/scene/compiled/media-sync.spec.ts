@@ -46,4 +46,9 @@ describe('media clock declaration', () => {
     expect(result.ok).toBe(false)
     expect(result.diagnostics.errors.map((entry) => entry.code)).toContain('AUTHOR_MEDIA_SYNC_INITIAL_ONLY')
   })
+
+  it('accepts RESUME as a media broadcast action', () => {
+    const result = buildMedia({ sync: 'independent' }, { broadcast: { type: 'RESUME' } })
+    expect(result.ok).toBe(true)
+  })
 })

@@ -3,6 +3,7 @@ import type { ConfirmedValue } from '@codplay/exclusive-sync'
 import { createStableId } from '../document/stable-id'
 import type { ElceProjectSummary } from '../persistence/project-api/project-api-types'
 import type { DocumentStore } from '../persistence/indexed-db/document-store-types'
+import type { UnitPatch } from '../units/unit-patch'
 import type { ProjectApiClient } from '../persistence/project-api/project-api-client'
 import { ElceProjectApiError } from '../persistence/project-api/project-http-transport'
 import type { ProjectControllerPort } from '../controller/controller-types'
@@ -12,38 +13,86 @@ import { ProjectEditorLock } from '../sync/project-editor-lock'
 import { ProjectSyncCoordinator } from '../sync/project-sync-coordinator'
 import type { ProjectSessionOperation, ProjectSessionPort, ProjectSessionResult, ProjectSessionStatus } from './project-session-types'
 import type { ProjectSessionDocumentServices } from './project-document-services'
+import { sameDocument } from './document-equality'
+import { ProjectRevisionFollower } from './project-revision-follower'
 
 const ACTIVE_PROJECT_SESSION_KEY = 'elce-active-project'
 const EDIT_PAGE_SESSION_KEY = 'elce-edit-page-id'
-const READER_REFRESH_MS = 2000
+const EDIT_ACCESS_RETRY_MS = 2000
 type SessionResult<TDocument> = ProjectSessionResult<TDocument, ElceProjectSummary>
+
+/** What a reader window confirms: the whole document, or the units the server published since its last confirmed revision. */
+type ConfirmedProject<TDocument> =
+  | Readonly<{ kind: 'document'; document: TDocument }>
+  | Readonly<{ kind: 'units'; patch: UnitPatch }>
+
+/** Returns the keys of the published patches that follow `from` without a gap, up to the last revision they reach. */
+function contiguousUnitEvents(events: ReadonlyMap<number, readonly string[]>, from: number): Readonly<{ revision: number; keys: readonly string[] }> | null {
+  let revision = from
+  const keys = new Set<string>()
+  while (events.has(revision + 1)) {
+    revision += 1
+    for (const key of events.get(revision)!) keys.add(key)
+  }
+  return revision === from ? null : { revision, keys: [...keys] }
+}
 
 interface PreparedProject<TDocument> {
   readonly project: ElceProjectSummary
   readonly document: TDocument
 }
 
+/** Tracks confirmation and recovery within one attached project access session. */
+class ProjectAccessState<TDocument> {
+  /** Last fully loaded document, available when grant recovery fails. */
+  public confirmedCache: ConfirmedValue<TDocument> | null = null
+  /** Latest confirmed revision, including reads of only changed units. */
+  public confirmedRevision: number | null = null
+  /** Whether the server grant must be recovered by installing the confirmed document. */
+  public recoveredGrant = false
+}
+
 /** Coordinates the browser resources that follow the XState-owned active project. */
 export class ProjectSessionCoordinator<TDocument, TSerialized, TSelection>
 implements ProjectSessionPort<TDocument, ElceProjectSummary> {
+  /** Local cache for the active project and independent copies. */
   private readonly store: DocumentStore<TDocument>
+  /** Server transport for projects, revisions, and edit access. */
   private readonly api: ProjectApiClient<TDocument, TSerialized>
+  /** Mod-specific document, media, and persistence operations. */
   private readonly documentServices: ProjectSessionDocumentServices<TDocument>
+  /** Tab-local storage for the active route and editing identity. */
   private readonly session: Storage | null
+  /** Stable ID stored for this editing tab. */
   private pageId: string
+  /** Identifies this loaded page on the identity channel. */
   private readonly pageInstanceId: string
+  /** Waits for the duplicate-tab identity exchange before acquiring access. */
   private readonly identityReady: Promise<void>
+  /** Detects multiple live tabs with the same stored identity. */
   private readonly pageIdentityChannel: BroadcastChannel | null
+  /** Single attached actor that owns the active document and selection. */
   private controller: ProjectControllerPort<TDocument, TSelection, ElceProjectSummary, ProjectSessionOperation> | null = null
+  /** Publishes local writes for the active project. */
   private sync: ProjectSyncCoordinator<TDocument, TSerialized, TSelection> | null = null
+  /** Current attachment of the cache writer to the project actor. */
   private persistence: AttachedDocumentPersistence<TDocument> | null = null
+  /** Browser lock that mediates editing access for the current project. */
   private lock: ProjectEditorLock | null = null
+  /** Project whose browser resources are installed. */
   private activeProjectId: string | null = null
-  private exclusive: ExclusiveSyncSession<TDocument> | null = null
-  private readerTimer: ReturnType<typeof setInterval> | null = null
+  /** Coordinates the reader revision and the edit grant. */
+  private exclusive: ExclusiveSyncSession<ConfirmedProject<TDocument>> | null = null
+  /** Retries access when the current tab regains focus. */
+  private accessRetryTimer: ReturnType<typeof setInterval> | null = null
+  /** Releases the current project’s revision subscription. */
+  private stopWatchingRevisions: (() => void) | null = null
+  /** Local copies awaiting their first publication to the server. */
   private readonly independentCopies = new Set<string>()
+  /** Applies the requested forced acquisition to the next grant call. */
   private forceNextAcquire = false
 
+  /** Receives project ports and starts the browser identity exchange. */
   public constructor(
     store: DocumentStore<TDocument>,
     api: ProjectApiClient<TDocument, TSerialized>,
@@ -110,15 +159,16 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
   /** Starts access to the project after XState has installed its document. */
   public startLock(projectId: string): void {
     const controller = this.requireController()
-    let confirmedCache: ConfirmedValue<TDocument> | null = null
-    let recoveredGrant = false
-    this.exclusive = new ExclusiveSyncSession<TDocument>({
+    const access = new ProjectAccessState<TDocument>()
+    /** The keys each published patch wrote, by the revision it produced, until a read confirms them. */
+    const unitEvents = new Map<number, readonly string[]>()
+    const exclusive = new ExclusiveSyncSession<ConfirmedProject<TDocument>>({
       acquire: async () => {
         await this.identityReady
         if (this.independentCopies.has(projectId)) await this.createIndependentRemoteCopy(projectId)
         const grant = await this.api.acquireEditAccess(projectId, this.pageId, this.forceNextAcquire)
         this.forceNextAcquire = false
-        recoveredGrant = grant?.recovered ?? false
+        access.recoveredGrant = grant?.recovered ?? false
         return grant
       },
       release: async () => this.api.releaseEditAccess(projectId),
@@ -128,15 +178,26 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
         return held
       },
       readConfirmed: async () => {
-        const summary = (await this.api.listProjects()).find((entry) => entry.id === projectId)
-        if (summary === undefined) throw new Error('Ce projet n’existe plus sur le serveur.')
-        if (confirmedCache?.revision === summary.revision) return confirmedCache
-        const remote = await this.api.readProject(projectId)
-        confirmedCache = { value: remote.document, revision: remote.revision }
-        return confirmedCache
+        const published = this.persistence === null && access.confirmedRevision !== null
+          ? contiguousUnitEvents(unitEvents, access.confirmedRevision)
+          : null
+        if (published !== null) {
+          const read = await this.api.readUnits(projectId, published.keys)
+          if (read.revision === published.revision) return { revision: read.revision, value: { kind: 'units' as const, patch: read.patch } }
+        }
+        unitEvents.clear()
+        const remote = await this.api.readProject(projectId).catch((error: unknown) => {
+          if (error instanceof ElceProjectApiError && error.code === 'project_not_found') {
+            throw new Error('Ce projet n’existe plus sur le serveur.')
+          }
+          throw error
+        })
+        access.confirmedCache = { value: remote.document, revision: remote.revision }
+        access.confirmedRevision = remote.revision
+        return { revision: remote.revision, value: { kind: 'document' as const, document: remote.document } }
       },
       publishPending: async () => {
-        if (recoveredGrant) {
+        if (access.recoveredGrant) {
           await this.sync?.suspend()
           this.persistence?.detach()
           this.persistence = null
@@ -148,9 +209,10 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
             uploadedMediaIds: this.documentServices.media(remote.document).map((media) => media.id),
             status: 'synced',
           })
-          confirmedCache = { value: remote.document, revision: remote.revision }
-          await this.installConfirmedProject(projectId, confirmedCache)
-          recoveredGrant = false
+          access.confirmedCache = { value: remote.document, revision: remote.revision }
+          access.confirmedRevision = remote.revision
+          await this.installConfirmedProject(projectId, access.confirmedCache)
+          access.recoveredGrant = false
         }
         if (this.persistence === null) {
           const checkpoint = await this.store.loadSyncState(projectId)
@@ -165,23 +227,35 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
                 status: 'synced',
               })
               await this.installConfirmedProject(projectId, { value: remote.document, revision: remote.revision })
+              access.confirmedRevision = remote.revision
             }
           }
           this.persistence = await attachDocumentPersistence(controller, this.store, this.documentServices, {
             mediaSourceUrl: (documentId, mediaId) => this.api.mediaUrl(documentId, mediaId),
-            onLocalSave: (nextDocument) => this.sync?.schedule(nextDocument),
+            onLocalSave: (units) => this.sync?.schedule(units),
           })
         }
         await waitForControllerQuiescence(controller)
         await this.persistence.flushLocalChanges()
-        const document = controller.getSnapshot().context.document
-        this.sync?.resume(document)
+        this.sync?.resume(controller.getSnapshot().context.units)
         await retryPublish(() => this.sync!.waitUntilCurrentDocumentSynced(() => this.persistence!.flushLocalChanges()))
         await this.refreshLocalCopyAvailability(projectId)
       },
-      installConfirmed: async (confirmed) => this.installConfirmedProject(projectId, confirmed),
+      installConfirmed: async (confirmed) => {
+        if (this.exclusive !== exclusive) return
+        if (confirmed.value.kind === 'document') {
+          await this.installConfirmedProject(projectId, { revision: confirmed.revision, value: confirmed.value.document })
+          access.confirmedRevision = confirmed.revision
+          return
+        }
+        for (const revision of unitEvents.keys()) if (revision <= confirmed.revision) unitEvents.delete(revision)
+        this.applyConfirmedUnits(projectId, confirmed.value.patch, confirmed.revision)
+        access.confirmedCache = null
+        access.confirmedRevision = confirmed.revision
+      },
       setEditable: (editable) => controller.send({ type: editable ? 'editor.access.activate' : 'editor.access.suspend' }),
     })
+    this.exclusive = exclusive
     this.lock = new ProjectEditorLock(projectId, {
       onAccessWaiting: () => controller.send({ type: 'editor.access.suspend' }),
       onAccessPriorityRequest: async () => {
@@ -199,7 +273,7 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
             if (this.persistence === null) {
               this.persistence = await attachDocumentPersistence(controller, this.store, this.documentServices, {
                 mediaSourceUrl: (documentId, mediaId) => this.api.mediaUrl(documentId, mediaId),
-                onLocalSave: (nextDocument) => this.sync?.schedule(nextDocument),
+                onLocalSave: (units) => this.sync?.schedule(units),
               })
             }
             controller.send({ type: 'editor.access.activate' })
@@ -211,9 +285,10 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
           this.persistence = null
           try {
             const remote = await this.api.readProject(projectId)
-            confirmedCache = { value: remote.document, revision: remote.revision }
+            access.confirmedCache = { value: remote.document, revision: remote.revision }
+            access.confirmedRevision = remote.revision
           } catch { /* The last confirmed reader revision remains available offline. */ }
-          if (confirmedCache !== null) await this.installConfirmedProject(projectId, confirmedCache)
+          if (access.confirmedCache !== null) await this.installConfirmedProject(projectId, access.confirmedCache)
           throw error
         }
       },
@@ -253,18 +328,34 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
     if (this.independentCopies.has(projectId)) controller.send({ type: 'project.reader.ready' })
     if (typeof window !== 'undefined') window.addEventListener('focus', this.onReaderFocus)
     if (typeof window !== 'undefined') window.addEventListener('online', this.onCopyOnline)
-    this.readerTimer = setInterval(() => {
+    this.accessRetryTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       if (this.independentCopies.has(projectId)) return
       if (this.exclusive?.hasGrant()) return
-      void this.exclusive?.refreshReader().catch((error: unknown) => {
-        console.warn('La lecture du projet Elcé a échoué.', error)
-      })
       if (typeof document !== 'undefined' && document.hasFocus()) this.lock?.retry()
-    }, READER_REFRESH_MS)
-    if (!this.independentCopies.has(projectId)) void this.exclusive.refreshReader().catch((error: unknown) => {
-      console.warn('La première lecture du projet Elcé a échoué.', error)
-    })
+    }, EDIT_ACCESS_RETRY_MS)
+    if (this.independentCopies.has(projectId)) return
+
+    const revisions = new ProjectRevisionFollower(
+      () => exclusive.hasGrant(),
+      () => access.confirmedCache?.revision ?? null,
+      () => exclusive.refreshReader(),
+    )
+    const close = this.api.watchProjectRevisions(
+      projectId,
+      (revision) => { void revisions.read(revision) },
+      (revision, keys) => {
+        unitEvents.set(revision, keys)
+        void revisions.read(revision)
+      },
+    )
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', revisions.onVisibilityChange)
+    this.stopWatchingRevisions = () => {
+      revisions.stop()
+      close?.()
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', revisions.onVisibilityChange)
+    }
+    if (close === null) void revisions.read(null)
   }
 
   /** Loads a newer confirmed server revision after this editor regains focus. */
@@ -618,8 +709,8 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
   private async installConfirmedProject(projectId: string, confirmed: ConfirmedValue<TDocument>): Promise<void> {
     const controller = this.requireController()
     if (this.activeProjectId !== projectId) return
-    const current = controller.getSnapshot().context.document
-    const same = JSON.stringify(this.documentServices.serialize(current)) === JSON.stringify(this.documentServices.serialize(confirmed.value))
+    const current = controller.getSnapshot().context.units.view()
+    const same = sameDocument(this.documentServices, current, confirmed.value)
     if (!same) {
       if (this.persistence !== null) {
         await this.store.saveDocument(confirmed.value)
@@ -636,9 +727,29 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
         controller.send({ type: 'media.source.register', mediaId: media.id, source: this.api.mediaUrl(projectId, media.id) })
       }
     }
-    controller.send({ type: 'project.summary.refresh', project: {
-      id: projectId, name: this.documentServices.name(confirmed.value), revision: confirmed.revision,
-    } })
+    this.announceConfirmed(projectId, confirmed.value, confirmed.revision)
+  }
+
+  /** Applies the units a patch published to the reader's store, and returns the document they make. */
+  private applyConfirmedUnits(projectId: string, patch: UnitPatch, revision: number): void {
+    const controller = this.requireController()
+    if (this.activeProjectId !== projectId) return
+    controller.send({ type: 'document.units.apply', projectId, patch })
+    const { units } = controller.getSnapshot().context
+    const created = units.createdMediaIds({ changes: patch.units.map((unit) => ({ key: unit.key, before: undefined, after: unit.value })) })
+    for (const mediaId of created) controller.send({ type: 'media.source.register', mediaId, source: this.api.mediaUrl(projectId, mediaId) })
+    this.announceConfirmedName(projectId, this.documentServices.nameFromUnits(units.units), revision)
+  }
+
+  /** Tells the controller which revision the reader now shows. */
+  private announceConfirmed(projectId: string, document: TDocument, revision: number): void {
+    this.announceConfirmedName(projectId, this.documentServices.name(document), revision)
+  }
+
+  /** Tells the controller which revision the unit store now shows. */
+  private announceConfirmedName(projectId: string, name: string, revision: number): void {
+    const controller = this.requireController()
+    controller.send({ type: 'project.summary.refresh', project: { id: projectId, name, revision } })
     controller.send({ type: 'project.reader.ready' })
     controller.send({ type: 'document.sync.status', status: 'synced' })
   }
@@ -656,10 +767,12 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
     })
   }
 
-  /** Stops the reader poll when its project closes or the coordinator is disposed. */
+  /** Stops the reader subscription and retries when its project closes. */
   private stopReaderRefresh(): void {
-    if (this.readerTimer !== null) clearInterval(this.readerTimer)
-    this.readerTimer = null
+    if (this.accessRetryTimer !== null) clearInterval(this.accessRetryTimer)
+    this.accessRetryTimer = null
+    this.stopWatchingRevisions?.()
+    this.stopWatchingRevisions = null
     if (typeof window !== 'undefined') window.removeEventListener('focus', this.onReaderFocus)
     if (typeof window !== 'undefined') window.removeEventListener('online', this.onCopyOnline)
   }
@@ -714,7 +827,7 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
     } catch (error) {
       if (!(error instanceof ElceProjectApiError) || error.code !== 'project_already_exists') throw error
       const remote = await this.api.readProject(projectId)
-      if (JSON.stringify(this.documentServices.serialize(remote.document)) !== JSON.stringify(this.documentServices.serialize(copy))) {
+      if (!sameDocument(this.documentServices, remote.document, copy)) {
         throw new Error('La copie distante ne correspond pas à la copie locale.')
       }
       revision = remote.revision
