@@ -1,3 +1,4 @@
+import { SCENE_BUILD_CONFIG } from '../../scene/config/scene-build'
 import type {
   CapabilityValidationSnapshot,
   ComponentSanitizer,
@@ -34,6 +35,7 @@ import type {
   RuntimeModuleServiceInstance,
 } from '../engine/module-service-types'
 import type { RuntimeLibraryDefinition } from '../libraries'
+import type { RuntimeResourceFormat } from '../preload/preload-types'
 export { HTML_MATERIALIZER_ID } from '../materializer/materializer-ids'
 
 /** Origin of one capability definition in a CodPlay instance. */
@@ -108,6 +110,7 @@ export class RuntimeCapabilityCatalog {
   private readonly services = new Map<string, RuntimeComponentServiceDefinition>()
   private readonly modules = new Map<string, RuntimeModuleServiceDefinition>()
   private readonly libraries = new Map<string, RuntimeLibraryDefinition>()
+  private readonly formats = new Map<string, RuntimeResourceFormat>()
   private locked = false
 
   /** Registers one component definition before the instance is locked. */
@@ -184,6 +187,25 @@ export class RuntimeCapabilityCatalog {
       throw new Error(`Runtime library is not registered: ${definition.id}`)
     }
     this.libraries.set(definition.id, { ...definition, origin })
+  }
+
+  /** Registers one resource format before the catalog is locked. */
+  registerFormat(format: RuntimeResourceFormat): void {
+    this.assertOpen()
+    if (format.type.trim().length === 0) throw new Error('Runtime resource format type must not be empty.')
+    if (this.formats.has(format.type)) {
+      throw new Error(`Runtime resource format already registered: ${format.type}`)
+    }
+    for (const extension of format.extensions) {
+      if (Object.hasOwn(SCENE_BUILD_CONFIG.resourceTypeByExtension, extension)) {
+        throw new Error(`Runtime resource format "${format.type}" claims the native extension ${extension}.`)
+      }
+      const owner = [...this.formats.values()].find((other) => other.extensions.includes(extension))
+      if (owner !== undefined) {
+        throw new Error(`Runtime resource format "${format.type}" claims the extension ${extension}, already claimed by "${owner.type}".`)
+      }
+    }
+    this.formats.set(format.type, format)
   }
 
   /** Prevents capability changes after the CodPlay instance starts using the catalog. */
@@ -286,6 +308,11 @@ export class RuntimeCapabilityCatalog {
     return [...this.modules.values()]
   }
 
+  /** Returns resource formats in deterministic registration order. */
+  getFormats(): readonly RuntimeResourceFormat[] {
+    return [...this.formats.values()]
+  }
+
   /** Returns library definitions in deterministic registration order. */
   getLibraries(): readonly RuntimeLibraryDefinition[] {
     return [...this.libraries.values()]
@@ -307,6 +334,11 @@ export class RuntimeCapabilityCatalog {
       }])),
       services: new Map([...this.services.entries()].map(([name, definition]) => [name, toValidationDefinition(definition)])),
       libraries: new Set(this.libraries.keys()),
+      formats: [...this.formats.values()].map(({ type, extensions, priority }) => ({
+        type,
+        extensions: [...extensions],
+        ...(priority === undefined ? {} : { priority }),
+      })),
     }
   }
 

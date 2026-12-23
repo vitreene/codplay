@@ -1,10 +1,13 @@
 export { THREEJS_CORE_ENGINE, THREEJS_CORE_COMPONENTS, THREE_LIBRARY } from './threejs-core'
 export { BaseThreeComponent, BaseThreeHTMLComponent } from './threejs-component'
 export {
-  getThreeBinaryResource,
-  preloadThreeBinaryResource,
+  THREE_FBX_FORMAT,
+  THREE_GLB_FORMAT,
   THREE_PRELOAD_STRATEGIES,
-} from './threejs-preload'
+} from './threejs-formats'
+export type { ThreeResourceFormat } from './threejs-formats'
+export { parseThreeModel } from './threejs-glb'
+export { getThreeClips } from './threejs-fbx'
 
 export { THREE_CAMERA_DEFINITION, ThreeCameraComponent } from './camera'
 export type { ThreeCameraAction, ThreeCameraInitial } from './camera'

@@ -1,4 +1,6 @@
-import { createRuntimePreload } from '../runtime/preload'
+import { createRuntimePreload, createRuntimePreloadCache } from '../runtime/preload'
+import type { RuntimeResourceFormat } from '../runtime/preload'
+import { resourceExtension } from '../scene/compiled/resource-types'
 import { TimeTicker } from '../runtime/time'
 import type {
   CodPlayApi,
@@ -26,6 +28,7 @@ export class CodPlay implements CodPlayApi {
   #loadCounter = 0
   #prepareCounter = 0
   #scenePackageCssSlots = new Map<string, string>()
+  #stopFormatRelease: () => void
   readonly build: CodPlayBuildMethod
   readonly load: CodPlayLoadMethod
   readonly prepare: CodPlayPrepareMethod
@@ -78,7 +81,11 @@ export class CodPlay implements CodPlayApi {
         this.#scenePackageCssSlots.delete(instanceId)
       },
     }
-    this.preload = createRuntimePreload(options.preload ?? {})
+    const formats = engineOptions.formats ?? []
+    const cache = options.preload?.cache ?? createRuntimePreloadCache()
+    this.preload = createRuntimePreload({ ...options.preload, cache })
+    for (const format of formats) this.preload.registerStrategy(format.type, format.strategy)
+    this.#stopFormatRelease = cache.onEvict((url) => formatOf(formats, url)?.release?.(url))
     this.prepare = (scenePath, prepareOptions) => {
       this.#engineOwner.lockCapabilityRegistries()
       const cssSlot = prepareOptions.cssSlot ?? `scene-package:prepared-${++this.#prepareCounter}`
@@ -113,9 +120,16 @@ export class CodPlay implements CodPlayApi {
   destroy(): void {
     // Keep the internal teardown primitive behind the public engine view.
     this.#engineOwner.destroy()
+    this.#stopFormatRelease()
     releaseScenePackageContexts(this)
     this.preload.cancel()
     this.preload.css.clear()
     this.#scenePackageCssSlots.clear()
   }
+}
+
+/** The format whose extensions include the one of `url`, if the engine declares one. */
+function formatOf(formats: readonly RuntimeResourceFormat[], url: string): RuntimeResourceFormat | undefined {
+  const extension = resourceExtension(url)
+  return formats.find((format) => format.extensions.includes(extension))
 }

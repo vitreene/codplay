@@ -249,6 +249,7 @@ export function createV2DemoLayout(options: V2DemoLayoutOptions): {
           services: mergeCapabilityGroup(undefined, module.engineCapabilities?.services),
           modules: mergeCapabilityGroup(undefined, module.engineCapabilities?.modules),
           libraries: mergeCapabilityGroup(THREEJS_CORE_ENGINE.libraries, module.engineCapabilities?.libraries),
+          formats: module.engineCapabilities?.formats,
           diagnosticOutput: (diagnostic) => {
             if (!V2_DEMO_LOG_ENABLED) return;
             console.log("[CodPlay V2 diagnostic]", diagnostic);

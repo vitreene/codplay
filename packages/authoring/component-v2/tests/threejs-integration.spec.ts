@@ -1,4 +1,4 @@
-import { InstancedMesh, Matrix4, Scene, type Camera } from 'three'
+import { InstancedMesh, Matrix4, Scene, type Camera, type Object3D } from 'three'
 import { describe, expect, it } from 'vitest'
 import type { ComponentAnimation, ComponentServices, ComponentUpdateInput } from 'codplay'
 import type { CompiledScene } from 'codplay/scene/compiled'
@@ -133,6 +133,7 @@ describe('Three.js V2 integration', () => {
       if (updatedCamera === null) throw new Error('The camera component removed its camera.')
       expect(updatedCamera.position.toArray()).toEqual([2, -1, 4])
       expect(target.getCamera()).toBe(updatedCamera)
+      expect(target.getObject('camera')).toBe(updatedCamera)
 
       lightComponent.update({
         state: { kind: 'point', color: '#ff0000', position: [1, 2, 3], intensity: 2 },
@@ -155,10 +156,13 @@ describe('Three.js V2 integration', () => {
       } as never)
       expect(pointLight.position.toArray()).toEqual([4, 5, 6])
       expect(pointLight.color.getHex()).toBe(0x00ff00)
+      expect(target.getObject('light')).toBe(pointLight)
     } finally {
       cameraComponent.destroy()
       lightComponent.destroy()
       expect(target.getCamera()).toBeNull()
+      expect(target.getObject('camera')).toBeNull()
+      expect(target.getObject('light')).toBeNull()
       engine.destroy()
     }
   })
@@ -188,14 +192,23 @@ function createTarget(setCamera: (camera: Camera | null) => void = () => undefin
 	renderer: never
 	getCamera: () => Camera | null
 	setCamera: (camera: Camera | null) => void
+	registerObject: (persoId: string, object: Object3D) => void
+	unregisterObject: (persoId: string, object: Object3D) => void
+	getObject: (persoId: string) => Object3D | null
 	resize: () => void
 	render: () => void
 } {
 	let currentCamera: Camera | null = null
+	const objects = new Map<string, Object3D>()
 	return {
 		scene: new Scene(),
 		renderer: {} as never,
 		getCamera: () => currentCamera,
+		registerObject: (persoId, object) => { objects.set(persoId, object) },
+		unregisterObject: (persoId, object) => {
+			if (objects.get(persoId) === object) objects.delete(persoId)
+		},
+		getObject: (persoId) => objects.get(persoId) ?? null,
 		setCamera: (camera) => {
 			currentCamera = camera
 			setCamera(camera)

@@ -1,50 +1,23 @@
-import type { RuntimePreloadStrategy } from 'codplay'
 import { getThreeRuntime } from './threejs-core'
 
-const resources = new Map<string, ArrayBuffer>()
-const pendingResources = new Map<string, Promise<ArrayBuffer>>()
+const pendingBinaries = new Map<string, Promise<ArrayBuffer>>()
 
-/** Returns one binary buffer prepared by the Three.js resource boundary. */
-export function getThreeBinaryResource(src: string): ArrayBuffer {
-  const resource = resources.get(src)
-  if (resource === undefined) {
-    throw new Error(`Three.js resource "${src}" was not preloaded.`)
-  }
-  return resource
-}
-
-/** Loads one binary resource with the Three.js file loader. */
-export function preloadThreeBinaryResource(
-  src: string,
-  signal: AbortSignal,
-): Promise<void> {
-  if (resources.has(src)) return Promise.resolve()
-
-  let pending = pendingResources.get(src)
+/** Fetches one binary through the Three.js FileLoader; callers of one URL share a single request. */
+export function fetchThreeBinary(src: string, signal: AbortSignal): Promise<ArrayBuffer> {
+  let pending = pendingBinaries.get(src)
   if (pending === undefined) {
-    pending = loadThreeBinaryResource(src, signal)
-    pendingResources.set(src, pending)
-    void pending.then(
-      () => {
-        if (pendingResources.get(src) === pending) pendingResources.delete(src)
-      },
-      () => {
-        if (pendingResources.get(src) === pending) pendingResources.delete(src)
-      },
-    )
+    pending = loadThreeBinary(src, signal)
+    pendingBinaries.set(src, pending)
+    const forget = (): void => {
+      if (pendingBinaries.get(src) === pending) pendingBinaries.delete(src)
+    }
+    void pending.then(forget, forget)
   }
-
-  return raceAbort(pending, signal).then(() => undefined)
+  return raceAbort(pending, signal)
 }
 
-/** Strategy table for binary resources owned by the Three.js integration. */
-export const THREE_PRELOAD_STRATEGIES: Readonly<Record<string, RuntimePreloadStrategy>> = {
-  'three-glb': preloadThreeBinaryResource,
-  'three-fbx': preloadThreeBinaryResource,
-}
-
-/** Fetches one binary resource through Three.js and retains its raw bytes. */
-async function loadThreeBinaryResource(src: string, signal: AbortSignal): Promise<ArrayBuffer> {
+/** Fetches one binary resource through Three.js and returns its raw bytes. */
+async function loadThreeBinary(src: string, signal: AbortSignal): Promise<ArrayBuffer> {
   const runtime = await getThreeRuntime()
   return new Promise<ArrayBuffer>((resolve, reject) => {
     const loader = new runtime.FileLoader()
@@ -78,9 +51,7 @@ async function loadThreeBinaryResource(src: string, signal: AbortSignal): Promis
           if (settled) return
           settled = true
           cleanup()
-          const resource = data as ArrayBuffer
-          resources.set(src, resource)
-          resolve(resource)
+          resolve(data as ArrayBuffer)
         },
         undefined,
         settleError,

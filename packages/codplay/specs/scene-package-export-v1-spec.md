@@ -270,8 +270,11 @@ l'engine du site. L'intégration tierce existante reçoit ensuite les octets
 préchargés via son cache et ses composants habituels. L'export n'ajoute ni
 stratégie, ni composant, ni parseur de binaire.
 
-Avatar utilise les types preload `three-glb` et `three-fbx`, liés aux champs
-`initial.src` exacts. Le transport certifié porte sur des fichiers autonomes,
+Les formats déclarés à l'engine (voir le
+[preload](./preload-v2-spec.md#formats-déclarés-à-lengine)) n'ont pas besoin de
+cette liste : le builder relie chaque `src` d'un format à son chemin exact.
+Avatar utilise ainsi les formats `three-glb` et `three-fbx`, sans
+`preloadResourceOccurrences`. Le transport certifié porte sur des fichiers autonomes,
 dont un GLB avec buffers et images incorporés. L'export de paquet ne découvre pas les
 URI secondaires cachées dans un GLB/FBX : un `.gltf` multi-fichiers ou des
 textures FBX latérales sont exclus du périmètre certifié.

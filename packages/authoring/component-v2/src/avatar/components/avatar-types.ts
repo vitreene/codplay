@@ -1,8 +1,6 @@
 /** Public authoring types for the Avatar component family. */
 import type { PersoInitialCommon } from 'codplay'
-import type { MoodName } from '../mood/expression-engine'
-import type { RetargetConfig } from '../model/model-loader'
-export type { AvatarMorphs } from '../runtime/avatar-target'
+import type { RetargetConfig } from '../model/retargeter'
 
 /** Supported external animation container understood by the Avatar loader. */
 export type AvatarAnimationFormat = 'glb' | 'fbx'
@@ -15,8 +13,6 @@ export type AvatarAnimationSource = Readonly<{
   format?: AvatarAnimationFormat
   /** Clip name or zero-based clip index inside the resource. */
   clip?: string | number
-  /** Whether the clip is a repeating animation or a held pose by default. */
-  mode?: 'animation' | 'pose'
   /** Position scale applied to imported animation tracks. */
   scale?: number
 }>
@@ -27,118 +23,125 @@ export type AvatarInitial = PersoInitialCommon & Readonly<{
   src: string
   /** Prefix used to resolve the model morph targets. */
   morphPrefix?: string
-  /** Bone and model adjustment configuration applied by the Avatar engine. */
+  /** Bone and model adjustment configuration applied before the rest pose is read. */
   retarget?: RetargetConfig
-  /** Initial facial baseline applied before mood actions occur. */
-  mood?: MoodName
+  /** Mood the avatar starts in; its morph baseline applies from time 0. */
+  mood?: string
+  /** Body type, which picks the variants of the animations that differ between male and female models. */
+  body?: 'M' | 'F'
   /** Initial rotation around the model's vertical axis, in radians. */
   modelRotationY?: number
   /** Initial local position of the model inside its Three host. */
   position?: readonly [number, number, number]
-  /** Named animation resources loaded with this Avatar model. */
+  /** Named animation clips loaded with this Avatar model, played by `avatar-motion`. */
   animations?: Readonly<Record<string, AvatarAnimationSource>>
 }>
 
-/** Optional mood contribution attached to one Avatar target. */
+/** Mood contribution attached to one Avatar target. */
 export type AvatarMoodInitial = PersoInitialCommon & Readonly<{
-  /** Initial facial expression selected by the mood component. */
-  mood?: MoodName
-  /** Default transition duration used when an authored mood event has none. */
+  /** A mood the perso sets at time 0, on top of the avatar's own. */
+  mood?: string
+  /** Transition duration used when a mood action has none. */
   durationMs?: number
 }>
 
-/** Optional lip-sync contribution attached to one Avatar target. */
+/** Face and head expressions attached to one Avatar target. */
+export type AvatarExpressionInitial = PersoInitialCommon & Readonly<{
+  /** An expression played from time 0, or null for none. */
+  expression?: string | null
+}>
+
+/** Lip-sync contribution attached to one Avatar target. */
 export type AvatarLipSyncInitial = PersoInitialCommon & Readonly<{
-  /** Initial canonical viseme, or null for a released mouth. */
-  viseme?: string | null
-  /** Initial multiplier applied to the resolved viseme intensity. */
+  /** Multiplier applied to the intensity of every viseme without a `weight`. */
   weight?: number
-  /** Default morph transition duration used when an event has none. */
+  /** Length of a viseme without a `durationMs`. */
   durationMs?: number
 }>
 
-/** Optional gesture contribution attached to one Avatar target. */
+/** Hands, gestures and reaching arms attached to one Avatar target. */
 export type AvatarGestureInitial = PersoInitialCommon & Readonly<{
-  /** Initial gesture name, or null for the active body pose. */
-  gesture?: string | null
-  /** Initial deterministic seed used by gesture variation. */
-  seed?: number
-  /** Default active duration used when a semantic motion event has none. */
-  durationMs?: number
+  /** Whether the hands move while the avatar speaks; true like TalkingHead. */
+  talkingHands?: boolean
 }>
 
-/** Optional idle contribution attached to one Avatar target. */
+/** Idle behaviour of one Avatar target: switches of the animations each mood brings. */
 export type AvatarIdleInitial = PersoInitialCommon & Readonly<{
-  /** Initial body pose name applied before spontaneous idle motion. */
+  /** Pose the body starts in. */
   pose?: string
-  /** Enables spontaneous eye blinking. */
+  /** Eye blinking. */
   blink?: boolean
-  /** Seed used to reproduce the blink schedule after a seek. */
-  blinkSeed?: number
-  /** Enables the native breathing trigger. */
+  /** Chest breathing. */
   breathe?: boolean
-  /** Enables the contained body and head drift. */
+  /** Slow drift of the head and body. */
   headDrift?: boolean
+  /** Wandering eyes. */
+  eyes?: boolean
+  /** Spontaneous changes of posture. */
+  posture?: boolean
+  /** Small random changes of the mouth and brows. */
+  variation?: boolean
 }>
 
-/** Optional gaze contribution attached to one Avatar target. */
+/** Gaze contribution attached to one Avatar target. */
 export type AvatarGazeInitial = PersoInitialCommon & Readonly<{
-  /** Enables the camera-contact correction at initialization. */
+  /** Whether the avatar looks at the camera from time 0; unset leaves it to the short looks of speech and expressions. */
   enabled?: boolean
-  /** Initial camera-contact strength; null selects the native default. */
-  contact?: number | null
-  /** Default transition duration used when a gaze event has none. */
+  /** Duration of the turn of a gaze action without a `durationMs`. */
   durationMs?: number
 }>
 
-/** Optional animation contribution attached to one Avatar target. */
+/** Clips and postures attached to one Avatar target. */
 export type AvatarMotionInitial = PersoInitialCommon & Readonly<{
-  /** Initial named animation or pose, or null to leave the Avatar idle. */
+  /** A clip or posture played from time 0, or null for none. */
   motion?: string | null
-  /** Default playback speed applied to motion actions. */
+  /** Playback speed of the clips of this perso. */
   speed?: number
-  /** Default loop choice; the resource mode supplies the fallback. */
+  /** Whether the clips of this perso loop. */
   loop?: boolean
 }>
 
-/** Dynamic payload accepted by one named mood action. */
-export type AvatarMoodAction = Readonly<{
-  /** Transition duration for this mood occurrence. */
-  durationMs?: number
-}>
+/** Data of `avatar:mood:<name>`. */
+export type AvatarMoodAction = Readonly<{ durationMs?: number }>
 
-/** Dynamic payload accepted by one ordinary viseme action. */
+/** Data of `avatar:expression:<name>`. */
+export type AvatarExpressionAction = Readonly<{ durationMs?: number }>
+
+/** Data of `avatar:viseme`. */
 export type AvatarLipSyncAction = Readonly<{
-  /** Canonical viseme carried by this speech occurrence. */
-  viseme?: string | null
-  /** Per-occurrence multiplier applied to the viseme intensity. */
+  /** Canonical viseme, or null for a pause. */
+  viseme: string | null
+  /** Duration of the viseme; required unless the perso has an initial `durationMs`. */
+  durationMs?: number
+  /** Multiplier applied to the intensity of the viseme. */
   weight?: number
-  /** Morph transition duration for this speech occurrence. */
-  durationMs?: number
 }>
 
-/** Dynamic payload accepted by one named gesture action. */
+/** Data of `avatar:gesture:<name>`. */
 export type AvatarGestureAction = Readonly<{
-  /** Optional deterministic seed for this gesture occurrence. */
-  seed?: number
-  /** Optional active duration for this semantic motion occurrence. */
+  /** How long the gesture is held before the arms let go. */
+  durationMs?: number
+  /** Whether the gesture is made with the other hand. */
+  mirror?: boolean
+}>
+
+/** Data of `avatar:reach:<persoId>` and `avatar:reach:release`. */
+export type AvatarReachAction = Readonly<{
+  /** Which arm reaches or lets go; the right one to reach, both to let go. */
+  hand?: 'left' | 'right'
+  /** Time the arm takes. */
   durationMs?: number
 }>
 
-/** Dynamic payload accepted by one named gaze action. */
-export type AvatarGazeAction = Readonly<{
-  /** Camera-contact strength for this gaze occurrence. */
-  contact?: number | null
-  /** Transition duration for this gaze occurrence. */
-  durationMs?: number
-}>
+/** Data of `avatar:gaze:*`. */
+export type AvatarGazeAction = Readonly<{ durationMs?: number }>
 
-/** Dynamic payload accepted by one named Avatar motion action. */
+/** Data of `avatar:motion:<name>` and `avatar:motion:release`. */
 export type AvatarMotionAction = Readonly<{
-  /** Playback speed for this motion occurrence. */
+  /** Playback speed of the clip. */
   speed?: number
-  /** Whether this motion repeats until another motion or release arrives. */
+  /** Whether the clip repeats until released. */
   loop?: boolean
-  /** Duration of the eased hand-off when this occurrence is a release action. */
+  /** Time the body takes to come back, for a release. */
   durationMs?: number
 }>

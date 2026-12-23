@@ -1,6 +1,7 @@
 import type {
   RuntimePreloadCacheApi,
   RuntimePreloadCacheEntry,
+  RuntimePreloadEvictionListener,
   RuntimePreloadLoadResult,
   RuntimePreloadMediaHandle,
   RuntimePreloadResourceMetadata,
@@ -20,6 +21,7 @@ type CacheRecord = {
  */
 export class RuntimePreloadCache implements RuntimePreloadCacheApi {
   private readonly entries = new Map<string, CacheRecord>()
+  private readonly listeners = new Set<RuntimePreloadEvictionListener>()
 
   /** Returns one cache entry without acquiring a reference. */
   get(url: string): RuntimePreloadCacheEntry | undefined {
@@ -76,6 +78,15 @@ export class RuntimePreloadCache implements RuntimePreloadCacheApi {
       if (record.entry.status === 'loading') record.controller.abort()
       record.entry.media?.release()
       this.entries.delete(url)
+      for (const listener of this.listeners) listener(url)
+    }
+  }
+
+  /** Subscribes to the entries this cache drops; returns the function that unsubscribes. */
+  onEvict(listener: RuntimePreloadEvictionListener): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
     }
   }
 }

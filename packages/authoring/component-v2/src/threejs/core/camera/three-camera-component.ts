@@ -27,6 +27,7 @@ export class ThreeCameraComponent extends BaseThreeComponent<ThreeCameraInitial>
     }
     this.target = target
     this.attachedScene = target.scene
+    target.registerObject(this.perso.id, this.camera)
     applyCameraState(this.camera, state, this.runtime)
     target.setCamera(this.camera)
   }
@@ -44,6 +45,7 @@ export class ThreeCameraComponent extends BaseThreeComponent<ThreeCameraInitial>
     }
     if (this.target !== undefined && this.target.scene === this.attachedScene) {
       this.target.setCamera(null)
+      if (this.camera !== undefined) this.target.unregisterObject(this.perso.id, this.camera)
     }
     this.target = undefined
     this.attachedScene = undefined
