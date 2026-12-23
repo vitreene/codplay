@@ -1,4 +1,6 @@
+import { prepareTween, resolveTween } from 'ace'
 import type {
+  ActiveTransition,
   BroadcastOccurrence,
   MediaComponentSurfaceResolver,
   MediaRuntimeState,
@@ -6,6 +8,9 @@ import type {
 } from './media-sync-types'
 
 const MEDIA_POSITION_TOLERANCE_MS = 150
+
+/** Value of each animatable property before any transition: the sound at full volume. */
+const TRANSITION_BASE_VALUES: Readonly<Record<string, number>> = { volume: 1 }
 
 /** Applies one broadcast occurrence to the corresponding logical media state. */
 function applyBroadcastOccurrence(
@@ -19,6 +24,8 @@ function applyBroadcastOccurrence(
   state.trackId = occurrence.trackId
   state.trackActive = occurrence.trackActive
   const component = getMediaComponent(state.runtimeItemId)
+  startTransitions(state, occurrence)
+  if (occurrence.broadcast.type === undefined) return
   if (occurrence.broadcast.type === 'START') {
     if (state.sync === 'master') pausePreviousMasters(state, occurrence.action.startAt, mediaById, getMediaComponent)
     state.logicalState = 'playing'
@@ -30,7 +37,6 @@ function applyBroadcastOccurrence(
     state.frozenMediaMs = state.sourceStartMs
     state.activationOrder = nextActivation()
     state.needsResync = true
-    state.transition = occurrence.broadcast.transition ?? null
     component?.setPlaybackWindow?.(
       state.sourceStartMs,
       component === undefined ? state.sourceEndMs : resolveEffectiveEndMs(state, component),
@@ -102,13 +108,17 @@ export function applyBroadcastOccurrences(
   }
 }
 
-/** Synchronizes every media component against one absolute player position. */
+/**
+ * Synchronizes every media component against one absolute player position. Returns
+ * whether a sound gave up waiting for its audio output while the scene plays.
+ */
 export function syncTimeline(
   timelineMs: number,
   playbackState: 'playing' | 'paused',
   mediaById: ReadonlyMap<string, MediaRuntimeState>,
   getMediaComponent: MediaComponentSurfaceResolver,
-): void {
+): boolean {
+  let awaitingOutput = false
   for (const state of mediaById.values()) {
     const component = getMediaComponent(state.runtimeItemId)
     if (component === undefined) continue
@@ -126,7 +136,7 @@ export function syncTimeline(
     }
 
     if (state.logicalState === 'stopped') {
-      if (state.needsResync || !component.isPaused()) {
+      if (state.needsResync || isEngaged(component)) {
         component.stopAt(state.frozenMediaMs)
         state.needsResync = false
       }
@@ -137,7 +147,7 @@ export function syncTimeline(
       if (state.needsResync || shouldReconcileFrozenPosition(component.getCurrentTimeMs(), state.frozenMediaMs)) {
         component.seekTo(state.frozenMediaMs)
       }
-      if (!component.isPaused()) component.pause()
+      if (isEngaged(component)) component.pause()
       state.needsResync = false
       continue
     }
@@ -159,18 +169,26 @@ export function syncTimeline(
 
     if (playbackState === 'playing') {
       // A playing master is the source of the logical clock. It must not be
-      // seeked from the ticker-derived position during ordinary playback.
-      if (state.needsResync) component.seekTo(expectedMediaMs)
+      // seeked from the ticker-derived position during ordinary playback. A sound
+      // that gave up waiting for its audio output has no clock: it joins where the scene is.
+      if (state.needsResync || component.isAwaitingOutput?.()) component.seekTo(expectedMediaMs)
       if (component.isPaused()) component.play()
+      awaitingOutput ||= component.isAwaitingOutput?.() === true
     } else {
       if (state.needsResync || shouldReconcileFrozenPosition(component.getCurrentTimeMs(), expectedMediaMs)) {
         component.seekTo(expectedMediaMs)
       }
-      if (!component.isPaused()) component.pause()
+      if (isEngaged(component)) component.pause()
       state.frozenMediaMs = expectedMediaMs
     }
     state.needsResync = false
   }
+  return awaitingOutput
+}
+
+/** Whether the surface plays or has a play request pending, so a pause or stop must reach it. */
+function isEngaged(component: MediaSyncRuntimeComponent): boolean {
+  return !component.isPaused() || component.isAwaitingOutput?.() === true
 }
 
 /** Pauses active native media before a seek reconstructs the solved scene. */
@@ -226,7 +244,8 @@ function resetPlaybackStates(
     state.frozenMediaMs = 0
     state.activationOrder = 0
     state.needsResync = false
-    state.transition = null
+    if (state.transitions.size > 0) component?.applyTransition?.(TRANSITION_BASE_VALUES)
+    state.transitions.clear()
   }
 }
 
@@ -254,18 +273,37 @@ function resolveExpectedMediaMs(
   return clampMediaWindow(raw, state.sourceStartMs, end)
 }
 
-/** Applies one broadcast transition at the current sequence position. */
+/**
+ * Prepares the transitions of one occurrence with the common engine. A transition
+ * without `from` starts from the value its property holds at that instant.
+ */
+function startTransitions(state: MediaRuntimeState, occurrence: BroadcastOccurrence): void {
+  const startMs = occurrence.action.startAt
+  for (const [property, spec] of Object.entries(occurrence.broadcast.transition ?? {})) {
+    const previous = state.transitions.get(property)
+    const from = spec.from ?? (previous === undefined ? TRANSITION_BASE_VALUES[property] ?? 0 : resolveTransitionValue(previous, startMs))
+    state.transitions.set(property, {
+      tween: prepareTween({ from, to: spec.to, duration: spec.duration, ease: spec.ease ?? 'none' }),
+      startMs,
+    })
+  }
+}
+
+/** Resolves one transition at a scene time; before its start it holds its first value. */
+function resolveTransitionValue(transition: ActiveTransition, timelineMs: number): number {
+  return resolveTween(transition.tween, timelineMs - transition.startMs) as number
+}
+
+/** Presents the transitioned properties of one media at the current scene time. */
 function applyMediaTransition(
   state: MediaRuntimeState,
   timelineMs: number,
   component: MediaSyncRuntimeComponent,
 ): void {
-  if (state.transition === null || component.applyTransition === undefined) return
-  const duration = state.transition.duration ?? 0
-  const progress = duration <= 0 || state.sequenceStartMs === null
-    ? (state.sequenceStartMs === null || timelineMs < state.sequenceStartMs ? 0 : 1)
-    : Math.min(1, Math.max(0, (timelineMs - state.sequenceStartMs) / duration))
-  component.applyTransition(state.transition, progress)
+  if (state.transitions.size === 0 || component.applyTransition === undefined) return
+  component.applyTransition(Object.fromEntries(
+    [...state.transitions].map(([property, transition]) => [property, resolveTransitionValue(transition, timelineMs)]),
+  ))
 }
 
 /** Resolves the effective segment end from an explicit broadcast window or native duration. */

@@ -205,14 +205,8 @@ export function createScene(): SceneDoc<string> {
 					},
 					{
 						id: 'audio',
-						type: 'media',
-						initial: {
-							tag: 'audio',
-							src: '/assets/1_7b_e.mp3',
-							sync: 'master',
-							move: { target: AVATAR_STAGE_ID },
-							video: { style: { display: 'none' } },
-						},
+						type: 'sound',
+						initial: { src: '/assets/1_7b_e.mp3', sync: 'master' },
 						actions: { 'audio:start': { broadcast: { type: 'START' } } },
 					},
 					{

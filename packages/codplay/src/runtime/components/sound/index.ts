@@ -1,0 +1,5 @@
+export { SoundComponent } from './sound-component'
+export { validateSoundAction, validateSoundInitial } from './sound-validation'
+export type { SoundAction, SoundInitial, SoundSync } from './sound-types'
+export { WebAudioPlayback } from './web-audio-playback'
+export type { PlaybackContext } from './web-audio-playback'

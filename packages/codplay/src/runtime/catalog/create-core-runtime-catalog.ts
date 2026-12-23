@@ -4,6 +4,7 @@ import {
   ListComponent,
   LayoutComponent,
   MediaComponent,
+  SoundComponent,
   PolygonComponent,
   ForeignContentComponent,
   sanitizeInputAction,
@@ -19,6 +20,8 @@ import {
   validateLayoutInitial,
   validateListInitial,
   validateMediaAction,
+  validateSoundAction,
+  validateSoundInitial,
   validateMediaInitial,
   validatePolygonAction,
   validatePolygonInitial,
@@ -72,6 +75,7 @@ export function createCoreRuntimeCatalog(): RuntimeCapabilityCatalog {
   catalog.registerComponent(coreInputDefinition, 'core')
   catalog.registerComponent(coreLayoutDefinition, 'core')
   catalog.registerComponent(coreMediaDefinition, 'core')
+  catalog.registerComponent(coreSoundDefinition, 'core')
   catalog.registerComponent(coreListDefinition, 'core')
   catalog.registerComponent(corePolygonDefinition, 'core')
   catalog.registerComponent(coreSlotDefinition, 'core')
@@ -148,6 +152,17 @@ const coreMediaDefinition: RuntimeComponentDefinition = {
   validateInitial: validateMediaInitial,
   validateAction: validateMediaAction,
   surfaces: (component) => component instanceof MediaComponent ? { media: component } : {},
+}
+
+/** Creates the built-in sound declaration: no markup, a media surface played by Web Audio. */
+const coreSoundDefinition: RuntimeComponentDefinition = {
+  type: 'sound',
+  component: SoundComponent,
+  modules: ['media-sync'],
+  runtimeProfile: 'attached',
+  validateInitial: validateSoundInitial,
+  validateAction: validateSoundAction,
+  surfaces: (component) => component instanceof SoundComponent ? { media: component.getSurface() } : {},
 }
 
 /** Creates the V2 list host declaration backed by the list capability. */

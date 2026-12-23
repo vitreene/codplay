@@ -1,4 +1,5 @@
 import type { CompiledResource, CompiledResourceManifest } from '../../scene/compiled'
+import { loadAudioBuffer } from '../audio'
 import { RuntimePreloadCache, createRuntimePreloadCache } from './preload-cache'
 import {
   loadRuntimeAudio,
@@ -103,7 +104,9 @@ export function createRuntimePreload(options: Readonly<{
             ? loadRuntimeFont(entry.url, signal)
             : entry.type === 'css'
               ? loadRuntimeCss(entry.url, signal, container)
-              : undefined
+              : entry.type === 'audio-buffer'
+                ? loadAudioBuffer(entry.url, signal)
+                : undefined
     if (builtin !== undefined) {
       return withRuntimePreloadTimeout(
         builtin as Promise<RuntimePreloadLoadResult | undefined>,

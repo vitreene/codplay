@@ -7,7 +7,6 @@ import {
 } from '../../preload'
 import { BaseHTMLComponent } from '../base-html-component'
 import type { ComponentInput, ComponentUpdateInput } from '../component-types'
-import type { MediaTransition } from '../component-surface-types'
 import type { MediaInitial, MediaPartState, MediaState, MediaTag } from './media-types'
 
 const MEDIA_TIME_SYNC_TOLERANCE_MS = 40
@@ -172,20 +171,11 @@ export class MediaComponent extends BaseHTMLComponent<MediaInitial> {
     for (const node of this.mediaBySrc.values()) setNativePlaybackRate(node, rate)
   }
 
-  /** Applies one media transition at the supplied normalized progress. */
-  applyTransition(transition: MediaTransition, progress: number): void {
+  /** Applies the transition values media-sync resolved at the current time. */
+  applyTransition(values: Readonly<Record<string, number>>): void {
     const node = this.activeMediaNode()
     if (!isMediaElementLike(node)) return
-    const from = transition.from ?? {}
-    const to = transition.to ?? {}
-    const boundedProgress = Math.min(1, Math.max(0, progress))
-    const properties = new Set([...Object.keys(from), ...Object.keys(to)])
-    for (const property of properties) {
-      const start = from[property]
-      const end = to[property]
-      const value = interpolateMediaProperty(start, end, boundedProgress)
-      if (value !== undefined) setMediaProperty(node, property, value)
-    }
+    for (const [property, value] of Object.entries(values)) setMediaProperty(node, property, value)
   }
 
   /** Reports whether the active source is paused or unavailable. */
@@ -279,27 +269,10 @@ function setNativePlaybackRate(node: unknown, rate: number): void {
   ;(node as { playbackRate?: number }).playbackRate = rate
 }
 
-/** Interpolates one authored media property without ever interpolating a non-numeric value. */
-function interpolateMediaProperty(start: unknown, end: unknown, progress: number): unknown {
-  if (typeof start === 'number' && typeof end === 'number') return start + (end - start) * progress
-  if (progress <= 0 && start !== undefined) return start
-  if (progress >= 1 && end !== undefined) return end
-  return end ?? start
-}
-
-/** Applies one supported transition property to the active native media node. */
-function setMediaProperty(node: unknown, property: string, value: unknown): void {
-  if (typeof node !== 'object' || node === null) return
-  if (property === 'currentTime' || property === 'src' || property === 'playbackRate') return
-  if (property === 'volume' && typeof value === 'number') {
-    ;(node as { volume?: number }).volume = Math.min(1, Math.max(0, value))
-    return
-  }
-  if (property === 'muted' && typeof value === 'boolean') {
-    ;(node as { muted?: boolean }).muted = value
-    return
-  }
-  if (property in node) (node as Record<string, unknown>)[property] = value
+/** Applies one transitioned property to the native media node; `volume` is the only one authored. */
+function setMediaProperty(node: unknown, property: string, value: number): void {
+  if (property !== 'volume' || typeof node !== 'object' || node === null) return
+  ;(node as { volume?: number }).volume = Math.min(1, Math.max(0, value))
 }
 
 /** Checks the native media surface used by the player-scoped sync capability. */

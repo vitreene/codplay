@@ -552,6 +552,11 @@ function deriveExportResources(
           collectExportSource(scene.id, action.src, undefined, [...path, 'src'], perso, storyKey, diagnostics, entries, references)
           rejectMediaPartSource(scene.id, action.video, [...path, 'video'], perso, storyKey, diagnostics)
         })
+      } else if (perso.type === 'sound') {
+        collectExportSource(scene.id, perso.initial.src, 'audio', [...basePath, 'initial', 'src'], perso, storyKey, diagnostics, entries, references, 'audio-buffer')
+        collectExportActionSources(scene.id, perso, storyKey, basePath, diagnostics, entries, references, (action, path) => {
+          collectExportSource(scene.id, action.src, 'audio', [...path, 'src'], perso, storyKey, diagnostics, entries, references, 'audio-buffer')
+        })
       } else if (perso.type === 'tag') {
         const tagName = typeof perso.initial.tag === 'string' ? perso.initial.tag.toLowerCase() : ''
         const expectedType = tagName === 'img' ? 'image'
@@ -685,7 +690,7 @@ function collectPreloadResourceOccurrences(
       )
       continue
     }
-    if (['image', 'audio', 'video', 'font', 'css'].includes(resource.type) || types.isFormat(resource.type)) continue
+    if (['image', 'audio', 'audio-buffer', 'video', 'font', 'css'].includes(resource.type) || types.isFormat(resource.type)) continue
     if (linkedEntryIndexes.has(entryIndex)) continue
     diagnostics.error(
       'CODPLAY_EXPORT_PRELOAD_RESOURCE_REFERENCE_UNSUPPORTED',
@@ -1148,6 +1153,7 @@ function collectExportSource(
   diagnostics: DiagnosticCollector,
   entries: Map<string, CompiledResource>,
   references: SceneBuildResourceReference[],
+  resourceType?: string,
 ): void {
   if (value === undefined) return
   if (typeof value !== 'string' || value.length === 0) {
@@ -1169,14 +1175,15 @@ function collectExportSource(
     return
   }
 
-  if (!entries.has(value)) {
+  const entryType = resourceType ?? type
+  if (!entries.has(value) || resourceType !== undefined) {
     entries.set(value, {
       url: value,
-      type,
+      type: entryType,
       policy: { cache: 'default', priority: 'normal' },
     })
   }
-  references.push({ url: value, type, path })
+  references.push({ url: value, type: entryType, path })
 }
 
 /** Recognizes only media formats packaged by the export step without changing author builds. */
@@ -1219,23 +1226,27 @@ function deriveResources(scene: CanonicalSceneDoc, types: SceneResourceTypes): r
   const entries = new Map<string, CompiledResource>()
   for (const story of Object.values(scene.stories)) {
     for (const perso of story.persos) {
-      collectResource(perso.initial, types, entries)
-      for (const action of Object.values(perso.actions)) collectResource(action, types, entries)
+      collectResource(perso.initial, types, entries, perso.type)
+      for (const action of Object.values(perso.actions)) collectResource(action, types, entries, perso.type)
     }
   }
   return [...entries.values()]
 }
 
-/** Collects the `src` URLs found at any depth of an authored value, without reading the filesystem or the DOM. */
+/**
+ * Collects the `src` URLs found at any depth of an authored value, without reading the filesystem or the DOM.
+ * A sound perso plays its sources from decoded memory, so they take the `audio-buffer` type whatever their extension.
+ */
 function collectResource(
   value: unknown,
   types: SceneResourceTypes,
   entries: Map<string, CompiledResource>,
+  persoType: string,
 ): void {
   for (const { url } of collectSources(value)) {
-    if (entries.has(url)) continue
-    const type = types.infer(url)
-    if (type !== undefined) entries.set(url, types.entry(url, type))
+    const type = persoType === 'sound' ? 'audio-buffer' : types.infer(url)
+    if (type === undefined || (entries.has(url) && type !== 'audio-buffer')) continue
+    entries.set(url, types.entry(url, type))
   }
 }
 

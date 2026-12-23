@@ -4,6 +4,7 @@ import type {
   MediaTransition,
 } from '../../components/component-surface-types'
 import type { MediaSync } from '../../components/media'
+import type { Tween } from 'ace'
 
 /** Compatibility name for the typed media surface consumed by media-sync. */
 export type MediaSyncRuntimeComponent = MediaComponentSurface
@@ -30,8 +31,12 @@ export type MediaRuntimeState = {
   frozenMediaMs: number
   activationOrder: number
   needsResync: boolean
-  transition: MediaTransition | null
+  /** Latest transition of each animated property, from the broadcasts replayed so far. */
+  transitions: Map<string, ActiveTransition>
 }
+
+/** One property transition prepared by the common engine, with the scene time it started at. */
+export type ActiveTransition = Readonly<{ tween: Tween; startMs: number }>
 
 /** One compiled broadcast occurrence ordered for deterministic replay. */
 export type BroadcastOccurrence = Readonly<{
@@ -44,7 +49,8 @@ export type BroadcastOccurrence = Readonly<{
 
 /** Supported media broadcast payload after boundary validation. */
 export type BroadcastAction = Readonly<{
-  type: 'START' | 'PAUSE' | 'STOP'
+  /** Playback command; absent for a broadcast that only carries a transition. */
+  type?: 'START' | 'PAUSE' | 'STOP'
   startAt?: number
   endAt?: number
   transition?: MediaTransition

@@ -1,3 +1,4 @@
+import { releaseAudioBuffer } from '../runtime/audio'
 import { createRuntimePreload, createRuntimePreloadCache } from '../runtime/preload'
 import type { RuntimeResourceFormat } from '../runtime/preload'
 import { resourceExtension } from '../scene/compiled/resource-types'
@@ -85,7 +86,10 @@ export class CodPlay implements CodPlayApi {
     const cache = options.preload?.cache ?? createRuntimePreloadCache()
     this.preload = createRuntimePreload({ ...options.preload, cache })
     for (const format of formats) this.preload.registerStrategy(format.type, format.strategy)
-    this.#stopFormatRelease = cache.onEvict((url) => formatOf(formats, url)?.release?.(url))
+    this.#stopFormatRelease = cache.onEvict((url) => {
+      formatOf(formats, url)?.release?.(url)
+      releaseAudioBuffer(url)
+    })
     this.prepare = (scenePath, prepareOptions) => {
       this.#engineOwner.lockCapabilityRegistries()
       const cssSlot = prepareOptions.cssSlot ?? `scene-package:prepared-${++this.#prepareCounter}`

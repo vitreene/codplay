@@ -49,4 +49,4 @@ valide pas leurs propositions et ne les ajoute pas à la stabilisation V2.
 |---|---|
 | V2.5 | [Modules DnD/FLIP et authoring JSX/init](./evolutions/v2.5-plan.md) |
 | V3 | [Résultats asynchrones obsolètes des straps](./evolutions/v3-plan.md) |
-| À affecter | [Décisions et extensions par domaine](./evolutions/evolution-backlog.md), [découverte des actions](./evolutions/action-discovery-plan.md), [unités](./evolutions/unit-values-plan.md), [export distant et compatibilité](./evolutions/scene-export-plan.md), [trajectoire hors `move`](./evolutions/transform-path-tween-plan.md) |
+| À affecter | [Décisions et extensions par domaine](./evolutions/evolution-backlog.md), [découverte des actions](./evolutions/action-discovery-plan.md), [unités](./evolutions/unit-values-plan.md), [export distant et compatibilité](./evolutions/scene-export-plan.md), [trajectoire hors `move`](./evolutions/transform-path-tween-plan.md), [composant `sound` (Web Audio)](./evolutions/web-audio-master-plan.md) |

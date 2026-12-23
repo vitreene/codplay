@@ -5,6 +5,7 @@ import type { InputAction, InputInitial } from '../runtime/components/input'
 import type { LayoutAction, LayoutInitial } from '../runtime/components/layout'
 import type { ListAction, ListInitial } from '../runtime/components/list'
 import type { MediaAction, MediaInitial } from '../runtime/components/media'
+import type { SoundAction, SoundInitial } from '../runtime/components/sound'
 import type { PolygonAction, PolygonInitial } from '../runtime/components/polygon'
 import type { TagAction, TagInitial } from '../runtime/components/tag'
 import type { SlotAction, SlotInitial } from '../runtime/components/slot'
@@ -37,6 +38,7 @@ export interface PersoTypeRegistry {
   list: { initial: ListInitial; action: ListAction }
   media: { initial: MediaInitial; action: MediaAction }
   polygon: { initial: PolygonInitial; action: PolygonAction }
+  sound: { initial: SoundInitial; action: SoundAction }
   slot: { initial: SlotInitial; action: SlotAction }
   'scroll-container': { initial: ScrollContainerInitial; action: ScrollContainerAction }
 }
