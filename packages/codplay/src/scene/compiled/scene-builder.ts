@@ -552,8 +552,6 @@ function deriveExportResources(
           collectExportSource(scene.id, action.src, undefined, [...path, 'src'], perso, storyKey, diagnostics, entries, references)
           rejectMediaPartSource(scene.id, action.video, [...path, 'video'], perso, storyKey, diagnostics)
         })
-      } else if (perso.type === 'rive') {
-        collectExportSource(scene.id, perso.initial.src, 'rive', [...basePath, 'initial', 'src'], perso, storyKey, diagnostics, entries, references)
       } else if (perso.type === 'tag') {
         const tagName = typeof perso.initial.tag === 'string' ? perso.initial.tag.toLowerCase() : ''
         const expectedType = tagName === 'img' ? 'image'
@@ -687,7 +685,7 @@ function collectPreloadResourceOccurrences(
       )
       continue
     }
-    if (['image', 'audio', 'video', 'rive', 'font', 'css'].includes(resource.type) || types.isFormat(resource.type)) continue
+    if (['image', 'audio', 'video', 'font', 'css'].includes(resource.type) || types.isFormat(resource.type)) continue
     if (linkedEntryIndexes.has(entryIndex)) continue
     diagnostics.error(
       'CODPLAY_EXPORT_PRELOAD_RESOURCE_REFERENCE_UNSUPPORTED',
@@ -1143,7 +1141,7 @@ function rejectMediaPartSource(
 function collectExportSource(
   sceneId: string,
   value: unknown,
-  expectedType: 'image' | 'audio' | 'video' | 'rive' | undefined,
+  expectedType: 'image' | 'audio' | 'video' | undefined,
   path: readonly (string | number)[],
   perso: CanonicalSceneDoc['stories'][string]['persos'][number],
   storyId: string,
@@ -1182,11 +1180,11 @@ function collectExportSource(
 }
 
 /** Recognizes only media formats packaged by the export step without changing author builds. */
-function inferExportMediaType(url: string): 'image' | 'audio' | 'video' | 'rive' | undefined {
+function inferExportMediaType(url: string): 'image' | 'audio' | 'video' | undefined {
   const extension = resourceExtension(url)
   if (extension === '.flac' || extension === '.m4a' || extension === '.oga') return 'audio'
   const type = SCENE_BUILD_CONFIG.resourceTypeByExtension[extension as keyof typeof SCENE_BUILD_CONFIG.resourceTypeByExtension]
-  return type === 'image' || type === 'audio' || type === 'video' || type === 'rive' ? type : undefined
+  return type === 'image' || type === 'audio' || type === 'video' ? type : undefined
 }
 
 /** Rejects schemes and protocol-relative URLs that this local-file export cannot materialize. */

@@ -378,8 +378,9 @@ celles du moteur : `component.type`, `service.name`, `module.id` et
 un remplacement demande l'override explicite déjà prévu par les registres de
 l'engine. Des versions incompatibles s'isolent dans des owners distincts.
 
-La démo de diffusion fournit les définitions et stratégies Rive/Three par un
-module d'intégration du site. Ce module importe les classes de base depuis le
+La démo de diffusion fournit les définitions Rive/Three, le format `.riv` et
+les stratégies Three par un module d'intégration du site ; ce module n'a pas
+été exercé depuis que Rive passe par un format. Ce module importe les classes de base depuis le
 specifier `codplay`, résolu vers la même URL ESM que le player. Cela conserve
 une identité de classe unique pour les hosts HTML reconnus par le matérialiseur.
 Le paquet de scène reste distinct et contient la scène, ses fonctions et ses

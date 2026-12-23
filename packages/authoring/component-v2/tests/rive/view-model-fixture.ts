@@ -107,6 +107,7 @@ export function createViewModelFixture() {
   }
 
   const file: RiveFile = {
+    unref: () => undefined,
     defaultArtboard: createArtboard,
     artboardByName: createArtboard,
     viewModelByName: (name) => name === 'Expression' ? {

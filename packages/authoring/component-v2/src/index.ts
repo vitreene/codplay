@@ -48,7 +48,7 @@ export {
   RiveDocumentComponent,
   RiveStateMachineComponent,
   RiveViewModelComponent,
-  RIVE_PRELOAD_STRATEGIES,
+  RIVE_FORMAT,
 } from './rive'
 export type {
   RiveActionPayload,

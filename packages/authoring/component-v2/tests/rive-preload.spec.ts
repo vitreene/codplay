@@ -10,7 +10,10 @@ vi.mock('@rive-app/canvas-advanced-single', () => ({
 import {
   getRiveResource,
   preloadRiveResource,
+  registerRiveResource,
+  RIVE_FORMAT,
 } from '../src/rive/core/rive-preload'
+import { RIVE_ENGINE } from '../src/rive/core/rive-core'
 
 describe('Rive V2 preload', () => {
   it('decodes one document through the shared preload strategy boundary', async () => {
@@ -27,5 +30,20 @@ describe('Rive V2 preload', () => {
 
     expect(runtime.load).toHaveBeenCalledWith(expect.any(Uint8Array))
     expect(getRiveResource('/preload.riv')).toEqual({ runtime, file })
+  })
+
+  it('is declared to the engine as the format of .riv documents', () => {
+    expect(RIVE_FORMAT).toMatchObject({ type: 'rive', extensions: ['.riv'], strategy: preloadRiveResource })
+    expect(RIVE_ENGINE.formats).toEqual([RIVE_FORMAT])
+  })
+
+  it('releases the native file and forgets the document once the cache drops it', () => {
+    const file = { unref: vi.fn() } as unknown as RiveFile
+    registerRiveResource('/released.riv', { runtime: {} as RiveRuntime, file })
+
+    RIVE_FORMAT.release!('/released.riv')
+
+    expect(file.unref).toHaveBeenCalledOnce()
+    expect(() => getRiveResource('/released.riv')).toThrow('was not preloaded')
   })
 })

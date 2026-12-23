@@ -10,8 +10,8 @@ ne dépendent pas d’Elcé.
 
 Elle assemble les composants `tag`, `media`, `rive` et `rive-view-model`.
 Le chargement, l’horloge, les événements, le binding et le rendu restent ceux
-de leurs contrats existants. L’appelant enregistre `RIVE_ENGINE` et
-`RIVE_PRELOAD_STRATEGIES` avant de construire et préparer sa scène.
+de leurs contrats existants. L’appelant enregistre `RIVE_ENGINE`, qui déclare
+aussi le format `.riv`, avant de construire et préparer sa scène.
 
 Le contrat concerne une story narrée et son API de construction, distincte des
 composants Rive. La

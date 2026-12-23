@@ -89,6 +89,8 @@ export type RiveFile = {
   defaultArtboard(): RiveArtboard
   artboardByName(name: string): RiveArtboard | null
   viewModelByName(name: string): RiveViewModel | null
+  /** Releases the native file once nothing uses it any more. */
+  unref(): void
 }
 
 export type RiveRuntime = {
