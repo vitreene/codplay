@@ -9,5 +9,5 @@
       "ace/*": ["../codplay/src/ace/*"]
     }
   },
-  "include": ["src", "tests", "../codplay-v1/src/types/typed-om-polyfill.d.ts"]
+  "include": ["src", "tests"]
 }
