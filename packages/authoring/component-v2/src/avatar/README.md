@@ -9,11 +9,12 @@ Avatar V2 est composé d'un avatar central et de composants optionnels :
 | --- | --- | --- |
 | afficher un modèle | `avatar` | rien |
 | jouer une animation liée au modèle | `avatar-motion` | `avatar:motion:<nom>` |
-| changer son expression | `avatar-mood` | `avatar:mood:<nom>` |
-| synchroniser sa bouche | `avatar-lip-sync` | `avatar:viseme` avec un visème |
-| lui faire un geste | `avatar-gesture` | `avatar:gesture:<nom>` |
+| changer son humeur | `avatar-mood` | `avatar:mood:<nom>` |
+| animer son visage et sa tête | `avatar-expression` | `avatar:expression:<nom>` |
+| synchroniser sa bouche | `avatar-lip-sync` | `avatar:viseme` avec un visème et sa durée |
+| lui faire un geste de la main | `avatar-gesture` | `avatar:gesture:<nom>` |
 | le présenter au repos | `avatar-idle` | rien |
-| lui faire suivre la caméra | `avatar-gaze` | `avatar:gaze:on` ou `avatar:gaze:off` |
+| régler son regard | `avatar-gaze` | `avatar:gaze:on`, `off`, `away` ou `<persoId>` |
 
 Les composants Avatar sont logiques : ils ne reçoivent pas `move`. Seul le
 `three-scene-host` possède le canvas et est placé dans la page. Les composants
@@ -23,13 +24,14 @@ Avatar se rattachent à lui avec `rel.host` et au composant `avatar` avec
 ## Installation
 
 L'application enregistre le support Three.js, les composants Avatar et les
-stratégies de preload des ressources binaires :
+formats de ressources dont la scène a besoin :
 
 ```ts
 import {
   AVATAR_ENGINE,
   THREEJS_CORE_ENGINE,
-  THREE_PRELOAD_STRATEGIES,
+  THREE_FBX_FORMAT,
+  THREE_GLB_FORMAT,
 } from '@codplay/component-v2'
 
 const engine = {
@@ -40,36 +42,15 @@ const engine = {
       ...(AVATAR_ENGINE.components?.register ?? []),
     ],
   },
-}
-
-const preload = {
-  strategies: THREE_PRELOAD_STRATEGIES,
-}
-
-const preloadManifest = {
-  entries: [
-    {
-      url: '/avatars/hero.glb',
-      type: 'three-glb',
-      policy: { cache: 'default', priority: 'high' },
-    },
-    {
-      url: '/avatars/hero-walk.fbx',
-      type: 'three-fbx',
-      policy: { cache: 'default', priority: 'normal' },
-    },
-    {
-      url: '/avatars/hero-bow.glb',
-      type: 'three-glb',
-      policy: { cache: 'default', priority: 'normal' },
-    },
-  ],
+  formats: [THREE_GLB_FORMAT, THREE_FBX_FORMAT],
 }
 ```
 
-Les URLs de `avatar.initial.src` et de chaque `avatar.initial.animations.*.src`
-doivent être exactement celles déclarées dans le manifeste. Une animation ne
-doit donc pas être chargée au moment où un événement la réclame.
+C'est tout ce que l'auteur déclare pour les ressources : toute URL `src` de la
+scène (`avatar.initial.src`, `avatar.initial.animations.*.src`) dont
+l'extension est celle d'un format (`.glb`, `.fbx`) est préchargée avec lui. La
+scène ne contient ni type de ressource ni manifeste. Une animation est donc
+préchargée avec le modèle, et non quand un événement la réclame.
 
 ## Déclarer un avatar
 
@@ -94,7 +75,6 @@ const avatar = {
       walk: {
         src: '/avatars/hero-walk.fbx',
         format: 'fbx',
-        mode: 'animation',
       },
     },
   },
@@ -107,11 +87,12 @@ Propriétés de `avatar` :
 | Propriété | Rôle |
 | --- | --- |
 | `src` | URL du modèle GLB préparé. Obligatoire. |
-| `mood` | Expression présente dès l'affichage. `neutral` par défaut. |
+| `mood` | Humeur présente dès l'affichage. `neutral` par défaut. |
+| `body` | `'M'` ou `'F'` : choisit les variantes des animations qui diffèrent selon le corps. |
 | `morphPrefix` | Préfixe des morphs du modèle, uniquement si le modèle en utilise un. |
 | `retarget` | Ajustements propres à un modèle dont le squelette doit être adapté. |
 | `modelRotationY` | Rotation initiale autour de l'axe vertical, en radians. |
-| `position` | Position locale initiale du modèle dans le host Three. |
+| `position` | Position locale initiale du modèle dans le host Three, ajoutée au décalage `origin` de `retarget`. |
 | `animations` | Ressources d'animation nommées et liées à cet avatar. Elles sont préchargées par Three.js. |
 
 Les composants qui ajoutent un comportement utilisent cette relation :
@@ -125,7 +106,7 @@ rel: { host: hostId, target: avatarId }
 ## Ajouter les comportements
 
 Il faut ajouter uniquement les composants nécessaires. Le bloc suivant active
-les six comportements disponibles autour de l'avatar :
+les comportements disponibles autour de l'avatar :
 
 ```ts
 const avatarMood = {
@@ -138,6 +119,18 @@ const avatarMood = {
   actions: {
     'avatar:mood:happy': {},
     'avatar:mood:neutral': {},
+  },
+}
+
+const avatarExpression = {
+  id: 'avatar-expression',
+  type: 'avatar-expression',
+  initial: {
+    rel: { host: hostId, target: avatarId },
+  },
+  actions: {
+    'avatar:expression:nod_yes': {},
+    'avatar:expression:release': {},
   },
 }
 
@@ -161,7 +154,6 @@ const avatarLipSync = {
   type: 'avatar-lip-sync',
   initial: {
     rel: { host: hostId, target: avatarId },
-    viseme: null,
   },
   actions: {},
 }
@@ -171,7 +163,6 @@ const avatarGesture = {
   type: 'avatar-gesture',
   initial: {
     rel: { host: hostId, target: avatarId },
-    gesture: null,
   },
   actions: {
     'avatar:gesture:wave_right': {},
@@ -184,7 +175,7 @@ const avatarIdle = {
   type: 'avatar-idle',
   initial: {
     rel: { host: hostId, target: avatarId },
-    pose: 'neutral',
+    pose: 'straight',
     blink: true,
     breathe: true,
     headDrift: true,
@@ -198,7 +189,6 @@ const avatarGaze = {
   initial: {
     rel: { host: hostId, target: avatarId },
     enabled: true,
-    contact: 1,
   },
   actions: {
     'avatar:gaze:on': {},
@@ -219,8 +209,9 @@ const eventimes = [
   {
     name: 'avatar:viseme',
     startAt: 2_400,
-    data: { viseme: 'aa' },
+    data: { viseme: 'aa', durationMs: 120 },
   },
+  { name: 'avatar:expression:nod_yes', startAt: 2_800, data: { durationMs: 1_200 } },
   { name: 'avatar:gesture:wave_right', startAt: 3_000 },
   { name: 'avatar:gesture:release', startAt: 5_000 },
   { name: 'avatar:gaze:off', startAt: 6_000, data: { durationMs: 600 } },
@@ -248,13 +239,11 @@ initial: {
     walk: {
       src: '/avatars/hero-walk.fbx',
       format: 'fbx',
-      mode: 'animation',
     },
     bow: {
       src: '/avatars/hero-bow.glb',
       format: 'glb',
       clip: 'Bow',
-      mode: 'pose',
     },
   },
 }
@@ -262,10 +251,9 @@ initial: {
 
 | Propriété d'une ressource | Effet |
 | --- | --- |
-| `src` | URL du fichier binaire déclaré dans le preload. Obligatoire. |
+| `src` | URL du fichier binaire, préchargé selon son extension. Obligatoire. |
 | `format` | `glb` ou `fbx`. Si absent, `.fbx` est détecté ; les autres URLs sont traitées comme GLB. |
 | `clip` | Nom du clip ou index à utiliser lorsqu'un fichier en contient plusieurs. |
-| `mode` | `animation` boucle par défaut ; `pose` conserve la dernière frame. |
 | `scale` | Facteur optionnel appliqué aux translations du clip. Les translations FBX utilisent `0.01` par défaut. |
 
 Puis déclarez les actions réellement utilisées par la scène :
@@ -304,24 +292,26 @@ const eventimes = [
 | `data.loop` | Boucle de cette occurrence uniquement. |
 | `data.durationMs` | Durée de la transition vers la pose Avatar lors d'un `release`. |
 
-Le mode de la ressource fournit la valeur par défaut de `loop` :
-
-- `mode: 'animation'` boucle par défaut ;
-- `mode: 'pose'` joue une fois et conserve la dernière frame.
+Un clip joue une fois et conserve sa dernière frame, sauf si `loop` est vrai.
+Le nom d'une pose de TalkingHead (`straight`, `side`, `hip`, `turn`, `bend`,
+`back`, `wide`, `oneknee`, `kneel`, `sitting`) choisit une posture au lieu d'un
+clip. Un clip se fond sur 500 ms.
 
 `avatar:motion:release` rend progressivement la pose aux autres composants
 Avatar (`avatar-gesture`, `avatar-idle`, `avatar-mood`, etc.) tout en
-conservant la position atteinte. La transition dure 400 ms par défaut ;
-`data.durationMs` permet de choisir une autre durée pour cette occurrence.
-Elle utilise une interpolation rapide au début et ralentie à la fin. La
-timeline CodPlay et le `startAt` de l'event ne sont pas modifiés. Les formats
+conservant la position atteinte : les gestes reprennent en 1 000 ms, la pose en
+2 000 ms. `data.durationMs` permet de choisir une autre durée pour cette
+occurrence. La timeline CodPlay et le `startAt` de l'event ne sont pas
+modifiés. Le clip se joue sur place : l'équilibre hanches-pieds de
+TalkingHead garde les pieds sous le corps ; un déplacement de l'avatar
+s'écrit par le perso. Les formats
 `glb` et `fbx` sont acceptés. Le clip doit utiliser un squelette compatible
 avec le modèle ; les noms d'os Mixamo usuels et leurs unités sont adaptés par
 le composant.
 
-## Expressions : `avatar-mood`
+## Humeurs : `avatar-mood`
 
-Déclarez les actions correspondant aux expressions que la scène peut utiliser,
+Déclarez les actions correspondant aux humeurs que la scène peut utiliser,
 puis envoyez l'action voulue :
 
 ```ts
@@ -333,7 +323,7 @@ actions: {
 { name: 'avatar:mood:sad', startAt: 4_000, data: { durationMs: 700 } }
 ```
 
-Expressions disponibles :
+Humeurs disponibles :
 
 ```text
 neutral  happy  angry  sad  fear  disgust  love  sleep
@@ -341,10 +331,11 @@ thinking  nervous  shy  listen  smirk  grimace  pleading  sleeping
 frown  squint  curious
 ```
 
-`durationMs` est facultatif. Sans cette donnée, l'expression change
-immédiatement. Avec cette donnée, la transition dure le temps indiqué.
+`durationMs` est facultatif. Sans cette donnée, la transition suit le lissage
+de TalkingHead. Avec cette donnée, elle dure le temps indiqué. L'humeur porte
+aussi les animations de repos de l'avatar (clignements, respiration, regard).
 
-Pour déclarer toutes les expressions sans recopier la liste :
+Pour déclarer toutes les humeurs sans recopier la liste :
 
 ```ts
 import { AVATAR_MOOD_MOTION_NAMES } from '@codplay/component-v2'
@@ -363,7 +354,7 @@ forme de bouche et effectue la transition depuis la forme précédente.
 {
   name: 'avatar:viseme',
   startAt: 1_250,
-  data: { viseme: 'TH' },
+  data: { viseme: 'TH', durationMs: 90 },
 }
 ```
 
@@ -399,13 +390,14 @@ Ces labels correspondent aux morphs `viseme_<label>` attendus par l'avatar.
 Ils décrivent une cible visuelle : le composant ne déduit pas le visème à
 partir du texte ou de l'audio.
 
-`weight` contrôle facultativement l'intensité et vaut `1` par défaut.
-`durationMs` contrôle facultativement la durée de la transition ; sans cette
-donnée, le visème est appliqué immédiatement. Pour un alignement qui fournit
-`start` et `end`, envoyez `start` comme `startAt` et `end - start` comme
-`durationMs`.
+`durationMs` est la durée du visème : il monte, passe son pic puis retombe
+autour de `startAt`. Il est obligatoire, sauf si le perso a un `durationMs`
+initial. `weight` contrôle facultativement l'intensité et vaut `1` par défaut
+(ou la valeur initiale du perso). Pour un alignement qui fournit `start` et
+`end`, envoyez `start` comme `startAt` et `end - start` comme `durationMs`. Une
+pause (un visème absent) laisse la bouche fermée.
 
-Exemple avec ces deux options :
+Exemple avec l'intensité :
 
 ```ts
 {
@@ -423,71 +415,104 @@ audio : il reçoit les visèmes déjà traduits. L'audio reste un composant
 Pour fermer la bouche, envoyez `sil` :
 
 ```ts
-{ name: 'avatar:viseme', startAt: 1_500, data: { viseme: 'sil' } }
+{ name: 'avatar:viseme', startAt: 1_500, data: { viseme: 'sil', durationMs: 90 } }
+```
+
+## Expressions : `avatar-expression`
+
+Une expression anime le visage et la tête, sans lever une main. Elle est choisie
+par le nom de l'action et finit d'elle-même, ou plus tôt avec `release` :
+
+```ts
+{ name: 'avatar:expression:nod_yes', startAt: 3_900, data: { durationMs: 1_200 } }
+{ name: 'avatar:expression:release', startAt: 5_400 }
+```
+
+L'état initial `expression` en joue une dès le temps 0. Les expressions du
+catalogue (57) sont :
+
+```text
+nod_yes           shake_no          look_up           look_down
+bow               jump              turn_around       surprised
+wink              laugh             yawn              tongueout
+kiss              eyeroll           sigh              raise_eyebrows
+open_mouth        cheek_puff        close_eyes        look_left
+look_right        head_circles      shiver            chew
+deep_breath       vibrate           neutral_face      smug
+slight_smile      warm_smile        grin              open_grin
+squint_smile      beam              laugh_closed      tongue_out
+crying_laugh      wink_smile        sobbing           puppy_eyes
+disappointed      pensive           flushed           sad_frown
+kiss_eyes_closed  blow_kiss         adoring           heart_eyes
+rage              unamused          scream            grimace_teeth
+thinking_face     side_glance       zzz               nod
+head_shake
 ```
 
 ## Gestes : `avatar-gesture`
 
-Un geste est choisi par le nom de l'action :
+Un geste lève une main. Il est choisi par le nom de l'action :
 
 ```ts
 { name: 'avatar:gesture:wave_right', startAt: 3_000 }
 { name: 'avatar:gesture:release', startAt: 5_000 }
 ```
 
-`release` rend les axes contrôlés à la pose active. Une occurrence peut
-modifier la durée ou le hasard déterministe :
+`release` rend les axes contrôlés à la pose active. Une occurrence peut adapter
+sa durée et jouer le geste de l'autre main :
 
 ```ts
 {
   name: 'avatar:gesture:celebrate',
   startAt: 7_000,
-  data: { durationMs: 1_800, seed: 42 },
+  data: { durationMs: 1_800, mirror: true },
 }
 ```
 
-Le catalogue de motions disponible dans `avatar-gesture` est :
+Le hasard est déterministe : il vient de l'identifiant du perso et de la
+position de l'occurrence. Un nouveau geste remplace le précédent. Le catalogue
+des gestes (21) est :
 
 ```text
 wave_right       wave_left        thumbup_right    thumbdown_right
 point            ok_wink          shrug_confused   namaste_bow
-nod_yes          shake_no         look_up          look_down
-bow              jump             celebrate        turn_around
-surprised        wink             laugh            yawn
-applause         dance            facepalm         excited
-dismiss          tongueout        kiss             eyeroll
-sigh             raise_eyebrows   open_mouth       cheek_puff
-close_eyes       look_left        look_right       head_circles
-shiver           chew             deep_breath      vibrate
-neutral_face     smug             slight_smile     warm_smile
-grin             open_grin        squint_smile     beam
-laugh_closed     tongue_out       crying_laugh     wink_smile
-sobbing          puppy_eyes       disappointed     pensive
-flushed          sad_frown        kiss_eyes_closed blow_kiss
-adoring          heart_eyes       rage             unamused
-scream           grimace_teeth    thinking_face    side_glance
-zzz              hand_raise       hand_raise_left  thumbs_up
-thumbs_down      ok_sign          shrug_both       pray
-nod              head_shake
+celebrate        applause         dance            facepalm
+excited          dismiss          hand_raise       hand_raise_left
+thumbs_up        thumbs_down      ok_sign          shrug_both
+pray
 ```
 
-Les gestes courts suivants sont aussi disponibles :
+Les gestes natifs de TalkingHead sont aussi disponibles :
 
 ```text
 handup  index  point  ok  thumbup  thumbdown  side  shrug  namaste
 ```
 
-Pour déclarer tout le catalogue dans un composant :
+Les mains parlent pendant la parole, comme dans TalkingHead (état initial
+`talkingHands`, vrai par défaut). Deux actions le changent en cours de scène :
+
+```ts
+{ name: 'avatar:hands:still', startAt: 4_000 }
+{ name: 'avatar:hands:talk', startAt: 6_000 }
+```
+
+Un bras peut désigner un autre perso du host, avec la main de son choix
+(`right` par défaut), puis le laisser aller :
+
+```ts
+{ name: 'avatar:reach:cup', startAt: 8_000, data: { hand: 'left', durationMs: 600 } }
+{ name: 'avatar:reach:release', startAt: 10_000 }
+```
+
+Pour déclarer les actions d'un perso sans recopier les noms :
 
 ```ts
 import { AVATAR_GESTURE_MOTION_NAMES } from '@codplay/component-v2'
-
-const gestureActions = Object.fromEntries([
-  ...AVATAR_GESTURE_MOTION_NAMES,
-  'handup', 'index', 'point', 'ok', 'thumbup',
-  'thumbdown', 'side', 'shrug', 'namaste', 'release',
-].map((name) => [`avatar:gesture:${name}`, {}]))
 ```
+
+`AVATAR_GESTURE_MOTION_NAMES` contient les noms des deux classes ; un perso
+refuse l'action d'une autre classe. Déclarez sur chaque perso les actions que la
+scène envoie.
 
 ## Présentation spontanée : `avatar-idle`
 
@@ -497,7 +522,7 @@ initiales :
 ```ts
 initial: {
   rel: { host: hostId, target: avatarId },
-  pose: 'neutral',
+  pose: 'straight',
   blink: true,
   breathe: true,
   headDrift: true,
@@ -506,15 +531,20 @@ initial: {
 
 | Propriété | Effet | Valeur par défaut |
 | --- | --- | --- |
-| `pose` | Pose corporelle de départ et pose de retour des gestes | `neutral` |
+| `pose` | Pose corporelle de départ et pose de retour des gestes | `straight` |
 | `blink` | Clignements spontanés | `true` |
-| `blinkSeed` | Reproductibilité du rythme des clignements | dérivé de l'identifiant |
 | `breathe` | Respiration naturelle du torse et du visage, sans allonger le corps | `true` |
 | `headDrift` | Léger balancement de la tête et du corps | `true` |
+| `eyes` | Yeux qui bougent | `true` |
+| `posture` | Changements spontanés de posture | `true` |
+| `variation` | Petites variations d'expression | `true` |
 
-Poses disponibles : `neutral`, `straight` (alias), `side`, `hip`, `turn` et `wide`.
+Les rythmes sont déterministes : ils viennent de l'identifiant de l'avatar, et
+la même scène donne le même résultat à chaque lecture. Poses disponibles :
+`straight`, `side`, `hip`, `turn`, `bend`, `back`, `wide`, `oneknee`, `kneel`,
+`sitting`.
 
-## Contact visuel : `avatar-gaze`
+## Regard : `avatar-gaze`
 
 Pour que l'avatar suive la caméra dès son apparition :
 
@@ -522,23 +552,24 @@ Pour que l'avatar suive la caméra dès son apparition :
 initial: {
   rel: { host: hostId, target: avatarId },
   enabled: true,
-  contact: 1,
 }
 ```
 
-`contact` est compris entre `0` et `1` : `0` désactive la correction et `1`
-demande le contact complet. La tête et les yeux se répartissent le mouvement
-et restent dans leurs limites naturelles ; l'avatar ne force pas une rotation
-impossible.
-
-Pour activer ou désactiver le contact pendant la scène :
+La tête et les yeux se répartissent le mouvement et restent dans leurs limites
+naturelles ; l'avatar ne force pas une rotation impossible. Il suit sa cible si
+elle bouge. Les actions changent le regard pendant la scène :
 
 ```ts
 { name: 'avatar:gaze:off', startAt: 5_000 }
-{ name: 'avatar:gaze:on', startAt: 8_000, data: { contact: 0.7 } }
+{ name: 'avatar:gaze:on', startAt: 8_000 }
+{ name: 'avatar:gaze:away', startAt: 9_000 }
+{ name: 'avatar:gaze:cup', startAt: 10_000 }
 ```
 
-`durationMs` permet une transition progressive :
+`on` regarde la caméra, `off` rend le regard au repos, `away` regarde droit
+devant et `<persoId>` regarde un autre perso du host.
+
+`durationMs` permet une transition plus ou moins rapide :
 
 ```ts
 {
@@ -573,6 +604,7 @@ const scene = {
         avatar,
         avatarMotion,
         avatarMood,
+        avatarExpression,
         avatarLipSync,
         avatarGesture,
         avatarIdle,
@@ -586,7 +618,7 @@ const scene = {
         {
           name: 'avatar:viseme',
           startAt: 6_800,
-          data: { viseme: 'aa' },
+          data: { viseme: 'aa', durationMs: 120 },
         },
         { name: 'avatar:gaze:on', startAt: 8_000 },
       ],
@@ -603,6 +635,8 @@ Les types correspondent aux propriétés des déclarations :
 import type {
   AvatarAnimationFormat,
   AvatarAnimationSource,
+  AvatarExpressionAction,
+  AvatarExpressionInitial,
   AvatarGestureAction,
   AvatarGestureInitial,
   AvatarGazeAction,
@@ -615,6 +649,7 @@ import type {
   AvatarMoodInitial,
   AvatarMotionAction,
   AvatarMotionInitial,
+  AvatarReachAction,
 } from '@codplay/component-v2'
 ```
 

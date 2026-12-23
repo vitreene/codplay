@@ -7,17 +7,22 @@
  * Changes vs original retargeter.mjs:
  *   - Converted to TypeScript with Three.js types.
  *   - Removed console.warn calls (silent no-ops when bones not found).
+ *   - Three.js is the namespace the engine prepared, passed in by the caller.
  */
-import {
-  Vector3,
-  Matrix4,
-  type Object3D,
-  type Group,
-  type Skeleton,
-} from 'three'
+import type { Group, Object3D, Skeleton } from 'three'
+import type { ThreeRuntime } from '../../threejs/core'
 
-/** Bone name → { x?, y?, z?, rx?, ry?, rz? } plus reserved keys. */
-export type RetargetConfig = Record<string, unknown>
+/** Position and rotation offsets applied to one bone: metres, and radians for `rx`, `ry`, `rz`. */
+export type BoneAdjustment = Readonly<{ x?: number; y?: number; z?: number; rx?: number; ry?: number; rz?: number }>
+
+/** Offset of the whole model, in metres. */
+export type RetargetOrigin = Readonly<{ x?: number; y?: number; z?: number }>
+
+/**
+ * Retarget settings: a bone name maps to its adjustment; `scaleToEyesLevel`
+ * and `scaleToHipsLevel` scale the model, and `origin` moves it.
+ */
+export type RetargetConfig = Readonly<Record<string, BoneAdjustment | RetargetOrigin | number>>
 
 const HIPS_HEIGHT_M = 1.037
 const EYE_HEIGHT_M = 1.634
@@ -72,7 +77,7 @@ function findMixamoSkeletons(root: Group): Skeleton[] {
   return Array.from(skeletons)
 }
 
-function rebindSkeleton(skeleton: Skeleton, root: Group): void {
+function rebindSkeleton(three: ThreeRuntime, skeleton: Skeleton, root: Group): void {
   const originalScale = root.scale.clone()
   root.scale.set(1, 1, 1)
   root.updateMatrixWorld(true)
@@ -91,9 +96,9 @@ function rebindSkeleton(skeleton: Skeleton, root: Group): void {
     const skinIndex = mesh.geometry.attributes.skinIndex
     const skinWeight = mesh.geometry.attributes.skinWeight
 
-    const vertex = new Vector3()
-    const skinnedWorld = new Vector3()
-    const tempMat = new Matrix4()
+    const vertex = new three.Vector3()
+    const skinnedWorld = new three.Vector3()
+    const tempMat = new three.Matrix4()
 
     for (let i = 0; i < posAttr.count; i++) {
       vertex.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i))
@@ -120,13 +125,14 @@ function rebindSkeleton(skeleton: Skeleton, root: Group): void {
     }
   })
 
-  skeleton.boneInverses = skeleton.bones.map(b => new Matrix4().copy(b.matrixWorld).invert())
+  skeleton.boneInverses = skeleton.bones.map(b => new three.Matrix4().copy(b.matrixWorld).invert())
   skeleton.pose()
   root.scale.copy(originalScale)
   root.updateMatrixWorld(true)
 }
 
 function transformBone(
+  three: ThreeRuntime,
   boneName: string,
   skeleton: Skeleton,
   pos?: { x?: number; y?: number; z?: number },
@@ -135,7 +141,7 @@ function transformBone(
   const bone = skeleton.bones.find(b => b.name === boneName)
   if (!bone) return
 
-  const savedWorldTransforms: { bone: Object3D; matrixWorld: Matrix4 }[] = []
+  const savedWorldTransforms: { bone: Object3D; matrixWorld: InstanceType<ThreeRuntime['Matrix4']> }[] = []
   function saveWorld(b: Object3D): void {
     b.updateWorldMatrix(true, false)
     savedWorldTransforms.push({ bone: b, matrixWorld: b.matrixWorld.clone() })
@@ -157,26 +163,26 @@ function transformBone(
 
   savedWorldTransforms.forEach(({ bone: desc, matrixWorld }) => {
     if (desc === bone) return
-    const parentWorld = new Matrix4()
+    const parentWorld = new three.Matrix4()
     if (desc.parent) {
       desc.parent.updateWorldMatrix(true, false)
       parentWorld.copy(desc.parent.matrixWorld).invert()
     } else {
       parentWorld.identity()
     }
-    const local = new Matrix4().multiplyMatrices(parentWorld, matrixWorld)
+    const local = new three.Matrix4().multiplyMatrices(parentWorld, matrixWorld)
     local.decompose(desc.position, desc.quaternion, desc.scale)
     desc.updateMatrixWorld(true)
   })
 }
 
-function scaleBone(root: Group, boneName: string, targetHeight: number): void {
+function scaleBone(three: ThreeRuntime, root: Group, boneName: string, targetHeight: number): void {
   root.updateWorldMatrix(true, true)
   let bone: Object3D | null = null
   root.traverse(obj => { if ((obj as BoneWithSkeleton).isBone && obj.name === boneName) bone = obj })
   if (!bone) return
 
-  const boneWorldPos = new Vector3()
+  const boneWorldPos = new three.Vector3()
   ;(bone as Object3D).getWorldPosition(boneWorldPos)
   const currentHeight = boneWorldPos.y
   if (currentHeight === 0) return
@@ -190,7 +196,7 @@ function scaleBone(root: Group, boneName: string, targetHeight: number): void {
  * Bone name keys in config apply position/rotation deltas.
  * Special keys: scaleToEyesLevel, scaleToHipsLevel, origin.
  */
-export function retarget(root: Group, config: RetargetConfig = {}): void {
+export function retarget(three: ThreeRuntime, root: Group, config: RetargetConfig = {}): void {
   const skeletons = findMixamoSkeletons(root)
   if (skeletons.length === 0) return
 
@@ -202,7 +208,7 @@ export function retarget(root: Group, config: RetargetConfig = {}): void {
     let isTransform = false
     let scaleToHipsLevel: number | null = null
     let scaleToEyesLevel: number | null = null
-    let origin: { x?: number; y?: number; z?: number } | null = null
+    let origin: RetargetOrigin | null = null
 
     for (const [key, val] of Object.entries(config)) {
       if (key === 'scaleToHipsLevel') {
@@ -210,20 +216,20 @@ export function retarget(root: Group, config: RetargetConfig = {}): void {
       } else if (key === 'scaleToEyesLevel') {
         scaleToEyesLevel = val as number
       } else if (key === 'origin') {
-        origin = val as { x?: number; y?: number; z?: number }
+        origin = val as RetargetOrigin
       } else if (boneNames.has(key)) {
-        const t = val as { x?: number; y?: number; z?: number; rx?: number; ry?: number; rz?: number }
-        transformBone(key, skeleton, { x: t.x, y: t.y, z: t.z }, { x: t.rx, y: t.ry, z: t.rz })
+        const t = val as BoneAdjustment
+        transformBone(three, key, skeleton, { x: t.x, y: t.y, z: t.z }, { x: t.rx, y: t.ry, z: t.rz })
         isTransform = true
       }
     }
 
-    if (isTransform) rebindSkeleton(skeleton, root)
+    if (isTransform) rebindSkeleton(three, skeleton, root)
 
     if (scaleToEyesLevel !== null) {
-      scaleBone(root, 'LeftEye', EYE_HEIGHT_M * scaleToEyesLevel)
+      scaleBone(three, root, 'LeftEye', EYE_HEIGHT_M * scaleToEyesLevel)
     } else if (scaleToHipsLevel !== null) {
-      scaleBone(root, 'Hips', HIPS_HEIGHT_M * scaleToHipsLevel)
+      scaleBone(three, root, 'Hips', HIPS_HEIGHT_M * scaleToHipsLevel)
     }
 
     if (origin) {

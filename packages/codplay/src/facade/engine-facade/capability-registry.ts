@@ -20,6 +20,7 @@ export function applyConfiguredCapabilities(
   applyServiceCapabilities(catalog, config.services)
   applyModuleCapabilities(catalog, config.modules)
   applyLibraryCapabilities(catalog, config.libraries)
+  for (const format of config.formats ?? []) catalog.registerFormat(format)
 }
 
 /** Owns the public registry adapters over one engine catalog. */

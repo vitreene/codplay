@@ -10,31 +10,25 @@ Les composants génériques de l'intégration se trouvent dans `threejs/core` :
 - `three-camera` et `three-light` ajoutent leurs objets à cette scène ;
 - l'hôte effectue le rendu final après la mise à jour de ses composants.
 
-Les ressources binaires passent par `THREE_PRELOAD_STRATEGIES` (`three-glb` ou
-`three-fbx`). Cette stratégie utilise le `FileLoader` de Three.js ; un
-composant spécialisé consomme ensuite les octets préparés et peut les remettre
-au loader Three.js approprié pour créer sa propre instance.
+Les ressources binaires se déclarent à l'engine par leur format :
+`THREE_GLB_FORMAT` (`three-glb`, `.glb`) et `THREE_FBX_FORMAT` (`three-fbx`,
+`.fbx`). Chaque format porte sa stratégie de preload et libère ses octets quand
+le cache partagé abandonne la ressource. Toute URL `src` de la scène dont
+l'extension est celle d'un format est préchargée avec lui, à n'importe quelle
+profondeur : la scène ne contient ni type ni manifeste. Un composant
+spécialisé consomme ensuite les octets préparés (`parseThreeModel`,
+`getThreeClips`) et construit sa propre instance.
 
 ```ts
 import { CodPlay } from 'codplay'
 import {
   THREEJS_CORE_ENGINE,
-  THREE_PRELOAD_STRATEGIES,
+  THREE_FBX_FORMAT,
+  THREE_GLB_FORMAT,
 } from '@codplay/component-v2'
 
 const codplay = new CodPlay({
-  engine: THREEJS_CORE_ENGINE,
-  preload: { strategies: THREE_PRELOAD_STRATEGIES },
-})
-
-await codplay.preload.load({
-  manifest: {
-    entries: [{
-      url: '/avatars/example.glb',
-      type: 'three-glb',
-      policy: { cache: 'default', priority: 'normal' },
-    }],
-  },
+  engine: { ...THREEJS_CORE_ENGINE, formats: [THREE_GLB_FORMAT, THREE_FBX_FORMAT] },
 })
 ```
 

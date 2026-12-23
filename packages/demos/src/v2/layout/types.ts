@@ -35,7 +35,7 @@ export type V2DemoModule = Readonly<{
   /** Selects whether unavailable demo resources block the mount. */
   preloadMode?: RuntimePreloadMode
   /** Adds foreign capabilities while the shared layout retains engine ownership. */
-  engineCapabilities?: Pick<CodPlayEngineOptions, 'components' | 'services' | 'modules' | 'libraries'>
+  engineCapabilities?: Pick<CodPlayEngineOptions, 'components' | 'services' | 'modules' | 'libraries' | 'formats'>
   /** Adds optional browser sources at the shared HTML-host boundary. */
   sourceAdapterFactories?: readonly HtmlSourceAdapterFactory[]
   /** Strategies consumed by the shared V2 preload service. */
