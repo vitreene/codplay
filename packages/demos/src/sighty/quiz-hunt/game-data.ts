@@ -1,7 +1,6 @@
-import sfSpatialQuestions from '../../v1/scenes/quiz-hunt/assets/questions/quiz-hunt-sf-spatiale.json'
-import nostromoVideoUrl from '../../v1/scenes/quiz-hunt/assets/questions/nostromo.mp4'
-import { deriveGameDraw } from '../../v1/scenes/quiz-hunt/seed'
-import type { GameDraw, QuizHuntContent, QuizHuntQuestion } from '../../v1/scenes/quiz-hunt/types'
+import sfSpatialQuestions from './assets/quiz-hunt-sf-spatiale.json'
+import { deriveGameDraw } from './seed'
+import type { GameDraw, QuizHuntContent, QuizHuntQuestion } from './types'
 import type { QuizQuestionDefinition } from '../shared/quiz/answer-circuit'
 
 const DEFAULT_QUIZ_HUNT_SEED = 1
@@ -46,7 +45,7 @@ export function createQuizHuntGameData(seed = DEFAULT_QUIZ_HUNT_SEED): QuizHuntG
   const content = structuredClone(sfSpatialQuestions as QuizHuntContent)
   const nostromo = content.words.find((word) => word.id === 'nostromo')
   if (nostromo?.trial.clueMedia?.type === 'video') {
-    nostromo.trial.clueMedia.src = nostromoVideoUrl
+    nostromo.trial.clueMedia.src = '/assets/nostromo.mp4'
   }
 
   const draw = deriveGameDraw(content, seed)

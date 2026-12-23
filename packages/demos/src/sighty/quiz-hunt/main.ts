@@ -3,7 +3,7 @@ import type { SightyDemoDefinition } from '../layout/types'
 import { QuizHuntComposition } from './game-composition'
 
 import '../scenes.css'
-import '../../v1/scenes/quiz-hunt/quiz-hunt.css'
+import './quiz-hunt.css'
 import './responsive.css'
 
 /** Registers the first autonomous Quiz Hunt vertical in the shared Sighty page. */

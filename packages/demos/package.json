@@ -21,12 +21,10 @@
     "@codplay/component-v2": "*",
     "@codplay/editor": "*",
     "@codplay/remote": "*",
-    "@codplay/scene-factory": "*",
     "@codplay/selection-frame": "*",
     "@codplay/sighty": "*",
     "@codplay/story": "*",
-    "codplay": "*",
-    "codplay-v1": "*"
+    "codplay": "*"
   },
   "devDependencies": {
     "@types/node": "^26.0.1",

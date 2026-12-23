@@ -1,7 +1,7 @@
 import type { CompiledRecord } from 'codplay'
 import type { SceneDoc } from 'codplay/scene/types'
 import type { StrapFunction, StrapReturnValue } from 'codplay/runtime/player'
-import { resolveQuizHuntColorStyle } from '../../../v1/scenes/quiz-hunt/color-palette'
+import { resolveQuizHuntColorStyle } from '../color-palette'
 import type { QuizHuntFinal } from '../game-data'
 import { QUIZ_HUNT_TIMER_BUDGET_MS } from '../game-rules'
 import { basketColorEvent, basketFinalButtonEvent, openFinalEvent, QUIZ_HUNT_EVENTS } from '../messages'

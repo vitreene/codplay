@@ -1,6 +1,6 @@
 import type { SceneDoc } from 'codplay/scene/types'
 import type { QuizHuntTrial } from '../game-data'
-import { resolveQuizHuntColorStyle } from '../../../v1/scenes/quiz-hunt/color-palette'
+import { resolveQuizHuntColorStyle } from '../color-palette'
 import {
   menuTrialStatusEvent,
   openTrialEvent,
