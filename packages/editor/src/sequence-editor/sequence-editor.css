@@ -404,6 +404,15 @@
   color: var(--seq-text-muted);
 }
 .seq-toolbar__zoom input[type=range] { width: 80px; accent-color: var(--seq-accent); }
+.seq-toolbar__zoom-fit {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.seq-toolbar__zoom-fit:hover { color: var(--seq-accent); text-decoration: underline; }
 
 /* ── Main area (editor + infobar, colonne) ──────────────────────────────── */
 .seq-main {

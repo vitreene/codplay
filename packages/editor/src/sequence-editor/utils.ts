@@ -2,6 +2,7 @@ import { resolveKeyframeChannel } from './types'
 import type { LayoutProfile, Item } from './types'
 
 import { childrenOf } from '../scene-bounds/scene-bounds'
+import { ZOOM_MAX_PX_PER_SEC, ZOOM_MIN_PX_PER_SEC, ZOOM_SLIDER_STEPS } from './constants'
 
 /** Every item directly under `parentId`, in the same order as the bounds distribution and the Builder. */
 export { childrenOf }
@@ -13,6 +14,19 @@ export function childrenInFrontOrder(items: Item[], parentId: string | null): It
 
 export function getTrackRowHeight(item: Item, profile: LayoutProfile): number {
   return item.type === 'capsule' ? profile.rowHeightCapsule : profile.rowHeightElement
+}
+
+/** Ratio between the largest and the smallest zoom, which the slider spreads evenly. */
+const ZOOM_RANGE = Math.log(ZOOM_MAX_PX_PER_SEC / ZOOM_MIN_PX_PER_SEC)
+
+/** The zoom (px/s) at a position of the slider: every step multiplies it by the same factor. */
+export function zoomAtSliderStep(step: number): number {
+  return ZOOM_MIN_PX_PER_SEC * Math.exp((step / ZOOM_SLIDER_STEPS) * ZOOM_RANGE)
+}
+
+/** The position of the slider that shows a zoom (px/s), the inverse of `zoomAtSliderStep`. */
+export function sliderStepOfZoom(pxPerSec: number): number {
+  return Math.round((Math.log(pxPerSec / ZOOM_MIN_PX_PER_SEC) / ZOOM_RANGE) * ZOOM_SLIDER_STEPS)
 }
 
 export function computeGraduationInterval(pxPerSec: number, levels: number[], minGapPx: number): number {

@@ -47,10 +47,13 @@ export function AppLayout(handle: Handle<AppLayoutProps>) {
       if (isEditable) return
       const snapshot = controller.getSnapshot()
       if (snapshot.matches('creating')) {
+        // Consumed: the timeline's Escape (Stop) comes only after what the app cancels.
+        event.preventDefault()
         actions.cancelCreation()
         return
       }
       if (snapshot.context.selection.itemIds.length === 0) return
+      event.preventDefault()
       actions.clearSelection()
       return
     }

@@ -1,8 +1,12 @@
 import type { Easing } from './types'
 
 export const ZOOM_MIN_PX_PER_SEC = 10
-export const ZOOM_MAX_PX_PER_SEC = 800
+export const ZOOM_MAX_PX_PER_SEC = 400
 export const ZOOM_DEFAULT_PX_PER_SEC = 80
+/** Steps of the zoom slider: each one multiplies the zoom by the same factor. */
+export const ZOOM_SLIDER_STEPS = 1000
+/** Room left on each side of what the zoom frames, as a share of the visible width. */
+export const ZOOM_FIT_MARGIN = 0.04
 
 export const RULER_GRADUATION_LEVELS_MS = [100, 500, 1000, 5000, 10000, 30000, 60000]
 export const MIN_GRADUATION_GAP_PX = 48

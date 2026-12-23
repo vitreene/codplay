@@ -145,8 +145,9 @@ d'Elcé, panneau Avatar d'Elcé inchangé dans Safari (génération, alignement)
 
 ### Tranche 1 — Piste master et waveform
 
-Implémentée et testée (suite Editor, `takes`) ; reste la validation navigateur (Editor,
-serveur redémarré pour les migrations) puis la revue manuelle de l'auteur.
+Implémentée, testée (suite Editor, `takes`) et validée dans Safari (critères
+d'acceptation ci-dessous, Annuler compris) ; reste la revue manuelle de l'auteur, puis
+les specs.
 
 1. `takes` : `WaveformAnalyzer.analyze(file)` (décodage injectable ; mono 22 050 Hz,
    2 048 points min/max, sans worker). Tests sur une piste synthétique.
@@ -174,6 +175,31 @@ Acceptation : déposer un son sur la piste master → waveform affichée, durée
 scène = durée du son, Play lit le son, Seek le recale ; rechargement conservé ;
 effacer → plus de son, durée de l'auteur ; même fichier réimporté → même analyse
 sans recalcul.
+
+Revue de l'auteur (23 déc.) — décisions et état :
+
+- Espace = bouton Play/Pause, Échap = bouton Stop, hors champ de saisie (`mount.ts`).
+  Échap ne stoppe qu'en dernier recours : geste, création, sélection, menu et glisser
+  de la timeline le consomment d'abord (`escapeStops` du bridge, `preventDefault` des
+  consommateurs). Implémenté, testé, validé dans Safari ; reste la revue manuelle.
+- Zoom : curseur logarithmique, bornes 10–400 px/s (maximum divisé par 2 : les events se placent à 0,1 s près) ; un clic sur « zoom » cadre
+  la scène, ou la vie de l'item sélectionné (premier au dernier KF), avec marge.
+  « Cadrer sur la plage » inchangé. Implémenté, testé, validé dans Safari ; reste la
+  revue manuelle.
+- Délai au Play après un Seek : pas de rechargement (même nœud audio, fichier en
+  mémoire, aucune requête). Mesuré dans Safari : après un Seek, l'audio met ~200 ms
+  à avancer réellement (~25 ms pour une reprise sans Seek) ; l'horloge de la scène,
+  conduite par le master, attend ou prend de l'avance puis recule sur l'audio.
+  Étude (23 déc., sans correction) : l'Editor n'ajoute aucun Seek au Play quand le
+  player présente déjà le temps auteur (`scene-player-bridge.ts::startPlayback`).
+  Côté CodPlay, `resolveTimelineFromMaster` lit `currentTime` dès que `paused` est
+  faux ; pendant le démarrage audio, l'horloge reste donc figée avec le son (cas
+  « attend », synchronisation correcte). Cas « avance puis recule » : un recul de
+  l'horloge est traité comme une reconstruction (`media-sync-capability.ts`, recul
+  de `scene.timeMs`), qui met le master en pause puis le relance ; la cause de
+  l'avance initiale n'est pas établie.
+  Ouvert : s'en tenir là, sonder le cas « avance puis recule » dans Safari (lecture
+  seule), ou planifier une évolution du cœur (autorisation requise).
 
 ### Tranche 2 — Analyse vocale (ElevenLabs)
 

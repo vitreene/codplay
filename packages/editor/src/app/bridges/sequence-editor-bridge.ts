@@ -40,6 +40,11 @@ export function createSequenceEditorBridge(
     onPlayheadChange: (timeMs) => coordination.requestSeek(timeMs),
     onPlayheadRelease: (timeMs) => coordination.requestSeekRelease(timeMs),
     masterDrop: createMasterDrop({ controller: machine, actions, catalogue }),
+    // Escape stops only when the app has nothing to cancel with it: no gesture, creation or selection.
+    escapeStops: () => {
+      const snapshot = machine.getSnapshot()
+      return (snapshot.matches('idle') || snapshot.matches('playing')) && snapshot.context.selection.itemIds.length === 0
+    },
   })
 
   // The timeline draws the waveform of each master sound, read once from the analysis attached to its media.
