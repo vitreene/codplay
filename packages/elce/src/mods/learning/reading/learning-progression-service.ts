@@ -1,12 +1,5 @@
 import { CHAPTER_TYPE } from '../organization/learning-organization-config'
 import { SCENARIO_ENTRY_KIND } from '../organization/learning-organization-config'
-import {
-  scenarioChapterAncestors,
-  scenarioChapterPageIds,
-  scenarioEntriesForParent,
-  scenarioParentChapterId,
-} from '../organization/learning-scenario-tree'
-import type { LearningReadingOrganization } from './learning-reading-organization'
 import type { ProfileProperty, ProfileValue } from '../profile/domain/learning-profile-types'
 import { learningProfileService } from '../profile/domain/learning-profile-service'
 import { learningTestStateService } from './learning-test-state-service'
@@ -17,23 +10,6 @@ import type { ElceRuntimeData } from './learning-scenario-types'
 
 /** Owns profile gates, chapter prerequisites, completion, and reader exit decisions. */
 export class LearningProgressionService {
-  /** Checks profile visibility and chapter prerequisites for a full document. */
-  public pageProfileConstraintsAllowAccess(
-    document: LearningReadingOrganization,
-    pageId: string,
-    context: Readonly<Record<string, unknown>>,
-    questionBdcByPage: Readonly<Record<string, string>>,
-    includeReadingConstraints = true,
-  ): boolean {
-    if (context.profileEnabled === false) return true
-    if (!learningProfileService.pageVisibilityAllowsAccess(
-      document,
-      pageId,
-      learningTestStateService.readProfileValues(context.profileValues),
-    )) return false
-    return !includeReadingConstraints || this.chapterReadingRequirementMet(document, pageId, context, questionBdcByPage)
-  }
-
   /** Validates the current profile form payload before Sighty admits its destination. */
   public isValidProfileSubmission(
     properties: readonly ProfileProperty[],
@@ -45,29 +21,6 @@ export class LearningProgressionService {
     return learningProfileService.validateProfileValues(properties, fieldPropertyIds, values).length === 0
   }
 
-  /** Checks the configured chapter prerequisite against completed reader progress. */
-  public chapterReadingRequirementMet(
-    document: LearningReadingOrganization,
-    pageId: string,
-    context: Readonly<Record<string, unknown>>,
-    questionBdcByPage: Readonly<Record<string, string>>,
-  ): boolean {
-    const page = document.page(pageId)
-    if (page?.chapterId === null || page?.chapterId === undefined) return true
-    const chapter = document.chapters.find((candidate) => candidate.id === page.chapterId)
-    if (chapter === undefined) return true
-    const chapterPath = [...scenarioChapterAncestors(document.data, chapter.id), chapter]
-    const constraints = chapterPath.flatMap((ancestor) => document.data.profile.readingConstraints.filter(
-      (candidate) => candidate.target.id === ancestor.id,
-    ))
-    return constraints.every((constraint) => {
-      const requiredPageIds = constraint.requirement.kind === 'chapters'
-        ? constraint.requirement.chapterIds.flatMap((requiredChapterId) => scenarioChapterPageIds(document.data, requiredChapterId))
-        : this.previousDocumentEntryPageIds(document, constraint.target.id)
-      return requiredPageIds.every((requiredPageId) => this.isPageComplete(requiredPageId, context, questionBdcByPage))
-    })
-  }
-
   /** Checks page completion unless early exit is allowed, then enforces Evaluation thresholds. */
   public isPageComplete(
     pageId: string,
@@ -77,6 +30,35 @@ export class LearningProgressionService {
     if (!learningTestStateService.readFinishedPages(context).includes(pageId)) return false
     return questionBdcByPage[pageId] === undefined
       || Object.hasOwn(learningTestStateService.readQuestionResults(context), pageId)
+  }
+
+  /** Checks the full progression required before admitting an Evaluation Result page. */
+  public canAccessEvaluationResult(
+    runtime: ElceRuntimeData,
+    pageId: string,
+    context: Readonly<Record<string, unknown>>,
+    pageIds = runtime.pageIds,
+  ): boolean {
+    const index = pageIds.indexOf(pageId)
+    const resumeIndex = this.visitorResumeIndex(runtime, pageIds)
+    if (index <= resumeIndex) return index >= 0
+    if (!pageIds.slice(Math.max(0, resumeIndex), index)
+      .every((candidate) => this.isPageComplete(candidate, context, runtime.questionBdcByPage))) return false
+    if (resumeIndex < 1) return true
+
+    // Resuming can skip pages for navigation, but the result still needs the chapter's actual answers.
+    const chapterId = runtime.pages[pageId]?.chapterId
+    const chapter = chapterId == null ? undefined : runtime.chapters[chapterId]
+    if (chapter?.type !== CHAPTER_TYPE.EVALUATION) return true
+    const precedingPages = pageIds.slice(0, resumeIndex)
+    const answers = learningTestStateService.readQuestionResults(context)
+    return learningEvaluationSessionService.evaluationQuestionPageIds(runtime, chapter)
+      .every((questionId) => !precedingPages.includes(questionId) || Object.hasOwn(answers, questionId))
+  }
+
+  /** Locates the page reached by a visitor during this preview session. */
+  public visitorResumeIndex(runtime: ElceRuntimeData, pageIds = runtime.pageIds): number {
+    return runtime.visitorResumePageId === undefined ? -1 : pageIds.indexOf(runtime.visitorResumePageId)
   }
 
   /** Applies page completion and the final Evaluation chapter threshold before exit. */
@@ -115,6 +97,8 @@ export class LearningProgressionService {
     const properties = new Map(runtime.profile.properties.map((property) => [property.id, property]))
     if (!visibility.every((constraint) => learningProfileService.profileVisibilityMatches(constraint.conditions, properties, profileValues))) return false
     if (!includeReadingConstraints) return true
+    const resumeIndex = this.visitorResumeIndex(runtime)
+    if (resumeIndex >= 0 && runtime.pageIds.indexOf(pageId) <= resumeIndex) return true
     const page = runtime.pages[pageId]
     if (page?.chapterId === null || page?.chapterId === undefined) return true
     const chapter = runtime.chapters[page.chapterId]
@@ -123,11 +107,13 @@ export class LearningProgressionService {
     const constraints = chapterPath.flatMap((ancestor) => runtime.profile.readingConstraints.filter(
       (candidate) => candidate.target.id === ancestor.id,
     ))
+    const reachedPages = runtime.pageIds.slice(0, Math.max(0, resumeIndex))
     return constraints.every((constraint) => {
       const requiredPageIds = constraint.requirement.kind === 'chapters'
         ? constraint.requirement.chapterIds.flatMap((requiredChapterId) => runtime.chapters[requiredChapterId]?.subtreePageIds ?? [])
         : this.previousRuntimeEntryPageIds(runtime, constraint.target.id)
-      return requiredPageIds.every((requiredPageId) => this.isPageComplete(requiredPageId, context, runtime.questionBdcByPage))
+      return requiredPageIds.every((requiredPageId) => reachedPages.includes(requiredPageId)
+        || this.isPageComplete(requiredPageId, context, runtime.questionBdcByPage))
     })
   }
 
@@ -140,18 +126,6 @@ export class LearningProgressionService {
     const visibility = runtime.profile.chapterVisibility[chapterId] ?? []
     const properties = new Map(runtime.profile.properties.map((property) => [property.id, property]))
     return visibility.every((constraint) => learningProfileService.profileVisibilityMatches(constraint.conditions, properties, profileValues))
-  }
-
-  /** Returns the ordered pages covered by the previous sibling entry of a chapter. */
-  private previousDocumentEntryPageIds(document: LearningReadingOrganization, chapterId: string): readonly string[] {
-    const parentChapterId = scenarioParentChapterId(document.data, chapterId)
-    const entries = scenarioEntriesForParent(document.data, parentChapterId)
-    const chapterIndex = entries.findIndex((entry) => entry.kind === SCENARIO_ENTRY_KIND.CHAPTER && entry.chapterId === chapterId)
-    const previousEntry = chapterIndex > 0 ? entries[chapterIndex - 1] : undefined
-    if (previousEntry === undefined) return []
-    return previousEntry.kind === SCENARIO_ENTRY_KIND.PAGE
-      ? [previousEntry.pageId]
-      : scenarioChapterPageIds(document.data, previousEntry.chapterId)
   }
 
   /** Returns one chapter's ancestors from its runtime parent links. */

@@ -7,7 +7,7 @@ import {
   documentAppearanceClassNames,
   pageAppearanceClassNames,
 } from '../builders/scene-style/appearance-class-names'
-import { applyDocumentCommand } from '../domain/commands/document-commands'
+import { applyDocumentCommand } from '../mods/learning/integration/fixtures/learning-command-fixture'
 import { createStandaloneCardBdcCommand } from '../resources/bdcs/card/authoring/card-command-factory'
 import { createStatisticalGraphBdcCommand } from '../resources/bdcs/statistical-graph/authoring/statistical-graph-command-factory'
 import { LearningDocument } from '../mods/learning/document/learning-document'

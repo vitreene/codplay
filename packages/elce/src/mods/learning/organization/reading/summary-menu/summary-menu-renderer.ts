@@ -36,7 +36,7 @@ export class SummaryMenuRenderer {
   /** Entry kind remembered to replace a row only when its semantic type changes. */
   private readonly entryKinds = new Map<string, SummaryMenuEntry['kind']>()
   /** Existing menu controls indexed by their page route. */
-  private readonly pageButtons = new Map<string, HTMLButtonElement>()
+  private readonly pageButtons = new Map<string, Set<HTMLButtonElement>>()
   /** Handles user clicks without creating a listener for each authored entry. */
   private readonly handleClick = (event: MouseEvent): void => this.onClick(event)
   /** Handles Escape as the existing drawer-close user action. */
@@ -124,6 +124,7 @@ export class SummaryMenuRenderer {
     this.reconcileSummaryButton(model.showSummaryLink)
     this.reconcileEntries(this.entriesList, model.entries)
     this.pruneEntryMaps(model.entries)
+    this.indexPageButtons()
   }
 
   /** Applies a message sent through the existing Elcé presentation circuit. */
@@ -153,24 +154,28 @@ export class SummaryMenuRenderer {
       return
     }
     if (message.name === this.events.presentationMenuAllLocked) {
-      this.pageButtons.forEach((button, pageId) => this.applyAttributes(button, {
-        'data-page-id': pageId,
-        'data-active': 'false',
-        'data-locked': 'true',
-        'aria-label': `${button.textContent ?? ''}, verrouillé`,
-        'aria-disabled': 'true',
-        disabled: true,
+      this.pageButtons.forEach((buttons, pageId) => buttons.forEach((button) => {
+        this.applyAttributes(button, {
+          'data-page-id': pageId,
+          'data-active': 'false',
+          'data-locked': 'true',
+          'aria-disabled': 'true',
+          disabled: true,
+        })
+        this.updateEntryAccessibleName(button)
       }))
       return
     }
     if (message.name === this.events.presentationMenuAllAuthored) {
-      this.pageButtons.forEach((button, pageId) => this.applyAttributes(button, {
-        'data-page-id': pageId,
-        'data-active': 'false',
-        'data-locked': 'false',
-        'aria-label': button.textContent ?? '',
-        'aria-disabled': 'false',
-        disabled: false,
+      this.pageButtons.forEach((buttons, pageId) => buttons.forEach((button) => {
+        this.applyAttributes(button, {
+          'data-page-id': pageId,
+          'data-active': 'false',
+          'data-locked': 'false',
+          'aria-disabled': 'false',
+          disabled: false,
+        })
+        this.updateEntryAccessibleName(button)
       }))
     }
   }
@@ -290,7 +295,11 @@ export class SummaryMenuRenderer {
       ? `${this.model.documentId}:summary:menu-row-${entry.id}`
       : `${this.model.documentId}:summary:menu-chapter-${entry.id}`
     if (row.id !== rowId) row.id = rowId
-    const rowClassName = entry.kind === 'page' ? 'elce-player-menu__page-row' : 'elce-player-menu__group'
+    const rowClassName = entry.kind === 'page'
+      ? 'elce-player-menu__page-row'
+      : this.model.foldChapters && entry.children.length > 0
+        ? 'elce-player-menu__group elce-player-menu__group--foldable'
+        : 'elce-player-menu__group'
     if (row.className !== rowClassName) row.className = rowClassName
     if (entry.kind === 'page') {
       const chapterId = entry.parentChapterId ?? ''
@@ -301,10 +310,58 @@ export class SummaryMenuRenderer {
     row.removeAttribute('data-chapter-id')
     this.reconcileChapterHeading(row, entry)
     const childListId = `${this.model.documentId}:summary:menu-chapter-pages-${entry.id}`
-    const childList = this.ensureChildList(row, childListId)
+    const disclosureId = `${this.model.documentId}:summary:menu-chapter-disclosure-${entry.id}`
+    const existingDisclosure = row.querySelector<HTMLDetailsElement>(`:scope > details#${this.escapeId(disclosureId)}`)
+    const existingList = row.querySelector<HTMLOListElement>(`:scope > ol#${this.escapeId(childListId)}`)
+      ?? existingDisclosure?.querySelector<HTMLOListElement>(`:scope > ol#${this.escapeId(childListId)}`)
+    if (entry.children.length === 0) {
+      existingDisclosure?.remove()
+      existingList?.remove()
+      return row
+    }
+    const childList = existingList ?? this.host.ownerDocument.createElement('ol')
+    childList.id = childListId
+    childList.className = 'elce-player-menu__pages'
+    if (this.model.foldChapters) {
+      const disclosure = this.ensureChapterDisclosure(row, entry, disclosureId, childListId)
+      disclosure.append(childList)
+      this.reconcileEntries(childList, entry.children)
+      return row
+    }
+    if (existingDisclosure !== null) {
+      row.append(childList)
+      existingDisclosure.remove()
+    } else if (childList.parentElement !== row) {
+      row.append(childList)
+    }
     this.reconcileEntries(childList, entry.children)
-    if (entry.children.length === 0) childList.remove()
     return row
+  }
+
+  /** Reuses the native disclosure control while keeping the chapter link separate. */
+  private ensureChapterDisclosure(
+    row: HTMLLIElement,
+    entry: Extract<SummaryMenuEntry, { kind: 'chapter' }>,
+    disclosureId: string,
+    childListId: string,
+  ): HTMLDetailsElement {
+    const document = this.host.ownerDocument
+    let disclosure = row.querySelector<HTMLDetailsElement>(`:scope > details#${this.escapeId(disclosureId)}`)
+    if (disclosure === null) {
+      disclosure = document.createElement('details')
+      disclosure.id = disclosureId
+      disclosure.className = 'elce-player-menu__chapter-disclosure'
+      row.append(disclosure)
+    }
+    const toggleId = `${this.model.documentId}:summary:menu-chapter-toggle-${entry.id}`
+    const toggle = disclosure.querySelector<HTMLElement>(':scope > summary') ?? document.createElement('summary')
+    if (toggle.id !== toggleId) toggle.id = toggleId
+    if (toggle.className !== 'elce-player-menu__chapter-toggle') toggle.className = 'elce-player-menu__chapter-toggle'
+    const label = `Afficher ou masquer le contenu de ${entry.label}`
+    if (toggle.getAttribute('aria-label') !== label) toggle.setAttribute('aria-label', label)
+    if (toggle.getAttribute('aria-controls') !== childListId) toggle.setAttribute('aria-controls', childListId)
+    if (toggle.parentElement !== disclosure || disclosure.firstElementChild !== toggle) disclosure.prepend(toggle)
+    return disclosure
   }
 
   /** Keeps one chapter title as plain rich text or its existing navigation button. */
@@ -334,17 +391,6 @@ export class SummaryMenuRenderer {
       }
   }
 
-  /** Returns the existing nested chapter list or creates it with its stable id. */
-  private ensureChildList(row: HTMLLIElement, id: string): HTMLOListElement {
-    const existing = row.querySelector<HTMLOListElement>(`:scope > ol#${this.escapeId(id)}`)
-    if (existing !== null) return existing
-    const list = this.host.ownerDocument.createElement('ol')
-    list.id = id
-    list.className = 'elce-player-menu__pages'
-    row.append(list)
-    return list
-  }
-
   /** Creates or updates a stable menu button and its page route registration. */
   private reconcilePageButton(
     parent: HTMLElement,
@@ -361,14 +407,16 @@ export class SummaryMenuRenderer {
     const className = chapter ? 'elce-player-menu__chapter-button' : 'elce-player-menu__page-button'
     if (button.className !== className) button.className = className
     if (button.dataset.pageId !== pageId) button.dataset.pageId = pageId
+    if (button.dataset.menuEntryKind !== (chapter ? 'chapter' : 'page')) button.dataset.menuEntryKind = chapter ? 'chapter' : 'page'
     if (button.dataset.menuEntry !== 'true') button.dataset.menuEntry = 'true'
     if (button.getAttribute('data-active') === null) button.setAttribute('data-active', 'false')
     if (button.getAttribute('data-locked') === null) button.setAttribute('data-locked', 'false')
     if (button.getAttribute('aria-disabled') === null) button.setAttribute('aria-disabled', 'false')
-    if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label)
-    if (button.textContent !== label) button.textContent = label
+    this.updateButtonLabel(button, label)
     if (button.parentElement !== parent) parent.append(button)
-    this.pageButtons.set(pageId, button)
+    const routeButtons = this.pageButtons.get(pageId) ?? new Set<HTMLButtonElement>()
+    routeButtons.add(button)
+    this.pageButtons.set(pageId, routeButtons)
     return button
   }
 
@@ -378,8 +426,40 @@ export class SummaryMenuRenderer {
     const button = this.root.querySelector<HTMLButtonElement>(`#${this.escapeId(buttonId)}`)
     if (button === null) return
     const pageId = button.dataset.pageId
-    if (pageId !== undefined && this.pageButtons.get(pageId) === button) this.pageButtons.delete(pageId)
+    if (pageId !== undefined) this.pageButtons.get(pageId)?.delete(button)
     button.remove()
+  }
+
+  /** Rebuilds the route index so every button sharing a page keeps its own label. */
+  private indexPageButtons(): void {
+    this.pageButtons.clear()
+    this.root.querySelectorAll<HTMLButtonElement>('button[data-menu-entry="true"][data-page-id]').forEach((button) => {
+      const pageId = button.dataset.pageId
+      if (pageId === undefined) return
+      const routeButtons = this.pageButtons.get(pageId) ?? new Set<HTMLButtonElement>()
+      routeButtons.add(button)
+      this.pageButtons.set(pageId, routeButtons)
+    })
+  }
+
+  /** Keeps each route control's accessible name attached to its own label and lock. */
+  private updateEntryAccessibleName(button: HTMLButtonElement): void {
+    const label = button.dataset.menuEntryLabel ?? button.textContent ?? ''
+    const accessibleName = button.dataset.locked === 'true' ? `${label}, verrouillé` : label
+    if (button.getAttribute('aria-label') !== accessibleName) button.setAttribute('aria-label', accessibleName)
+  }
+
+  /** Updates a route button label without replacing its existing text node. */
+  private updateButtonLabel(button: HTMLButtonElement, label: string): void {
+    if (button.dataset.menuEntryLabel !== label) button.dataset.menuEntryLabel = label
+    if (button.textContent !== label) {
+      if (button.childNodes.length === 1 && button.firstChild?.nodeType === 3) {
+        button.firstChild.nodeValue = label
+      } else {
+        button.textContent = label
+      }
+    }
+    this.updateEntryAccessibleName(button)
   }
 
   /** Adds only text, page links, and the strong/em/br nodes allowed by inlineSegments. */
@@ -456,15 +536,36 @@ export class SummaryMenuRenderer {
   /** Applies an existing per-page `attr` projection to only its menu button. */
   private applyPageAttributes(pageId: string, data: unknown): void {
     if (!isRecord(data)) return
-    const button = this.pageButtons.get(pageId)
-    if (button === undefined) return
-    if (isRecord(data.attr)) this.applyAttributes(button, data.attr)
-    if (typeof data.content !== 'string' || button.textContent === data.content) return
-    if (button.childNodes.length === 1 && button.firstChild?.nodeType === 3) {
-      button.firstChild.nodeValue = data.content
-      return
+    const buttons = this.pageButtons.get(pageId)
+    if (buttons === undefined) return
+    const active = isRecord(data.attr) && data.attr['data-active'] === 'true'
+    const attributes = isRecord(data.attr)
+      ? Object.fromEntries(Object.entries(data.attr).filter(([name]) => name !== 'aria-label'))
+      : {}
+    buttons.forEach((button) => {
+      const wasActive = button.getAttribute('data-active') === 'true'
+      this.applyAttributes(button, attributes)
+      if (active && !wasActive) this.expandChapterPath(button)
+      if (button.dataset.menuEntryKind === 'page' && typeof data.content === 'string') {
+        this.updateButtonLabel(button, data.content)
+        return
+      }
+      this.updateEntryAccessibleName(button)
+    })
+  }
+
+  /** Opens every chapter disclosure needed to reveal one active menu route. */
+  private expandChapterPath(button: HTMLButtonElement): void {
+    if (button.dataset.menuEntryKind === 'chapter') {
+      const row = button.closest<HTMLLIElement>('.elce-player-menu__group')
+      const ownDisclosure = row?.querySelector<HTMLDetailsElement>(':scope > details.elce-player-menu__chapter-disclosure')
+      if (ownDisclosure !== null && ownDisclosure !== undefined) ownDisclosure.open = true
     }
-    button.textContent = data.content
+    let disclosure = button.closest<HTMLDetailsElement>('.elce-player-menu__chapter-disclosure')
+    while (disclosure !== null) {
+      disclosure.open = true
+      disclosure = disclosure.parentElement?.closest<HTMLDetailsElement>('.elce-player-menu__chapter-disclosure') ?? null
+    }
   }
 
   /** Updates one non-clickable chapter heading without replacing its menu row. */
@@ -472,7 +573,13 @@ export class SummaryMenuRenderer {
     if (!isRecord(data) || typeof data.content !== 'string') return
     const row = this.entryRows.get(chapterId)
     const heading = row?.querySelector<HTMLHeadingElement>('.elce-player-menu__group-title')
-    if (heading === undefined || heading === null || heading.querySelector('button') !== null || heading.textContent === data.content) return
+    if (heading === undefined || heading === null) return
+    const button = heading.querySelector<HTMLButtonElement>('button[data-menu-entry="true"]')
+    if (button !== null) {
+      this.updateButtonLabel(button, data.content)
+      return
+    }
+    if (heading.textContent === data.content) return
     if (heading.childNodes.length === 1 && heading.firstChild?.nodeType === 3) {
       heading.firstChild.nodeValue = data.content
       return
@@ -517,7 +624,10 @@ export class SummaryMenuRenderer {
     const entryButton = target.closest<HTMLButtonElement>('button[data-menu-entry="true"]')
     if (entryButton === null || !this.root.contains(entryButton) || entryButton.disabled) return
     const pageId = entryButton.dataset.pageId
-    if (pageId !== undefined) this.closeFromUser(`${this.events.menuPrefix}${pageId}`)
+    if (pageId !== undefined) {
+      this.expandChapterPath(entryButton)
+      this.closeFromUser(`${this.events.menuPrefix}${pageId}`)
+    }
   }
 
   /** Closes immediately for a user action, then publishes its existing intent. */

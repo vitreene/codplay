@@ -106,10 +106,10 @@ la reprise des données existantes. Chantiers, dans l'ordre de la phase C :
 | C5. Cache local : image, journal, compaction | Réalignement, étape 6 | Réalisé |
 | C6. Synchronisation et serveur | [Enregistrement granulaire](2026-12-16-elce-enregistrement-granulaire-plan.md) | Réalisé |
 | C7. Preview par lots | Réalignement, étape 8 | Réalisé |
-| C8. Rendu par unité et façades | Réalignement, étape 9 | En cours — recadré en quatre tranches ; la région isolée actuelle ne valide pas encore la première tranche |
-| C9. Cycles de vie en machines | Réalignement, étape 10 | En cours — accès, sélecteur, import et player vérifiés ; passage `visibilitychange` `hidden`/`visible` reste à valider |
+| C8. Rendu par unité et façades | Réalignement, étape 9 | Fini — abonnements par clé exacte, façades et propriétaires d’état vérifiés |
+| C9. Cycles de vie en machines | Réalignement, étape 10 | En cours — machines intégrées, accès et import vérifiés. Observation réelle de `visibilitychange` reportée |
 | C10. Quiz Hunt | Réalignement, étape 11 | Fini — commandes, persistance et prévisualisation par unité |
-| C11. Frontières et tailles | Réalignement, étape 12 | À faire |
+| C11. Frontières et tailles | Réalignement, étape 12 | Fini — propriétaires et façades alignés, validations auteur Learning et Quiz Hunt réussies |
 
 Le plan de réalignement et le plan d'enregistrement granulaire restent le
 cadre de ces plans détaillés.

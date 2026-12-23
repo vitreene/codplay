@@ -162,7 +162,7 @@ le fichier.
   source média sans remonter l’Editor, le dépôt d’une image sur une Carte
   ancrée sans changer son identifiant, Undo/Redo de l’import et le déplacement
   d’ancre.
-- [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+- [`document-commands.test.ts`](../src/mods/learning/commands/learning-document-commands.test.ts)
   vérifie la conservation conjointe du JSON et du HTML exporté, ainsi que la
   suppression de la Section et de ses BDC ancrés en conservant les médias.
 - [`learning-page-editor.test.tsx`](../src/mods/learning/authoring/learning-page-editor.test.tsx)

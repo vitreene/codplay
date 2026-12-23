@@ -34,7 +34,9 @@ import {
 import { chapterTitlePresentationEvent, menuPresentationEvent, pageIdFromSceneKey } from './learning-scenario-paths'
 import { menuPageStateAttributes, summaryChapterStatusEvent } from '../organization/reading/learning-summary-scene-builder'
 
+/** Supplies the admission, progression, and Result handlers used by the Learning scenario. */
 export class LearningScenarioActions {
+  /** Preview policy and callbacks supplied by the host of this scenario. */
   private readonly options: ScenarioBuildOptions
 
   /** Creates action handlers using the optional author-preview state port. */
@@ -47,7 +49,7 @@ export class LearningScenarioActions {
     const onTestStateChange = this.options.onTestStateChange
     return {
       [ELCE_SCENARIO_HANDLERS.REFRESH_PRESENTATION]: this.options.previewAccessMode === 'author'
-        && this.options.previewEvaluationResultBranch !== undefined
+        || (this.options.previewAccessMode === 'visitor' && this.options.visitorResumePageId !== undefined)
         ? this.createRefreshEvaluationResult(onTestStateChange)
         : refreshPresentationAction,
       [ELCE_SCENARIO_HANDLERS.OPEN_MENU_DRAWER]: openMenuDrawerAction,
@@ -155,19 +157,21 @@ export class LearningScenarioActions {
       && learningProgressionService.isValidProfileSubmission(runtime.profile.properties, runtime.profile.fieldPropertyIds, event.data)
     if (learningProfileService.shouldCollectProfile(runtime.profile.fieldPropertyIds, learningTestStateService.testStateFromScenarioContext(context)) && !submitsProfile) return false
     if (this.options.previewAccessMode === 'author') return true
-    if (event?.name?.startsWith(ELCE_EVENTS.PAGE_LINK_PREFIX) === true
-      && event.name.slice(ELCE_EVENTS.PAGE_LINK_PREFIX.length) === pageId
-      && !runtime.evaluationResultPageIds.includes(pageId)) return true
     const accessPageIds = scormChapter?.subtreePageIds ?? runtime.pageIds
+    if (runtime.evaluationResultPageIds.includes(pageId)) {
+      return learningProgressionService.canAccessEvaluationResult(runtime, pageId, context, accessPageIds)
+    }
+    if (event?.name?.startsWith(ELCE_EVENTS.PAGE_LINK_PREFIX) === true
+      && event.name.slice(ELCE_EVENTS.PAGE_LINK_PREFIX.length) === pageId) return true
     const pageIndex = accessPageIds.indexOf(pageId)
     if (pageIndex <= 0) return pageIndex === 0
+    const resumeIndex = learningProgressionService.visitorResumeIndex(runtime, accessPageIds)
+    if (pageIndex <= resumeIndex) return true
     const previewStartPageId = scormChapter?.subtreePageIds[0] ?? runtime.previewStartPageId
     if (pageId === previewStartPageId) return true
-    if (runtime.summary.pageContinuationMode === 'free' && !runtime.evaluationResultPageIds.includes(pageId)) return true
+    if (runtime.summary.pageContinuationMode === 'free') return true
     const previewStartIndex = accessPageIds.indexOf(previewStartPageId)
-    const prefixStartIndex = pageIndex > previewStartIndex && !runtime.evaluationResultPageIds.includes(pageId)
-      ? previewStartIndex
-      : 0
+    const prefixStartIndex = Math.max(resumeIndex, pageIndex > previewStartIndex ? previewStartIndex : 0)
     return accessPageIds.slice(prefixStartIndex, pageIndex)
       .every((candidate) => learningProgressionService.isPageComplete(candidate, context, runtime.questionBdcByPage))
   }
@@ -215,13 +219,17 @@ export class LearningScenarioActions {
           return event?.name?.startsWith(ELCE_EVENTS.MENU_PREFIX) === true
       }
     }
+    const pageIndex = runtime.pageIds.indexOf(pageId)
+    const wasReached = pageIndex >= 0 && pageIndex < learningProgressionService.visitorResumeIndex(runtime)
     switch (event?.name) {
       case ELCE_EVENTS.NAVIGATION_PREVIOUS:
         return true
       case ELCE_EVENTS.NAVIGATION_NEXT:
-        return learningProgressionService.canLeavePage(runtime, pageId, context, runtime.earlyExitPageIds.includes(pageId))
+        return wasReached
+          || learningProgressionService.canLeavePage(runtime, pageId, context, runtime.earlyExitPageIds.includes(pageId))
       case ELCE_EVENTS.MENU_SUMMARY:
-        return runtime.summary.permanentAccess || learningProgressionService.isPageComplete(pageId, context, runtime.questionBdcByPage)
+        return wasReached || runtime.summary.permanentAccess
+          || learningProgressionService.isPageComplete(pageId, context, runtime.questionBdcByPage)
       case ELCE_EVENTS.EVALUATION_RESULT_ACTION:
         return true
       case ELCE_EVENTS.EVALUATION_RESULT_RETRY:
@@ -229,7 +237,8 @@ export class LearningScenarioActions {
         return this.evaluationResultTransition(runtime, context, event) !== undefined
       default:
         if (event?.name?.startsWith(ELCE_EVENTS.PAGE_LINK_PREFIX) === true) {
-          return learningProgressionService.canLeavePage(runtime, pageId, context, runtime.earlyExitPageIds.includes(pageId))
+          return wasReached
+            || learningProgressionService.canLeavePage(runtime, pageId, context, runtime.earlyExitPageIds.includes(pageId))
         }
         return event?.name?.startsWith(ELCE_EVENTS.MENU_PREFIX) === true
     }

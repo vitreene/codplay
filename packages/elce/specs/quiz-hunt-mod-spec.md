@@ -71,6 +71,17 @@ Prévisualiser, les erreurs de preview et les statuts d’export.
 Les entrées de premier niveau du Scénario ont un espacement vertical légèrement
 augmenté ; l’espacement des listes imbriquées reste celui de Learning.
 
+[`QuizHuntProjectViewFacade`](../src/mods/quiz-hunt/authoring/quiz-hunt-project-view-facade.ts)
+projette les unités document, page et BDC utilisées par l’application et suit
+les sessions Section de la page active. Le `Store` de
+[`quiz-hunt-workspace-state-facade.ts`](../src/mods/quiz-hunt/authoring/quiz-hunt-workspace-state-facade.ts)
+porte uniquement l’état de vue local. La prévisualisation auteur passe par le
+[`PopupPreviewHost`](../src/core/preview/popup-preview-host.ts) partagé pour les
+ouvertures locales et réseau ; les exports Sighty et SCORM passent par
+[`QuizHuntExportFacade`](../src/mods/quiz-hunt/authoring/quiz-hunt-export-facade.ts),
+qui capture la vue des unités au démarrage de l’export et publie son état au
+cadre auteur.
+
 Une page marquée obligatoire porte une icône d’exclamation accessible dans la
 liste du Scénario, à la place du libellé « Obligatoire ». Dans les réglages de la
 page sélectionnée, le libellé et la case à cocher « Obligatoire » restent

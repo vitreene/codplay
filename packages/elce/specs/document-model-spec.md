@@ -131,8 +131,9 @@ suppression) et de réglages du document s’appliquent sur les unités du docum
 [document-units-spec.md](document-units-spec.md)). `LearningDocumentService` porte les factories Learning de page,
 chapitre et Résultat. Les autres transformations Learning restent dans
 `mods/learning/commands/operations/` et sont appelées par leur service dédié.
-L’ancien point d’import `domain/commands/document-commands/` délègue au service
-Learning ; il ne constitue pas un second répartiteur.
+Le code auteur Learning importe les factories auprès de leurs propriétaires.
+Les fixtures Learning appliquent les commandes avec la même composition de
+services que le contrôleur.
 
 Les façades d’édition qui envoient ces commandes au contrôleur XState sont des
 adaptateurs applicatifs rangés dans `app/facades/` ; elles ne font pas partie
@@ -351,7 +352,7 @@ serveur.
 
 ## Tests de référence
 
-- [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+- [`document-commands.test.ts`](../src/mods/learning/commands/learning-document-commands.test.ts)
   vérifie création, renommage, déplacement, retrait, suppression, réemploi
   d’un média, la suppression catalogue d’un BDC et le refus d’effacer un BDC de page,
   avec conservation du média, la suppression conditionnelle d’un chapitre,

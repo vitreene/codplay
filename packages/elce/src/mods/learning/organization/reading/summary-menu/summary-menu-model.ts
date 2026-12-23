@@ -10,6 +10,7 @@ export type SummaryMenuEntry = Readonly<
   | {
     kind: 'chapter'
     id: string
+    label: string
     heading: readonly SummaryMenuInlineSegment[]
     target?: Readonly<{ pageId: string; label: string }>
     children: readonly SummaryMenuEntry[]

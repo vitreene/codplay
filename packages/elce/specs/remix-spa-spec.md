@@ -54,7 +54,7 @@ de celui du paquet `remix`. La branche RC4 et ses anciens runtimes `ui` et
   commandes restent dans leur application ou ressource ; le helper ne déplace
   ni l’état du document ni la logique de création.
 - Les deux applications utilisent
-  [`createEditorPanelController`](../src/core/authoring/layout/editor-panel-controller.ts)
+  [`createEditorPanelFacade`](../src/core/authoring/layout/editor-panel-facade.ts)
   avec les calculs de [`editor-panel-state.ts`](../src/core/authoring/layout/editor-panel-state.ts).
   À 800 px ou moins, les panneaux sont fermés au démarrage et un seul peut être
   ouvert ; Échap le ferme et rend le focus au bouton qui l’a ouvert. De 801 à
@@ -70,6 +70,14 @@ de celui du paquet `remix`. La branche RC4 et ses anciens runtimes `ui` et
   et [`ScenarioPanel`](../src/mods/learning/authoring/scenario-panel.tsx)
   gardent le parcours et ses placements. Leurs intentions passent par la
   façade Learning et le même acteur auteur.
+- [`LearningProjectViewFacade`](../src/mods/learning/authoring/learning-project-view-facade.ts)
+  projette les valeurs d’acteur consommées par le workspace. Le
+  [`LearningWorkspaceState`](../src/mods/learning/authoring/learning-workspace-state-facade.ts)
+  possède l’état de vue local et les abonnements ciblés du workspace. Le
+  [`LearningPageEditorFacade`](../src/mods/learning/authoring/learning-page-editor-facade.ts)
+  garde la projection de page, les abonnements aux clés de ses unités et les
+  sessions Section pendant que le rendu page assemble les éditeurs de
+  ressources.
 - [`LearningPageEditor`](../src/mods/learning/authoring/learning-page-editor.tsx)
   assemble les éditeurs de ressources et les contributions propres au mod ;
   [`renderPageEditorView`](../src/core/authoring/page/page-editor-view.tsx)
@@ -286,7 +294,7 @@ HMR, la récupération après erreur et le mode production.
 - [`outside-menu-dismissal.test.ts`](../src/core/authoring/menus/outside-menu-dismissal.test.ts)
   vérifie les clics intérieurs et extérieurs pour les menus natifs et contrôlés,
   ainsi que le retrait des listeners.
-- [`editor-panel-controller.test.ts`](../src/core/authoring/layout/editor-panel-controller.test.ts)
+- [`editor-panel-facade.test.ts`](../src/core/authoring/layout/editor-panel-facade.test.ts)
   vérifie l’exclusivité étroite, le retour du focus et les limites 800/801 et
   1200/1201 px.
 - [`learning-page-editor.test.tsx`](../src/mods/learning/authoring/learning-page-editor.test.tsx)

@@ -62,6 +62,7 @@ export {
 /** The pages a scenario's view graph starts from. */
 type ViewInputs = Readonly<{ pageIds: readonly string[]; firstPageId: string; activeRequestPageId: string | undefined }>
 
+/** Compiles the unit-based Learning document into a Sighty scenario and page graph. */
 export class LearningScenarioBuilder {
   /** Builds the complete Sighty document graph and its persistent presentation scenes. */
   public build(
@@ -70,8 +71,14 @@ export class LearningScenarioBuilder {
     startPageId?: string,
     options: ScenarioBuildOptions = {},
   ): SightyScenarioDefinition<ElceSceneKey, ElceSlotName> {
-    const { pageIds, firstPageId, activeRequestPageId } = this.viewInputs(document, startPageId, options)
-    const runtimeData = this.runtimeData(document, firstPageId)
+    const initialData = {
+      ...this.runtimeData(document, startPageId ?? ELCE_SCENARIO.EMPTY_PAGE),
+      ...(options.previewAccessMode === 'visitor' && options.visitorResumePageId !== undefined
+        ? { visitorResumePageId: options.visitorResumePageId }
+        : {}),
+    }
+    const inputs = this.viewInputs(startPageId, options, initialData)
+    const runtimeData = { ...initialData, previewStartPageId: inputs.firstPageId }
     const sceneCatalog: Record<string, SightySceneSourceValue> = {
       [ELCE_SCENARIO.LAYOUT_SCENE]: learningLayoutSceneBuilder.buildLayoutScene(document),
       ...this.summaryScenes(document, options.mediaSources),
@@ -96,7 +103,7 @@ export class LearningScenarioBuilder {
       version: 1,
       id: `${document.id}-scenario`,
       data: runtimeData,
-      views: this.rootViewGraph(document, { pageIds, firstPageId, activeRequestPageId }, runtimeData, options),
+      views: this.rootViewGraph(document, inputs, runtimeData, options),
       scenes: sceneCatalog,
       actions: scenarioActions.actionHandlers(),
       guards: scenarioActions.guardHandlers(),
@@ -105,38 +112,28 @@ export class LearningScenarioBuilder {
 
   /**
    * Resolves the pages the view graph starts from: the first page the reader may open, and the
-   * requested page when the reader's profile allows it. `build` and `viewGraph` share it.
+   * requested page when the reader's access rules allow it. `build` and `viewGraph` share it.
    */
   private viewInputs(
-    document: LearningReadingSource,
     startPageId: string | undefined,
     options: ScenarioBuildOptions,
-    questionBdcByPage = this.questionBdcByPage(document),
+    runtimeData: ElceRuntimeData,
   ): ViewInputs {
-    const pageIds = this.scenarioPageIds(document)
-    const requestedPageId = startPageId !== undefined && pageIds.includes(startPageId) ? startPageId : undefined
-    const preferredPageId = this.resolveStartPageId(pageIds, requestedPageId)
+    const { pageIds, evaluationResultPageIds } = runtimeData
     const testState = options.testState ?? INITIAL_PROJECT_TEST_STATE
     const testContext = learningTestStateService.scenarioContextFromTestState(testState)
     const includeReadingConstraints = options.previewAccessMode !== 'author'
-    const firstPageId = this.resolveAccessibleStartPageId(
-      document,
-      pageIds,
-      preferredPageId,
-      questionBdcByPage,
+    const canStartAt = (pageId: string) => learningProgressionService.runtimePageProfileConstraintsAllowAccess(
+      runtimeData,
+      pageId,
       testContext,
       includeReadingConstraints,
-    )
-    const activeRequestPageId = requestedPageId !== undefined
-      && learningProgressionService.pageProfileConstraintsAllowAccess(
-        document,
-        requestedPageId,
-        testContext,
-        questionBdcByPage,
-        includeReadingConstraints,
-      )
-      ? requestedPageId
+    ) && (!includeReadingConstraints || !evaluationResultPageIds.includes(pageId)
+      || learningProgressionService.canAccessEvaluationResult(runtimeData, pageId, testContext))
+    const activeRequestPageId = startPageId !== undefined && pageIds.includes(startPageId) && canStartAt(startPageId)
+      ? startPageId
       : undefined
+    const firstPageId = activeRequestPageId ?? pageIds.find(canStartAt) ?? pageIds[0] ?? ELCE_SCENARIO.EMPTY_PAGE
     return { pageIds, firstPageId, activeRequestPageId }
   }
 
@@ -184,7 +181,7 @@ export class LearningScenarioBuilder {
     options: ScenarioBuildOptions,
     runtimeData: ElceRuntimeData,
   ): SightyViewGraph<ElceSceneKey, ElceSlotName> {
-    const inputs = this.viewInputs(document, startPageId, options, runtimeData.questionBdcByPage)
+    const inputs = this.viewInputs(startPageId, options, runtimeData)
     return this.rootViewGraph(document, inputs, runtimeData, options)
   }
 
@@ -304,7 +301,9 @@ export class LearningScenarioBuilder {
         })),
         readingConstraints: document.data.profile.readingConstraints,
       },
-      summaryEntries: buildSummaryEntries(document),
+      summaryEntries: buildSummaryEntries(document, { kind: 'root' }, {
+        includeChapterContents: document.data.summary.displayMode === 'chapters',
+      }),
     }
   }
 
@@ -419,37 +418,6 @@ export class LearningScenarioBuilder {
         }]]
       }
     }
-  }
-
-  /** Resolves the requested page while keeping document order as fallback. */
-  private resolveStartPageId(pageIds: readonly string[], requestedPageId: string | undefined): string {
-    if (requestedPageId !== undefined && pageIds.includes(requestedPageId)) return requestedPageId
-    return pageIds[0] ?? ELCE_SCENARIO.EMPTY_PAGE
-  }
-
-  /** Selects the requested or first profile-unlocked page as a safe route fallback. */
-  private resolveAccessibleStartPageId(
-    document: LearningReadingSource,
-    pageIds: readonly string[],
-    preferredPageId: string,
-    questionBdcByPage: Readonly<Record<string, string>>,
-    testContext: Readonly<Record<string, unknown>>,
-    includeReadingConstraints: boolean,
-  ): string {
-    if (learningProgressionService.pageProfileConstraintsAllowAccess(
-      document,
-      preferredPageId,
-      testContext,
-      questionBdcByPage,
-      includeReadingConstraints,
-    )) return preferredPageId
-    return pageIds.find((pageId) => learningProgressionService.pageProfileConstraintsAllowAccess(
-      document,
-      pageId,
-      testContext,
-      questionBdcByPage,
-      includeReadingConstraints,
-    )) ?? preferredPageId
   }
 
   /** Builds the route table shared by menu actions and presentation refreshes. */

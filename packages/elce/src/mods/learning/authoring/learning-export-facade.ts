@@ -19,12 +19,18 @@ export interface LearningExportView {
 
 /** Owns export progress and results while reusing the existing package clients. */
 export class LearningExportFacade {
+  /** Notifies the workspace when export status changes. */
   private readonly onChange: () => void
+  /** Tracks an export that has not finished yet. */
   private busyValue = false
+  /** Identifies the package being built for the active export. */
   private kindValue: LearningExportView['kind'] = null
+  /** Failure message for the last export. */
   private errorValue: string | null = null
+  /** Download confirmation for the last export. */
   private noticeValue: string | null = null
 
+  /** Binds workspace notifications for the export lifecycle. */
   public constructor(onChange: () => void) {
     this.onChange = onChange
   }
@@ -96,4 +102,9 @@ export class LearningExportFacade {
     this.kindValue = null
     this.onChange()
   }
+}
+
+/** Creates the export owner for a mounted Learning project view. */
+export function createLearningExportFacade(onChange: () => void): LearningExportFacade {
+  return new LearningExportFacade(onChange)
 }

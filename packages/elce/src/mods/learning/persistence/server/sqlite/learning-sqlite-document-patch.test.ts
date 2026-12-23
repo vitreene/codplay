@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SqliteDatabase } from 'remix/data-table/sqlite'
-import { applyDocumentCommand } from '../../../../../domain/commands/document-commands'
+import { applyDocumentCommand } from '../../../integration/fixtures/learning-command-fixture'
 import { createLearningApiRouter } from '../../../composition/server/learning-api-router'
 import { buildRelationalFixture } from '../../../integration/fixtures/relational-document-fixture'
 import { LearningUnitCodec } from '../../../units/learning-unit-codec'

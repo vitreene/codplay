@@ -133,7 +133,7 @@ cas sans Question et l’absence de paragraphes Résultat vides.
 création d’un chapitre Évaluation par la commande XState, ses réglages par
 défaut, son nom « Évaluation », son icône, l’ouverture du formulaire central et
 l’enregistrement de la limite d’essais et de la portée de reprise.
-[`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+[`document-commands.test.ts`](../src/mods/learning/commands/learning-document-commands.test.ts)
 vérifie la conservation du seuil lors d’une modification et refuse une limite
 invalide ou l’application de ces réglages à un chapitre standard. Le passage
 refusé/réussi par le score cumulé dans le vrai player reste à valider au plan.
@@ -145,7 +145,7 @@ son effet sur le garde de navigation SCORM est vérifié dans
 [`scenario-builder.test.ts`](../src/builders/scenario/scenario-builder.test.ts).
 La création, l’édition et le retrait du BDC Résultat sont vérifiés dans
 [`app-layout.test.tsx`](../src/app/layout/app-layout.test.tsx) et
-[`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+[`document-commands.test.ts`](../src/mods/learning/commands/learning-document-commands.test.ts)
 ; sa compilation CodPlay l’est dans
 [`flux-scene-builder.test.ts`](../src/builders/flux/flux-scene-builder.test.ts)
 et

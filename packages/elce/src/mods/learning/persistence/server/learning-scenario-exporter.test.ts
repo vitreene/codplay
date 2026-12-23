@@ -12,7 +12,7 @@ import {
   createPageCommand,
   createQuestionBdcCommand,
   createStandaloneCardBdcCommand,
-} from '../../../../domain/commands/document-commands'
+} from '../../integration/fixtures/learning-command-fixture'
 import { ListService } from '../../../../resources/list/domain/list-service'
 import { learningDocumentService } from '../../document/learning-document-service'
 import { createElcePlayerScenario } from '../../reading/learning-player'

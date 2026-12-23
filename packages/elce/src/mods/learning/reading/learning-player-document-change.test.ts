@@ -4,7 +4,7 @@ import { patchBetweenFixtures, unitReaderOf, unitStoreOf } from '../integration/
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SightyRuntimeApi } from '@codplay/sighty'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
-import { applyDocumentCommand, createDefaultPageCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand, createDefaultPageCommand } from '../integration/fixtures/learning-command-fixture'
 import { createQuestionBdcCommand } from '../../../resources/bdcs/question/authoring/question-command-factory'
 import { LearningDocument } from '../document/learning-document'
 import { learningDocumentService } from '../document/learning-document-service'

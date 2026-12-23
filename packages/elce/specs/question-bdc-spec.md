@@ -164,7 +164,7 @@ test initial.
   les réponses par défaut, l’unicité de la réponse juste en Choix, au moins une
   réponse juste et plusieurs choix justes en Choix multiple, ainsi que l’ordre
   et la suppression des réponses.
-- [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+- [`document-commands.test.ts`](../src/mods/learning/commands/learning-document-commands.test.ts)
   vérifie la création d’une Question unique dans l’ordre de la page, les
   invariants de réponse, et la référence d’illustration.
 - [`controller-machine.test.ts`](../src/mods/learning/integration/controller-machine.test.ts)

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { applyDocumentCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand } from './fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { LearningDocument } from '../document/learning-document'
 import { LearningUnitCodec } from '../units/learning-unit-codec'

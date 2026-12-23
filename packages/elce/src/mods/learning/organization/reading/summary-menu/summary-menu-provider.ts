@@ -120,7 +120,8 @@ function assertEntry(value: unknown): asserts value is SummaryMenuEntry {
     }
     return
   }
-  if (value.kind !== 'chapter' || !isInlineSegments(value.heading) || !Array.isArray(value.children)) {
+  if (value.kind !== 'chapter' || typeof value.label !== 'string'
+    || !isInlineSegments(value.heading) || !Array.isArray(value.children)) {
     throw new Error('Un chapitre du Sommaire Elcé est invalide.')
   }
   if (value.target !== undefined

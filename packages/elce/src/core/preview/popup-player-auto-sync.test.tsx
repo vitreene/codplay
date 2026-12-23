@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'remix/component/test'
 import { PAGE_LOCATION } from '../../mods/learning/organization/learning-page-placement'
-import { applyDocumentCommand, createPageCommand } from '../../domain/commands/document-commands'
+import { applyDocumentCommand, createPageCommand } from '../../mods/learning/integration/fixtures/learning-command-fixture'
 import { LearningDocument } from '../../mods/learning/document/learning-document'
 import { learningDocumentService } from '../../mods/learning/document/learning-document-service'
 import { LearningPreviewSession } from '../../mods/learning/preview/learning-preview-session'

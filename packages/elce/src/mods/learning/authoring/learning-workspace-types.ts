@@ -21,6 +21,9 @@ export interface LearningWorkspaceUiState {
   readonly draggedEntry: DraggedScenarioEntry
   readonly authoringError: string | null
   readonly previewError: string | null
+  readonly sidePanelTab: SidePanelTab
+  readonly appearanceTarget: AppearanceTarget
+  readonly dropTarget: string | null
 }
 
 export interface LearningWorkspaceStateReader {

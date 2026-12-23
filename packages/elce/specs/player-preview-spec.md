@@ -98,8 +98,19 @@ filtres » est coché. En Auteur, si le document contient un BDC Résultat, le
 panneau propose aussi Automatique, Réussite et Échec. Le choix forcé ne crée ni
 réponse, ni score, ni tentative ; il ne sert qu’à afficher la branche du BDC
 Résultat dans cette session de preview. Le parcours Automatique garde le
-résultat réel. La diffusion et les exports ne reçoivent pas ces réglages de
-preview et conservent leurs gardes normales.
+résultat réel. En Auteur, les réponses peuvent être saisies depuis la première
+Question de l’Évaluation jusqu’au Résultat sans parcourir le cours précédent.
+Le Résultat Automatique utilise les réponses validées de ce chapitre.
+La diffusion et les exports conservent leurs gardes normales.
+
+Après une bascule d’Auteur à Visiteur, la preview conserve la page affichée.
+Le lecteur considère les pages qui la précèdent comme déjà parcourues pour
+l’accès et la navigation. Les filtres de visibilité continuent de s’appliquer.
+À partir de la page de reprise, avancer demande de remplir les conditions de
+progression. Cette reprise ne marque aucune page comme lue et ne crée aucune
+réponse. Elle reste propre à la session et disparaît à la réinitialisation de la
+progression. Une carte Résultat déjà calculée est restaurée à partir des réponses
+réelles. Une branche forcée en Auteur ne devient pas un résultat Visiteur.
 
 Les choix Visiteur/Auteur et Automatique/Réussite/Échec s’ouvrent sous leur
 champ dans le panneau, afin que chaque menu reste attaché au réglage concerné.
@@ -258,10 +269,13 @@ l’origine de sa progression en avant. Le réglage du Sommaire `endpage | free`
 détermine si la complétion est requise pour Suivant et l’accès direct aux pages
 ultérieures ; `endpage` est le défaut. `free` retire cette attente pour les
 pages ordinaires, mais les gardes Sighty continuent d’appliquer la Visibilité,
-les prérequis de chapitre et les règles d’Évaluation. Un BDC Résultat conserve
-son garde global et reste inaccessible tant que le parcours requis pour son
-évaluation n’est pas terminé. Les pages antérieures à l’origine de preview ne
-reçoivent aucune progression ni réponse.
+les prérequis de chapitre et les règles d’Évaluation. En Visiteur, une page
+Résultat reste verrouillée tant que la progression requise est incomplète.
+Sans reprise d’Auteur, cela comprend toutes les pages du cours qui la précèdent.
+Avec une reprise, un Résultat situé après la page de reprise exige la progression
+depuis cette page et les réponses validées aux Questions précédentes de sa propre
+Évaluation. Si la page Résultat demandée est verrouillée au démarrage, le lecteur
+reprend au Sommaire quand il est configuré, sinon à la première page accessible.
 
 « Précédent » dépend de l’existence d’une page précédente, sans condition de
 complétion. « Suivant » demande que la page courante puisse être quittée et que
@@ -537,7 +551,9 @@ détruit les ressources du lecteur.
   réorganisation et la reconstruction de la scène d’une page éditée. Il
   vérifie aussi le départ direct à la Question D, son achèvement par réponse et
   scroll-end, l’accès à F, le maintien du verrou de G tant que ses prérequis
-  globaux restent incomplets. Le test de révélation monte la composition réelle,
+  globaux restent incomplets. Il vérifie aussi le calcul du Résultat en Auteur,
+  sa conservation après reprise en Visiteur et l’accès aux pages précédentes
+  sans simuler leur complétion. Le test de révélation monte la composition réelle,
   garde stable la racine observée, vérifie une première mesure sans animation,
   puis fait passer la Carte de `inside` à `outside` et de nouveau à `inside` ;
   il vérifie l’opacité média fixe à `0.92`, l’absence d’état `opacity` animé sur

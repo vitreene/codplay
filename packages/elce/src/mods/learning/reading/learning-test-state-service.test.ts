@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createQuestionBdcCommand, applyDocumentCommand } from '../../../domain/commands/document-commands'
+import { createQuestionBdcCommand, applyDocumentCommand } from '../integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { LearningDocument } from '../document/learning-document'
 import { learningTestStateService } from './learning-test-state-service'

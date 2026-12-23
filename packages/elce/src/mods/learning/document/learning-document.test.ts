@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createStableId } from '../../../core/document/stable-id'
-import { applyDocumentCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand } from '../integration/fixtures/learning-command-fixture'
 import { createQuestionBdcCommand } from '../../../resources/bdcs/question/authoring/question-command-factory'
 import { CHAPTER_TYPE, CHAPTER_TYPE_CONFIG } from '../organization/learning-organization-config'
 import { ELCE_DOCUMENT_VERSION, LearningDocument } from './learning-document'

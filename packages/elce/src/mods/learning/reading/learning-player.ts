@@ -374,6 +374,7 @@ function createLearningPlayerScenarioModel(
     mediaSources: options.mediaSources,
     onTestStateChange: options.onTestStateChange,
     previewAccessMode: options.previewAccessMode,
+    visitorResumePageId: options.visitorResumePageId,
     previewEvaluationResultBranch: options.previewEvaluationResultBranch,
   })
   const layoutSource = scenario.scenes?.[ELCE_SCENARIO.LAYOUT_SCENE]

@@ -6,7 +6,8 @@ import { render } from 'remix/component/test'
 import { CHAPTER_TYPE } from '../organization/learning-organization-config'
 import { learningControllerMachine as controllerMachine } from './learning-controller-machine'
 import { LearningEditorFacade } from './learning-editor-facade'
-import { LearningWorkspaceState, renderEditorWorkspace } from './learning-workspace'
+import { renderEditorWorkspace } from './learning-workspace'
+import { createLearningWorkspaceState } from './learning-workspace-state-facade'
 import { LearningEditorContextProvider } from '../composition/learning-editor-context'
 import { LearningPageEditor } from './learning-page-editor'
 import type { AppearanceTarget } from '../../../domain/appearance/appearance-target-types'
@@ -278,7 +279,7 @@ function createWorkspace(
   controller.start()
   controller.send({ type: 'editor.access.activate' })
   const actions = new LearningEditorFacade(controller)
-  const workspaceState = new LearningWorkspaceState()
+  const workspaceState = createLearningWorkspaceState()
   actions.createEvaluationChapter()
   let responsivePanel: ResponsivePanel = null
   let sidePanelTab: SidePanelTab = 'clipboard'

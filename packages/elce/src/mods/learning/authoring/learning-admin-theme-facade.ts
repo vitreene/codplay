@@ -1,5 +1,5 @@
 import type { LearningAdminThemePanelProps } from './learning-admin-theme-panel'
-import type { LearningProjectApiClient } from '../persistence/learning-project-api-client'
+import { LearningProjectApiClient } from '../persistence/learning-project-api-client'
 import type { LearningTheme, LearningThemeSettings } from '../themes/theme-types'
 import { Emitter } from '../../../core/state/emitter'
 
@@ -11,22 +11,38 @@ type LearningAdminThemeApi = Pick<LearningProjectApiClient,
 
 /** Owns Learning theme administration, project CSS observation, and async state. */
 export class LearningAdminThemeFacade {
+  /** Project API used for theme settings, files, and stylesheet events. */
   private readonly api: LearningAdminThemeApi
+  /** Notifies the workspace after a change to the panel state. */
   private readonly onChange: () => void
+  /** Publishes stylesheet updates to the open reader. */
   public readonly stylesheetChanged = new Emitter<Readonly<{ projectId: string; cssText: string }>>()
+  /** Project whose stylesheet is currently observed. */
   private projectId: string | null = null
+  /** Whether the theme administration panel is active. */
   private adminEnabled = false
+  /** Distinguishes successive selections so stale responses are ignored. */
   private projectGeneration = 0
+  /** Tracks live updates arriving during the initial stylesheet read. */
   private stylesheetEventRevision = 0
+  /** Releases the stylesheet subscription for the previous project. */
   private stopWatchingStylesheet: (() => void) | null = null
+  /** Latest stylesheet available for this project. */
   private stylesheetValue = ''
+  /** Available custom themes in the current catalog. */
   private themesValue: readonly LearningTheme[] = []
+  /** Assigned and enabled custom themes for the selected project. */
   private settingsValue: LearningThemeSettings = { assignedThemeIds: [], activeThemeIds: [] }
+  /** Unsaved name entered in the create-theme field. */
   private nameValue = ''
+  /** Tracks the initial theme settings and catalog request. */
   private loadingValue = false
+  /** Tracks an in-flight theme mutation. */
   private savingValue = false
+  /** Current error reported by the theme panel. */
   private errorValue: string | null = null
 
+  /** Binds the theme API and the workspace notification callback. */
   public constructor(
     api: LearningAdminThemeApi,
     onChange: () => void,
@@ -219,4 +235,9 @@ export class LearningAdminThemeFacade {
       if (generation === this.projectGeneration) console.warn('La feuille CSS admin du projet Elcé est indisponible.', cause)
     })
   }
+}
+
+/** Connects Learning theme administration to the standard project API. */
+export function createLearningAdminThemeFacade(onChange: () => void): LearningAdminThemeFacade {
+  return new LearningAdminThemeFacade(new LearningProjectApiClient(), onChange)
 }

@@ -31,9 +31,14 @@ export function buildSummaryScene(
   const summary = document.data.summary
   const prefix = `${document.id}:summary:root`
   const scope: SummaryScope = { kind: 'root' }
-  const entries = buildSummaryEntries(document, scope)
+  const foldChapters = summary.displayMode === 'chapters'
+  const entries = buildSummaryEntries(document, scope, { includeChapterContents: foldChapters })
   const summaryTree = createSummaryTree(document, entries, scope)
-  const entryProjection = createRootEntryListMarkup(prefix, summaryTree)
+  const entryProjection = createRootEntryListMarkup(prefix, summaryTree, {
+    showChapterStatus: true,
+    groupTopLevelPages: true,
+    foldChapters,
+  })
   const descriptionProjection = createInlineMarkup(summary.description, `${prefix}-description`, 'p', 'elce-summary__description')
   const entryPersos = entries.map((entry) => createEntryPerso(prefix, entry))
   const chapterStatusPersos = summaryChapterIds(summaryTree)
@@ -133,17 +138,34 @@ export type SummaryEntry = Readonly<{
   readonly parentChapterId: string | null
 }>
 
+export type SummaryEntryProjectionOptions = Readonly<{
+  readonly includeChapterContents?: boolean
+}>
+
 /** Builds flat click targets while preserving depth-first scenario order. */
-export function buildSummaryEntries(document: LearningReadingOrganization, scope: SummaryScope = { kind: 'root' }): readonly SummaryEntry[] {
+export function buildSummaryEntries(
+  document: LearningReadingOrganization,
+  scope: SummaryScope = { kind: 'root' },
+  options: SummaryEntryProjectionOptions = {},
+): readonly SummaryEntry[] {
   const pages = new Map(document.pages.map((page) => [page.id, page]))
   const entries: SummaryEntry[] = []
   const chapters = new Map(document.chapters.map((chapter) => [chapter.id, chapter]))
+  const includeChapterContents = document.data.summary.displayMode === 'chapters' && options.includeChapterContents === true
+  const chapterTargetPageIds = includeChapterContents
+    ? new Set(document.chapters.flatMap((chapter) => {
+      const pageId = scenarioChapterPageIds(document.data, chapter.id)[0]
+      return pageId === undefined ? [] : [pageId]
+    }))
+    : new Set<string>()
   const visit = (scenarioEntries: readonly ScenarioEntry[], parentChapterId: string | null, depth: number): void => {
     for (const scenarioEntry of scenarioEntries) {
       switch (scenarioEntry.kind) {
         case SCENARIO_ENTRY_KIND.PAGE: {
           const page = pages.get(scenarioEntry.pageId)
-          if (document.data.summary.displayMode === 'pages' && page !== undefined) {
+          if ((document.data.summary.displayMode === 'pages'
+            || includeChapterContents && parentChapterId !== null && !chapterTargetPageIds.has(scenarioEntry.pageId))
+            && page !== undefined) {
             entries.push({ id: page.id, title: page.name, pageId: page.id, kind: 'page', parentChapterId })
           }
           break
@@ -151,7 +173,7 @@ export function buildSummaryEntries(document: LearningReadingOrganization, scope
         case SCENARIO_ENTRY_KIND.CHAPTER: {
           const chapter = chapters.get(scenarioEntry.chapterId)
           if (chapter === undefined) break
-          if (document.data.summary.displayMode === 'chapters' && depth === 0) {
+          if (document.data.summary.displayMode === 'chapters' && (depth === 0 || includeChapterContents)) {
             const pageId = scenarioChapterPageIds(document.data, chapter.id)[0]
             if (pageId !== undefined) entries.push({ id: chapter.id, title: chapter.name, pageId, kind: 'chapter', parentChapterId })
           }
@@ -237,7 +259,7 @@ function createEntryMarkup(prefix: string, entry: SummaryEntry): string {
 function createRootEntryListMarkup(
   prefix: string,
   entries: readonly SummaryTreeEntry[],
-  options: Readonly<{ showChapterStatus: boolean; groupTopLevelPages: boolean }> = {
+  options: Readonly<{ showChapterStatus: boolean; groupTopLevelPages: boolean; foldChapters?: boolean }> = {
     showChapterStatus: true,
     groupTopLevelPages: true,
   },
@@ -254,9 +276,16 @@ function createRootEntryListMarkup(
       ? `<h2 id="${prefix}-chapter-heading-${entry.id}" class="elce-summary__chapter-title${options.showChapterStatus ? ' elce-summary__chapter-title--with-status' : ''}">${options.showChapterStatus ? createChapterStatusHostMarkup(prefix, entry.id) : ''}<!-- data-part="${prefix}:chapter-title:${entry.id}" --></h2>`
       : `<h2 id="${prefix}-chapter-heading-${entry.id}" class="elce-summary__chapter-title"><!-- data-part="${prefix}:entry:${entry.entry.id}" --></h2>`
     const childMarkup = entry.children.map((child) => renderEntry(child, depth + 1)).join('')
-    const children = childMarkup.length === 0 ? '' : `<ol id="${prefix}-chapter-pages-${entry.id}" class="elce-summary__chapter-pages">${childMarkup}</ol>`
-    const rowClassName = depth === 0 ? 'elce-summary__chapter-row' : 'elce-summary__chapter-row elce-summary__chapter-row--nested'
-    return `<li id="${prefix}-chapter-row-${entry.id}" class="${rowClassName}">${heading}${children}</li>`
+    const childListId = `${prefix}-chapter-pages-${entry.id}`
+    const childList = childMarkup.length === 0 ? '' : `<ol id="${childListId}" class="elce-summary__chapter-pages">${childMarkup}</ol>`
+    const foldedChildren = options.foldChapters === true && childMarkup.length > 0
+      ? `<details id="${prefix}-chapter-disclosure-${entry.id}" class="elce-summary__chapter-disclosure"><summary id="${prefix}-chapter-toggle-${entry.id}" aria-label="Afficher ou masquer le contenu de ${escapeHtmlText(plainTextFromValue(entry.title))}" aria-controls="${childListId}"></summary>${childList}</details>`
+      : childList
+    const rowClassName = [
+      depth === 0 ? 'elce-summary__chapter-row' : 'elce-summary__chapter-row elce-summary__chapter-row--nested',
+      options.foldChapters === true && childMarkup.length > 0 ? 'elce-summary__chapter-row--foldable' : '',
+    ].filter(Boolean).join(' ')
+    return `<li id="${prefix}-chapter-row-${entry.id}" class="${rowClassName}">${heading}${foldedChildren}</li>`
   }
   const markup = entries.map((entry) => renderEntry(entry, 0)).join('')
   return { markup, persos }
@@ -408,7 +437,10 @@ function createEntryPerso(prefix: string, entry: SummaryEntry): PersoDoc<string>
         },
       },
       ...(chapter
-        ? createChapterStatusActions(entry.id, title, entry.pageId)
+        ? {
+          [`${ELCE_EVENTS.PRESENTATION_CHAPTER_TITLE_PREFIX}${entry.id}`]: {},
+          ...createChapterStatusActions(entry.id, title, entry.pageId),
+        }
         : {
           [ELCE_EVENTS.PRESENTATION_MENU_ALL_LOCKED]: {
             attr: menuPageStateAttributes({ id: entry.pageId, title, active: false, allowed: false }),

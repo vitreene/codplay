@@ -17,6 +17,7 @@ export interface LearningPreviewPlayerOptions {
   readonly sceneCache?: PageSceneCache
   readonly testState?: ProjectTestState
   readonly previewAccessMode?: PreviewAccessMode
+  readonly visitorResumePageId?: PageId
   readonly previewEvaluationResultBranch?: EvaluationResultBranch
   readonly onTestStateChange?: (state: ProjectTestState) => void
   readonly onPageChange?: (pageId: PageId) => void
@@ -59,6 +60,7 @@ export class LearningPreviewService {
       startPageId: props.selectedPageId ?? undefined,
       testState: props.testState,
       previewAccessMode: props.previewAccessMode,
+      visitorResumePageId: props.visitorResumePageId,
       previewEvaluationResultBranch: props.previewEvaluationResultBranch,
       onTestStateChange: props.onTestStateChange,
       onPageChange: props.onPageChange,

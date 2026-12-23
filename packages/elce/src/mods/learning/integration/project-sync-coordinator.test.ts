@@ -1,6 +1,6 @@
 import { unitStoreOf } from './fixtures/learning-unit-test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { applyDocumentCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand } from './fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import type { LearningDocument } from '../document/learning-document'
 import type { LearningDocumentStore as ElceDocumentStore } from '../persistence/learning-document-store'

@@ -552,22 +552,31 @@ builds. Le contrôle d’architecture conserve les écarts préexistants, suivis
 
 ### 12. Frontières et tailles
 
-- `domain/commands/` ne dépend plus d'un mod ; `check:architecture` passe.
-- Un fichier, un propriétaire. Le seuil de 400 lignes est un indicateur : il
-  signale un fichier à examiner, pas une limite. Un fichier signalé est
-  découpé quand il réunit plusieurs responsabilités, dans l'étape qui le
-  touche.
+**Fini (C11).** Les commandes de production et leurs tests relèvent du mod
+Learning ; les tests d’intégration passent par sa composition. Les applications
+Learning et Quiz Hunt confient projections, état de vue et effets de session à
+leurs propriétaires. Les façades partagées couvrent les panneaux, les menus,
+les interactions de page, la preview et l’export.
+
+Acceptation vérifiée :
+
+- `npm run check:architecture -- --package elce` ne trouve aucun nouvel écart ;
+  `architecture.baseline.json` a été réduite pour les fichiers repris.
+- Suite Elcé : 147 fichiers et 905 tests ; typecheck et build réussis.
+- Brave : copie du parcours Nutrition & Santé avec édition de Section, Undo,
+  Redo, déplacement de BDC et de page, puis preview synchronisée. Le générateur
+  charge le modèle de 1501 pages, qui accepte édition de Section, Undo, Redo,
+  déplacement de page et preview synchronisée. Quiz Hunt ouvre sa composition
+  auteur et sa preview depuis un document de test dédié.
 
 ## Vérification
 
-À chaque étape : les tests de comptage de l'étape 2, les tests existants, le
-typecheck, le [contrôle d'architecture](../../../docs/plans/2026-12-16-controle-architecture-depot-plan.md)
-(`check:architecture` passe, et chaque fichier réécrit ou modifié par l'étape
-est sorti de `architecture.baseline.json`, qui est réduite par
-`--shrink-baseline`), puis, dans Brave, sur une copie du projet
-« Accueil pour le personnel intérimaire Nutrition & Santé » et sur le document
-de 1500 pages : saisie dans une Section, Annuler, Rétablir, déplacement de BDC
-et de pages, preview ouverte en synchronisation automatique.
+Le [contrôle d'architecture](../../../docs/plans/2026-12-16-controle-architecture-depot-plan.md)
+vérifie que chaque fichier repris est sorti de
+`architecture.baseline.json`. L’acceptation auteur couvre les commandes par
+unité, la saisie dans une Section, l’historique, les déplacements de BDC et de
+pages, et la preview déjà ouverte sur la copie Nutrition & Santé et le modèle
+de 1500 pages.
 
 ## Limites
 

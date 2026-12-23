@@ -68,8 +68,10 @@ propriétaire du document, de la sélection et de l’accès d’édition.
 - Chaque onglet mémorise son projet actif séparément. Le verrou local exclut
   l’édition concurrente entre fenêtres du profil ; le droit serveur exclut une
   seconde édition entre navigateurs. Le coordinateur ouvre un abonnement SSE
-  pour le projet serveur actif. Il regroupe les notifications reçues pendant
-  une lecture et installe la révision confirmée via `ExclusiveSyncSession`.
+  pour le projet serveur actif. Le
+  [`ProjectRevisionFollower`](../src/core/projects/project-revision-follower.ts)
+  regroupe les notifications reçues pendant une lecture ; le coordinateur
+  installe la révision confirmée via `ExclusiveSyncSession`.
   Il ferme l’abonnement à la libération de la session et récupère la révision
   confirmée à la connexion, à la reconnexion et au retour du focus, selon la
   [spécification d’accès par fenêtre](./editor-window-access-spec.md).

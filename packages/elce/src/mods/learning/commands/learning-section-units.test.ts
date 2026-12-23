@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildLargeLearningDocument } from '../bench/large-document-generator'
 import { learningDocumentService } from '../document/learning-document-service'
-import { applyDocumentCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand } from '../integration/fixtures/learning-command-fixture'
 import { learningDocumentCommandService } from './learning-command-composition'
 import { LearningUnitCodec } from '../units/learning-unit-codec'
 

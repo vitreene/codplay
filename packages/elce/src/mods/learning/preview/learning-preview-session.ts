@@ -97,6 +97,8 @@ export class LearningPreviewSession {
   private testControlsOpen = false
   /** Visitor rules or direct access for author review. */
   private previewAccessMode: PreviewAccessMode = 'visitor'
+  /** Page reached when switching from author review to visitor reading. */
+  private visitorResumePageId: PageId | undefined
   /** Result branch previewed in author mode, or null for automatic. */
   private previewEvaluationResultBranch: EvaluationResultBranch | null = null
   /** Server revision of the test state; null when it cannot be persisted. */
@@ -217,6 +219,7 @@ export class LearningPreviewSession {
       adminStylesheet: snapshot.adminStylesheet ?? '',
       testState: snapshot.testState,
       previewAccessMode: this.previewAccessMode,
+      visitorResumePageId: this.visitorResumePageId,
       ...(this.previewEvaluationResultBranch === null ? {} : { previewEvaluationResultBranch: this.previewEvaluationResultBranch }),
       onTestStateChange: (state) => { void this.updateConsultationState(state) },
       onPageChange: (pageId) => this.handlePageChange(pageId),
@@ -280,6 +283,7 @@ export class LearningPreviewSession {
   public resetTestProgress(): void {
     if (this.snapshot === null) return
     this.previewEvaluationResultBranch = null
+    this.visitorResumePageId = undefined
     const state = {
       ...this.snapshot.testState,
       finishedPageIds: [],
@@ -304,17 +308,19 @@ export class LearningPreviewSession {
     this.notify()
   }
 
-  /** Switches between visitor navigation rules and direct access for author review. */
+  /** Switches modes on the current page and uses it as the visitor's reached page. */
   public setPreviewAccessMode(mode: PreviewAccessMode): void {
     if (this.previewAccessMode === mode) return
+    const activePageId = this.composition?.getCurrentPageId()
     this.previewAccessMode = mode
+    this.visitorResumePageId = mode === 'visitor' ? activePageId : undefined
     if (mode === 'visitor') this.previewEvaluationResultBranch = null
     const current = this.snapshot
     if (current === null) {
       this.notify()
       return
     }
-    const selectedPageId = this.composition?.getCurrentPageId?.() ?? current.selectedPageId
+    const selectedPageId = activePageId ?? current.selectedPageId
     void this.rebuildPlayer(current, selectedPageId)
   }
 

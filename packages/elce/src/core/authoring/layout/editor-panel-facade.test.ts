@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { createEditorPanelController } from './editor-panel-controller'
+import { createEditorPanelFacade } from './editor-panel-facade'
 
-describe('shared editor panel controller', () => {
+describe('shared editor panel facade', () => {
   afterEach(() => {
     document.body.replaceChildren()
   })
@@ -13,7 +13,7 @@ describe('shared editor panel controller', () => {
     const trigger = document.createElement('button')
     trigger.id = 'panel-reopen'
     document.body.append(trigger)
-    const panels = createEditorPanelController({
+    const panels = createEditorPanelFacade({
       initialWidth: width,
       getWidth: () => width,
       update: async () => undefined,
@@ -31,7 +31,7 @@ describe('shared editor panel controller', () => {
 
   it('keeps the shared defaults at both breakpoints while resizing', () => {
     let width = 1200
-    const panels = createEditorPanelController({
+    const panels = createEditorPanelFacade({
       initialWidth: width,
       getWidth: () => width,
       update: async () => undefined,

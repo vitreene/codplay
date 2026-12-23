@@ -1,4 +1,3 @@
-import { applyDocumentCommand } from '../../../domain/commands/document-commands'
 import type { LearningDocument } from '../document/learning-document'
 import { LearningUnitCodec } from '../units/learning-unit-codec'
 import { learningDocumentCommandService } from '../commands/learning-command-composition'
@@ -38,7 +37,7 @@ export function measureGestures(shape: LargeDocumentShape = REFERENCE_LARGE_DOCU
   const batch = learningDocumentCommandService.applyToStore(store, sectionUpdate)
   return [
     { label: `construction (${document.pages.length} pages)`, medianMs: buildMs },
-    { label: 'applyDocumentCommand : mise à jour de Section', medianMs: medianDuration(() => { applyDocumentCommand(document, sectionUpdate) }, 7) },
+    { label: 'applyDocumentCommand : mise à jour de Section', medianMs: medianDuration(() => { learningDocumentCommandService.applyCommand(document, sectionUpdate) }, 7) },
     { label: 'JSON.stringify du document', medianMs: medianDuration(() => { JSON.stringify(data) }, 7) },
     { label: 'structuredClone du document', medianMs: medianDuration(() => { structuredClone(data) }, 7) },
     {

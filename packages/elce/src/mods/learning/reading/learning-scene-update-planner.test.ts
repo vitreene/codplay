@@ -1,7 +1,7 @@
 import { patchBetweenFixtures, unitReaderOf, unitStoreOf } from '../integration/fixtures/learning-unit-test-utils'
 import { describe, expect, it } from 'vitest'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
-import { applyDocumentCommand, createDefaultPageCommand, createSummaryBdcCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand, createDefaultPageCommand, createSummaryBdcCommand } from '../integration/fixtures/learning-command-fixture'
 import { LearningDocument } from '../document/learning-document'
 import { LearningUnitCodec } from '../units/learning-unit-codec'
 import { BDC_TYPE } from '../learning-definition'

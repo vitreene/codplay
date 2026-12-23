@@ -277,7 +277,7 @@ sans navigation.
 du Graphe par le builder Flux réel.
 - [`anchor-drop-facade.test.ts`](../src/resources/anchoring/authoring/anchor-drop-facade.test.ts)
   vérifie le transfert de l’intention Section vers le contrôleur.
-- [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+- [`document-commands.test.ts`](../src/mods/learning/commands/learning-document-commands.test.ts)
   vérifie qu’une mise à jour de texte ordinaire ou une suppression dédiée
   efface le BDC ancré sans le réinscrire au catalogue, conserve le média,
   supprime aussi les ancres lorsqu’une Section entière est supprimée, et refuse

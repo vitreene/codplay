@@ -1,7 +1,7 @@
 import { createActor } from 'xstate'
 import type { Actor } from 'xstate'
 import { describe, expect, it, vi } from 'vitest'
-import { applyDocumentCommand, assertDocumentInvariants, createSummaryBdcCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand, assertDocumentInvariants, createSummaryBdcCommand } from './fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../learning-definition'
 import { CATALOG_TAB } from '../authoring/learning-authoring-config'

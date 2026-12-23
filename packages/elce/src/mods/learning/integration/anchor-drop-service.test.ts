@@ -18,7 +18,7 @@ import {
   createSectionBdcCommand,
   createStatisticalGraphBdcCommand,
   createStandaloneCardBdcCommand,
-} from '../../../domain/commands/document-commands'
+} from './fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { mediaTypeFromMimeType } from '../../../domain/media/media-resource-service'
 import { ElceAnchorDropService } from '../../../resources/anchoring/domain/anchor-drop-service'

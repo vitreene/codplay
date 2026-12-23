@@ -53,6 +53,7 @@ export type ElceRuntimeData = Readonly<{
   pagePaths: Readonly<Record<string, string>>
   questionBdcByPage: Readonly<Record<string, string>>
   previewStartPageId: string
+  visitorResumePageId?: string
   evaluationResultPageIds: readonly string[]
   evaluationResultActions: Readonly<Record<string, Readonly<{
     success: EvaluationResultAction | null
@@ -81,6 +82,7 @@ export type ScenarioBuildOptions = Readonly<{
   readonly mediaSources?: Readonly<Record<string, string>>
   readonly onTestStateChange?: (state: ProjectTestState) => void | Promise<void>
   readonly previewAccessMode?: PreviewAccessMode
+  readonly visitorResumePageId?: string
   readonly previewEvaluationResultBranch?: EvaluationResultBranch
 }>
 

@@ -14,6 +14,7 @@ import { ProjectSyncCoordinator } from '../sync/project-sync-coordinator'
 import type { ProjectSessionOperation, ProjectSessionPort, ProjectSessionResult, ProjectSessionStatus } from './project-session-types'
 import type { ProjectSessionDocumentServices } from './project-document-services'
 import { sameDocument } from './document-equality'
+import { ProjectRevisionFollower } from './project-revision-follower'
 
 const ACTIVE_PROJECT_SESSION_KEY = 'elce-active-project'
 const EDIT_PAGE_SESSION_KEY = 'elce-edit-page-id'
@@ -41,28 +42,57 @@ interface PreparedProject<TDocument> {
   readonly document: TDocument
 }
 
+/** Tracks confirmation and recovery within one attached project access session. */
+class ProjectAccessState<TDocument> {
+  /** Last fully loaded document, available when grant recovery fails. */
+  public confirmedCache: ConfirmedValue<TDocument> | null = null
+  /** Latest confirmed revision, including reads of only changed units. */
+  public confirmedRevision: number | null = null
+  /** Whether the server grant must be recovered by installing the confirmed document. */
+  public recoveredGrant = false
+}
+
 /** Coordinates the browser resources that follow the XState-owned active project. */
 export class ProjectSessionCoordinator<TDocument, TSerialized, TSelection>
 implements ProjectSessionPort<TDocument, ElceProjectSummary> {
+  /** Local cache for the active project and independent copies. */
   private readonly store: DocumentStore<TDocument>
+  /** Server transport for projects, revisions, and edit access. */
   private readonly api: ProjectApiClient<TDocument, TSerialized>
+  /** Mod-specific document, media, and persistence operations. */
   private readonly documentServices: ProjectSessionDocumentServices<TDocument>
+  /** Tab-local storage for the active route and editing identity. */
   private readonly session: Storage | null
+  /** Stable ID stored for this editing tab. */
   private pageId: string
+  /** Identifies this loaded page on the identity channel. */
   private readonly pageInstanceId: string
+  /** Waits for the duplicate-tab identity exchange before acquiring access. */
   private readonly identityReady: Promise<void>
+  /** Detects multiple live tabs with the same stored identity. */
   private readonly pageIdentityChannel: BroadcastChannel | null
+  /** Single attached actor that owns the active document and selection. */
   private controller: ProjectControllerPort<TDocument, TSelection, ElceProjectSummary, ProjectSessionOperation> | null = null
+  /** Publishes local writes for the active project. */
   private sync: ProjectSyncCoordinator<TDocument, TSerialized, TSelection> | null = null
+  /** Current attachment of the cache writer to the project actor. */
   private persistence: AttachedDocumentPersistence<TDocument> | null = null
+  /** Browser lock that mediates editing access for the current project. */
   private lock: ProjectEditorLock | null = null
+  /** Project whose browser resources are installed. */
   private activeProjectId: string | null = null
+  /** Coordinates the reader revision and the edit grant. */
   private exclusive: ExclusiveSyncSession<ConfirmedProject<TDocument>> | null = null
+  /** Retries access when the current tab regains focus. */
   private accessRetryTimer: ReturnType<typeof setInterval> | null = null
+  /** Releases the current project’s revision subscription. */
   private stopWatchingRevisions: (() => void) | null = null
+  /** Local copies awaiting their first publication to the server. */
   private readonly independentCopies = new Set<string>()
+  /** Applies the requested forced acquisition to the next grant call. */
   private forceNextAcquire = false
 
+  /** Receives project ports and starts the browser identity exchange. */
   public constructor(
     store: DocumentStore<TDocument>,
     api: ProjectApiClient<TDocument, TSerialized>,
@@ -129,18 +159,16 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
   /** Starts access to the project after XState has installed its document. */
   public startLock(projectId: string): void {
     const controller = this.requireController()
-    let confirmedCache: ConfirmedValue<TDocument> | null = null
-    let confirmedRevision: number | null = null
+    const access = new ProjectAccessState<TDocument>()
     /** The keys each published patch wrote, by the revision it produced, until a read confirms them. */
     const unitEvents = new Map<number, readonly string[]>()
-    let recoveredGrant = false
     const exclusive = new ExclusiveSyncSession<ConfirmedProject<TDocument>>({
       acquire: async () => {
         await this.identityReady
         if (this.independentCopies.has(projectId)) await this.createIndependentRemoteCopy(projectId)
         const grant = await this.api.acquireEditAccess(projectId, this.pageId, this.forceNextAcquire)
         this.forceNextAcquire = false
-        recoveredGrant = grant?.recovered ?? false
+        access.recoveredGrant = grant?.recovered ?? false
         return grant
       },
       release: async () => this.api.releaseEditAccess(projectId),
@@ -150,7 +178,9 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
         return held
       },
       readConfirmed: async () => {
-        const published = this.persistence === null && confirmedRevision !== null ? contiguousUnitEvents(unitEvents, confirmedRevision) : null
+        const published = this.persistence === null && access.confirmedRevision !== null
+          ? contiguousUnitEvents(unitEvents, access.confirmedRevision)
+          : null
         if (published !== null) {
           const read = await this.api.readUnits(projectId, published.keys)
           if (read.revision === published.revision) return { revision: read.revision, value: { kind: 'units' as const, patch: read.patch } }
@@ -162,12 +192,12 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
           }
           throw error
         })
-        confirmedCache = { value: remote.document, revision: remote.revision }
-        confirmedRevision = remote.revision
+        access.confirmedCache = { value: remote.document, revision: remote.revision }
+        access.confirmedRevision = remote.revision
         return { revision: remote.revision, value: { kind: 'document' as const, document: remote.document } }
       },
       publishPending: async () => {
-        if (recoveredGrant) {
+        if (access.recoveredGrant) {
           await this.sync?.suspend()
           this.persistence?.detach()
           this.persistence = null
@@ -179,10 +209,10 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
             uploadedMediaIds: this.documentServices.media(remote.document).map((media) => media.id),
             status: 'synced',
           })
-          confirmedCache = { value: remote.document, revision: remote.revision }
-          confirmedRevision = remote.revision
-          await this.installConfirmedProject(projectId, confirmedCache)
-          recoveredGrant = false
+          access.confirmedCache = { value: remote.document, revision: remote.revision }
+          access.confirmedRevision = remote.revision
+          await this.installConfirmedProject(projectId, access.confirmedCache)
+          access.recoveredGrant = false
         }
         if (this.persistence === null) {
           const checkpoint = await this.store.loadSyncState(projectId)
@@ -197,7 +227,7 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
                 status: 'synced',
               })
               await this.installConfirmedProject(projectId, { value: remote.document, revision: remote.revision })
-              confirmedRevision = remote.revision
+              access.confirmedRevision = remote.revision
             }
           }
           this.persistence = await attachDocumentPersistence(controller, this.store, this.documentServices, {
@@ -215,13 +245,13 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
         if (this.exclusive !== exclusive) return
         if (confirmed.value.kind === 'document') {
           await this.installConfirmedProject(projectId, { revision: confirmed.revision, value: confirmed.value.document })
-          confirmedRevision = confirmed.revision
+          access.confirmedRevision = confirmed.revision
           return
         }
         for (const revision of unitEvents.keys()) if (revision <= confirmed.revision) unitEvents.delete(revision)
         this.applyConfirmedUnits(projectId, confirmed.value.patch, confirmed.revision)
-        confirmedCache = null
-        confirmedRevision = confirmed.revision
+        access.confirmedCache = null
+        access.confirmedRevision = confirmed.revision
       },
       setEditable: (editable) => controller.send({ type: editable ? 'editor.access.activate' : 'editor.access.suspend' }),
     })
@@ -255,10 +285,10 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
           this.persistence = null
           try {
             const remote = await this.api.readProject(projectId)
-            confirmedCache = { value: remote.document, revision: remote.revision }
-            confirmedRevision = remote.revision
+            access.confirmedCache = { value: remote.document, revision: remote.revision }
+            access.confirmedRevision = remote.revision
           } catch { /* The last confirmed reader revision remains available offline. */ }
-          if (confirmedCache !== null) await this.installConfirmedProject(projectId, confirmedCache)
+          if (access.confirmedCache !== null) await this.installConfirmedProject(projectId, access.confirmedCache)
           throw error
         }
       },
@@ -306,44 +336,26 @@ implements ProjectSessionPort<TDocument, ElceProjectSummary> {
     }, EDIT_ACCESS_RETRY_MS)
     if (this.independentCopies.has(projectId)) return
 
-    let active = true
-    let reading = false
-    let pendingRevision: number | null | undefined
-    /** Coalesces notifications that arrive during a confirmed document read. */
-    const readRevision = async (revision: number | null) => {
-      if (!active || exclusive.hasGrant()) return
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
-      pendingRevision = revision === null || pendingRevision === null
-        ? null : Math.max(pendingRevision ?? revision, revision)
-      if (reading) return
-      reading = true
-      while (active && !exclusive.hasGrant() && pendingRevision !== undefined) {
-        const requestedRevision = pendingRevision
-        pendingRevision = undefined
-        if (requestedRevision !== null && confirmedCache !== null && requestedRevision <= confirmedCache.revision) continue
-        await exclusive.refreshReader().catch((error: unknown) => {
-          if (active) console.warn('La lecture du projet Elcé a échoué.', error)
-        })
-      }
-      reading = false
-    }
-    /** Reconciles changes received while the page was hidden. */
-    const onVisibilityChange = () => { void readRevision(null) }
+    const revisions = new ProjectRevisionFollower(
+      () => exclusive.hasGrant(),
+      () => access.confirmedCache?.revision ?? null,
+      () => exclusive.refreshReader(),
+    )
     const close = this.api.watchProjectRevisions(
       projectId,
-      (revision) => { void readRevision(revision) },
+      (revision) => { void revisions.read(revision) },
       (revision, keys) => {
         unitEvents.set(revision, keys)
-        void readRevision(revision)
+        void revisions.read(revision)
       },
     )
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilityChange)
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', revisions.onVisibilityChange)
     this.stopWatchingRevisions = () => {
-      active = false
+      revisions.stop()
       close?.()
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', revisions.onVisibilityChange)
     }
-    if (close === null) void readRevision(null)
+    if (close === null) void revisions.read(null)
   }
 
   /** Loads a newer confirmed server revision after this editor regains focus. */

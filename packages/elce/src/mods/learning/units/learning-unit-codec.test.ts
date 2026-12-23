@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { buildLargeLearningDocument } from '../bench/large-document-generator'
 import { learningDocumentCommandService } from '../commands/learning-command-composition'
 import { learningDocumentService } from '../document/learning-document-service'
-import { createChapterCommand, createDefaultPageCommand } from '../../../domain/commands/document-commands'
+import { createChapterCommand, createDefaultPageCommand } from '../integration/fixtures/learning-command-fixture'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { LearningUnitCodec } from './learning-unit-codec'
 

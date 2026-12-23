@@ -12,7 +12,8 @@ export function buildSummaryMenuModel(
   document: LearningReadingOrganization,
   motion: ElceResolvedPlayerSettings['navigation']['summaryDrawerMotion'],
 ): SummaryMenuModel {
-  const entries = buildSummaryEntries(document)
+  const foldChapters = document.data.summary.displayMode === 'chapters'
+  const entries = buildSummaryEntries(document, { kind: 'root' }, { includeChapterContents: foldChapters })
   const tree = createSummaryTree(document, entries, { kind: 'root' })
   return {
     documentId: document.id,
@@ -21,7 +22,7 @@ export function buildSummaryMenuModel(
     showSummaryLink: document.data.summary.showAtRoot,
     entries: tree.map(projectEntry),
     motion,
-    foldChapters: false,
+    foldChapters,
   }
 }
 
@@ -39,6 +40,7 @@ function projectEntry(entry: SummaryTreeEntry): SummaryMenuEntry {
   return {
     kind: 'chapter',
     id: entry.id,
+    label: plainTextFromValue(entry.title),
     heading: summaryTextSegments(entry.title),
     ...(entry.entry === undefined ? {} : {
       target: {

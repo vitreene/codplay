@@ -7,7 +7,7 @@ import { STATISTICAL_GRAPH_RENDERING } from '../../../resources/bdcs/statistical
 import { ElceStatisticalGraphSceneBuilder } from '../../../resources/bdcs/statistical-graph/reading/statistical-graph-scene-builder'
 import { BDC_LOCATION } from '../../../core/document/content-location'
 import { ELCE_EDITOR_SETTINGS } from '../../../config/editor-settings'
-import { applyDocumentCommand, createDefaultPageCommand, createStatisticalGraphBdcCommand, createStatisticalGraphCarouselBdcCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand, createDefaultPageCommand, createStatisticalGraphBdcCommand, createStatisticalGraphCarouselBdcCommand } from './fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import type { RichTextDocument } from '../../../resources/bdcs/section/domain/section-types'
 import { ElceEditorSettingsResolver } from '../../../domain/editor-settings/editor-settings-resolver'

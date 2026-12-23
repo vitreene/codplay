@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { BDC_TYPE, DEFAULT_PRESET_ID } from '../../learning-definition'
 import { PAGE_LOCATION } from '../learning-page-placement'
 import { BDC_LOCATION } from '../../../../core/document/content-location'
-import { applyDocumentCommand, createPageCommand, createSummaryBdcCommand } from '../../../../domain/commands/document-commands'
+import { applyDocumentCommand, createPageCommand, createSummaryBdcCommand } from '../../integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../../document/learning-document-service'
-import { buildSummaryBdcScene, buildSummaryEntries } from './learning-summary-scene-builder'
+import { buildSummaryBdcScene, buildSummaryEntries, buildSummaryScene } from './learning-summary-scene-builder'
 
 describe('Learning Summary BDC scene builder', () => {
   it('uses the host chapter as a relative scope and shares the display mode', () => {
@@ -14,12 +14,16 @@ describe('Learning Summary BDC scene builder', () => {
     expect(buildSummaryEntries(document, pageScope).map(({ id, pageId, kind }) => ({ id, pageId, kind }))).toEqual([
       { id: 'page-a', pageId: 'page-a', kind: 'page' },
       { id: 'page-b', pageId: 'page-b', kind: 'page' },
+      { id: 'page-b-extra', pageId: 'page-b-extra', kind: 'page' },
       { id: 'page-c', pageId: 'page-c', kind: 'page' },
+      { id: 'page-c-extra', pageId: 'page-c-extra', kind: 'page' },
     ])
     expect(buildSummaryEntries(document, { kind: 'root' }).map(({ id, pageId }) => ({ id, pageId }))).toEqual([
       { id: 'page-a', pageId: 'page-a' },
       { id: 'page-b', pageId: 'page-b' },
+      { id: 'page-b-extra', pageId: 'page-b-extra' },
       { id: 'page-c', pageId: 'page-c' },
+      { id: 'page-c-extra', pageId: 'page-c-extra' },
     ])
 
     const chaptersOnly = applyDocumentCommand(document, {
@@ -38,6 +42,29 @@ describe('Learning Summary BDC scene builder', () => {
       parentChapterId: 'chapter-1',
     }])
     expect(buildSummaryEntries(chaptersOnly, { kind: 'root' }).map(({ id }) => id)).toEqual(['chapter-1'])
+
+    expect(buildSummaryEntries(chaptersOnly, { kind: 'root' }, { includeChapterContents: true })
+      .map(({ id, pageId, kind, parentChapterId }) => ({ id, pageId, kind, parentChapterId })))
+      .toEqual([
+        { id: 'chapter-1', pageId: 'page-a', kind: 'chapter', parentChapterId: null },
+        { id: 'chapter-child', pageId: 'page-b', kind: 'chapter', parentChapterId: 'chapter-1' },
+        { id: 'page-b-extra', pageId: 'page-b-extra', kind: 'page', parentChapterId: 'chapter-child' },
+        { id: 'chapter-grandchild', pageId: 'page-c', kind: 'chapter', parentChapterId: 'chapter-child' },
+        { id: 'page-c-extra', pageId: 'page-c-extra', kind: 'page', parentChapterId: 'chapter-grandchild' },
+      ])
+
+    const rootScene = buildSummaryScene(chaptersOnly)
+    const summaryRoot = rootScene.stories.main?.persos.find((perso) => perso.id === `${chaptersOnly.id}:summary:root-root`)
+    const chapterRoute = rootScene.stories.main?.persos.find((perso) => perso.id === `${chaptersOnly.id}:summary:root-link-chapter-1`)
+    const childChapterRoute = rootScene.stories.main?.persos.find((perso) => perso.id === `${chaptersOnly.id}:summary:root-link-chapter-child`)
+    const grandchildRoute = rootScene.stories.main?.persos.find((perso) => perso.id === `${chaptersOnly.id}:summary:root-link-chapter-grandchild`)
+    expect(summaryRoot?.initial?.markup).toContain('<details')
+    expect(summaryRoot?.initial?.markup).toContain('aria-controls=')
+    expect(chapterRoute?.initial?.attr).toMatchObject({ 'data-page-id': 'page-a' })
+    expect(childChapterRoute?.initial?.attr).toMatchObject({ 'data-page-id': 'page-b' })
+    expect(grandchildRoute?.initial?.attr).toMatchObject({ 'data-page-id': 'page-c' })
+    expect(rootScene.stories.main?.persos.some((perso) => perso.id === `${chaptersOnly.id}:summary:root-link-page-b`)).toBe(false)
+    expect(rootScene.stories.main?.persos.some((perso) => perso.id === `${chaptersOnly.id}:summary:root-link-page-c`)).toBe(false)
   })
 
   it('builds a list-only embedded scene and exposes the main-summary action only when available', () => {
@@ -108,6 +135,12 @@ function createScopedDocument() {
     name: 'Page B',
     placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-child' },
   }))
+  document = applyDocumentCommand(document, createPageCommand({
+    pageId: 'page-b-extra',
+    bdcId: 'bdc-section-b-extra',
+    name: 'Page B extra',
+    placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-child' },
+  }))
   document = applyDocumentCommand(document, {
     type: 'chapter.create',
     chapterId: 'chapter-grandchild',
@@ -118,6 +151,12 @@ function createScopedDocument() {
     pageId: 'page-c',
     bdcId: 'bdc-section-c',
     name: 'Page C',
+    placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-grandchild' },
+  }))
+  document = applyDocumentCommand(document, createPageCommand({
+    pageId: 'page-c-extra',
+    bdcId: 'bdc-section-c-extra',
+    name: 'Page C extra',
     placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-grandchild' },
   }))
   return applyDocumentCommand(document, createSummaryBdcCommand('bdc-summary', 'page-a', 1))

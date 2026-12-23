@@ -13,7 +13,7 @@ import {
 } from '../core/document/content-location'
 import type { PipwerksScormApi } from '@codplay/sighty-scorm'
 import type { ScormReaderState } from './scorm-types'
-import { applyDocumentCommand, createPageCommand } from '../domain/commands/document-commands'
+import { applyDocumentCommand, createPageCommand } from '../mods/learning/integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../mods/learning/document/learning-document-service'
 import { createElcePlayerScenario } from '../mods/learning/reading/learning-player'
 import { LEARNING_ENGINE_CAPABILITIES, runtimeOptions } from '../mods/learning/reading/learning-player-engine'

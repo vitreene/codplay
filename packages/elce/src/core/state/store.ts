@@ -4,9 +4,12 @@ export type StateEquality<Selected> = (left: Selected, right: Selected) => boole
 
 /** Holds immutable UI state and notifies all or selected subscribers after changes. */
 export class Store<State extends object> {
+  /** Current immutable snapshot published to subscribers. */
   private state: State
+  /** Listeners in registration order. */
   private readonly listeners = new Set<StateListener<State>>()
 
+  /** Starts the store with the caller's initial snapshot. */
   public constructor(initialState: State) {
     this.state = initialState
   }
@@ -38,13 +41,42 @@ export class Store<State extends object> {
     listener: (selected: Selected, previous: Selected) => void,
     equality: StateEquality<Selected> = Object.is,
   ): () => void {
-    let selected = selector(this.state)
-    return this.subscribe((state) => {
-      const next = selector(state)
-      if (equality(selected, next)) return
-      const previous = selected
-      selected = next
-      listener(next, previous)
-    })
+    const subscription = new SelectedStateSubscription(this.state, selector, listener, equality)
+    return this.subscribe(subscription.publish)
+  }
+}
+
+/** Remembers the last value delivered to one subscription. */
+class SelectedStateSubscription<State extends object, Selected> {
+  /** Projection from the last notification, or from the initial snapshot. */
+  private selected: Selected
+
+  /** Selects the projection this subscription observes. */
+  private readonly selector: StateSelector<State, Selected>
+  /** Receives notifications when the projection changes. */
+  private readonly listener: (selected: Selected, previous: Selected) => void
+  /** Determines whether two projections are equivalent. */
+  private readonly equality: StateEquality<Selected>
+
+  /** Captures the initial projection and the caller's notification policy. */
+  public constructor(
+    initialState: State,
+    selector: StateSelector<State, Selected>,
+    listener: (selected: Selected, previous: Selected) => void,
+    equality: StateEquality<Selected>,
+  ) {
+    this.selector = selector
+    this.listener = listener
+    this.equality = equality
+    this.selected = this.selector(initialState)
+  }
+
+  /** Updates the subscriber's projection before delivering a changed value. */
+  public readonly publish = (state: State): void => {
+    const next = this.selector(state)
+    if (this.equality(this.selected, next)) return
+    const previous = this.selected
+    this.selected = next
+    this.listener(next, previous)
   }
 }

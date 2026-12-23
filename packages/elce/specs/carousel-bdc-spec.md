@@ -406,7 +406,7 @@ n’est ajouté dans React ou dans Elcé.
 
 ## Tests de référence
 
-- [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+- [`document-commands.test.ts`](../src/mods/learning/commands/learning-document-commands.test.ts)
   vérifie la conservation des champs et médias à travers les cinq layouts,
   le retrait d’une carte avec maintien de la dernière, le refus de supprimer
   cette dernière, le déplacement d’un BDC Carte vers un autre Carousel sans

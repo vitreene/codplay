@@ -62,6 +62,7 @@ describe('Elcé summary menu renderer', () => {
       {
         kind: 'chapter',
         id: 'chapter-group',
+        label: 'Chapitre non cliquable',
         heading: [{ kind: 'text', html: 'Chapitre non cliquable' }],
         children: [nestedPage],
       },
@@ -144,6 +145,7 @@ describe('Elcé summary menu renderer', () => {
       entries: [{
         kind: 'chapter',
         id: 'chapter-a',
+        label: 'Avant',
         heading: [{ kind: 'text', html: 'Avant' }],
         children: [pageEntry('page-a', 'Page A', 'chapter-a')],
       }],
@@ -186,6 +188,114 @@ describe('Elcé summary menu renderer', () => {
     drawer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     expect(drawer.dataset.open).toBe('false')
     expect(emittedIntents.at(-1)).toBe(events.drawerClose)
+  })
+
+  it('folds each chapter independently while its title keeps the existing page route', () => {
+    const entries: readonly SummaryMenuEntry[] = [
+      chapterEntry('chapter-a', 'Chapitre A', 'page-a', [pageEntry('page-b', 'Page B', 'chapter-a')]),
+      chapterEntry('chapter-b', 'Chapitre B', 'page-c', [pageEntry('page-d', 'Page D', 'chapter-b')]),
+    ]
+    const renderer = renderMenu({ entries, foldChapters: true })
+    const root = document.querySelector<HTMLElement>('.elce-player-menu-scene')!
+    const disclosures = Array.from(root.querySelectorAll<HTMLDetailsElement>('.elce-player-menu__chapter-disclosure'))
+    const first = disclosures[0]!
+    const second = disclosures[1]!
+    const firstToggle = first.querySelector<HTMLElement>('summary')!
+
+    expect(first.open).toBe(false)
+    expect(second.open).toBe(false)
+    expect(firstToggle.getAttribute('aria-label')).toBe('Afficher ou masquer le contenu de Chapitre A')
+    expect(second.querySelector('summary')?.getAttribute('aria-label'))
+      .toBe('Afficher ou masquer le contenu de Chapitre B')
+    firstToggle.click()
+    expect(first.open).toBe(true)
+    expect(second.open).toBe(false)
+    firstToggle.click()
+    expect(first.open).toBe(false)
+    expect(emittedIntents).toEqual([])
+
+    const chapterButton = root.querySelector<HTMLButtonElement>('.elce-player-menu__chapter-button[data-page-id="page-a"]')!
+    const pageButton = root.querySelector<HTMLButtonElement>('.elce-player-menu__page-button[data-page-id="page-b"]')!
+    chapterButton.click()
+    expect(emittedIntents).toEqual([`${events.menuPrefix}page-a`])
+    expect(first.open).toBe(true)
+    expect(second.open).toBe(false)
+
+    renderer.receive({
+      name: `${events.presentationMenuPagePrefix}page-a`,
+      data: {
+        attr: { 'data-active': 'true', 'data-locked': 'true', 'aria-label': 'Page A renommée, verrouillé', 'aria-disabled': 'true', disabled: true },
+      },
+    })
+    expect(chapterButton.textContent).toBe('Chapitre A')
+    expect(chapterButton.getAttribute('aria-label')).toBe('Chapitre A, verrouillé')
+
+    renderer.receive({
+      name: `${events.presentationMenuPagePrefix}page-b`,
+      data: {
+        content: 'Page B renommée',
+        attr: { 'data-active': 'false', 'data-locked': 'true', 'aria-disabled': 'true', disabled: true },
+      },
+    })
+    expect(pageButton.textContent).toBe('Page B renommée')
+    expect(pageButton.getAttribute('aria-label')).toBe('Page B renommée, verrouillé')
+
+    renderer.receive({
+      name: `${events.presentationChapterTitlePrefix}chapter-a`,
+      data: { content: 'Chapitre A renommé' },
+    })
+    expect(chapterButton.textContent).toBe('Chapitre A renommé')
+    expect(chapterButton.getAttribute('aria-label')).toBe('Chapitre A renommé, verrouillé')
+  })
+
+  it('opens the nested chapter path containing the active page', () => {
+    const renderer = renderMenu({
+      entries: [
+        chapterEntry('chapter-parent', 'Parent', 'page-a', [
+          chapterEntry('chapter-child', 'Enfant', 'page-c', [pageEntry('page-d', 'Page D', 'chapter-child')]),
+        ]),
+        chapterEntry('chapter-other', 'Autre', 'page-e', [pageEntry('page-f', 'Page F', 'chapter-other')]),
+      ],
+      foldChapters: true,
+    })
+    const root = document.querySelector<HTMLElement>('.elce-player-menu-scene')!
+    const disclosures = Array.from(root.querySelectorAll<HTMLDetailsElement>('.elce-player-menu__chapter-disclosure'))
+    const parent = disclosures[0]!
+    const child = disclosures[1]!
+    const other = disclosures[2]!
+
+    expect(disclosures.every((disclosure) => !disclosure.open)).toBe(true)
+    renderer.receive({
+      name: `${events.presentationMenuPagePrefix}page-d`,
+      data: { attr: { 'data-active': 'true', 'data-locked': 'false', 'aria-disabled': 'false' } },
+    })
+
+    expect(parent.open).toBe(true)
+    expect(child.open).toBe(true)
+    expect(other.open).toBe(false)
+  })
+
+  it('updates every chapter button when nested chapters share a route', () => {
+    const renderer = renderMenu({
+      entries: [chapterEntry('chapter-parent', 'Parent', 'page-a', [
+        chapterEntry('chapter-child', 'Enfant', 'page-a', [pageEntry('page-b', 'Page B', 'chapter-child')]),
+      ])],
+      foldChapters: true,
+    })
+    const root = document.querySelector<HTMLElement>('.elce-player-menu-scene')!
+    const parentButton = root.querySelector<HTMLButtonElement>('[data-page-id="page-a"][data-menu-entry-kind="chapter"]')!
+    const childButton = root.querySelectorAll<HTMLButtonElement>('[data-page-id="page-a"][data-menu-entry-kind="chapter"]')[1]!
+
+    renderer.receive({
+      name: `${events.presentationMenuPagePrefix}page-a`,
+      data: { attr: { 'data-active': 'false', 'data-locked': 'true', 'aria-disabled': 'true', disabled: true } },
+    })
+    expect(parentButton.getAttribute('aria-label')).toBe('Parent, verrouillé')
+    expect(childButton.getAttribute('aria-label')).toBe('Enfant, verrouillé')
+
+    renderer.receive({ name: events.presentationMenuAllAuthored })
+    expect(parentButton.getAttribute('aria-label')).toBe('Parent')
+    expect(childButton.getAttribute('aria-label')).toBe('Enfant')
   })
 
   it('reconciles five of 1500 page entries and retains every other node and the icon', async () => {
@@ -231,6 +341,7 @@ describe('Elcé summary menu renderer', () => {
 function renderMenu(options: Readonly<{
   entries: readonly SummaryMenuEntry[]
   showSummaryLink?: boolean
+  foldChapters?: boolean
 }>): SummaryMenuRenderer {
   const host = document.createElement('div')
   host.dataset.rendererHost = 'true'
@@ -246,6 +357,7 @@ const emittedIntents: string[] = []
 function model(options: Readonly<{
   entries: readonly SummaryMenuEntry[]
   showSummaryLink?: boolean
+  foldChapters?: boolean
 }>): SummaryMenuModel {
   return {
     documentId: 'reference-document',
@@ -254,11 +366,28 @@ function model(options: Readonly<{
     showSummaryLink: options.showSummaryLink ?? false,
     entries: options.entries,
     motion,
-    foldChapters: false,
+    foldChapters: options.foldChapters ?? false,
   }
 }
 
 /** Creates a model entry with its current root or parent-chapter reference. */
 function pageEntry(id: string, label: string, parentChapterId: string | null): SummaryMenuEntry {
   return { kind: 'page', id, pageId: id, label, parentChapterId }
+}
+
+/** Creates a test-owned chapter row with its independent page target and children. */
+function chapterEntry(
+  id: string,
+  label: string,
+  pageId: string,
+  children: readonly SummaryMenuEntry[],
+): SummaryMenuEntry {
+  return {
+    kind: 'chapter',
+    id,
+    label,
+    heading: [{ kind: 'text', html: label }],
+    target: { pageId, label },
+    children,
+  }
 }

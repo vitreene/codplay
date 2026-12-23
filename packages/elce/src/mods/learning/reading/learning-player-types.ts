@@ -17,6 +17,7 @@ export type LearningPlayerOptions = Readonly<{
   readonly frameScheduler?: CodPlayOptions['frameScheduler']
   readonly testState?: ProjectTestState
   readonly previewAccessMode?: PreviewAccessMode
+  readonly visitorResumePageId?: PageId
   readonly previewEvaluationResultBranch?: EvaluationResultBranch
   readonly scormSession?: ElceScormProgressSink
   readonly onTestStateChange?: (state: ProjectTestState) => void

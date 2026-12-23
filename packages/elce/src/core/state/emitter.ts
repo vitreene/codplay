@@ -1,5 +1,6 @@
 /** Sends one-time notifications to current listeners without storing event state. */
 export class Emitter<Event> {
+  /** Callbacks currently registered to receive emitted events. */
   private readonly listeners = new Set<(event: Event) => void>()
 
   /** Publishes one event to every listener currently subscribed. */

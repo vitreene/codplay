@@ -1,4 +1,4 @@
-import { applyDocumentCommand, createCardBdcCommand } from '../../../../domain/commands/document-commands'
+import { applyDocumentCommand, createCardBdcCommand } from './learning-command-fixture'
 import { learningDocumentService } from '../../document/learning-document-service'
 import type { AvatarTake } from '../../../../resources/bdcs/avatar/domain/avatar-types'
 import { createDefaultAvatar } from '../../../../resources/bdcs/avatar/domain/avatar-service'

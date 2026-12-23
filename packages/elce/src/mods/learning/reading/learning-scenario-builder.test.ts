@@ -12,7 +12,7 @@ import {
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { QUESTION_TYPE } from '../../../resources/bdcs/question/question-config'
 import { BDC_LOCATION } from '../../../core/document/content-location'
-import { applyDocumentCommand, createDefaultPageCommand, createEvaluationResultBdcCommand, createPageCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand, createDefaultPageCommand, createEvaluationResultBdcCommand, createPageCommand } from '../integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { ElceQuestionService } from '../../../resources/bdcs/question/domain/question-service'
 import type { ProjectTestState } from './learning-test-state-types'

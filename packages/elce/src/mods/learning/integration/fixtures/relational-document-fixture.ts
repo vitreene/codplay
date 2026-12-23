@@ -5,7 +5,7 @@ import { EVALUATION_RESULT_ACTION, EVALUATION_RETRY_SCOPE } from '../../evaluati
 import { PAGE_LOCATION } from '../../organization/learning-page-placement'
 import { STATISTICAL_GRAPH_RENDERING } from '../../../../resources/bdcs/statistical-graph/statistical-graph-config'
 import { BDC_LOCATION } from '../../../../core/document/content-location'
-import { assertDocumentInvariants, createStatisticalGraphCarouselBdcCommand } from '../../../../domain/commands/document-commands'
+import { assertDocumentInvariants, createStatisticalGraphCarouselBdcCommand } from './learning-command-fixture'
 import { learningDocumentService } from '../../document/learning-document-service'
 import type { LearningDocument } from '../../document/learning-document'
 import type { LearningDocumentCommand } from '../../commands/learning-document-command-types'

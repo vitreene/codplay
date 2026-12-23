@@ -38,7 +38,8 @@ Une règle de chapitre ou de page peut définir `unmetBehavior` à `hide` ou
 échouent, `hide` retire les contenus concernés de la projection. `lock` garde
 le chapitre ou la page visible dans le Sommaire avec un cadenas et bloque son
 ouverture. Le verrouillage s’applique aux chapitres et aux pages ; les règles
-ciblant un BDC gardent l’effet Masquer.
+ciblant un BDC gardent l’effet Masquer. Dans le menu et sur la page Sommaire,
+les liens verrouillés annoncent cet état et utilisent le curseur d’interdiction.
 
 Les prérequis de lecture visent un chapitre et désignent soit le chapitre
 précédent retenu, soit un ou plusieurs chapitres nommés. Ces choix sont
@@ -108,6 +109,12 @@ sélection de page ou ouverture du Sommaire. Au-dessus de 800 px, le panneau
 reprend la colonne latérale ; à 800 px et moins, son bouton l’ouvre en dialogue
 modal.
 
+Les entrées du menu défilent dans une zone verticale unique, limitée à la hauteur
+disponible dans l’aside ou le tiroir mobile. Le host du menu ne développe pas la
+hauteur du lecteur. Les modes `chapters` et `pages` utilisent cette même zone,
+sans pagination ; le titre, la description et le raccourci vers le Sommaire
+restent au-dessus d’elle.
+
 La page Profil est une scène Formulaire séparée du BDC Question. Elle collecte
 plusieurs valeurs sur la même page, affiche les erreurs de validation ensemble
 et n’émet ni correction ni score. Les champs texte, nombre, choix unique et
@@ -130,15 +137,23 @@ le document auteur. Les ancres pointant vers des enfants masqués sont retirées
 de la projection. Désactiver le profil pour le test auteur désactive les
 contraintes de profil et de lecture.
 
-Le mode `chapters` affiche uniquement les chapitres dans les deux présentations
-du Sommaire ; les pages autonomes de la racine et les titres de page sont
-masqués. Une entrée de chapitre ouvre sa première page retenue. Le mode `pages`
-affiche les titres de page dans l’ordre racine/chapitres. Sur la page Sommaire,
-les titres de chapitre occupent la première colonne et les titres de page la
+Le mode `chapters` affiche les chapitres repliés par défaut dans le menu et sur
+la page Sommaire. Pour chaque branche avec des contenus descendants, un
+contrôle de dépliage distinct du titre révèle les pages et les chapitres
+descendants dans l’ordre du scénario ; chaque branche garde son propre état.
+Quand une page devient active dans le menu, les branches de ses chapitres
+ancêtres s’ouvrent pour la révéler. Le titre de chaque chapitre conserve sa
+route vers sa première page retenue. Cette page n’est pas répétée comme une
+entrée de page dans la branche. Les pages autonomes de la racine et les autres
+titres de page restent masqués avant le dépliage. Le mode `pages` affiche les
+titres de page dans l’ordre racine/chapitres. Sur la page Sommaire, les
+titres de chapitre occupent la première colonne et les titres de page la
 seconde. À 800 px ou moins, `chapters` garde une seule colonne et chaque titre
 de chapitre utilise toute la largeur disponible, sans colonne vide. Le titre du
 Sommaire apparaît une seule fois dans l’en-tête global du lecteur ; le contenu
-de la page ne le répète pas.
+de la page ne le répète pas. Le menu latéral resserre la hauteur des rangées de
+chapitre autour du chevron de 2rem et réduit les marges et paddings verticaux
+cumulés du bouton titre ; l’écart des pages imbriquées reste indépendant.
 
 L’état de lecture des chapitres est projeté à gauche de leur titre, hors du flux
 du texte (`list-style-position: outside`), dans une gouttière située à l’intérieur
@@ -214,9 +229,11 @@ l’accès exceptionnel à la destination sont deux gardes distinctes.
 Si le lecteur reçoit une page de départ verrouillée, il ouvre le Sommaire racine
 quand celui-ci est activé ; sinon il démarre sur la première page accessible.
 La composition lecteur vérifie que `chapters` n’émet que des entrées de chapitre
-dans la page racine et le menu, et que le changement du sélecteur enregistre le
-mode choisi. Les tests de composition vérifient les quatre états de progression,
-le lien de chapitre verrouillé, l’absence de titre répété et la navigation. La
+à l’état replié dans la page racine et le menu, que le dépliage révèle les pages
+et que les routes restent celles des chapitres et pages existants. Le changement
+du sélecteur enregistre le mode choisi. Les tests de composition vérifient les
+quatre états de progression, le lien de chapitre verrouillé, l’absence de titre
+répété et la navigation. La
 preview réelle sur le document Nutrition & Santé confirme les huit chapitres
 sans titres de page, l’œil contour du chapitre partiel, le titre unique,
 l’absence des deux boutons sans destination, la largeur normale de « Suivant »
@@ -224,7 +241,9 @@ et, à 390 px, une seule colonne de 318 px sans dépassement horizontal. La mêm
 preview confirme que l’icône reste entièrement dans la zone visible (x=47–72 px
 dans un viewport de 390 px). Un test de composition couvre aussi les placements
 des icônes dans les titres statiques et les liens.
-Les tests sont dans [le lecteur Learning](../src/mods/learning/reading/learning-player.test.ts),
+Les tests de composition sont dans [le lecteur Learning](../src/mods/learning/reading/learning-player.test.ts),
+[la construction de scène Sommaire](../src/mods/learning/organization/reading/learning-summary-scene-builder.test.ts),
+[le renderer de menu Sommaire](../src/mods/learning/organization/reading/summary-menu/summary-menu-renderer.test.ts),
 [le scénario Learning](../src/mods/learning/reading/learning-scenario-builder.test.ts)
 et [les réglages du Sommaire](../src/mods/learning/authoring/summary-profile-settings.test.tsx).
 
@@ -465,7 +484,7 @@ L’API conserve son compare-and-swap : une modification concurrente refuse un
   « Enregistrer », puis que la propriété stable est écrite par le contrôleur.
 - [`controller-machine.test.ts`](../src/mods/learning/integration/controller-machine.test.ts)
   vérifie l’import et la déduplication d’une image de fond dans la file média.
-- [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+- [`document-commands.test.ts`](../src/mods/learning/commands/learning-document-commands.test.ts)
   vérifie l’attachement d’une image et le refus d’une vidéo comme fond.
 - [`learning-page-editor.test.tsx`](../src/mods/learning/authoring/learning-page-editor.test.tsx)
   vérifie que le Quiz conserve la sélection native et le dépôt de médias après

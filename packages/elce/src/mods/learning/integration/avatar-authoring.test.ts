@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createActor } from 'xstate'
-import { applyDocumentCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand } from './fixtures/learning-command-fixture'
 import { ELCE_DOCUMENT_VERSION, LearningDocument } from '../document/learning-document'
 import { learningControllerMachine } from '../authoring/learning-controller-machine'
 import { LearningPageSceneCatalog } from '../reading/learning-page-scene-catalog'

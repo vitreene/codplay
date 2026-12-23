@@ -15,7 +15,7 @@ import {
   createChapterMoveCommand,
   createPageDeleteCommand,
   createPageMoveCommand,
-} from '../../../domain/commands/document-commands'
+} from '../commands/operations/command-factories'
 import { createCarouselBdcCommand } from '../../../resources/bdcs/carousel/authoring/carousel-command-factory'
 import { createSectionBdcCommand } from '../../../resources/bdcs/section/authoring/section-command-factory'
 import { createSummaryBdcCommand } from '../../../resources/bdcs/summary/authoring/summary-bdc-command-factory'
@@ -72,18 +72,30 @@ import { learningProfileService } from '../profile/domain/learning-profile-servi
 
 /** Composes Learning document intentions with reusable resource authoring facades. */
 export class LearningEditorFacade {
+  /** Sends all edits through the active Learning actor. */
   private readonly controller: Actor<typeof learningControllerMachine>
+  /** Exposes shared project operations and history commands. */
   public readonly core: CoreEditorFacade
+  /** Reads authoring projections and placement rules from current units. */
   public readonly authoring: LearningAuthoringService
+  /** Resolves and submits anchor-related drop gestures. */
   private readonly anchorFacade: ElceAnchorDropFacade
+  /** Builds Card editor actions for the current document. */
   private readonly cardFacade: ElceCardFacade
+  /** Builds Carousel editor actions and placement checks. */
   private readonly carouselFacade: ElceCarouselFacade
+  /** Builds Question editor actions and connects media imports. */
   private readonly questionFacade: ElceQuestionFacade
+  /** Builds the graph editor actions. */
   private readonly statisticalGraphFacade: StatisticalGraphFacade
+  /** Prepares media imports before sending them to the controller. */
   private readonly mediaResourceService = new ElceMediaResourceService()
+  /** Supplies the shared List rules and default content. */
   private readonly listService = new ListService()
+  /** Supplies the Evaluation Result branch and action rules. */
   private readonly evaluationResultService = new ElceEvaluationResultService()
 
+  /** Connects resource facades to the same Learning authoring actor. */
   public constructor(
     controller: Actor<typeof learningControllerMachine>,
     authoring: LearningAuthoringService = new LearningAuthoringService(learningDocumentCommandService),
@@ -243,13 +255,14 @@ export class LearningEditorFacade {
     const durationMs = await readAvatarAudioDuration(audio)
     const take = parseAvatarTimeline(JSON.parse(await timeline.text()), { id: createStableId('take'), audioMediaId: imported.media.id, durationMs })
     await new Promise<void>((resolve, reject) => {
-      let wasQueued = false
-      let settled = false
-      let subscription: { unsubscribe(): void } | null = null
+      const request: { wasQueued: boolean; settled: boolean; subscription?: { unsubscribe(): void } } = {
+        wasQueued: false,
+        settled: false,
+      }
       const finish = (error?: Error): void => {
-        if (settled) return
-        settled = true
-        subscription?.unsubscribe()
+        if (request.settled) return
+        request.settled = true
+        request.subscription?.unsubscribe()
         if (error === undefined) resolve()
         else reject(error)
       }
@@ -264,14 +277,14 @@ export class LearningEditorFacade {
         const queued = context.documentChanges.some((change) =>
           change.kind === 'avatar-take-import' && change.take.id === take.id)
         if (queued) {
-          wasQueued = true
+          request.wasQueued = true
           return
         }
-        if (wasQueued) finish(new Error('Elcé n’a pas pu enregistrer la prise dans l’Avatar.'))
+        if (request.wasQueued) finish(new Error('Elcé n’a pas pu enregistrer la prise dans l’Avatar.'))
         else finish(new Error('L’éditeur Elcé n’a pas accepté la prise de l’Avatar.'))
       }
 
-      subscription = this.controller.subscribe(inspectImport)
+      request.subscription = this.controller.subscribe(inspectImport)
       this.controller.send({ type: 'avatar.take.file.import', bdcId, file: audio, media: imported.media, take })
       inspectImport()
     })

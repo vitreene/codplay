@@ -1,4 +1,4 @@
-import { applyDocumentCommand, createChapterCommand, createDefaultPageCommand } from '../../../domain/commands/document-commands'
+import { learningDocumentCommandService } from '../commands/learning-command-composition'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import type { LearningDocument } from '../document/learning-document'
 import { learningDocumentService } from '../document/learning-document-service'
@@ -32,18 +32,18 @@ export function buildLargeLearningDocument(shape: LargeDocumentShape): LearningD
   let document = learningDocumentService.createInitialDocument()
   for (let chapterIndex = 0; chapterIndex < shape.chapters; chapterIndex += 1) {
     const units = LearningUnitCodec.createStore(document).units
-    const chapterCommand = createChapterCommand(units, `Chapitre ${chapterIndex + 1}`)
-    document = applyDocumentCommand(document, chapterCommand)
+    const chapterCommand = learningDocumentService.createChapterCommand(units, `Chapitre ${chapterIndex + 1}`)
+    document = learningDocumentCommandService.applyCommand(document, chapterCommand)
     for (let pageIndex = 0; pageIndex < shape.pagesPerChapter; pageIndex += 1) {
       const pageUnits = LearningUnitCodec.createStore(document).units
-      const pageCommand = createDefaultPageCommand(
+      const pageCommand = learningDocumentService.createDefaultPageCommand(
         pageUnits,
         { kind: PAGE_LOCATION.CHAPTER, chapterId: chapterCommand.chapterId },
         `Page ${chapterIndex + 1}.${pageIndex + 1}`,
       )
-      document = applyDocumentCommand(document, pageCommand)
+      document = learningDocumentCommandService.applyCommand(document, pageCommand)
       const text = sectionText(chapterIndex * shape.pagesPerChapter + pageIndex, shape.wordsPerSection)
-      document = applyDocumentCommand(document, {
+      document = learningDocumentCommandService.applyCommand(document, {
         type: 'bdc.section.update',
         bdcId: pageCommand.bdcId,
         title: `Section ${chapterIndex + 1}.${pageIndex + 1}`,

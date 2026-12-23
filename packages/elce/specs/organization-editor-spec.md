@@ -298,7 +298,7 @@ séparées.
 - [`editor-actions-facade.test.ts`](../src/app/facades/editor-actions-facade.test.ts)
   vérifie que la création, le renommage et la sélection de pages empruntent
   l’acteur XState existant.
-- [`document-commands.test.ts`](../src/domain/commands/document-commands.test.ts)
+- [`document-commands.test.ts`](../src/mods/learning/commands/learning-document-commands.test.ts)
   vérifie le renommage immuable, le refus d’un nom vide et la validation des
   réglages persistés d’un chapitre Évaluation.
 - Le chapitre vide est supprimé ensuite par son action de suppression afin de

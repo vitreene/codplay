@@ -10,7 +10,7 @@ import { ELCE_EVENTS } from './learning-reading-events'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { QUESTION_TYPE } from '../../../resources/bdcs/question/question-config'
 import { BDC_LOCATION } from '../../../core/document/content-location'
-import { applyDocumentCommand, createCardBdcCommand, createCarouselBdcCommand, createChapterCommand, createDefaultPageCommand, createEvaluationResultBdcCommand, createPageCommand, createQuestionBdcCommand, createSectionBdcCommand, createStandaloneCardBdcCommand, createStatisticalGraphBdcCommand, createStatisticalGraphCarouselBdcCommand, createSummaryBdcCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand, createCardBdcCommand, createCarouselBdcCommand, createChapterCommand, createDefaultPageCommand, createEvaluationResultBdcCommand, createPageCommand, createQuestionBdcCommand, createSectionBdcCommand, createStandaloneCardBdcCommand, createStatisticalGraphBdcCommand, createStatisticalGraphCarouselBdcCommand, createSummaryBdcCommand } from '../integration/fixtures/learning-command-fixture'
 import { learningDocumentService } from '../document/learning-document-service'
 import { ElceQuestionService } from '../../../resources/bdcs/question/domain/question-service'
 import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
@@ -755,6 +755,80 @@ describe('Elcé player composition', () => {
     expect(stage.querySelectorAll('.elce-summary__entry-link--page')).toHaveLength(0)
     expect(stage.querySelectorAll('.elce-player-menu__chapter-button').length).toBeGreaterThan(0)
     expect(stage.querySelectorAll('.elce-player-menu__page-button')).toHaveLength(0)
+  })
+
+  it('reveals chapter contents independently in the root Summary and the menu', async () => {
+    let documentModel = learningDocumentService.createInitialDocument()
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'chapter.create', chapterId: 'chapter-foldable', name: 'Chapitre dépliant',
+    })
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'page.move', pageId: 'page-a', placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-foldable' },
+    })
+    documentModel = applyDocumentCommand(documentModel, createPageCommand({
+      pageId: 'page-b', bdcId: 'bdc-section-b', name: 'Page B',
+      placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-foldable' },
+    }))
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'chapter.create', chapterId: 'chapter-nested', name: 'Chapitre imbriqué', parentChapterId: 'chapter-foldable',
+    })
+    documentModel = applyDocumentCommand(documentModel, createPageCommand({
+      pageId: 'page-c', bdcId: 'bdc-section-c', name: 'Page C',
+      placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-nested' },
+    }))
+    documentModel = applyDocumentCommand(documentModel, createPageCommand({
+      pageId: 'page-d', bdcId: 'bdc-section-d', name: 'Page D',
+      placement: { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-nested' },
+    }))
+    documentModel = applyDocumentCommand(documentModel, {
+      type: 'summary.settings.update',
+      summary: { ...documentModel.data.summary, displayMode: 'chapters', showAtRoot: true, showInMenu: true },
+    })
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    const preview = learningPreviewService.createPlayer(stage, {
+      documentModel,
+      selectedPageId: null,
+      mediaSources: {},
+      previewAccessMode: 'author',
+    })
+    if (preview === null) throw new Error('La composition de prévisualisation est absente.')
+    composition = preview
+
+    await preview.initialize()
+
+    const runtime = (preview as unknown as { readonly runtime: { readonly api: SightyRuntimeApi } }).runtime.api
+    const emittedEvents: string[] = []
+    const removeEventListener = runtime.events.onEvent((event) => emittedEvents.push(event.name))
+
+    const rootDisclosure = stage.querySelector<HTMLDetailsElement>('.elce-summary--root .elce-summary__chapter-disclosure')!
+    const menuDisclosures = Array.from(stage.querySelectorAll<HTMLDetailsElement>('.elce-player-menu__chapter-disclosure'))
+    const menuDisclosure = menuDisclosures[0]!
+    const nestedMenuDisclosure = menuDisclosures[1]!
+    expect(rootDisclosure.open).toBe(false)
+    expect(menuDisclosure.open).toBe(false)
+    rootDisclosure.querySelector('summary')?.click()
+    expect(rootDisclosure.open).toBe(true)
+    expect(stage.querySelector('.elce-summary--root .elce-summary__entry-link--page[data-page-id="page-b"]')).not.toBeNull()
+    const nestedRootDisclosure = stage.querySelector<HTMLDetailsElement>('.elce-summary--root .elce-summary__chapter-disclosure[id$="chapter-disclosure-chapter-nested"]')
+    expect(nestedRootDisclosure?.open).toBe(false)
+    nestedRootDisclosure?.querySelector('summary')?.click()
+    expect(nestedRootDisclosure?.open).toBe(true)
+    expect(stage.querySelector('.elce-summary--root .elce-summary__entry-link--page[data-page-id="page-d"]')).not.toBeNull()
+    expect(nestedMenuDisclosure.open).toBe(false)
+
+    stage.querySelector<HTMLAnchorElement>('.elce-summary--root .elce-summary__entry-link--chapter[data-page-id="page-c"]')?.click()
+    await waitForPlayerActions()
+    expect(emittedEvents).toContain(`${ELCE_EVENTS.MENU_PREFIX}page-c`)
+    expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page C')
+    expect(menuDisclosure.open).toBe(true)
+    expect(nestedMenuDisclosure.open).toBe(true)
+    const pageButton = stage.querySelector<HTMLButtonElement>('.elce-player-menu__page-button[data-page-id="page-b"]')
+    expect(pageButton).not.toBeNull()
+    pageButton?.click()
+    await waitForPlayerActions()
+    expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page B')
+    removeEventListener()
   })
 
   it.each([
@@ -1925,6 +1999,99 @@ describe('Elcé player composition', () => {
     nextButton?.click()
     await flushCompositionFrames(pendingFrames)
     expect(stage.querySelector('.elce-player-title')?.textContent).toBe('Page F')
+  })
+
+  it('keeps the computed Result when resuming as a visitor from author preview', async () => {
+    const pendingFrames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      pendingFrames.push(callback)
+      return pendingFrames.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
+    const { documentModel, pageFId, pageGId } = createEvaluationQuestionPages()
+    const stage = document.createElement('div')
+    const testStates: ProjectTestState[] = []
+    document.body.append(stage)
+    composition = new LearningPlayer({
+      stage,
+      document: documentModel,
+      startPageId: pageFId,
+      previewAccessMode: 'author',
+      onTestStateChange: (state) => testStates.push(state),
+    })
+    await composition.initialize()
+    await flushCompositionFrames(pendingFrames)
+
+    const answers = stage.querySelectorAll<HTMLInputElement>('.elce-card--question input[type="radio"]')
+    answers[1]!.click()
+    await flushCompositionFrames(pendingFrames)
+    const validate = stage.querySelector<HTMLButtonElement>('.elce-question-validate')!
+    expect(validate.disabled).toBe(false)
+    validate.click()
+    await flushCompositionFrames(pendingFrames)
+    const marker = stage.querySelector(`#${pageFId}-bottom-marker`)
+    const observer = ControlledIntersectionObserver.instances.find((candidate) => candidate.targets.has(marker as Element))
+    expect(observer).toBeDefined()
+    observer?.deliver({ target: marker as Element, intersectionRatio: 1, isIntersecting: true })
+    await flushCompositionFrames(pendingFrames)
+
+    const next = stage.querySelector<HTMLButtonElement>('.elce-player-navigation__button--next')!
+    expect(next.disabled).toBe(false)
+    next.click()
+    await flushCompositionFrames(pendingFrames)
+    expect(composition.getCurrentPageId()).toBe(pageGId)
+    expect(stage.querySelector('.elce-evaluation-result--failure')?.textContent).toContain('Évaluation à reprendre.')
+    const testState = testStates.at(-1)!
+    expect(testState.finishedPageIds).toContain(pageFId)
+    expect(testState.finishedPageIds).not.toContain('page-a')
+
+    composition.destroy()
+    composition = new LearningPlayer({
+      stage,
+      document: documentModel,
+      startPageId: pageGId,
+      previewAccessMode: 'visitor',
+      visitorResumePageId: pageGId,
+      testState,
+    })
+    await composition.initialize()
+    await flushCompositionFrames(pendingFrames)
+    expect(composition.getCurrentPageId()).toBe(pageGId)
+    expect(stage.querySelector('.elce-evaluation-result--failure')?.textContent).toContain('Évaluation à reprendre.')
+    expect(await composition.showPage('page-a')).toBe(true)
+    await flushCompositionFrames(pendingFrames)
+    expect(stage.querySelector<HTMLButtonElement>('.elce-player-navigation__button--next')?.disabled).toBe(false)
+    expect(await composition.showPage(pageGId)).toBe(true)
+
+    composition.destroy()
+    composition = new LearningPlayer({ stage, document: documentModel, startPageId: pageGId, previewAccessMode: 'visitor', testState })
+    await composition.initialize()
+    await flushCompositionFrames(pendingFrames)
+    expect(composition.getCurrentPageId()).toBe('page-a')
+    expect(stage.querySelector(`[data-page-id="${pageGId}"]`)?.getAttribute('data-locked')).toBe('true')
+    expect(await composition.showPage(pageGId)).toBe(false)
+  })
+
+  it('resumes on an unanswered Question with access to previous pages and keeps the Result locked', async () => {
+    const { documentModel, pageFId, pageGId, precedingQuestionPageId } = createEvaluationQuestionPages('Page D')
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    composition = new LearningPlayer({
+      stage,
+      document: documentModel,
+      startPageId: pageFId,
+      previewAccessMode: 'visitor',
+      visitorResumePageId: pageFId,
+    })
+    await composition.initialize()
+    await waitForPlayerActions()
+
+    expect(composition.getCurrentPageId()).toBe(pageFId)
+    expect(stage.querySelector(`[data-page-id="${precedingQuestionPageId}"]`)?.getAttribute('data-locked')).toBe('false')
+    expect(stage.querySelector(`[data-page-id="${pageGId}"]`)?.getAttribute('data-locked')).toBe('true')
+    expect(stage.querySelector<HTMLButtonElement>('.elce-player-navigation__button--next')?.disabled).toBe(true)
+    expect(await composition.showPage(precedingQuestionPageId!)).toBe(true)
   })
 
   it('keeps an Evaluation Result inaccessible in free page continuation mode', async () => {
@@ -3341,6 +3508,7 @@ function createEvaluationQuestionPages(precedingQuestionName?: string) {
   return {
     documentModel,
     pageFId: pageF.pageId,
+    pageGId: pageG.pageId,
     precedingQuestionPageId: precedingQuestion?.pageId,
   }
 }

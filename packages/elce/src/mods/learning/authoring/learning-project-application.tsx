@@ -1,34 +1,24 @@
 import type { Handle, RemixNode } from 'remix/component'
-import type { SnapshotFrom } from 'xstate'
-import { isImportChange, type controllerMachine } from '../../../app/controller/controller-machine'
 import { LearningEditorContextProvider } from '../composition/learning-editor-context'
 import type { LearningEditorFacade } from './learning-editor-facade'
-import { editorWorkspaceViewModelEqual, type LearningAuthoringService } from './learning-authoring-service'
-import { CATALOG_TAB } from './learning-authoring-config'
+import { CATALOG_TAB, INLINE_TEXT_LABEL_SELECTION_EVENT } from './learning-authoring-config'
 import type { ClipboardTab } from './learning-authoring-config'
-import { PopupPreviewHost } from '../../../core/preview/popup-preview-host'
-import { learningDocumentService } from '../document/learning-document-service'
-import type { LearningDocument } from '../document/learning-document'
-import type { LearningDocumentData } from '../document/learning-document-types'
 import { renderCoreProjectApplication } from '../../../core/authoring/layout/project-application'
-import { createEditorPanelController } from '../../../core/authoring/layout/editor-panel-controller'
-import { installOutsideMenuDismissal } from '../../../core/authoring/menus/outside-menu-dismissal'
-import { LearningWorkspaceState, renderEditorWorkspace } from './learning-workspace'
-import { LearningAdminThemeFacade } from './learning-admin-theme-facade'
-import { LearningExportFacade } from './learning-export-facade'
+import { createEditorPanelFacade } from '../../../core/authoring/layout/editor-panel-facade'
+import { followAuthoringMenus } from '../../../core/authoring/menus/authoring-menu-facade'
+import { renderEditorWorkspace } from './learning-workspace'
+import { createLearningWorkspaceState } from './learning-workspace-state-facade'
+import { createLearningProjectView } from './learning-project-view-facade'
+import { createLearningPreview } from './learning-preview-facade'
+import { createLearningAdminThemeFacade } from './learning-admin-theme-facade'
+import { createLearningExportFacade } from './learning-export-facade'
 import type { ScormVersion } from '../../../scorm/scorm-types'
 import { LearningPageEditor } from './learning-page-editor'
 import type { DraggedScenarioEntry, SidePanelTab } from './learning-workspace-types'
 import type { ProjectApplicationView, ProjectApplicationWorkspaceState } from './learning-project-application-types'
 import type { AppearanceTarget } from '../commands/learning-document-command-types'
-import { INLINE_TEXT_LABEL_SELECTION_EVENT, type InlineTextLabelSelectionEventDetail } from '../profile/authoring/profile-token-events'
+import type { InlineTextLabelSelectionEventDetail } from '../profile/authoring/profile-token-events'
 import type { ProfileDefinition } from '../profile/domain/learning-profile-types'
-import { LearningProjectApiClient } from '../persistence/learning-project-api-client'
-
-const learningPreviewDocumentCodec = {
-  encode: (document: LearningDocument) => document.toJSON(),
-  decode: (payload: unknown) => learningDocumentService.readDocument(payload),
-}
 
 /** Renders project management and the native Remix authoring workspace. */
 export function LearningProjectApplication(handle: Handle) {
@@ -39,50 +29,43 @@ export function LearningProjectApplication(handle: Handle) {
     />
   }
 
-  let view = selectProjectView(controller.getSnapshot(), actions.authoring)
-  const learningWorkspaceState = new LearningWorkspaceState()
-  const panelController = createEditorPanelController({
+  const project = createLearningProjectView(controller, actions.authoring)
+  const learningWorkspaceState = createLearningWorkspaceState()
+  const panelController = createEditorPanelFacade({
     initialWidth: window.innerWidth,
     getWidth: () => window.innerWidth,
     update: () => handle.update(),
   })
   const setResponsivePanel = panelController.setResponsivePanel
   const setPanelVisibility = panelController.setPanelVisibility
-  let popupPreviewHost: PopupPreviewHost<LearningDocument, LearningDocumentData> | null = null
-  let sidePanelTab: SidePanelTab = 'clipboard'
-  let appearanceTarget: AppearanceTarget = { kind: 'document' }
-  let dropTarget: string | null = null
   const adminEnabled = window.__ELCE_ADMIN_ENABLED__ === true
-  const projectApi = new LearningProjectApiClient()
-  const adminThemes = new LearningAdminThemeFacade(
-    projectApi,
-    () => { void handle.update() },
-  )
+  const adminThemes = createLearningAdminThemeFacade(() => { void handle.update() })
+  const popupPreview = createLearningPreview(controller, actions, () => adminThemes.stylesheet)
   const stopAdminStylesheetEvents = adminThemes.stylesheetChanged.subscribe(({ projectId, cssText }) => {
-    popupPreviewHost?.notifyThemeStylesheet(projectId, cssText)
+    popupPreview.notifyThemeStylesheet(projectId, cssText)
   })
-  const exportFacade = new LearningExportFacade(() => { void handle.update() })
-  adminThemes.setProject(view.activeProject?.id ?? null, adminEnabled)
+  const exportFacade = createLearningExportFacade(() => { void handle.update() })
+  adminThemes.setProject(project.view.activeProject?.id ?? null, adminEnabled)
   const setSidePanelTab = (tab: SidePanelTab): void => {
     if (tab === 'variables') actions.selectCatalogTab(CATALOG_TAB.PROFILE)
-    if (sidePanelTab === tab) return
-    sidePanelTab = tab
+    if (learningWorkspaceState.sidePanelTab === tab) return
+    learningWorkspaceState.sidePanelTab = tab
     void handle.update()
   }
   const setClipboardTab = (tab: ClipboardTab): void => {
     if (learningWorkspaceState.clipboardTab === tab) return
     learningWorkspaceState.clipboardTab = tab
-    dropTarget = null
+    learningWorkspaceState.dropTarget = null
     void handle.update()
   }
   const openAppearanceTarget = (target: AppearanceTarget, triggerId: string): void => {
-    appearanceTarget = target
-    sidePanelTab = 'style'
+    learningWorkspaceState.appearanceTarget = target
+    learningWorkspaceState.sidePanelTab = 'style'
     setResponsivePanel('properties', triggerId)
   }
   const setDropTarget = (targetId: string | null): void => {
-    if (dropTarget === targetId) return
-    dropTarget = targetId
+    if (learningWorkspaceState.dropTarget === targetId) return
+    learningWorkspaceState.dropTarget = targetId
     void handle.update()
   }
   const setSummarySettingsOpen = (open: boolean): void => {
@@ -99,8 +82,8 @@ export function LearningProjectApplication(handle: Handle) {
   const setProfileTokenTarget = (targetId: string | null): void => {
     const targetIsCurrent = learningWorkspaceState.profileTokenTargetId === targetId
     if (targetId !== null) {
-      sidePanelTab = 'variables'
-      if (view.workspace.catalogTab !== CATALOG_TAB.PROFILE) actions.selectCatalogTab(CATALOG_TAB.PROFILE)
+      learningWorkspaceState.sidePanelTab = 'variables'
+      if (project.view.workspace.catalogTab !== CATALOG_TAB.PROFILE) actions.selectCatalogTab(CATALOG_TAB.PROFILE)
       if (targetIsCurrent) {
         void handle.update()
         return
@@ -108,7 +91,7 @@ export function LearningProjectApplication(handle: Handle) {
     }
     if (targetIsCurrent) return
     learningWorkspaceState.profileTokenTargetId = targetId
-    if (targetId === null && view.workspace.catalogTab === CATALOG_TAB.PROFILE) {
+    if (targetId === null && project.view.workspace.catalogTab === CATALOG_TAB.PROFILE) {
       actions.selectCatalogTab(CATALOG_TAB.AVAILABLE_BDCS)
     }
     void handle.update()
@@ -131,26 +114,9 @@ export function LearningProjectApplication(handle: Handle) {
   const setDraggedEntry = (entry: DraggedScenarioEntry): void => {
     learningWorkspaceState.draggedEntry = entry
   }
+  /** Opens the active project's reader through the shared preview host. */
   const openPreview = (): void => {
-    learningWorkspaceState.previewError = null
-    popupPreviewHost ??= new PopupPreviewHost(() => {
-      const context = controller.getSnapshot().context
-      if (context.activeProject === null) return null
-      return {
-        projectId: context.activeProject.id,
-        documentIdentity: context.units,
-        documentRevision: context.units.units.currentRevision,
-        readDocument: () => context.units.view(),
-        selectedPageId: context.selection.selectedPageId
-          ?? actions.authoring.selectScenarioViewModel(controller.getSnapshot()).selectedPage?.id
-          ?? null,
-        stylesheet: adminThemes.stylesheet,
-      }
-    }, learningPreviewDocumentCodec, (listener) => {
-      const subscription = controller.subscribe(() => listener())
-      return () => subscription.unsubscribe()
-    }, PopupPreviewHost.unitChangesOf(controller))
-    if (!popupPreviewHost.open()) learningWorkspaceState.previewError = 'Le navigateur a bloqué la fenêtre de lecture.'
+    learningWorkspaceState.previewError = popupPreview.open() ? null : 'Le navigateur a bloqué la fenêtre de lecture.'
     void handle.update()
   }
   /** Opens the export choices from the project title bar. */
@@ -179,34 +145,31 @@ export function LearningProjectApplication(handle: Handle) {
   }
   /** Routes either button or shortcut through the same controller gesture. */
   const runHistoryAction = (kind: 'undo' | 'redo'): void => {
-    if (view.activeProject === null || view.projectStatus !== 'active' || view.editAccess !== 'active') return
+    if (project.view.activeProject === null || project.view.projectStatus !== 'active' || project.view.editAccess !== 'active') return
     if (kind === 'undo') commitFocusedInlineTitle()
     if (kind === 'undo') actions.core.undo()
     else actions.core.redo()
   }
   handle.queueTask(() => {
     const subscription = controller.subscribe((snapshot) => {
-      const nextView = selectProjectView(snapshot, actions.authoring)
-      if (projectApplicationViewEqual(view, nextView)) return
-      const nextProjectId = nextView.activeProject?.id ?? null
-      if (view.activeProject?.id !== nextProjectId) {
+      const previousProjectId = project.view.activeProject?.id ?? null
+      if (!project.update(snapshot)) return
+      const nextProjectId = project.view.activeProject?.id ?? null
+      if (previousProjectId !== nextProjectId) {
         adminThemes.setProject(nextProjectId, adminEnabled)
-        appearanceTarget = { kind: 'document' }
+        learningWorkspaceState.appearanceTarget = { kind: 'document' }
         learningWorkspaceState.profileDraft = null
       }
-      view = nextView
       void handle.update()
     })
-    const removeProjectMenuDismissal = installOutsideMenuDismissal({
-      getRoot: () => document.getElementById('elce-project-menu'),
-    })
-    const removeScenarioMenuDismissal = installOutsideMenuDismissal({
-      getRoot: () => document.getElementById('elce-scenario-add'),
-    })
+    const stopMenus = followAuthoringMenus(
+      { getRoot: () => document.getElementById('elce-project-menu') },
+      { getRoot: () => document.getElementById('elce-scenario-add') },
+    )
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape' && panelController.responsivePanel !== null) setResponsivePanel(null)
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'z') return
-      if (view.activeProject === null || view.projectStatus !== 'active' || view.editAccess !== 'active') return
+      if (project.view.activeProject === null || project.view.projectStatus !== 'active' || project.view.editAccess !== 'active') return
       event.preventDefault()
       event.stopPropagation()
       runHistoryAction(event.shiftKey ? 'redo' : 'undo')
@@ -261,10 +224,9 @@ export function LearningProjectApplication(handle: Handle) {
       document.removeEventListener('pointerdown', handleProfileTokenPointerDown, true)
       document.removeEventListener(INLINE_TEXT_LABEL_SELECTION_EVENT, handleInlineTextLabelSelection)
       document.removeEventListener('drop', preventUnclaimedFileNavigation)
-      removeProjectMenuDismissal()
-      removeScenarioMenuDismissal()
+      stopMenus()
       window.removeEventListener('resize', handleResize)
-      popupPreviewHost?.destroy()
+      popupPreview.destroy()
     }
     handle.signal.addEventListener('abort', dispose, { once: true })
   })
@@ -280,13 +242,13 @@ export function LearningProjectApplication(handle: Handle) {
 
   return () => {
     const exportView = exportFacade.getView()
-    return renderApplication(view, actions, {
+    return renderApplication(project.view, actions, {
     workspaceState: learningWorkspaceState,
     unitRegion,
     responsivePanel: panelController.responsivePanel,
     panelVisibility: panelController.visibility,
-    sidePanelTab,
-    appearanceTarget,
+    sidePanelTab: learningWorkspaceState.sidePanelTab,
+    appearanceTarget: learningWorkspaceState.appearanceTarget,
     adminEnabled,
     adminThemePanel: {
       ...adminThemes.getView(),
@@ -303,8 +265,8 @@ export function LearningProjectApplication(handle: Handle) {
     profileTokenTargetId: learningWorkspaceState.profileTokenTargetId,
     selectedInlineLabel: learningWorkspaceState.selectedInlineLabel,
     authoringError: learningWorkspaceState.authoringError,
-    dropTarget,
-    visible: view.activeProject !== null && view.projectStatus === 'active' && view.editAccess === 'active',
+    dropTarget: learningWorkspaceState.dropTarget,
+    visible: project.view.activeProject !== null && project.view.projectStatus === 'active' && project.view.editAccess === 'active',
     setResponsivePanel,
     setPanelVisibility,
     setSidePanelTab,
@@ -346,58 +308,6 @@ function isInlineTitle(input: HTMLInputElement): boolean {
 function commitFocusedInlineTitle(): void {
   const active = document.activeElement
   if (active instanceof HTMLInputElement && isInlineTitle(active)) active.blur()
-}
-
-/** Selects only project-management data from the XState-owned application snapshot. */
-function selectProjectView(snapshot: SnapshotFrom<typeof controllerMachine>, authoring: LearningAuthoringService): ProjectApplicationView {
-  return {
-    projects: snapshot.context.projects,
-    activeProject: snapshot.context.activeProject,
-    projectStatus: snapshot.context.projectStatus,
-    projectError: snapshot.context.projectError,
-    accessRecoveryAvailable: snapshot.context.accessRecoveryAvailable,
-    recoverableLocalCopy: snapshot.context.recoverableLocalCopy,
-    editAccess: snapshot.context.editAccess,
-    projectName: authoring.selectProjectName(snapshot),
-    history: snapshot.context.history,
-    importPending: snapshot.matches('processingDocumentChange') && isImportChange(snapshot.context.documentChanges[0]),
-    syncStatus: snapshot.context.syncStatus,
-    workspace: authoring.selectWorkspaceViewModel(snapshot),
-  }
-}
-
-/** Skips parent renders when an actor snapshot leaves every projected value unchanged. */
-function projectApplicationViewEqual(left: ProjectApplicationView, right: ProjectApplicationView): boolean {
-  return sameProjectSummaries(left.projects, right.projects)
-    && sameProjectSummary(left.activeProject, right.activeProject)
-    && left.projectStatus === right.projectStatus
-    && left.projectError === right.projectError
-    && left.accessRecoveryAvailable === right.accessRecoveryAvailable
-    && left.recoverableLocalCopy === right.recoverableLocalCopy
-    && left.editAccess === right.editAccess
-    && left.projectName === right.projectName
-    && left.history === right.history
-    && left.importPending === right.importPending
-    && left.syncStatus === right.syncStatus
-    && editorWorkspaceViewModelEqual(left.workspace, right.workspace)
-}
-
-/** Compares the visible project catalogue by its stable row fields. */
-function sameProjectSummaries(
-  left: ProjectApplicationView['projects'],
-  right: ProjectApplicationView['projects'],
-): boolean {
-  return left.length === right.length
-    && left.every((project, index) => sameProjectSummary(project, right[index] ?? null))
-}
-
-/** Compares a displayed project row by its identifier, name, and revision. */
-function sameProjectSummary(
-  left: ProjectApplicationView['activeProject'],
-  right: ProjectApplicationView['activeProject'],
-): boolean {
-  if (left === null || right === null) return left === right
-  return left.id === right.id && left.name === right.name && left.revision === right.revision
 }
 
 /** Composes the Learning workspace inside the shared project-management view. */

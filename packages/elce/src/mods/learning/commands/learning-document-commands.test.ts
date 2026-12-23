@@ -1,22 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../../mods/learning/learning-definition'
-import { CARD_LAYOUT_IDS } from '../../resources/bdcs/card/card-config'
-import type { CardLayoutId } from '../../resources/bdcs/card/card-config'
-import { CHAPTER_TYPE } from '../../mods/learning/organization/learning-organization-config'
+import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../learning-definition'
+import { CARD_LAYOUT_IDS } from '../../../resources/bdcs/card/card-config'
+import type { CardLayoutId } from '../../../resources/bdcs/card/card-config'
+import { CHAPTER_TYPE } from '../organization/learning-organization-config'
 import {
   DEFAULT_EVALUATION_SETTINGS,
   EVALUATION_RESULT_ACTION,
   EVALUATION_RETRY_SCOPE,
-} from '../../mods/learning/evaluation/learning-evaluation-config'
-import { PAGE_LOCATION } from '../../mods/learning/organization/learning-page-placement'
-import { QUESTION_TYPE } from '../../resources/bdcs/question/question-config'
-import { BDC_LOCATION } from '../../core/document/content-location'
-import { learningDocumentService } from '../../mods/learning/document/learning-document-service'
-import { ELCE_DOCUMENT_VERSION, LearningDocument } from '../../mods/learning/document/learning-document'
-import { LearningUnitCodec } from '../../mods/learning/units/learning-unit-codec'
-import type { BdcPlacement } from '../../core/document/content-location'
-import { ElceQuestionService } from '../../resources/bdcs/question/domain/question-service'
-import { ListService } from '../../resources/list/domain/list-service'
+} from '../evaluation/learning-evaluation-config'
+import { PAGE_LOCATION } from '../organization/learning-page-placement'
+import { QUESTION_TYPE } from '../../../resources/bdcs/question/question-config'
+import { BDC_LOCATION } from '../../../core/document/content-location'
+import { learningDocumentService } from '../document/learning-document-service'
+import { ELCE_DOCUMENT_VERSION, LearningDocument } from '../document/learning-document'
+import { LearningUnitCodec } from '../units/learning-unit-codec'
+import type { BdcPlacement } from '../../../core/document/content-location'
+import { ElceQuestionService } from '../../../resources/bdcs/question/domain/question-service'
+import { ListService } from '../../../resources/list/domain/list-service'
 import {
   applyDocumentCommand,
   assertDocumentInvariants,
@@ -30,7 +30,7 @@ import {
   createPageCommand,
   createQuestionBdcCommand,
   createStandaloneCardBdcCommand,
-} from './document-commands'
+} from '../integration/fixtures/learning-command-fixture'
 
 describe('Elcé document commands', () => {
   it('attaches only an image as the Sommaire background', () => {

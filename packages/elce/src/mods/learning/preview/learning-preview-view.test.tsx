@@ -3,7 +3,7 @@ import { unitReaderOf } from '../integration/fixtures/learning-unit-test-utils'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'remix/component/test'
-import { applyDocumentCommand, createDefaultPageCommand } from '../../../domain/commands/document-commands'
+import { applyDocumentCommand, createDefaultPageCommand } from '../integration/fixtures/learning-command-fixture'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { learningDocumentService } from '../document/learning-document-service'
 import { LearningProjectApiClient } from '../persistence/learning-project-api-client'
