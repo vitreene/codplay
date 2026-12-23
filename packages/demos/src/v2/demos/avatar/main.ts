@@ -1,9 +1,9 @@
-import type { CompiledResourceManifest, SceneDoc } from 'codplay';
+import type { SceneDoc } from 'codplay';
 import {
-	AVATAR_GESTURE_MOTION_NAMES,
 	AVATAR_ENGINE,
 	AVATAR_MOOD_MOTION_NAMES,
-	THREE_PRELOAD_STRATEGIES,
+	THREE_FBX_FORMAT,
+	THREE_GLB_FORMAT,
 } from '@codplay/component-v2';
 import { MOUTH_CUES, phraseWordsFR, PRESTON_TO_TH } from '../rive/avatar-data/phrase-fr';
 
@@ -12,20 +12,17 @@ const AVATAR_STAGE_ID = 'avatar-stage';
 const AVATAR_HOST_ID = 'avatar-three-host';
 const AVATAR_ID = 'avatar';
 const SCENE_END_MS = 18_500;
-// The walk clip advances Hips by 1.62 local z-units. With the avatar's
-// three-quarter rotation, this is the host-space offset that brings its last
-// frame back to the host origin.
-const AVATAR_ENTRY_POSITION = [-0.354, 0, -1.581] as const;
-
 const AVATAR_MOOD_ACTIONS = Object.fromEntries(AVATAR_MOOD_MOTION_NAMES.map((name) => [`avatar:mood:${name}`, {}]));
 
-const AVATAR_GESTURE_ACTIONS = Object.fromEntries([
-	...AVATAR_GESTURE_MOTION_NAMES.map((name) => [`avatar:gesture:${name}`, {}]),
-	...['handup', 'index', 'point', 'ok', 'thumbup', 'thumbdown', 'side', 'shrug', 'namaste', 'release'].map((name) => [
-		`avatar:gesture:${name}`,
-		{},
-	]),
-]);
+// The actions the scene sends. `nod_yes` and `bow` move the face and the head
+// only: they belong to `avatar-expression`, the others to `avatar-gesture`.
+const AVATAR_GESTURE_ACTIONS = Object.fromEntries(
+	['wave_left', 'wave_right', 'thumbup_right', 'celebrate', 'release'].map((name) => [`avatar:gesture:${name}`, {}]),
+);
+
+const AVATAR_EXPRESSION_ACTIONS = Object.fromEntries(
+	['nod_yes', 'bow', 'release'].map((name) => [`avatar:expression:${name}`, {}]),
+);
 
 export const AVATAR_SRC = '/avatars/avatarsdk.glb';
 export const AVATAR_WALK_SRC = '/avatars/hero-walk.fbx';
@@ -124,12 +121,10 @@ export function createScene(): SceneDoc<string> {
 							},
 							mood: 'neutral',
 							modelRotationY: 0.22,
-							position: AVATAR_ENTRY_POSITION,
 							animations: {
 								walk: {
 									src: AVATAR_WALK_SRC,
 									format: 'fbx',
-									mode: 'animation',
 								},
 							},
 						},
@@ -163,7 +158,7 @@ export function createScene(): SceneDoc<string> {
 						type: 'avatar-idle',
 						initial: {
 							rel: { host: AVATAR_HOST_ID, target: AVATAR_ID },
-							pose: 'neutral',
+							pose: 'straight',
 							blink: true,
 							breathe: false,
 							headDrift: true,
@@ -176,7 +171,6 @@ export function createScene(): SceneDoc<string> {
 						initial: {
 							rel: { host: AVATAR_HOST_ID, target: AVATAR_ID },
 							enabled: true,
-							contact: 1,
 							durationMs: 800,
 						},
 						actions: {
@@ -189,17 +183,23 @@ export function createScene(): SceneDoc<string> {
 						type: 'avatar-lip-sync',
 						initial: {
 							rel: { host: AVATAR_HOST_ID, target: AVATAR_ID },
-							viseme: null,
 							weight: 1,
 						},
 						actions: {},
+					},
+					{
+						id: 'avatar-expression',
+						type: 'avatar-expression',
+						initial: {
+							rel: { host: AVATAR_HOST_ID, target: AVATAR_ID },
+						},
+						actions: AVATAR_EXPRESSION_ACTIONS,
 					},
 					{
 						id: 'avatar-gesture',
 						type: 'avatar-gesture',
 						initial: {
 							rel: { host: AVATAR_HOST_ID, target: AVATAR_ID },
-							gesture: null,
 						},
 						actions: AVATAR_GESTURE_ACTIONS,
 					},
@@ -246,10 +246,10 @@ export function createScene(): SceneDoc<string> {
 				eventimes: [
 					{ name: 'scene:start', startAt: 0 },
 					{ name: 'audio:start', startAt: 0 },
-					{ name: 'avatar:motion:walk', startAt: 0, data: { speed: 0.75, loop: false } },
+					{ name: 'avatar:motion:walk', startAt: 0, data: { speed: 0.75, loop: true } },
 					{ name: 'avatar:motion:release', startAt: 2_000 },
-					{ name: 'avatar:gesture:nod_yes', startAt: 3_900, data: { durationMs: 1_200 } },
-					{ name: 'avatar:gesture:release', startAt: 5_400 },
+					{ name: 'avatar:expression:nod_yes', startAt: 3_900, data: { durationMs: 1_200 } },
+					{ name: 'avatar:expression:release', startAt: 5_400 },
 					{ name: 'avatar:gesture:wave_left', startAt: 5_700, data: { durationMs: 2_200 } },
 					{ name: 'avatar:gesture:release', startAt: 8_300 },
 					{ name: 'avatar:mood:happy', startAt: 4_600 },
@@ -260,10 +260,10 @@ export function createScene(): SceneDoc<string> {
 					{ name: 'avatar:gesture:release', startAt: 14_000 },
 					{ name: 'avatar:gesture:celebrate', startAt: 14_400, data: { durationMs: 2_200 } },
 					{ name: 'avatar:gesture:release', startAt: 17_000 },
-					{ name: 'avatar:gesture:bow', startAt: 17_300, data: { durationMs: 1_000 } },
-					{ name: 'avatar:gesture:release', startAt: 18_400 },
+					{ name: 'avatar:expression:bow', startAt: 17_300, data: { durationMs: 1_000 } },
+					{ name: 'avatar:expression:release', startAt: 18_400 },
 					{ name: 'avatar:gaze:off', startAt: 5_400, data: { durationMs: 800 } },
-					{ name: 'avatar:gaze:on', startAt: 9_600, data: { contact: 1, durationMs: 800 } },
+					{ name: 'avatar:gaze:on', startAt: 9_600, data: { durationMs: 800 } },
 					...buildVisemeEventimes(),
 					...buildWordEventimes(),
 					{ name: 'sequence:end', startAt: SCENE_END_MS },
@@ -294,40 +294,5 @@ function buildWordEventimes() {
 	}));
 }
 
-/** Adds the Avatar component set to the shared Three engine. */
-export const engineCapabilities = AVATAR_ENGINE;
-
-/** Prepares the model through the Three.js preload boundary. */
-export const preloadStrategies = THREE_PRELOAD_STRATEGIES;
-
-/** Declares the GLB with the Three.js resource strategy. */
-export const preloadManifest: CompiledResourceManifest = {
-	entries: [
-		{
-			url: AVATAR_SRC,
-			type: 'three-glb',
-			policy: { cache: 'default', priority: 'high' },
-		},
-		{
-			url: AVATAR_WALK_SRC,
-			type: 'three-fbx',
-			policy: { cache: 'default', priority: 'normal' },
-		},
-	],
-};
-
-/** Links the existing preload entries to the Avatar source fields they serve. */
-export const preloadResourceOccurrences = [
-	{
-		entryIndex: 0,
-		storyId: 'main',
-		persoId: AVATAR_ID,
-		path: ['initial', 'src'],
-	},
-	{
-		entryIndex: 1,
-		storyId: 'main',
-		persoId: AVATAR_ID,
-		path: ['initial', 'animations', 'walk', 'src'],
-	},
-] as const;
+/** Adds the Avatar components, and the two resource formats its scene uses, to the shared Three engine. */
+export const engineCapabilities = { ...AVATAR_ENGINE, formats: [THREE_GLB_FORMAT, THREE_FBX_FORMAT] };

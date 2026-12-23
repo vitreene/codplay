@@ -270,8 +270,11 @@ l'engine du site. L'intégration tierce existante reçoit ensuite les octets
 préchargés via son cache et ses composants habituels. L'export n'ajoute ni
 stratégie, ni composant, ni parseur de binaire.
 
-Avatar utilise les types preload `three-glb` et `three-fbx`, liés aux champs
-`initial.src` exacts. Le transport certifié porte sur des fichiers autonomes,
+Les formats déclarés à l'engine (voir le
+[preload](./preload-v2-spec.md#formats-déclarés-à-lengine)) n'ont pas besoin de
+cette liste : le builder relie chaque `src` d'un format à son chemin exact.
+Avatar utilise ainsi les formats `three-glb` et `three-fbx`, sans
+`preloadResourceOccurrences`. Le transport certifié porte sur des fichiers autonomes,
 dont un GLB avec buffers et images incorporés. L'export de paquet ne découvre pas les
 URI secondaires cachées dans un GLB/FBX : un `.gltf` multi-fichiers ou des
 textures FBX latérales sont exclus du périmètre certifié.
@@ -375,8 +378,9 @@ celles du moteur : `component.type`, `service.name`, `module.id` et
 un remplacement demande l'override explicite déjà prévu par les registres de
 l'engine. Des versions incompatibles s'isolent dans des owners distincts.
 
-La démo de diffusion fournit les définitions et stratégies Rive/Three par un
-module d'intégration du site. Ce module importe les classes de base depuis le
+La démo de diffusion fournit les définitions Rive/Three, le format `.riv` et
+les stratégies Three par un module d'intégration du site ; ce module n'a pas
+été exercé depuis que Rive passe par un format. Ce module importe les classes de base depuis le
 specifier `codplay`, résolu vers la même URL ESM que le player. Cela conserve
 une identité de classe unique pour les hosts HTML reconnus par le matérialiseur.
 Le paquet de scène reste distinct et contient la scène, ses fonctions et ses

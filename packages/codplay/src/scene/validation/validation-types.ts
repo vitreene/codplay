@@ -1,3 +1,4 @@
+import type { CompiledResource } from '../compiled/types'
 import type {
   ServiceValidationDefinition,
   ValidationFunction,
@@ -48,10 +49,19 @@ export type PersoValidationFunction = (
   context: ValidationContext,
 ) => void
 
+/** What compilation needs to know of a resource format declared at the engine. */
+export type SceneResourceFormat = Readonly<{
+  type: string
+  extensions: readonly string[]
+  priority?: NonNullable<CompiledResource['policy']['priority']>
+}>
+
 /** Immutable validation view passed from CodPlay construction to compilation. */
 export type CapabilityValidationSnapshot = Readonly<{
   components: ReadonlyMap<string, ComponentValidationDefinition>
   services: ReadonlyMap<string, ServiceValidationDefinition>
   /** IDs declared by the engine, exposed only for author-time diagnostics. */
   libraries: ReadonlySet<string>
+  /** Resource formats declared by the engine, in registration order. */
+  formats: readonly SceneResourceFormat[]
 }>

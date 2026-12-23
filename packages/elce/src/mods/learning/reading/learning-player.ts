@@ -1,5 +1,4 @@
 import type { SightyScenarioDefinition } from '@codplay/sighty'
-import { RIVE_PRELOAD_STRATEGIES } from '@codplay/component-v2'
 import { ELCE_EVENTS, ELCE_SCENARIO } from './learning-reading-events'
 import { learningScenarioBuilder } from './learning-scenario-builder'
 import { validateHtmlElementMethodActions } from '../../../core/reading/markup-validation/html-element-method-validation'
@@ -90,7 +89,6 @@ export class LearningPlayer {
               options.onLog?.(diagnostic.message, diagnostic.severity === 'warning' ? 'warn' : 'error')
             },
           },
-          preload: { strategies: RIVE_PRELOAD_STRATEGIES },
           ...(options.frameScheduler === undefined ? {} : { frameScheduler: options.frameScheduler }),
           pauseOnDocumentHidden: false,
         },

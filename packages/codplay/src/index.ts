@@ -219,6 +219,7 @@ export type {
   RuntimePreloadCacheApi,
   RuntimePreloadCssApi,
   RuntimePreloadCssSetInput,
+  RuntimePreloadEvictionListener,
   RuntimePreloadMetadata,
   RuntimePreloadManifestInput,
   RuntimePreloadMediaHandle,
@@ -231,6 +232,7 @@ export type {
   RuntimePreloadResult,
   RuntimePreloadState,
   RuntimePreloadStrategy,
+  RuntimeResourceFormat,
 } from './runtime/preload'
 export {
   DEFAULT_RUNTIME_IDLE_DURATION_MS,

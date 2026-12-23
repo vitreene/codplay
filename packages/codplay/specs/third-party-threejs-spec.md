@@ -1,6 +1,6 @@
 # CodPlay V2 — première unité Three.js
 
-> Version de référence : CodPlay V2 — 2026-11-11.
+> Version de référence : CodPlay V2 — 2026-12-23.
 
 ## Périmètre vérifié
 
@@ -20,8 +20,8 @@ Le core Three.js fournit une déclaration d’engine réutilisable :
   scène et le rendu final ;
 - les composants génériques `three-camera` et `three-light`, qui reçoivent leur
   cible par `rel` ;
-- la stratégie `THREE_PRELOAD_STRATEGIES`, qui prépare les ressources binaires
-  Three.js avec le `FileLoader` ;
+- les formats `THREE_GLB_FORMAT` (`.glb`) et `THREE_FBX_FORMAT` (`.fbx`), que
+  l'auteur déclare dans `engine.formats` ;
 - les validateurs et les types propres à ces composants.
 
 La grille `three-instanced-grid` est une déclaration spécialisée séparée. Elle
@@ -80,11 +80,16 @@ nœud interne Three que CodPlay devrait découvrir.
 
 ## Ressources binaires Three.js
 
-Le module Three.js fournit les stratégies de preload `three-glb` et `three-fbx`.
-Elles utilisent le `FileLoader` de Three.js pour charger les octets et relient
-le `AbortSignal` du preload à l'abandon du loader. Le résultat reste dans le
-cache de l'intégration Three.js, indexé par l'URL ; le core CodPlay ne connaît
-ni ces formats, ni `ArrayBuffer`, ni les loaders natifs.
+Le module Three.js fournit les formats `three-glb` et `three-fbx`. L'auteur
+déclare ceux dont sa scène a besoin dans `engine.formats` (voir le
+[preload](./preload-v2-spec.md#formats-déclarés-à-lengine)) : le builder en
+déduit les ressources par leur extension, et le loader FBX n'est importé que
+lorsqu'une ressource de ce format est préchargée. Leurs stratégies utilisent le `FileLoader` de
+Three.js et relient le `AbortSignal` du preload à l'abandon du loader. Le
+résultat reste dans le cache de l'intégration, indexé par l'URL, et le
+`release` du format l'en retire quand le cache CodPlay libère l'URL. Le core
+ne connaît ni ces formats, ni `ArrayBuffer`, ni les loaders natifs. `.gltf`
+n'est pas déclaré, ses ressources externes n'étant pas résolues.
 
 Le composant spécialisé consomme cette ressource préparée. Avatar remet les
 octets à `GLTFLoader.parse` afin de construire une scène indépendante par
@@ -93,10 +98,10 @@ Pour une animation externe, il remet les octets à `FBXLoader` ou
 `GLTFLoader`, puis associe le clip au modèle Avatar déclaré. Il ne fait donc ni
 `fetch`, ni cache de modèle ou d'animation, ni second circuit d'import.
 
-Les types `three-glb` et `three-fbx` sont déclarés dans le manifeste de preload
-de l'application ou du module qui utilise Three.js. Le builder générique ne
-déduit pas un type Three.js à partir d'une extension et ne crée ainsi pas de
-dépendance implicite envers une intégration externe.
+La cible du host publie aussi un registre d'objets (`registerObject`,
+`unregisterObject`, `getObject`) : un composant y inscrit son objet sous
+l'identité de son perso, et un autre peut lire sa position, par exemple le
+regard ou la portée d'un Avatar.
 
 ## Temps et rendu
 

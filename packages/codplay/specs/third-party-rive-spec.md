@@ -1,6 +1,6 @@
 # Spécification Rive V2 — document, state machine et ViewModel
 
-> Version de référence : CodPlay V2 — 2026-11-10.
+> Version de référence : CodPlay V2 — 2026-12-23.
 
 ## Périmètre vérifié
 
@@ -61,8 +61,10 @@ consomme l’API des composants sans s’installer dans leur package.
 }
 ```
 
-`src` est préchargé par la stratégie `rive` et l’extension `.riv` est dérivée
-par le builder. `artboard` et `animations` restent des noms propres au
+`src` est préchargé par le format `RIVE_FORMAT` (type `rive`, extension
+`.riv`), que `RIVE_ENGINE` déclare à l’engine comme tout format que le core ne
+connaît pas ([formats déclarés](./preload-v2-spec.md)) ; le core ne contient
+rien de propre à Rive. `artboard` et `animations` restent des noms propres au
 document Rive : CodPlay ne vérifie pas leur présence dans le fichier. Quand
 `animations` est absent, le host joue les animations linéaires de l’artboard.
 Le composant accepte `START`, `PAUSE` et `STOP`.
@@ -163,7 +165,9 @@ transport du player : `instance.telco.pause()` et `reset()` restent ses commande
 `activeActions` est un instantané temporel : une occurrence persistante y reste
 présente lors des mises à jour suivantes, sans être un nouveau broadcast.
 L’effet d’horloge de `START` et `PAUSE`, ainsi que la recréation de `STOP`, ne
-s’exécutent qu’à l’entrée de leur occurrence dans cet instantané. Une mise à
+s’exécutent qu’à l’entrée de leur occurrence dans cet instantané, pour le host
+comme pour la machine. Un `START` revu pendant que la machine joue déjà ne remet
+pas son temps natif en arrière. Une mise à
 jour de visème ne remet donc pas le temps natif à l’occurrence `START` ; Rive
 reçoit le delta entre deux présentations. Un retour temporel retire les
 occurrences futures de l’instantané ; en les recroisant, leurs effets peuvent
@@ -199,8 +203,9 @@ Un geste narratif doit être porté explicitement par les données CodPlay.
 - `RIVE_LIBRARY` est préparée une fois par engine et injectée aux classes ;
   dans `component-v2`, le runtime bas niveau vient de
   `@rive-app/canvas-advanced-single@2.38.3`, chargé en ESM par le preload ;
-- `RIVE_PRELOAD_STRATEGIES` charge le fichier et conserve la ressource dans le
-  cache du package ;
+- `RIVE_FORMAT` charge le fichier et conserve la ressource dans le cache du
+  package ; quand le cache partagé retire l’URL, son `release` libère le
+  fichier natif (`unref`) et l’oublie ;
 - `RiveDocumentComponent` possède le renderer, l’artboard et les instances
   d’animations linéaires ;
 - `RiveStateMachineComponent` possède son instance native ;
@@ -209,7 +214,13 @@ Un geste narratif doit être porté explicitement par les données CodPlay.
 - le host publie une cible opaque stable dont la révision change lorsqu’il
   reconstruit son artboard ;
 - le host avance et dessine en phase `commit`, après les contributions logiques
-  de la state machine ;
+  de la state machine. Il avance l’artboard à chaque présentation : de zéro
+  quand le temps ne bouge pas ou que le document n’est pas en lecture, et de
+  nouveau quand une machine attachée a modifié le document au même instant.
+  Rive ne dessine rien avant une première avance, et ne montre ce qu’une machine
+  a appliqué qu’après une avance de l’artboard ;
+- une machine neuve est d’abord avancée de zéro, comme le runtime Rive le fait
+  à sa première image ;
 - aucun composant Rive ne possède d’horloge ni de boucle de rendu autonome :
   `advance` et `draw` ne reçoivent du temps que dans les animations
   enregistrées sur la présentation CodPlay ; l’état `playing` ou un broadcast
@@ -246,8 +257,13 @@ broadcasts, le rebuild au Seek et la stabilité de la cible.
 Il vérifie aussi que deux mises à jour de visèmes sous le même `START` actif
 font avancer la machine par deux deltas consécutifs de 100 ms et qu’un `STOP`
 persistant ne recrée pas la machine à chaque mise à jour.
+Il vérifie aussi l’avance nulle d’une machine neuve, l’avance de l’artboard
+en pause, sa nouvelle avance après une modification au même instant, un `START`
+revu sans double comptage et un `STOP` persistant qui ne reconstruit pas
+l’artboard.
 [`rive-preload.spec.ts`](../../authoring/component-v2/tests/rive-preload.spec.ts)
-vérifie le passage du document par la frontière de preload. Ces fixtures
+vérifie le passage du document par la frontière de preload, la déclaration du
+format et la libération du fichier natif. Ces fixtures
 possèdent leurs artboards, runtime et state machines synthétiques ; elles ne
 lisent pas la scène de démonstration.
 Le module ESM est aussi servi et initialisé par l’asset server Remix Elcé ; la
@@ -277,3 +293,9 @@ Le POC Elcé exerce aussi le chemin réel Sighty/CodPlay : un Seek telco à 1 s
 puis à 7,5 s change le rendu du canvas Rive ; après Pause à 7,5 s, le rendu et
 le temps restent stables pendant 1,2 s. Le travail restant est suivi dans le
 [plan tête parlante](../../elce/plan/2026-11-04-talking-head-plan.md).
+
+Le relevé Safari du 23 décembre 2026, sur les démos coach (state machine) et
+Matt (ViewModel), montre le document dessiné dès 0 ms, et une lecture et un
+Seek arrière au même instant qui ne diffèrent que par la bouche : 0 à
+2 pixels sur coach, 150 à 550 sur Matt pour 1 à 3 ms d’écart entre les deux
+instants comparés.

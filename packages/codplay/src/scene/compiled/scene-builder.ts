@@ -51,6 +51,7 @@ import { validateCompiledRelTargets } from './rel-target-validation'
 import { validateAuthoredScrollDeclarations } from './scroll-observation-validation'
 import { validateAuthoredCaptureEvents } from './capture-event-validation'
 import { isRel } from '../rel'
+import { SceneResourceTypes, collectSources, resourceExtension } from './resource-types'
 
 /** Options controlling one deterministic scene compilation. */
 export type SceneBuilderOptions = Readonly<{
@@ -106,11 +107,13 @@ export type SceneBuildResult = SceneBuildSuccess | SceneBuildFailure
 export class SceneBuilder {
   private readonly guardEngine = new SceneGuardEngine()
   private readonly validationEngine: CompiledSceneValidationEngine
+  private readonly resourceTypes: SceneResourceTypes
   private readonly options: SceneBuilderOptions
 
   /** Creates a builder from the immutable capability catalog used for validation. */
   constructor(catalog: CapabilityValidationSnapshot, options: SceneBuilderOptions = {}) {
     this.validationEngine = new CompiledSceneValidationEngine(catalog)
+    this.resourceTypes = new SceneResourceTypes(catalog.formats)
     this.options = options
   }
 
@@ -147,6 +150,7 @@ export class SceneBuilder {
         ? deriveExportResources(
           activeScene,
           compiledData,
+          this.resourceTypes,
           this.options.preloadManifest,
           this.options.preloadResourceOccurrences ?? [],
           diagnostics,
@@ -155,7 +159,7 @@ export class SceneBuilder {
       if (diagnostics.hasErrors()) {
         return { ok: false, diagnostics: diagnostics.report() }
       }
-      const resourceEntries = exportResources?.entries ?? deriveResources(activeScene)
+      const resourceEntries = exportResources?.entries ?? deriveResources(activeScene, this.resourceTypes)
       const compiledScene: CompiledScene = {
         schemaVersion: this.options.schemaVersion ?? SCENE_BUILD_CONFIG.schemaVersion,
         createdAt: this.options.createdAt ?? new Date().toISOString(),
@@ -485,7 +489,7 @@ function hasRootPlacement(value: Readonly<Record<string, unknown>>): boolean {
 function deriveRequirements(
   scene: CanonicalSceneDoc,
   validationEngine: CompiledSceneValidationEngine,
-  resources: readonly CompiledResource[] = deriveResources(scene),
+  resources: readonly CompiledResource[],
 ): CompiledScene['requirements'] {
   const components = new Set<string>()
   const services = new Set<string>()
@@ -518,6 +522,7 @@ function deriveRequirements(
 function deriveExportResources(
   scene: CanonicalSceneDoc,
   compiledData: CompiledSceneData,
+  types: SceneResourceTypes,
   preloadManifest: CompiledResourceManifest | undefined,
   preloadResourceOccurrences: readonly SceneBuildPreloadResourceOccurrence[],
   diagnostics: DiagnosticCollector,
@@ -547,8 +552,6 @@ function deriveExportResources(
           collectExportSource(scene.id, action.src, undefined, [...path, 'src'], perso, storyKey, diagnostics, entries, references)
           rejectMediaPartSource(scene.id, action.video, [...path, 'video'], perso, storyKey, diagnostics)
         })
-      } else if (perso.type === 'rive') {
-        collectExportSource(scene.id, perso.initial.src, 'rive', [...basePath, 'initial', 'src'], perso, storyKey, diagnostics, entries, references)
       } else if (perso.type === 'tag') {
         const tagName = typeof perso.initial.tag === 'string' ? perso.initial.tag.toLowerCase() : ''
         const expectedType = tagName === 'img' ? 'image'
@@ -559,12 +562,14 @@ function deriveExportResources(
           collectTagMediaAttributes(scene.id, action, path, tagName, expectedType, perso, storyKey, diagnostics, entries, references)
         })
       }
+      collectFormatSources(scene.id, types, perso, storyKey, basePath, diagnostics, entries, references)
     }
   }
 
   collectPreloadResourceOccurrences(
     scene,
     compiledData,
+    types,
     preloadManifest,
     preloadResourceOccurrences,
     diagnostics,
@@ -579,6 +584,7 @@ function deriveExportResources(
 function collectPreloadResourceOccurrences(
   scene: CanonicalSceneDoc,
   compiledData: CompiledSceneData,
+  types: SceneResourceTypes,
   manifestInput: unknown,
   occurrencesInput: unknown,
   diagnostics: DiagnosticCollector,
@@ -679,7 +685,7 @@ function collectPreloadResourceOccurrences(
       )
       continue
     }
-    if (['image', 'audio', 'video', 'rive', 'font', 'css'].includes(resource.type)) continue
+    if (['image', 'audio', 'video', 'font', 'css'].includes(resource.type) || types.isFormat(resource.type)) continue
     if (linkedEntryIndexes.has(entryIndex)) continue
     diagnostics.error(
       'CODPLAY_EXPORT_PRELOAD_RESOURCE_REFERENCE_UNSUPPORTED',
@@ -690,6 +696,36 @@ function collectPreloadResourceOccurrences(
       },
       `export-preload-resource-unmapped:${entryIndex}`,
     )
+  }
+}
+
+/**
+ * Links every `src` that a format declared at the engine owns to its exact
+ * compiled path. No occurrence list is needed: the extension tells the type.
+ */
+function collectFormatSources(
+  sceneId: string,
+  types: SceneResourceTypes,
+  perso: CanonicalSceneDoc['stories'][string]['persos'][number],
+  storyId: string,
+  basePath: readonly (string | number)[],
+  diagnostics: DiagnosticCollector,
+  entries: Map<string, CompiledResource>,
+  references: SceneBuildResourceReference[],
+): void {
+  const sources = [
+    ...collectSources(perso.initial, [...basePath, 'initial']),
+    ...Object.entries(perso.actions).flatMap(([name, action]) => collectSources(action, [...basePath, 'actions', name])),
+  ]
+  for (const { url, path } of sources) {
+    const type = types.infer(url)
+    if (type === undefined || !types.isFormat(type)) continue
+    if (isNonLocalResourceUrl(url)) {
+      addExportDiagnostic(sceneId, diagnostics, perso, storyId, path, url, 'Only local resource paths are supported by this export step.')
+      continue
+    }
+    if (!entries.has(url)) entries.set(url, types.entry(url, type))
+    references.push({ url, type, path })
   }
 }
 
@@ -1105,7 +1141,7 @@ function rejectMediaPartSource(
 function collectExportSource(
   sceneId: string,
   value: unknown,
-  expectedType: 'image' | 'audio' | 'video' | 'rive' | undefined,
+  expectedType: 'image' | 'audio' | 'video' | undefined,
   path: readonly (string | number)[],
   perso: CanonicalSceneDoc['stories'][string]['persos'][number],
   storyId: string,
@@ -1144,12 +1180,11 @@ function collectExportSource(
 }
 
 /** Recognizes only media formats packaged by the export step without changing author builds. */
-function inferExportMediaType(url: string): 'image' | 'audio' | 'video' | 'rive' | undefined {
-  const path = url.split(/[?#]/, 1)[0] ?? url
-  const extension = path.slice(path.lastIndexOf('.')).toLowerCase()
+function inferExportMediaType(url: string): 'image' | 'audio' | 'video' | undefined {
+  const extension = resourceExtension(url)
   if (extension === '.flac' || extension === '.m4a' || extension === '.oga') return 'audio'
   const type = SCENE_BUILD_CONFIG.resourceTypeByExtension[extension as keyof typeof SCENE_BUILD_CONFIG.resourceTypeByExtension]
-  return type === 'image' || type === 'audio' || type === 'video' || type === 'rive' ? type : undefined
+  return type === 'image' || type === 'audio' || type === 'video' ? type : undefined
 }
 
 /** Rejects schemes and protocol-relative URLs that this local-file export cannot materialize. */
@@ -1180,43 +1215,28 @@ function addExportDiagnostic(
 }
 
 /** Derives a compact resource manifest from authored media source fields. */
-function deriveResources(scene: CanonicalSceneDoc): readonly CompiledResource[] {
+function deriveResources(scene: CanonicalSceneDoc, types: SceneResourceTypes): readonly CompiledResource[] {
   const entries = new Map<string, CompiledResource>()
   for (const story of Object.values(scene.stories)) {
     for (const perso of story.persos) {
-      collectResource(perso.initial, entries)
-      for (const action of Object.values(perso.actions)) {
-        if (isPlainRecord(action)) {
-          collectResource(action, entries)
-        }
-      }
+      collectResource(perso.initial, types, entries)
+      for (const action of Object.values(perso.actions)) collectResource(action, types, entries)
     }
   }
   return [...entries.values()]
 }
 
-/** Collects source URLs recursively without reading the filesystem or the DOM. */
+/** Collects the `src` URLs found at any depth of an authored value, without reading the filesystem or the DOM. */
 function collectResource(
-  value: Record<string, unknown>,
+  value: unknown,
+  types: SceneResourceTypes,
   entries: Map<string, CompiledResource>,
 ): void {
-  if (typeof value.src === 'string' && !entries.has(value.src)) {
-    const type = inferResourceType(value.src)
-    if (type !== undefined) {
-      entries.set(value.src, {
-        url: value.src,
-        type,
-        policy: { cache: 'default', priority: 'normal' },
-      })
-    }
+  for (const { url } of collectSources(value)) {
+    if (entries.has(url)) continue
+    const type = types.infer(url)
+    if (type !== undefined) entries.set(url, types.entry(url, type))
   }
-}
-
-/** Infers the portable resource category from the configured URL extension. */
-function inferResourceType(url: string): string | undefined {
-  const path = url.split(/[?#]/, 1)[0] ?? url
-  const extension = path.slice(path.lastIndexOf('.')).toLowerCase()
-  return SCENE_BUILD_CONFIG.resourceTypeByExtension[extension as keyof typeof SCENE_BUILD_CONFIG.resourceTypeByExtension]
 }
 
 /** Freezes the compiled artifact recursively so runtime consumers cannot mutate it. */

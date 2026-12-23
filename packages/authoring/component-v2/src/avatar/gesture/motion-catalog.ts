@@ -1,36 +1,21 @@
+/**
+ * Catalogue of semantic motions: the 98 entries of `motions.json` (MotionEngine
+ * `gestures.json` format) read as TalkingHead animation templates.
+ *
+ * An action is a template (`dt`, `vs`, `rescale`) plus an optional overlay. It
+ * is an `expression` unless one of its frames carries a hand gesture marker,
+ * in which case it is a `gesture`. A mood contributes only its baseline.
+ *
+ * Attribution: MotionEngine by lhupyn (MIT); TalkingHead by Mika Suominen
+ * (met4citizen), MIT.
+ */
+import { CATALOG_GESTURE_FADE_IN_MS } from '../config/avatar-config'
+import type { AnimNumber, AnimTemplate, AnimValue } from '../anim/anim-template'
+import type { AvatarOverlay } from './overlay'
 import rawMotions from './motions.json'
 
-/** One absolute rotation delta produced by a semantic motion overlay. */
-export type AvatarOverlayRotation = Readonly<{
-  x: number
-  y: number
-  z: number
-}>
-
-/** One absolute position delta produced by a semantic motion overlay. */
-export type AvatarOverlayPosition = Readonly<{
-  x: number
-  y: number
-  z: number
-}>
-
-/** Bone deltas sampled for one Avatar motion frame. */
-export type AvatarGestureOverlay = Readonly<Record<string, Readonly<{
-  rotation?: AvatarOverlayRotation
-  position?: AvatarOverlayPosition
-}>>>
-
-/** Frame passed from avatar-gesture to the Avatar coordinator. */
-export type AvatarGestureFrame = Readonly<{
-  /** Morph values owned by the current gesture action. */
-  morphs: Readonly<Record<string, number>>
-  /** Native hand gesture to apply for this frame, or null to release it. */
-  gesture: string | null
-  /** Whether the native hand gesture is applied on the opposite side. */
-  mirror: boolean
-  /** Procedural bone deltas for this frame, when the motion defines them. */
-  overlay: AvatarGestureOverlay | null
-}>
+/** Which TalkingHead system plays an action. */
+export type AvatarMotionClass = 'expression' | 'gesture'
 
 /** Public metadata describing one available semantic Avatar motion. */
 export type AvatarMotionDefinition = Readonly<{
@@ -42,421 +27,171 @@ export type AvatarMotionDefinition = Readonly<{
   description: string
   /** Search tags from the source catalogue. */
   tags: readonly string[]
-  /** Source motion duration before the internal release tail. */
+  /** Source motion duration, in ms. */
   durationMs: number
 }>
 
-/** A resolved semantic motion sampled on the CodPlay absolute clock. */
-export type AvatarMotionPlayer = Readonly<{
-  /** Motion name used to create the player. */
-  name: string
-  /** Active duration, including the internal return to the neutral action layer. */
-  durationMs: number
-  /** Samples the complete action layer at a local time in milliseconds. */
-  sample: (timeMs: number) => AvatarGestureFrame
+/** One action of the catalogue, ready to be instantiated. */
+export type AvatarMotion = AvatarMotionDefinition & Readonly<{
+  motionClass: AvatarMotionClass
+  template: AnimTemplate
+  overlay?: AvatarOverlay
 }>
 
 type RawMotion = Readonly<{
   _description?: string
   _tags?: readonly string[]
   _track?: string
-  dt?: readonly number[]
+  dt?: readonly AnimNumber[]
   rescale?: readonly number[]
-  vs?: Readonly<Record<string, readonly unknown[]>>
-  _overlay?: RawOverlay
+  vs?: Readonly<Record<string, readonly AnimValue[]>>
+  _overlay?: Readonly<{ bones: AvatarOverlay['bones']; delay?: number; duration?: number }>
 }>
 
-type RawOverlay = Readonly<{
-  bones: Readonly<Record<string, RawOverlayBone>>
-  delay?: number
-  duration?: number
+type CatalogEntry = Readonly<{
+  definition: AvatarMotionDefinition
+  motion: AvatarMotion | undefined
+  /** Source `vs` of a mood, from which its baseline is read. */
+  moodValues: Readonly<Record<string, readonly AnimValue[]>>
 }>
 
-type RawOverlayBone = Readonly<{
-  freq: number
-  amp: readonly number[]
-  phase?: number
-  custom?: string
-}>
+const GESTURE_CHANNEL = 'gesture'
 
-type PreparedMotion = AvatarMotionDefinition & Readonly<{
-  frameTimes: readonly number[]
-  frameValues: Readonly<Record<string, readonly unknown[]>>
-  gestureValues: readonly unknown[]
-  rescale: readonly number[] | undefined
-  overlay: RawOverlay | undefined
-}>
+/** Channels that belong to another Avatar capability and are never part of a baseline. */
+const NON_BASELINE_CHANNELS: ReadonlySet<string> = new Set(['headMove', 'eyeContact', GESTURE_CHANNEL])
 
-type MotionEntry = readonly [string, RawMotion]
+/** A `[min, max]` duration counts as its midpoint (MotionEngine `duration`, body.js l. 331-333). */
+function meanDuration(value: AnimNumber): number {
+  return typeof value === 'number' ? value : ((value[0] ?? 0) + (value[1] ?? 0)) / 2
+}
 
-const RELEASE_TAIL_MS = 250
-const OVERLAY_FADE_MS = 300
-const RAW_MOTION_ENTRIES = Object.entries(rawMotions as Record<string, RawMotion>) as MotionEntry[]
+/**
+ * Completes the hand gesture frames the way MotionEngine does (`toTemplate`,
+ * body.js l. 269-278): a missing duration holds, the hand defaults to the
+ * authored side, a missing transition is `CATALOG_GESTURE_FADE_IN_MS`.
+ */
+function completeGestureFrames(values: readonly AnimValue[]): AnimValue[] {
+  return values.map((frame) => {
+    if (!Array.isArray(frame)) return frame
+    const [name, duration, mirror, transition] = frame as readonly unknown[]
+    return [name, duration ?? Infinity, mirror ?? false, transition ?? CATALOG_GESTURE_FADE_IN_MS]
+  })
+}
 
-/** Internal semantic channels that belong to another Avatar capability. */
-const RESERVED_CHANNELS = new Set(['headMove', 'eyeContact', 'gesture'])
+/** Builds the template of one action. */
+function buildTemplate(name: string, raw: RawMotion, motionClass: AvatarMotionClass): AnimTemplate {
+  const vs: Record<string, readonly AnimValue[]> = {}
+  for (const [channel, values] of Object.entries(raw.vs ?? {})) {
+    vs[channel] = channel === GESTURE_CHANNEL ? completeGestureFrames(values) : values
+  }
+  return {
+    name,
+    ...(raw.dt === undefined ? {} : { dt: raw.dt }),
+    vs,
+    ...(raw.rescale === undefined ? {} : { rescale: raw.rescale }),
+    ...(motionClass === 'expression' ? { smoothRotations: true } : {}),
+  }
+}
 
-/** Builds the adapted, immutable metadata catalogue from the external JSON. */
-function createMotionCatalog(): Readonly<Record<string, PreparedMotion>> {
-  const catalog: Record<string, PreparedMotion> = {}
-  for (const [name, raw] of RAW_MOTION_ENTRIES) {
-    const frameDurations = raw.dt ?? []
-    const frameTimes = buildFrameTimes(frameDurations)
-    const frameValues = raw.vs ?? {}
-    const rawGestureValues = frameValues.gesture ?? []
+/** Builds the overlay of one action; it runs as long as the action when it gives no length. */
+function buildOverlay(raw: RawMotion, totalMs: number): AvatarOverlay | undefined {
+  const overlay = raw._overlay
+  if (overlay === undefined) return undefined
+  return { bones: overlay.bones, delay: overlay.delay ?? 0, duration: overlay.duration ?? totalMs }
+}
+
+/** Builds the immutable catalogue from the source JSON. */
+function createCatalog(): Readonly<Record<string, CatalogEntry>> {
+  const catalog: Record<string, CatalogEntry> = {}
+  for (const [name, raw] of Object.entries(rawMotions as Record<string, RawMotion>)) {
     const track = raw._track === 'mood' ? 'mood' : 'action'
-    catalog[name] = {
+    const durationMs = (raw.dt ?? []).reduce<number>((total, step) => total + meanDuration(step), 0)
+    const definition: AvatarMotionDefinition = {
       name,
       track,
       description: raw._description ?? '',
       tags: raw._tags ?? [],
-      durationMs: frameTimes[frameTimes.length - 1] ?? 0,
-      frameTimes,
-      frameValues,
-      gestureValues: rawGestureValues,
-      rescale: raw.rescale,
-      overlay: raw._overlay,
+      durationMs,
+    }
+    const moodValues = raw.vs ?? {}
+    if (track === 'mood') {
+      catalog[name] = { definition, motion: undefined, moodValues }
+      continue
+    }
+    const motionClass: AvatarMotionClass = GESTURE_CHANNEL in moodValues ? 'gesture' : 'expression'
+    catalog[name] = {
+      definition,
+      motion: {
+        ...definition,
+        motionClass,
+        template: buildTemplate(name, raw, motionClass),
+        overlay: buildOverlay(raw, durationMs),
+      },
+      moodValues: {},
     }
   }
   return Object.freeze(catalog)
 }
 
-const PREPARED_MOTIONS = createMotionCatalog()
+const CATALOG = createCatalog()
 
 /** Metadata for every adapted motion, without exposing the source frame data. */
 export const AVATAR_MOTION_CATALOG: Readonly<Record<string, AvatarMotionDefinition>> = Object.freeze(
-  Object.fromEntries(
-    Object.entries(PREPARED_MOTIONS).map(([name, motion]) => [name, {
-      name: motion.name,
-      track: motion.track,
-      description: motion.description,
-      tags: motion.tags,
-      durationMs: motion.durationMs,
-    }]),
-  ),
+  Object.fromEntries(Object.entries(CATALOG).map(([name, entry]) => [name, entry.definition])),
 )
 
-/** All action names routed to the avatar-gesture component. */
+/** All action names routed to the avatar-gesture and avatar-expression components. */
 export const AVATAR_GESTURE_MOTION_NAMES = Object.freeze(
-  Object.values(PREPARED_MOTIONS)
-    .filter((motion) => motion.track === 'action')
-    .map((motion) => motion.name),
+  Object.values(CATALOG)
+    .filter((entry) => entry.motion !== undefined)
+    .map((entry) => entry.definition.name),
 )
 
 /** All mood names that carry usable baseline data for avatar-mood. */
 export const AVATAR_MOOD_MOTION_NAMES = Object.freeze(
-  Object.values(PREPARED_MOTIONS)
-    .filter((motion) => motion.track === 'mood' && (motion.name === 'neutral' || motion.name === 'happy' || Object.keys(motion.frameValues).length > 0))
-    .map((motion) => motion.name),
+  Object.values(CATALOG)
+    .filter(({ definition, moodValues }) => definition.track === 'mood'
+      && (definition.name === 'neutral' || definition.name === 'happy' || Object.keys(moodValues).length > 0))
+    .map(({ definition }) => definition.name),
 )
 
-/** Returns one action motion player with deterministic range sampling. */
-export function getAvatarActionMotion(
-  name: string,
-  seed: number,
-  durationOverride?: number,
-): AvatarMotionPlayer | undefined {
-  const motion = PREPARED_MOTIONS[name]
-  if (motion === undefined || motion.track !== 'action') return undefined
-  return createMotionPlayer(motion, seed, durationOverride)
+/** Returns one action of the catalogue, or `undefined` if the name is not an action. */
+export function getAvatarMotion(name: string): AvatarMotion | undefined {
+  return Object.hasOwn(CATALOG, name) ? CATALOG[name]!.motion : undefined
 }
 
-/** Returns the adapted baseline for one external mood motion. */
+/** A fixed or ranged number at its expected value, so a baseline never depends on a draw. */
+function expectedNumber(value: AnimValue): number {
+  if (typeof value === 'number') return value
+  if (!Array.isArray(value) || value.length < 2) return 0
+  const [min = 0, max = min, skewFrom = 1, skewTo = 1] = value as readonly number[]
+  const power = skewFrom + (skewTo - skewFrom) * 0.5
+  return min + (max - min) * Math.pow(0.5, 1 / Math.max(0.001, power))
+}
+
+/** The baseline of one catalogue mood, or `undefined` if the name is not a mood. */
 export function getAvatarMoodBaseline(name: string): Readonly<Record<string, number>> | undefined {
-  const motion = PREPARED_MOTIONS[name]
-  if (motion === undefined || motion.track !== 'mood') return undefined
-  return createMoodBaseline(motion.frameValues)
-}
+  if (!Object.hasOwn(CATALOG, name)) return undefined
+  const { definition, moodValues } = CATALOG[name]!
+  if (definition.track !== 'mood') return undefined
 
-/** Builds cumulative frame times from the source duration list. */
-function buildFrameTimes(durations: readonly number[]): readonly number[] {
-  const times = [0]
-  for (const duration of durations) {
-    times.push(times[times.length - 1]! + duration)
-  }
-  return times
-}
-
-/** Creates one deterministic source player and adapts optional duration changes. */
-function createMotionPlayer(
-  motion: PreparedMotion,
-  seed: number,
-  durationOverride: number | undefined,
-): AvatarMotionPlayer {
-  const random = createSeededRandom(seed)
-  const timing = resolveMotionTiming(motion.frameTimes, durationOverride)
-  const channels = createNumericChannels(motion.frameValues, random)
-  const sourceDurationMs = motion.frameTimes[motion.frameTimes.length - 1] ?? 0
-  const motionDurationMs = timing.durationMs
-  const overlayDurationMs = scaleDuration(resolveOverlayEnd(motion.overlay), timing.scale)
-  const activeDurationMs = Math.max(motionDurationMs, overlayDurationMs)
-  const durationMs = activeDurationMs + RELEASE_TAIL_MS
-
-  return {
-    name: motion.name,
-    durationMs,
-    sample: (timeMs) => sampleMotion(
-      motion.frameTimes,
-      timing.scale,
-      motionDurationMs,
-      sourceDurationMs,
-      activeDurationMs,
-      channels,
-      motion.gestureValues,
-      motion.rescale,
-      motion.overlay,
-      timeMs,
-    ),
-  }
-}
-
-/** Resolves one action frame, including its return to the neutral action layer. */
-function sampleMotion(
-  frameTimes: readonly number[],
-  timeScale: number,
-  motionDurationMs: number,
-  sourceDurationMs: number,
-  activeDurationMs: number,
-  channels: Readonly<Record<string, readonly number[]>>,
-  rawGestureValues: readonly unknown[],
-  rescale: readonly number[] | undefined,
-  rawOverlay: RawOverlay | undefined,
-  timeMs: number,
-): AvatarGestureFrame {
-  const localTimeMs = Math.max(0, timeMs)
-  const sourceTimeMs = resolveSourceTime(localTimeMs, timeScale, sourceDurationMs)
-  const morphs: Record<string, number> = {}
-  const releaseProgress = activeDurationMs >= localTimeMs
-    ? 0
-    : clamp((localTimeMs - activeDurationMs) / RELEASE_TAIL_MS)
-  const releaseFactor = 1 - releaseProgress
-  const rescaleFactor = rescale === undefined
-    ? 1
-    : sampleChannel(frameTimes, rescale, sourceTimeMs)
-
-  for (const [name, values] of Object.entries(channels)) {
-    morphs[name] = sampleChannel(frameTimes, values, sourceTimeMs) * rescaleFactor * releaseFactor
-  }
-
-  const marker = localTimeMs <= motionDurationMs
-    ? sampleGestureMarker(frameTimes, rawGestureValues, sourceTimeMs)
-    : null
-  const overlay = localTimeMs <= activeDurationMs
-    ? sampleOverlay(rawOverlay, sourceTimeMs)
-    : null
-
-  return {
-    morphs,
-    gesture: marker?.name ?? null,
-    mirror: marker?.mirror ?? false,
-    overlay,
-  }
-}
-
-/** Expands source channels and samples all deterministic ranges once per action. */
-function createNumericChannels(
-  source: Readonly<Record<string, readonly unknown[]>>,
-  random: RandomSource,
-): Readonly<Record<string, readonly number[]>> {
-  const channels: Record<string, readonly number[]> = {}
-  for (const [name, values] of Object.entries(source)) {
-    if (RESERVED_CHANNELS.has(name) || name.startsWith('viseme_')) continue
-    const sampled = values.map((value) => sampleRawNumber(value, random))
-    if (name === 'eyesRotateX') {
-      channels.eyesLookDown = sampled.map((value) => Math.max(0, value))
-      channels.eyesLookUp = sampled.map((value) => Math.max(0, -value))
-      continue
-    }
-    if (name === 'eyesRotateY') {
-      channels.eyeLookOutLeft = sampled.map((value) => Math.max(0, value))
-      channels.eyeLookInLeft = sampled.map((value) => Math.max(0, -value))
-      channels.eyeLookOutRight = sampled.map((value) => Math.max(0, -value))
-      channels.eyeLookInRight = sampled.map((value) => Math.max(0, value))
-      continue
-    }
-    channels[name] = sampled
-  }
-  return channels
-}
-
-/** Adapts one external mood frame map to stable baseline values. */
-function createMoodBaseline(
-  source: Readonly<Record<string, readonly unknown[]>>,
-): Readonly<Record<string, number>> {
-  const channels = createNumericChannels(source, { random: () => 0.5 })
   const baseline: Record<string, number> = {}
-  for (const [name, values] of Object.entries(channels)) {
-    const index = values.length > 1 ? 1 : 0
-    const value = values[index]
-    if (value !== undefined) baseline[name] = value
+  for (const [channel, values] of Object.entries(moodValues)) {
+    if (NON_BASELINE_CHANNELS.has(channel) || channel.startsWith('viseme_')) continue
+    const source = values.length > 1 ? values[1] : values[0]
+    if (source === undefined) continue
+    const value = expectedNumber(source)
+    if (channel === 'eyesRotateX') {
+      baseline.eyesLookDown = Math.max(0, value)
+      baseline.eyesLookUp = Math.max(0, -value)
+    } else if (channel === 'eyesRotateY') {
+      baseline.eyeLookOutLeft = Math.max(0, value)
+      baseline.eyeLookInLeft = Math.max(0, -value)
+      baseline.eyeLookOutRight = Math.max(0, -value)
+      baseline.eyeLookInRight = Math.max(0, value)
+    } else {
+      baseline[channel] = value
+    }
   }
   return baseline
 }
-
-/** Samples one MotionEngine channel with its source segment convention. */
-function sampleChannel(
-  frameTimes: readonly number[],
-  values: readonly number[],
-  timeMs: number,
-): number {
-  if (values.length === 0) return 0
-  if (values.length === 1 || frameTimes.length < 2) return values[0] ?? 0
-
-  const segmentCount = frameTimes.length - 1
-  const hasInitialValue = values.length === segmentCount + 1
-  for (let index = 0; index < segmentCount; index += 1) {
-    const start = frameTimes[index]!
-    const end = frameTimes[index + 1]!
-    if (timeMs > end && index < segmentCount - 1) continue
-
-    if (hasInitialValue) {
-      const from = values[index] ?? 0
-      const to = values[index + 1] ?? from
-      return interpolateSegment(from, to, start, end, timeMs)
-    }
-
-    const to = values[Math.min(index, values.length - 1)] ?? 0
-    if (index === 0) return to
-    const from = values[Math.min(index - 1, values.length - 1)] ?? to
-    return interpolateSegment(from, to, start, end, timeMs)
-  }
-  return values[values.length - 1] ?? 0
-}
-
-/** Interpolates one source segment while preserving a constant zero-length segment. */
-function interpolateSegment(
-  from: number,
-  to: number,
-  start: number,
-  end: number,
-  timeMs: number,
-): number {
-  const span = end - start
-  if (span <= 0) return to
-  return from + (to - from) * clamp((timeMs - start) / span)
-}
-
-/** Resolves the latest native hand gesture marker at one local motion time. */
-function sampleGestureMarker(
-  frameTimes: readonly number[],
-  values: readonly unknown[],
-  timeMs: number,
-): { name: string; mirror: boolean } | undefined {
-  let result: { name: string; mirror: boolean } | undefined
-  const markerCount = Math.min(values.length, Math.max(0, frameTimes.length - 1))
-  for (let index = 0; index < markerCount; index += 1) {
-    const frameTime = frameTimes[index + 1]!
-    if (frameTime > timeMs) break
-    const value = values[index]
-    if (!Array.isArray(value)) {
-      result = undefined
-      continue
-    }
-    const name = value[0]
-    if (typeof name !== 'string') {
-      result = undefined
-      continue
-    }
-    result = { name, mirror: value[2] === true }
-  }
-  return result
-}
-
-/** Samples a deterministic sine overlay in the same absolute-time frame. */
-function sampleOverlay(raw: RawOverlay | undefined, timeMs: number): AvatarGestureOverlay | null {
-  if (raw === undefined) return null
-  const delay = raw.delay ?? 0
-  const duration = raw.duration ?? 0
-  if (timeMs < delay || timeMs > delay + duration || duration <= 0) return null
-
-  const elapsed = timeMs - delay
-  const fadeIn = clamp(elapsed / OVERLAY_FADE_MS)
-  const fadeOut = clamp((duration - elapsed) / OVERLAY_FADE_MS)
-  const envelope = fadeIn * fadeOut
-  const timeSeconds = elapsed / 1000
-  const overlay: Record<string, { rotation?: AvatarOverlayRotation; position?: AvatarOverlayPosition }> = {}
-
-  for (const [boneName, bone] of Object.entries(raw.bones)) {
-    if (bone.custom === 'jump') {
-      overlay[boneName] = {
-        position: { x: 0, y: Math.sin((elapsed / duration) * Math.PI) * 0.12, z: 0 },
-      }
-      continue
-    }
-    const amplitude = bone.amp
-    const signal = Math.sin(timeSeconds * bone.freq) * envelope
-    const phase = bone.phase ?? 0
-    overlay[boneName] = {
-      rotation: {
-        x: signal * (amplitude[0] ?? 0),
-        y: signal * (amplitude[1] ?? 0),
-        z: Math.sin(timeSeconds * bone.freq + phase) * (amplitude[2] ?? 0) * envelope,
-      },
-    }
-  }
-  return overlay
-}
-
-/** Computes the end of an overlay relative to the motion start. */
-function resolveOverlayEnd(raw: RawOverlay | undefined): number {
-  if (raw === undefined) return 0
-  return (raw.delay ?? 0) + (raw.duration ?? 0)
-}
-
-/** Resolves the authored duration without changing a motion's amplitude envelope. */
-function resolveMotionTiming(
-  sourceTimes: readonly number[],
-  durationOverride: number | undefined,
-): Readonly<{ durationMs: number; scale: number }> {
-  const sourceDuration = sourceTimes[sourceTimes.length - 1] ?? 0
-  if (durationOverride === undefined || sourceDuration <= 0) {
-    return { durationMs: sourceDuration, scale: 1 }
-  }
-  const durationMs = Math.max(0, durationOverride)
-  return { durationMs, scale: durationMs / sourceDuration }
-}
-
-/** Converts a presentation time back to the source motion clock. */
-function resolveSourceTime(timeMs: number, scale: number, sourceDurationMs: number): number {
-  if (scale <= 0) return sourceDurationMs
-  return Math.min(timeMs / scale, sourceDurationMs)
-}
-
-/** Applies the same authored time scaling to an optional procedural overlay. */
-function scaleDuration(durationMs: number, scale: number): number {
-  return durationMs * scale
-}
-
-/** Converts one raw numeric frame or range into a repeatable number. */
-function sampleRawNumber(value: unknown, random: RandomSource): number {
-  if (typeof value === 'number') return value
-  if (!Array.isArray(value) || value.length < 2) return 0
-  const min = typeof value[0] === 'number' ? value[0] : 0
-  const max = typeof value[1] === 'number' ? value[1] : min
-  const skewFrom = typeof value[2] === 'number' ? value[2] : 1
-  const skewTo = typeof value[3] === 'number' ? value[3] : 1
-  const sample = random.random()
-  const power = skewFrom + (skewTo - skewFrom) * sample
-  return min + (max - min) * Math.pow(sample, 1 / Math.max(0.001, power))
-}
-
-/** Creates the deterministic random source used for one motion occurrence. */
-function createSeededRandom(seed: number): RandomSource {
-  let state = seed | 0
-  return {
-    random: () => {
-      state = Math.imul(state ^ (state >>> 15), 1 | state)
-      state = (state + Math.imul(state ^ (state >>> 7), 61 | state)) ^ state
-      return ((state ^ (state >>> 14)) >>> 0) / 0x1_0000_0000
-    },
-  }
-}
-
-/** Clamps one interpolation ratio without constraining authored motion values. */
-function clamp(value: number): number {
-  return Math.max(0, Math.min(1, value))
-}
-
-type RandomSource = Readonly<{
-  random: () => number
-}>

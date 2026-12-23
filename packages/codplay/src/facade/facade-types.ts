@@ -39,6 +39,7 @@ import type {
   RuntimePreloadResult,
   RuntimePreloadState,
   RuntimePreloadStrategy,
+  RuntimeResourceFormat,
 } from '../runtime/preload'
 import type { PlayerLifecycleState } from '../runtime/config/player-lifecycle'
 import type { SlotReplace } from '../runtime/components'
@@ -71,6 +72,8 @@ export type CodPlayEngineOptions = Readonly<{
   services?: CodPlayCapabilityGroup<RuntimeComponentServiceDefinition>
   modules?: CodPlayCapabilityGroup<RuntimeModuleServiceDefinition>
   libraries?: CodPlayCapabilityGroup<RuntimeLibraryDefinition>
+  /** Resource formats the author's scene may reference: their types, extensions and preload strategies. */
+  formats?: readonly RuntimeResourceFormat[]
   resources?: CodPlayResourceRegistration
   diagnosticOutput?: DiagnosticOutput
   /** Default inactivity policy inherited by every created instance. */

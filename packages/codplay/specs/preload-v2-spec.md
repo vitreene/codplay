@@ -1,6 +1,6 @@
 # Preload V2 — service de préparation des ressources
 
-> Version de référence : CodPlay V2 — 2026-11-10.
+> Version de référence : CodPlay V2 — 2026-12-23.
 
 ## Périmètre certifié
 
@@ -25,6 +25,39 @@ constructeur du service.
 Si une ressource échoue, le mode par défaut `broadcast` retourne un résultat
 réussi avec un avertissement ; en mode `author`, le résultat est un échec
 `RUNTIME_PRELOAD_RESOURCES_UNAVAILABLE`.
+
+## Formats déclarés à l'engine
+
+Une intégration qui prépare un format que le core ne connaît pas le déclare à
+l'engine, dans `engine.formats` :
+
+```ts
+type RuntimeResourceFormat = {
+  type: string                 // par exemple 'three-glb'
+  extensions: readonly string[] // par exemple ['.glb']
+  strategy: RuntimePreloadStrategy
+  priority?: 'high' | 'normal' | 'low'
+  release?: (url: string) => void
+}
+```
+
+L'auteur déclare ainsi les formats dont sa scène a besoin ; le core ne
+dépend d'aucune intégration. Le catalogue refuse un type vide, un type déjà
+déclaré, et une extension que la table native ou un autre format réclame
+déjà.
+
+Le builder déduit le type d'une ressource par son extension : la table native
+d'abord, puis les formats de l'engine. Il relève les chaînes `src` à toute
+profondeur de l'`initial` et des actions de chaque perso, et les place dans
+`CompiledScene.resources` avec la priorité de leur format. La façade
+`CodPlay` enregistre la stratégie de chaque format dans son service preload.
+Quand le cache retire une entrée — à la dernière libération, cache partagé
+compris — elle appelle le `release` du format de cette URL ; elle cesse de le
+faire après `destroy()`.
+
+À l'export, chaque `src` d'un format est relié à son chemin exact dans la
+scène compilée, sans liste d'occurrences. Une URL distante y est refusée par
+un diagnostic, comme pour toute autre ressource.
 
 ## Cache et transfert vidéo
 
@@ -66,6 +99,10 @@ chargement d'une ressource CSS par URL.
   identifiant vide.
 - [`preload-media-node-handoff.spec.ts`](../tests/facade/preload-media-node-handoff.spec.ts)
   couvre le transfert de la node retenue vers un composant média par la façade.
+- [`resource-formats.spec.ts`](../tests/facade/resource-formats.spec.ts)
+  couvre la déduction du manifeste à toute profondeur, la stratégie de chaque
+  format, la libération au retrait du cache partagé, l'arrêt de cette
+  libération après `destroy()`, les refus du catalogue et les chemins d'export.
 - [`player-runner.spec.ts`](../tests/runtime/runner-html/player-runner.spec.ts)
   couvre deux composants partageant une URL : une seule adopte la node du
   handle, l'autre conserve sa propre node vidéo persistante.
@@ -73,8 +110,9 @@ chargement d'une ressource CSS par URL.
 ## Limites de certification
 
 La stratégie image, le transfert vidéo et le CSS en mémoire sont les seules
-stratégies natives certifiées ici. Le timeout, `state`, `skipped`,
-`registerStrategy()`, l'annulation concurrente, le nettoyage des handles par
+stratégies natives certifiées ici ; `registerStrategy()` n'est certifié qu'à
+travers les formats déclarés à l'engine. Le timeout, `state`, `skipped`,
+l'annulation concurrente, le nettoyage des handles par
 `CodPlay.destroy()`, ainsi que les ressources `audio`, `font` et CSS par URL
 sont exclus du contrat isolé de ce service. Le parcours intégré des médias et
 fontes de paquet possède son propre périmètre certifié dans la spécification

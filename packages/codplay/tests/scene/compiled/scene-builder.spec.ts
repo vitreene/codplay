@@ -749,41 +749,6 @@ describe('SceneBuilder', () => {
     ])
   })
 
-  it('collects a Rive document through the existing rive preload resource type', () => {
-    const catalog = createCoreRuntimeCatalog()
-    catalog.registerComponent({
-      type: 'rive',
-      component: TagComponent,
-      modules: [],
-      validateInitial: () => undefined,
-      validateAction: () => undefined,
-    })
-    const builder = new SceneBuilder(catalog.validationSnapshot(), {
-      export: true,
-      diagnosticOutput: vi.fn(),
-    })
-    const result = builder.build({
-      id: 'export-rive-resource-scene',
-      stories: {
-        main: {
-          id: 'main',
-          persos: [{ id: 'avatar', type: 'rive', initial: { src: '/avatars/coach.riv' } }],
-        },
-      },
-    })
-
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.compiledScene.resources.entries).toEqual([
-      expect.objectContaining({ url: '/avatars/coach.riv', type: 'rive' }),
-    ])
-    expect(result.resourceReferences).toEqual([{
-      url: '/avatars/coach.riv',
-      type: 'rive',
-      path: ['scene', 'stories', 'main', 'persos', 0, 'initial', 'src'],
-    }])
-  })
-
   it('compiles custom preload resources only at their declared component paths', () => {
     const catalog = createCoreRuntimeCatalog()
     catalog.registerComponent({

@@ -1,6 +1,6 @@
 export { RIVE_COMPONENTS, RIVE_ENGINE, RIVE_LIBRARY } from './rive-core'
 export { RiveDocumentComponent } from './rive-document-component'
-export { RIVE_PRELOAD_STRATEGIES } from './rive-preload'
+export { RIVE_FORMAT } from './rive-preload'
 export type {
   RiveAlignmentName,
   RiveArtboard,

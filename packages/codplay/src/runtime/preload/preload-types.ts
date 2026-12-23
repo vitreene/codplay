@@ -105,6 +105,25 @@ export type RuntimePreloadState = Readonly<{
   totalCount: number
 }>
 
+/**
+ * One resource format declared at the engine: the type it gives to a manifest
+ * entry, the file extensions it recognises, and how it prepares and drops a
+ * resource. The format of an author's resource is chosen by its extension, so
+ * the author names no type and no manifest.
+ */
+export type RuntimeResourceFormat = Readonly<{
+  /** Resource type written in the compiled manifest, such as `three-glb`. */
+  type: string
+  /** Lowercase extensions with their dot, such as `.glb`. */
+  extensions: readonly string[]
+  /** Prepares one resource of this type. */
+  strategy: RuntimePreloadStrategy
+  /** Priority of the resources of this type; `normal` when omitted. */
+  priority?: NonNullable<CompiledResource['policy']['priority']>
+  /** Frees what the strategy retained for `url`, once the shared cache dropped the entry. */
+  release?: (url: string) => void
+}>
+
 /** Strategy used by built-in and foreign resource types. */
 export type RuntimePreloadStrategy = (
   url: string,
@@ -124,6 +143,9 @@ export type RuntimePreloadCacheEntry = Readonly<{
   error?: string
 }>
 
+/** Called with the URL of an entry the shared cache dropped. */
+export type RuntimePreloadEvictionListener = (url: string) => void
+
 /** Shared cache boundary used by several preload consumers. */
 export interface RuntimePreloadCacheApi {
   get(url: string): RuntimePreloadCacheEntry | undefined
@@ -137,6 +159,8 @@ export interface RuntimePreloadCacheApi {
   ): void
   markError(url: string, entry: RuntimePreloadCacheEntry, error: string): void
   release(owner: symbol, urls: readonly string[]): void
+  /** Subscribes to the entries the cache drops; returns the function that unsubscribes. */
+  onEvict(listener: RuntimePreloadEvictionListener): () => void
 }
 
 /** Public external preload API. */

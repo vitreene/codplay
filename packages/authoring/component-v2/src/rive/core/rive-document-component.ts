@@ -1,5 +1,6 @@
 import {
   BaseHTMLComponent,
+  type ComponentActionOccurrence,
   type ComponentAnimation,
   type ComponentInput,
   type ComponentUpdateInput,
@@ -34,6 +35,7 @@ export class RiveDocumentComponent extends BaseHTMLComponent<RiveInitial> {
   private revision = 0
   private renderRevision = 0
   private readonly artboardReleases = new Set<() => void>()
+  private activeStopKeys = new Set<string>()
 
   public constructor(input: ComponentInput<RiveInitial>) {
     super(input)
@@ -118,7 +120,11 @@ export class RiveDocumentComponent extends BaseHTMLComponent<RiveInitial> {
     }
   }
 
-  /** Registers the absolute-time stream that advances the native document. */
+  /**
+   * Registers the absolute-time stream that advances the native document. It
+   * runs again when an attached machine changed the document at the same time,
+   * so the artboard is advanced after every machine advance before it is drawn.
+   */
   private createAdvanceAnimation(): ComponentAnimation {
     return {
       id: 'rive-advance',
@@ -126,7 +132,7 @@ export class RiveDocumentComponent extends BaseHTMLComponent<RiveInitial> {
       endAt: Number.POSITIVE_INFINITY,
       presentationPhase: 'commit',
       sample: (timeMs) => ({
-        value: `${timeMs}:${this.revision}:${this.playback}`,
+        value: `${timeMs}:${this.revision}:${this.playback}:${this.renderRevision}`,
         apply: () => this.advanceAt(timeMs),
       }),
     }
@@ -184,22 +190,26 @@ export class RiveDocumentComponent extends BaseHTMLComponent<RiveInitial> {
     this.artboard = undefined
   }
 
-  /** Projects the latest broadcast occurrence onto the local playback state. */
+  /**
+   * Projects the latest broadcast occurrence onto the local playback state.
+   * A STOP rebuilds the artboard when its occurrence arrives, not at every
+   * update while it stays active.
+   */
   private applyBroadcast(activeActions: ComponentUpdateInput['activeActions']): void {
-    const occurrence = [...(activeActions ?? [])]
-      .reverse()
-      .find((candidate) => candidate.action.broadcast !== undefined)
-    const broadcast = occurrence?.action.broadcast
-    const type = typeof broadcast === 'object' && broadcast !== null
-      ? (broadcast as { type?: unknown }).type
-      : undefined
+    const broadcasts = (activeActions ?? []).filter((candidate) => candidate.action.broadcast !== undefined)
+    const occurrence = broadcasts.at(-1)
+    const type = occurrence === undefined ? undefined : broadcastType(occurrence)
+    const isNewStop = occurrence !== undefined && type === 'STOP' && !this.activeStopKeys.has(occurrenceKey(occurrence))
+    this.activeStopKeys = new Set(broadcasts.filter((candidate) => broadcastType(candidate) === 'STOP').map(occurrenceKey))
 
     if (type === 'START') this.playback = 'playing'
     else if (type === 'PAUSE') this.playback = 'paused'
     else if (type === 'STOP') {
       this.playback = 'stopped'
-      this.createArtboard()
-      this.lastTimeMs = 0
+      if (isNewStop) {
+        this.createArtboard()
+        this.lastTimeMs = 0
+      }
     }
   }
 
@@ -211,15 +221,16 @@ export class RiveDocumentComponent extends BaseHTMLComponent<RiveInitial> {
       this.lastTimeMs = 0
     }
 
+    // Every presentation advances the artboard, by zero when the time has not
+    // moved or the document is not playing: Rive draws nothing before a first
+    // advance, and shows what the state machine applied only after one.
     const deltaMs = Math.max(0, timeMs - (this.lastTimeMs ?? timeMs))
-    if (this.playback === 'playing' && deltaMs > 0) {
-      const seconds = deltaMs / 1000
-      for (const animation of this.animationInstances) {
-        animation.advance(seconds)
-        animation.apply(1)
-      }
-      this.artboard.advance(seconds)
+    const seconds = this.playback === 'playing' ? deltaMs / 1000 : 0
+    for (const animation of this.animationInstances) {
+      animation.advance(seconds)
+      animation.apply(1)
     }
+    this.artboard.advance(seconds)
     this.lastTimeMs = timeMs
   }
 
@@ -242,4 +253,15 @@ export class RiveDocumentComponent extends BaseHTMLComponent<RiveInitial> {
     this.renderer.restore()
     this.runtime.resolveAnimationFrame()
   }
+}
+
+/** The broadcast type an occurrence carries, if any. */
+function broadcastType(occurrence: ComponentActionOccurrence): unknown {
+  const broadcast = occurrence.action.broadcast
+  return typeof broadcast === 'object' && broadcast !== null ? (broadcast as { type?: unknown }).type : undefined
+}
+
+/** Identifies one persisted occurrence across player refreshes. */
+function occurrenceKey(occurrence: ComponentActionOccurrence): string {
+  return JSON.stringify([occurrence.eventId ?? occurrence.name, occurrence.startAt])
 }

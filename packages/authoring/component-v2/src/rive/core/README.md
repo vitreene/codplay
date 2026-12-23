@@ -1,16 +1,15 @@
 # Rive core
 
-The shared core loads `.riv` resources through the CodPlay preload strategy and
-provides the `rive` document host used by attached Rive components.
+The shared core declares the `.riv` format to the engine (`RIVE_FORMAT`, part
+of `RIVE_ENGINE`): the player preloads each document a scene references and
+releases it when its cache drops it. It provides the `rive` document host used
+by attached Rive components.
 
 ```ts
 import { CodPlay } from 'codplay'
-import { RIVE_ENGINE, RIVE_PRELOAD_STRATEGIES } from '@codplay/component-v2'
+import { RIVE_ENGINE } from '@codplay/component-v2'
 
-const codplay = new CodPlay({
-  engine: RIVE_ENGINE,
-  preload: { strategies: RIVE_PRELOAD_STRATEGIES },
-})
+const codplay = new CodPlay({ engine: RIVE_ENGINE })
 
 const story = {
   id: 'main',

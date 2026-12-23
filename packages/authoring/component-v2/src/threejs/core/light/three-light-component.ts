@@ -12,6 +12,7 @@ export class ThreeLightComponent extends BaseThreeComponent<ThreeLightInitial> {
   private light: Light | undefined
   private lightKind: ThreeLightInitial['kind'] | undefined
   private attachedScene: Scene | undefined
+  private target: ThreeSceneTarget | undefined
 
   /** Applies the authored light state to the related scene target. */
   update(input: ComponentUpdateInput<ThreeLightInitial>): void {
@@ -26,7 +27,9 @@ export class ThreeLightComponent extends BaseThreeComponent<ThreeLightInitial> {
       this.lightKind = kind
     }
     this.attachedScene = target.scene
+    this.target = target
     if (this.light.parent !== target.scene) target.scene.add(this.light)
+    target.registerObject(this.perso.id, this.light)
     applyLightState(this.light, state)
   }
 
@@ -40,7 +43,9 @@ export class ThreeLightComponent extends BaseThreeComponent<ThreeLightInitial> {
   /** Detaches the component-owned light without disposing the host scene. */
   private detach(): void {
     if (this.light !== undefined && this.attachedScene !== undefined) this.attachedScene.remove(this.light)
+    if (this.light !== undefined) this.target?.unregisterObject(this.perso.id, this.light)
     this.attachedScene = undefined
+    this.target = undefined
   }
 }
 

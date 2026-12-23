@@ -3,7 +3,7 @@ import {
   type ComponentAnimation,
   type ComponentUpdateInput,
 } from 'codplay'
-import type { Camera, Scene, WebGLRenderer } from 'three'
+import type { Camera, Object3D, Scene, WebGLRenderer } from 'three'
 import { BaseThreeHTMLComponent } from '../threejs-component'
 import type { ThreeSceneHostInitial } from './three-scene-host-types'
 import type { ThreeSceneTarget } from '../threejs-core-types'
@@ -20,6 +20,7 @@ export class ThreeSceneHostComponent extends BaseThreeHTMLComponent<ThreeSceneHo
   private renderer: WebGLRenderer | undefined
   private scene: Scene | undefined
   private camera: Camera | null = null
+  private readonly objects = new Map<string, Object3D>()
   private target: ThreeSceneTarget | undefined
   private resizeObserver: ResizeObserver | undefined
 
@@ -55,6 +56,11 @@ export class ThreeSceneHostComponent extends BaseThreeHTMLComponent<ThreeSceneHo
       scene,
       renderer,
       getCamera: () => this.camera,
+      registerObject: (persoId, object) => { this.objects.set(persoId, object) },
+      unregisterObject: (persoId, object) => {
+        if (this.objects.get(persoId) === object) this.objects.delete(persoId)
+      },
+      getObject: (persoId) => this.objects.get(persoId) ?? null,
       setCamera: (camera) => this.setCamera(camera),
       resize: (nextWidth, nextHeight) => this.resize(nextWidth, nextHeight),
       render: () => this.renderFrame(),
@@ -88,6 +94,7 @@ export class ThreeSceneHostComponent extends BaseThreeHTMLComponent<ThreeSceneHo
   destroy(): void {
     this.target = undefined
     this.camera = null
+    this.objects.clear()
     this.resizeObserver?.disconnect()
     this.resizeObserver = undefined
     this.scene?.clear()

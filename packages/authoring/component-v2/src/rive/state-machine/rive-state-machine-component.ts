@@ -37,6 +37,8 @@ export class RiveStateMachineComponent<
   private activeActions: readonly ComponentActionOccurrence[] = []
   private activeBroadcastKeys = new Set<string>()
   private needsInputReplay = false
+  /** A new native machine is first advanced by zero, as Rive's own runtime does on its first frame. */
+  private needsFirstFrame = false
   private releaseTarget: (() => void) | undefined
 
   /** Creates the logical state-machine component without a materialized root. */
@@ -107,8 +109,9 @@ export class RiveStateMachineComponent<
       )
 
       if (broadcast === 'START') {
+        // Native time starts at the START occurrence, unless the machine already plays past it.
+        if (isNewBroadcast && this.playback !== 'playing') this.lastTimeMs = occurrence.startAt
         this.playback = 'playing'
-        if (isNewBroadcast) this.lastTimeMs = occurrence.startAt
       } else if (broadcast === 'PAUSE') {
         this.playback = 'paused'
         if (isNewBroadcast) this.lastTimeMs = timeMs
@@ -147,6 +150,10 @@ export class RiveStateMachineComponent<
     }
 
     const valuesApplied = this.applyResolvedValues(timeMs)
+    if (this.needsFirstFrame) {
+      this.stateMachine!.advance(0)
+      this.needsFirstFrame = false
+    }
     const deltaMs = Math.max(0, timeMs - (this.lastTimeMs ?? timeMs))
     if (this.playback === 'playing' && deltaMs > 0) {
       this.stateMachine!.advance(deltaMs / 1000)
@@ -167,6 +174,7 @@ export class RiveStateMachineComponent<
     this.stateMachine = this.createStateMachine(target, artboard)
     this.targetRevision = target.getRevision()
     this.instanceRevision += 1
+    this.needsFirstFrame = true
     this.applyInputValues(this.getInitialValues())
     this.needsInputReplay = true
   }
@@ -190,6 +198,7 @@ export class RiveStateMachineComponent<
     this.targetRevision = target.getRevision()
     this.stateMachine = this.createStateMachine(target, artboard)
     this.instanceRevision += 1
+    this.needsFirstFrame = true
     this.lastTimeMs = 0
     this.applyInputValues(this.getInitialValues())
     this.needsInputReplay = true

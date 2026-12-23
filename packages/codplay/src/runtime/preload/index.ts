@@ -15,6 +15,7 @@ export type {
   RuntimePreloadCacheEntry,
   RuntimePreloadCssApi,
   RuntimePreloadCssSetInput,
+  RuntimePreloadEvictionListener,
   RuntimePreloadLoadResult,
   RuntimePreloadMetadata,
   RuntimePreloadFailure,
@@ -32,4 +33,5 @@ export type {
   RuntimePreloadStrategy,
   RuntimePreloadSuccess,
   RuntimePreloadWarning,
+  RuntimeResourceFormat,
 } from './preload-types'

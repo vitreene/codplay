@@ -1,6 +1,5 @@
 import {
   RIVE_ENGINE,
-  RIVE_PRELOAD_STRATEGIES,
   THREEJS_CORE_ENGINE,
   THREE_INSTANCED_GRID_DEFINITION,
   THREE_PRELOAD_STRATEGIES,
@@ -13,8 +12,9 @@ if (riveLibrary === undefined || threeLibrary === undefined) {
   throw new Error('The scene export demo requires the existing Rive and Three.js library definitions.')
 }
 
-/** Shared engine catalog with delivery metadata for its existing libraries. */
+/** Shared engine catalog with delivery metadata for its existing libraries, and the Rive format. */
 export const engineCapabilities = {
+  formats: RIVE_ENGINE.formats,
   components: {
     register: [
       ...(RIVE_ENGINE.components?.register ?? []),
@@ -40,6 +40,5 @@ export const engineCapabilities = {
 
 /** Static preload strategies used by the same configured player engine. */
 export const preloadStrategies = {
-  ...RIVE_PRELOAD_STRATEGIES,
   ...THREE_PRELOAD_STRATEGIES,
 }

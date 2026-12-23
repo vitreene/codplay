@@ -1,6 +1,7 @@
 /** Public component registrations for the Avatar module. */
 import type { CodPlayEngineOptions, RuntimeComponentDefinition } from 'codplay'
 import { AvatarComponent } from './avatar-component'
+import { AvatarExpressionComponent } from './avatar-expression-component'
 import { AvatarGestureComponent } from './avatar-gesture-component'
 import { AvatarGazeComponent } from './avatar-gaze-component'
 import { AvatarIdleComponent } from './avatar-idle-component'
@@ -8,6 +9,7 @@ import { AvatarLipSyncComponent } from './avatar-lip-sync-component'
 import { AvatarMoodComponent } from './avatar-mood-component'
 import { AvatarMotionComponent } from './avatar-motion-component'
 import {
+  validateAvatarExpression,
   validateAvatarGesture,
   validateAvatarGaze,
   validateAvatarIdle,
@@ -38,6 +40,16 @@ export const AVATAR_MOOD_DEFINITION: RuntimeComponentDefinition = {
   runtimeProfile: 'attached',
   validateInitial: validateAvatarMood,
   validateAction: validateAvatarMood,
+}
+
+/** Definition of the face and head expression feature component. */
+export const AVATAR_EXPRESSION_DEFINITION: RuntimeComponentDefinition = {
+  type: 'avatar-expression',
+  component: AvatarExpressionComponent,
+  modules: [],
+  runtimeProfile: 'attached',
+  validateInitial: validateAvatarExpression,
+  validateAction: validateAvatarExpression,
 }
 
 /** Definition of the generic lip-sync feature component. */
@@ -93,6 +105,7 @@ export const AVATAR_MOTION_DEFINITION: RuntimeComponentDefinition = {
 export const AVATAR_COMPONENTS: readonly RuntimeComponentDefinition[] = [
   AVATAR_DEFINITION,
   AVATAR_MOOD_DEFINITION,
+  AVATAR_EXPRESSION_DEFINITION,
   AVATAR_LIP_SYNC_DEFINITION,
   AVATAR_GESTURE_DEFINITION,
   AVATAR_IDLE_DEFINITION,

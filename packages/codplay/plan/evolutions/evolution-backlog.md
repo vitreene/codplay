@@ -342,7 +342,8 @@ Seek restent à décider. Elle ne s’applique pas au master.
 ## Périmètre TalkingHead supplémentaire
 
 Décider d’inclure, de reporter ou d’exclure les réactions pilotées par volume,
-Dynamic Bones et rééquilibrage physique, statistiques et callbacks de diagnostic.
+Dynamic Bones, statistiques et callbacks de diagnostic. L’équilibrage
+hanches-pieds est repris par le [plan Avatar](../2026-09-19-avatar-components-v2-plan.md).
 Chaque comportement retenu doit être reconstructible ou disposer d’une limite
 Play/Seek explicitement acceptée. Aucun de ces ajouts n’est certifié par les
 capacités Avatar existantes ni requis pour leur stabilisation V2.

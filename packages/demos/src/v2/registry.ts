@@ -268,7 +268,6 @@ export const V2_DEMO_REGISTRY: readonly V2DemoDefinition[] = [
         createScene: module.createScene,
         stylesheetUrl: resolveStylesheetUrl(stylesheet.default),
         engineCapabilities: module.engineCapabilities,
-        preloadStrategies: module.preloadStrategies,
       };
     },
   },
@@ -287,7 +286,6 @@ export const V2_DEMO_REGISTRY: readonly V2DemoDefinition[] = [
         createScene: module.createScene,
         stylesheetUrl: resolveStylesheetUrl(stylesheet.default),
         engineCapabilities: module.engineCapabilities,
-        preloadStrategies: module.preloadStrategies,
       };
     },
   },
@@ -305,8 +303,6 @@ export const V2_DEMO_REGISTRY: readonly V2DemoDefinition[] = [
         createScene: module.createScene,
         stylesheetUrl: resolveStylesheetUrl(stylesheet.default),
         engineCapabilities: module.engineCapabilities,
-        preloadManifest: module.preloadManifest,
-        preloadStrategies: module.preloadStrategies,
       };
     },
   },
