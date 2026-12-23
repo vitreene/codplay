@@ -1,6 +1,7 @@
 import { isPlainRecord } from '../../../shared'
 import type { ValidationFunction } from '../../../services'
 import { reportInvalidServiceValue } from '../../../services/service-validation-report'
+import { validateBroadcast } from '../broadcast-validation'
 import { validateReplaceMedia } from '../replace-media-validation'
 
 /** Validates the source and template options declared by one media perso. */
@@ -51,40 +52,4 @@ function validateMediaPart(
     `media.${name} must be a plain object.`,
     context,
   )
-}
-
-/** Validates one optional media broadcast action. */
-function validateBroadcast(value: unknown, context: Parameters<ValidationFunction>[1]): void {
-  if (value === undefined) return
-  if (!isPlainRecord(value)) {
-    reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_INVALID', 'media action broadcast must be an object.', context)
-    return
-  }
-  if (value.type !== 'START' && value.type !== 'PAUSE' && value.type !== 'STOP') {
-    reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_TYPE_INVALID', 'media action broadcast.type must be START, PAUSE or STOP.', context)
-  }
-  for (const name of ['startAt', 'endAt'] as const) {
-    const position = value[name]
-    if (position !== undefined && (typeof position !== 'number' || !Number.isFinite(position) || position < 0)) {
-      reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_POSITION_INVALID', `media action broadcast.${name} must be a finite non-negative number.`, context)
-    }
-  }
-  if (typeof value.startAt === 'number' && typeof value.endAt === 'number' && value.endAt < value.startAt) {
-    reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_WINDOW_INVALID', 'media action broadcast.endAt must not be before startAt.', context)
-  }
-  if (value.transition === undefined) return
-  if (!isPlainRecord(value.transition)) {
-    reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_TRANSITION_INVALID', 'media action broadcast.transition must be an object.', context)
-    return
-  }
-  const transition = value.transition
-  if (transition.duration !== undefined
-    && (typeof transition.duration !== 'number' || !Number.isFinite(transition.duration) || transition.duration < 0)) {
-    reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_TRANSITION_DURATION_INVALID', 'media action broadcast.transition.duration must be a finite non-negative number.', context)
-  }
-  for (const name of ['from', 'to'] as const) {
-    if (transition[name] !== undefined && !isPlainRecord(transition[name])) {
-      reportInvalidServiceValue(context.diagnostics, 'AUTHOR_MEDIA_BROADCAST_TRANSITION_VALUES_INVALID', `media action broadcast.transition.${name} must be an object.`, context)
-    }
-  }
 }

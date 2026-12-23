@@ -1,6 +1,8 @@
 export { BaseComponent } from './base-component'
 export type { BaseComponentData, BaseComponentVisualData } from './base-component'
 export { BaseHTMLComponent } from './base-html-component'
+export { SoundComponent, validateSoundAction, validateSoundInitial } from './sound'
+export type { SoundInitial, SoundSync } from './sound'
 export {
   ImageComponent,
   validateImageAction,

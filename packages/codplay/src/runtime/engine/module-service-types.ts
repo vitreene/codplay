@@ -1,3 +1,4 @@
+import type { DiagnosticOutput } from '../../diagnostics'
 import type { CompiledRecord, CompiledScene } from '../../scene/compiled'
 import type { MoveStateDelta } from '../move'
 import type { SolvedScene } from '../player/pipeline/types'
@@ -31,6 +32,8 @@ export type RuntimeModuleServiceContext = Readonly<{
   compiledScene: CompiledScene
   /** Resolves typed operations published by player-local mounted components. */
   componentSurfaces?: RuntimeComponentSurfaceResolver
+  /** Where this module's warnings go: the player's diagnostic output, the console when absent. */
+  diagnosticOutput?: DiagnosticOutput
   /** Journals one module-private asynchronous event and refreshes the presentation. */
   emitEvent?: (event: RuntimeModuleServiceEventInput) => RuntimeModuleServiceEvent | undefined
   /** Reads this module's journaled events when reconstructing a presented scene. */

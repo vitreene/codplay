@@ -38,8 +38,6 @@ export default defineConfig({
   },
   resolve: {
     alias: [
-      { find: /^codplay-v1\/(.*)/, replacement: resolve(__dirname, '../codplay-v1/src/$1') },
-      { find: 'codplay-v1', replacement: resolve(__dirname, '../codplay-v1/src/index.ts') },
       { find: /^codplay\/(.*)/, replacement: resolve(__dirname, '../codplay/src/$1') },
       { find: 'codplay', replacement: resolve(__dirname, '../codplay/src/index.ts') },
       { find: /^ace\/(.*)/, replacement: resolve(__dirname, '../codplay/src/ace/$1') },

@@ -16,7 +16,7 @@ import type {
 } from './module-service-types'
 import type { ComponentRuntimeContext } from '../components/component-types'
 
-type RuntimeModuleServiceFactoryContext = Pick<RuntimeModuleServiceContext, 'componentSurfaces'> & Readonly<{
+type RuntimeModuleServiceFactoryContext = Pick<RuntimeModuleServiceContext, 'componentSurfaces' | 'diagnosticOutput'> & Readonly<{
   emitEvent?: (
     moduleId: string,
     event: RuntimeModuleServiceEventInput,
@@ -160,6 +160,7 @@ export class RuntimeEngine {
         playerId,
         compiledScene,
         ...(context.componentSurfaces === undefined ? {} : { componentSurfaces: context.componentSurfaces }),
+        ...(context.diagnosticOutput === undefined ? {} : { diagnosticOutput: context.diagnosticOutput }),
         ...(context.emitEvent === undefined
           ? {}
           : { emitEvent: (event) => context.emitEvent?.(id, event) }),

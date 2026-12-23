@@ -290,6 +290,23 @@ export const V2_DEMO_REGISTRY: readonly V2DemoDefinition[] = [
     },
   },
   {
+    id: "sound",
+    path: "?demo=sound",
+    title: "Son — voix master et musique",
+    description:
+      "Une voix conduit l'horloge, la musique baisse pendant la voix, puis remonte ; la musique est élaguée et scindée en deux sons.",
+    load: async () => {
+      const [module, stylesheet] = await Promise.all([
+        import("./demos/sound/main"),
+        import("./demos/sound/style.css?url"),
+      ]);
+      return {
+        createScene: module.createScene,
+        stylesheetUrl: resolveStylesheetUrl(stylesheet.default),
+      };
+    },
+  },
+  {
     id: "avatar",
     path: "?demo=avatar",
     title: "Avatar — composants spécialisés",

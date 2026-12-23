@@ -5,7 +5,6 @@ import type {
   SightyViewListEntry,
 } from '@codplay/sighty'
 import type { SceneDoc } from 'codplay/scene/types'
-import cellDemoVideoBUrl from '../../v1/scenes/quiz-hunt/assets/questions/nostromo.mp4?url'
 import {
   DEMO4_NAVIGATION_INTENTS,
   DEMO4_PLAYBACK_INTENTS,
@@ -362,7 +361,7 @@ function createCellsVideo(): ScenePerso {
     actions: {
       [CELL_DEMO_VIDEO_START_EVENT]: { broadcast: { type: 'START' } },
       [CELL_DEMO_FORWARD_EVENT]: {
-        src: cellDemoVideoBUrl,
+        src: '/assets/nostromo.mp4',
         replace: VIDEO_CELLS_REPLACE,
         broadcast: { type: 'START' },
       },

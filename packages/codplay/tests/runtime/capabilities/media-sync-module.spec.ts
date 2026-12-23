@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createMediaSyncModuleService,
 } from '../../../src/runtime/capabilities/media-sync'
+import type { Diagnostic } from '../../../src/diagnostics'
 import type { RuntimeModuleServiceInstance } from '../../../src/runtime/engine'
 import type { CompiledRecord, CompiledScene } from '../../../src/scene/compiled'
 import type { SolvedScene } from '../../../src/runtime/player/pipeline'
@@ -220,6 +221,90 @@ function componentSurfaces(
     getSurface: <SurfaceId extends 'media'>(runtimeItemId: string, _surfaceId: SurfaceId) =>
       resolve(runtimeItemId),
   }
+}
+
+/** Solved scene where the video perso carries the given broadcast occurrences, in time order. */
+function solvedWithBroadcasts(
+  timeMs: number,
+  broadcasts: readonly Readonly<{ startAt: number; broadcast: CompiledRecord }>[],
+): SolvedScene {
+  const base = solvedWithVideo(0)
+  const perso = base.persos['main:video']!
+  return {
+    ...base,
+    timeMs,
+    persos: {
+      ...base.persos,
+      'main:video': {
+        ...perso,
+        actions: broadcasts.map((entry, index) => ({
+          name: `broadcast-${index}`,
+          startAt: entry.startAt,
+          elapsedMs: timeMs - entry.startAt,
+          trackId: 'main',
+          trackOrder: 0,
+          declarationPath: [index + 1],
+          action: { broadcast: entry.broadcast },
+        })),
+      },
+    },
+  }
+}
+
+/** A media-sync service over a video probe that records the volumes it is given. */
+function transitionService() {
+  const { calls, surface } = mediaProbe()
+  const volumes: number[] = []
+  const video: MediaComponentSurface = {
+    ...surface,
+    applyTransition: (values) => { if (values.volume !== undefined) volumes.push(values.volume) },
+  }
+  const service = createMediaSyncModuleService({
+    playerId: 'media-transition',
+    compiledScene,
+    componentSurfaces: componentSurfaces((runtimeItemId) => runtimeItemId === 'main:video' ? video : undefined),
+  })
+  service.initializeScene?.(solvedWithVideo(0))
+  return { service, calls, volumes }
+}
+
+/** A surface that waits for an audio output the test starts, as a browser does after a user gesture. */
+function outputProbe() {
+  const state = { currentMs: 0, paused: true, awaiting: false, outputRuns: false }
+  const calls: string[] = []
+  const surface: MediaComponentSurface = {
+    seekTo: (value) => { calls.push(`seek:${value}`); state.currentMs = value },
+    play: () => {
+      calls.push('play')
+      if (!state.outputRuns) { state.awaiting = true; return }
+      state.awaiting = false
+      state.paused = false
+    },
+    pause: () => { calls.push('pause'); state.awaiting = false; state.paused = true },
+    stopAt: (value) => { calls.push(`stop:${value}`); state.awaiting = false; state.paused = true; state.currentMs = value },
+    getCurrentTimeMs: () => state.currentMs,
+    getDurationMs: () => null,
+    isPaused: () => state.paused,
+    isAwaitingOutput: () => state.awaiting,
+  }
+  return { state, calls, surface }
+}
+
+/** A media-sync service over an output probe, with the warnings it publishes collected. */
+function outputService(outputRuns = false) {
+  const probe = outputProbe()
+  probe.state.outputRuns = outputRuns
+  const warnings: Diagnostic[] = []
+  const service = createMediaSyncModuleService({
+    playerId: 'output-player',
+    compiledScene,
+    componentSurfaces: componentSurfaces(() => probe.surface),
+    diagnosticOutput: (diagnostic) => warnings.push(diagnostic),
+  })
+  service.initializeScene?.(solved(0))
+  service.onScenePresented?.(solved(0), 'paused')
+  service.onPlaybackStateChange?.('playing', 0)
+  return { ...probe, service, warnings }
 }
 
 describe('V2 media-sync module service', () => {
@@ -486,35 +571,84 @@ describe('V2 media-sync module service', () => {
     expect(videoCalls).toEqual(['seek', 'play'])
   })
 
-  it('applies a broadcast transition from the same scene presentation circuit', () => {
-    let paused = true
-    let appliedProgress = -1
-    const video = {
-      seekTo: () => undefined,
-      play: () => { paused = false },
-      pause: () => { paused = true },
-      stopAt: () => undefined,
-      getCurrentTimeMs: () => 0,
-      getDurationMs: () => null,
-      isPaused: () => paused,
-      applyTransition: (_transition: unknown, progress: number) => { appliedProgress = progress },
-    }
-    const service = createMediaSyncModuleService({
-      playerId: 'media-transition',
-      compiledScene,
-      componentSurfaces: componentSurfaces((runtimeItemId) => runtimeItemId === 'main:video' ? video : undefined),
-    })
-    const transition: CompiledRecord = {
-      from: { volume: 0 },
-      to: { volume: 1 },
-      duration: 1000,
-    }
+  it('applies a broadcast transition written like an animation of the common engine', () => {
+    const { service, volumes } = transitionService()
+    const transition: CompiledRecord = { volume: { from: 0, to: 1, duration: 1000 } }
 
-    service.initializeScene?.(solvedWithVideo(0))
-    service.onScenePresented?.(solvedWithVideo(0), 'paused')
-    service.onScenePresented?.(solvedWithVideo(1500, compiledScene, transition), 'paused')
+    service.onScenePresented?.(solvedWithBroadcasts(0, []), 'paused')
+    service.onScenePresented?.(solvedWithBroadcasts(1500, [{ startAt: 1000, broadcast: { type: 'START', transition } }]), 'paused')
+    expect(volumes.at(-1)).toBe(0.5)
 
-    expect(appliedProgress).toBe(0.5)
+    service.onScenePresented?.(solvedWithBroadcasts(3000, [{ startAt: 1000, broadcast: { type: 'START', transition } }]), 'paused')
+    expect(volumes.at(-1)).toBe(1)
+  })
+
+  it('eases a transition with the named curve of the common engine', () => {
+    const { service, volumes } = transitionService()
+    const linear: CompiledRecord = { volume: { from: 0, to: 1, duration: 1000 } }
+    const eased: CompiledRecord = { volume: { from: 0, to: 1, duration: 1000, ease: 'inQuad' } }
+
+    service.onScenePresented?.(solvedWithBroadcasts(1500, [{ startAt: 1000, broadcast: { transition: linear } }]), 'paused')
+    const linearValue = volumes.at(-1)
+    service.onScenePresented?.(solvedWithBroadcasts(1500, [{ startAt: 1000, broadcast: { transition: eased } }]), 'paused')
+
+    expect(linearValue).toBe(0.5)
+    expect(volumes.at(-1)).toBeCloseTo(0.25, 6)
+  })
+
+  it('starts a transition without from at the value its property holds at that instant', () => {
+    const { service, volumes } = transitionService()
+    const lower: CompiledRecord = { volume: { to: 0.2, duration: 500 } }
+    const raise: CompiledRecord = { volume: { to: 1, duration: 500 } }
+    const broadcasts = [
+      { startAt: 1000, broadcast: { transition: lower } },
+      { startAt: 2000, broadcast: { transition: raise } },
+    ]
+
+    service.onScenePresented?.(solvedWithBroadcasts(2000, broadcasts), 'paused')
+    expect(volumes.at(-1)).toBeCloseTo(0.2, 6)
+    service.onScenePresented?.(solvedWithBroadcasts(2250, broadcasts), 'paused')
+    expect(volumes.at(-1)).toBeCloseTo(0.6, 6)
+  })
+
+  it('changes the volume of a playing media without touching its playback when the broadcast has no type', () => {
+    const { service, calls, volumes } = transitionService()
+    const start = { startAt: 1000, broadcast: { type: 'START' } }
+    const duck = { startAt: 2000, broadcast: { transition: { volume: { to: 0.3, duration: 500 } } } }
+
+    service.onScenePresented?.(solvedWithBroadcasts(1000, [start]), 'playing')
+    calls.length = 0
+    service.onScenePresented?.(solvedWithBroadcasts(2500, [start, duck]), 'playing')
+
+    expect(volumes.at(-1)).toBeCloseTo(0.3, 6)
+    expect(calls).toEqual([])
+  })
+
+  it('fades first, then stops, when a STOP carries a transition', () => {
+    const { service, calls, volumes } = transitionService()
+    const start = { startAt: 1000, broadcast: { type: 'START' } }
+    const stop = { startAt: 2000, broadcast: { type: 'STOP', transition: { volume: { to: 0, duration: 500 } } } }
+
+    service.onScenePresented?.(solvedWithBroadcasts(1000, [start]), 'playing')
+    calls.length = 0
+    service.onScenePresented?.(solvedWithBroadcasts(2200, [start, stop]), 'playing')
+    expect(calls.some((call) => call.startsWith('stop:'))).toBe(false)
+    expect(volumes.at(-1)).toBeCloseTo(0.6, 6)
+
+    service.onScenePresented?.(solvedWithBroadcasts(2600, [start, stop]), 'playing')
+    expect(calls.some((call) => call.startsWith('stop:'))).toBe(true)
+    expect(volumes.at(-1)).toBe(0)
+  })
+
+  it('restores the full volume when a seek returns before every transition', () => {
+    const { service, volumes } = transitionService()
+    const duck = { startAt: 1000, broadcast: { transition: { volume: { to: 0.2, duration: 100 } } } }
+
+    service.onScenePresented?.(solvedWithBroadcasts(2000, [duck]), 'paused')
+    expect(volumes.at(-1)).toBeCloseTo(0.2, 6)
+    service.onScenePresented?.(solvedWithBroadcasts(500, []), 'paused')
+
+    expect(volumes.at(-1)).toBe(1)
   })
 
   it('forwards the player rate to every tracked media component', () => {
@@ -625,6 +759,55 @@ describe('V2 media-sync module service', () => {
     service.onScenePresented?.(scene, 'playing')
 
     expect(service.resolveTimelineMs?.(250)).toBe(250)
+  })
+
+  it('runs the scene on its own clock while a sound waits for its audio output, then lets it join where the scene is', () => {
+    const { service, state, calls } = outputService()
+
+    service.onScenePresented?.(solved(400), 'playing')
+    expect(service.resolveTimelineMs?.(400)).toBe(400)
+    service.onScenePresented?.(solved(800), 'playing')
+    state.outputRuns = true
+    service.onScenePresented?.(solved(1200), 'playing')
+
+    expect(calls).toEqual(['seek:0', 'play', 'seek:400', 'play', 'seek:800', 'play', 'seek:1200', 'play'])
+    expect(state.paused).toBe(false)
+    expect(state.currentMs).toBe(1200)
+    expect(service.resolveTimelineMs?.(1300)).toBe(1200)
+  })
+
+  it('warns once, as soon as the sound gives up waiting for its audio output', () => {
+    const { service, warnings } = outputService()
+
+    service.onScenePresented?.(solved(500), 'playing')
+    service.onScenePresented?.(solved(2500), 'playing')
+
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toMatchObject({ severity: 'warning', code: 'RUNTIME_SOUND_OUTPUT_BLOCKED' })
+  })
+
+  it('does not warn when the audio output runs', () => {
+    const { service, warnings } = outputService(true)
+
+    service.onScenePresented?.(solved(500), 'playing')
+    service.onScenePresented?.(solved(3000), 'playing')
+
+    expect(warnings).toHaveLength(0)
+  })
+
+  it('drops the waiting request when the player pauses, and warns again at the next blocked play', () => {
+    const { service, state, calls, warnings } = outputService()
+
+    service.onScenePresented?.(solved(300), 'playing')
+    service.onPlaybackStateChange?.('paused', 300)
+    service.onScenePresented?.(solved(300), 'paused')
+
+    expect(calls).toContain('pause')
+    expect(state.awaiting).toBe(false)
+    expect(warnings).toHaveLength(1)
+    service.onPlaybackStateChange?.('playing', 300)
+
+    expect(warnings).toHaveLength(2)
   })
 
   it('replays the active broadcast when a seek moves behind a native media end', () => {

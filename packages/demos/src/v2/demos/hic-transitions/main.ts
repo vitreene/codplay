@@ -1,6 +1,5 @@
 import type { SceneDoc } from 'codplay/scene/types'
 import { REPLACE_HTML_IN_CANVAS_TRANSITIONS } from 'codplay'
-import nostromoVideoUrl from '../../../v1/scenes/quiz-hunt/assets/questions/nostromo.mp4?url'
 
 const VIDEO_START_EVENT = 'hic:video-start'
 const FIRST_EFFECT_MS = 800
@@ -10,7 +9,7 @@ const RETURN_OFFSET_MS = 1_600
 const IMAGE_A = '/assets/35c8ec5a07fc.jpg'
 const IMAGE_B = '/assets/28970388742_2f75d527d6_z.jpg'
 const VIDEO_A = '/assets/LcXkmXyuZQ.mp4'
-const VIDEO_B = nostromoVideoUrl
+const VIDEO_B = '/assets/nostromo.mp4'
 const TRANSITION_DURATION_MS = 1_200
 const TILE_IDS = [...REPLACE_HTML_IN_CANVAS_TRANSITIONS, 'video'] as const
 

@@ -2,12 +2,18 @@ import type { BaseComponent } from './base-component'
 import type { RuntimeComponentIdentity } from '../catalog/runtime-capability-catalog'
 import type { RuntimeMaterializer } from '../materializer/materializer-types'
 
-/** Author-declared media property transition applied by the media-sync module. */
-export type MediaTransition = Readonly<{
-  from?: Readonly<Record<string, unknown>>
-  to?: Readonly<Record<string, unknown>>
-  duration?: number
+/** One animated media property of a broadcast, written like an animation of the common engine. */
+export type MediaTransitionProperty = Readonly<{
+  /** Starting value; the value the property holds when the transition starts when omitted. */
+  from?: number
+  to: number
+  duration: number
+  /** Easing name of the common engine; linear when omitted. */
+  ease?: string
 }>
+
+/** Author-declared media property transitions of a broadcast, by property name (`volume`). */
+export type MediaTransition = Readonly<Record<string, MediaTransitionProperty>>
 
 /** Operations a runtime module may use without depending on a media component class. */
 export type MediaComponentSurface = Readonly<{
@@ -21,8 +27,15 @@ export type MediaComponentSurface = Readonly<{
   getDurationMs: () => number | null
   isPaused: () => boolean
   setPlaybackWindow?: (startMs: number, endMs: number | null) => void
-  applyTransition?: (transition: MediaTransition, progress: number) => void
+  /** Applies the values media-sync resolved for the transitioned properties at the current time. */
+  applyTransition?: (values: Readonly<Record<string, number>>) => void
   setRate?: (rate: number) => void
+  /**
+   * Whether the audio output did not start in time, which a browser allows only after a
+   * user gesture. The surface then waits, paused, the scene runs on its own clock, and
+   * media-sync keeps the surface on the position the scene reaches.
+   */
+  isAwaitingOutput?: () => boolean
 }>
 
 /** Presentation-only value surface exposed by a mounted input component. */

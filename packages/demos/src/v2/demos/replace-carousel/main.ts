@@ -1,6 +1,5 @@
 import type { SceneDoc } from 'codplay/scene/types'
 import { resolveReplacePresetChoice } from 'codplay'
-import nostromoVideoUrl from '../../../v1/scenes/quiz-hunt/assets/questions/nostromo.mp4?url'
 
 /** Total duration owned by the replacement acceptance scene. */
 export const SCENE_DURATION_MS = 7_000
@@ -13,7 +12,7 @@ const TEXT_B = 'Le silence du soir'
 const IMAGE_A = '/assets/35c8ec5a07fc.jpg'
 const IMAGE_B = '/assets/28970388742_2f75d527d6_z.jpg'
 const VIDEO_A = '/assets/LcXkmXyuZQ.mp4'
-const VIDEO_B = nostromoVideoUrl
+const VIDEO_B = '/assets/nostromo.mp4'
 
 type ScenePerso = SceneDoc['stories']['main']['persos'][number]
 

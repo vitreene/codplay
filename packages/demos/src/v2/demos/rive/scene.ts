@@ -64,22 +64,8 @@ export function createScene(): SceneDoc<string> {
           },
           {
             id: 'audio',
-            type: 'media',
-            initial: {
-              tag: 'video',
-              src: '/assets/1_7b_e.mp3',
-              sync: 'master',
-              move: { target: 'rive-coach-stage' },
-              style: {
-                position: 'absolute',
-                left: '0',
-                top: '0',
-                width: '1px',
-                height: '1px',
-                opacity: 0,
-                pointerEvents: 'none',
-              },
-            },
+            type: 'sound',
+            initial: { src: '/assets/1_7b_e.mp3', sync: 'master' },
             actions: {
               'audio:start': { broadcast: { type: 'START' } },
             },

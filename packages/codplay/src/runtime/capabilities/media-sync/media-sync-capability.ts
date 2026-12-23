@@ -17,6 +17,7 @@ import {
   resolveTimelineFromMaster,
   syncTimeline,
 } from './media-sync-playback'
+import { OutputWatch } from './media-sync-output-watch'
 import { initializeMediaStates } from './media-sync-state'
 import type {
   MediaComponentSurfaceResolver,
@@ -45,6 +46,7 @@ export function createMediaSyncModuleService(
     ? () => undefined
     : (runtimeItemId) => context.componentSurfaces?.getSurface(runtimeItemId, 'media')
   const mediaById = new Map<string, MediaRuntimeState>()
+  const outputWatch = new OutputWatch(context.diagnosticOutput)
   let sceneSignature: string | undefined
   let broadcastOccurrenceKeys = new Set<string>()
   let nextActivationOrder = 1
@@ -103,10 +105,10 @@ export function createMediaSyncModuleService(
         }
         forceResync = false
       }
-      syncTimeline(scene.timeMs, playbackState, mediaById, getMediaComponent)
+      outputWatch.observe(syncTimeline(scene.timeMs, playbackState, mediaById, getMediaComponent))
     },
     onPlaybackStateChange: (playbackState, timeMs) => {
-      syncTimeline(timeMs, playbackState, mediaById, getMediaComponent)
+      outputWatch.observe(syncTimeline(timeMs, playbackState, mediaById, getMediaComponent))
     },
     onRateChange: (rate) => {
       for (const state of mediaById.values()) {

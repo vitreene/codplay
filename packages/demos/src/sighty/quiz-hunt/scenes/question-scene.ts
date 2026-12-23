@@ -8,7 +8,7 @@ import {
   resolveQuizAnswer,
   selectQuizAnswer,
 } from '../../shared/quiz/answer-circuit'
-import { resolveQuizHuntColorStyle } from '../../../v1/scenes/quiz-hunt/color-palette'
+import { resolveQuizHuntColorStyle } from '../color-palette'
 import type { QuizHuntFinal, QuizHuntTrial } from '../game-data'
 import {
   enterTrialEvent,
