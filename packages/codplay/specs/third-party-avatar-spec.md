@@ -73,7 +73,10 @@ spécifications [rel](./third-party-rel-spec.md),
   du modèle, et suit la rotation de la caméra limitée à ±0,4 rad. Cette
   rotation est relue à chaque échantillon : un `lookAt` animé du perso
   `three-camera` est suivi. Vers un perso, l'avatar applique la branche
-  `speakTo` : direction des yeux vers la position du perso.
+  `speakTo` : direction des yeux vers la position du perso. Le contact visuel
+  lit la tête telle qu'elle est écrite sur l'os, rotations des morphs virtuels
+  comprises, comme TalkingHead lit l'os (l. 2642) : les yeux compensent
+  l'inclinaison réelle de la tête et restent sur la caméra.
 - **Motion** : une posture TalkingHead ou un clip préchargé. Un `release`
   laisse le clip jouer en ralentissant jusqu'à l'arrêt pendant qu'il s'efface
   sur la pose, sur la durée du `release` (2 000 ms par défaut). La fin
@@ -113,8 +116,8 @@ Les suites de `packages/authoring/component-v2/tests/avatar/` couvrent :
   ([`components.spec.ts`](../../authoring/component-v2/tests/avatar/components.spec.ts)) ;
 - le composant central sur un GLB réel exporté
   ([`avatar-component.spec.ts`](../../authoring/component-v2/tests/avatar/avatar-component.spec.ts)) ;
-- les morphs, la pose, le regard caméra, le release d'un clip et
-  l'extinction d'une oscillation
+- les morphs, la pose, le regard caméra, le contact visuel, le release d'un
+  clip et l'extinction d'une oscillation
   ([`controller.spec.ts`](../../authoring/component-v2/tests/avatar/controller.spec.ts)) ;
 - Play = Seek à plusieurs cadences, après un saut, et avec des contributions
   qui arrivent au fil du temps

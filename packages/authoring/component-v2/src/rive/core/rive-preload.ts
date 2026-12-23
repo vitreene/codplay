@@ -1,4 +1,4 @@
-import type { RuntimePreloadStrategy } from 'codplay'
+import type { RuntimeResourceFormat } from 'codplay'
 
 import type { RiveResource, RiveRuntime } from './rive-context'
 
@@ -56,11 +56,19 @@ export async function preloadRiveResource(
   await raceAbort(pending, signal)
 }
 
-/** Strategy table registered by an application using the Rive module. */
-export const RIVE_PRELOAD_STRATEGIES: Readonly<
-  Record<string, RuntimePreloadStrategy>
-> = {
-  rive: preloadRiveResource,
+/** Forgets a prepared document and releases its native file, once the shared cache drops its URL. */
+export function releaseRiveResource(src: string): void {
+  resources.get(src)?.file.unref()
+  resources.delete(src)
+}
+
+/** Rive documents, declared to the engine like any format the core does not know. */
+export const RIVE_FORMAT: RuntimeResourceFormat = {
+  type: 'rive',
+  extensions: ['.riv'],
+  strategy: preloadRiveResource,
+  priority: 'normal',
+  release: releaseRiveResource,
 }
 
 /** Fetches and decodes one Rive document into the package-owned cache. */

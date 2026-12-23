@@ -102,6 +102,7 @@ describe('Rive V2 integration', () => {
     const runtime = createRuntime(firstArtboard)
     const file: RiveFile = {
       viewModelByName: () => null,
+      unref: () => undefined,
       defaultArtboard: () => artboards.shift() ?? secondArtboard,
       artboardByName: () => artboards.shift() ?? secondArtboard,
     }
@@ -131,7 +132,8 @@ describe('Rive V2 integration', () => {
       activeActions: [{ name: 'pause', startAt: 0, elapsedMs: 0, action: { broadcast: { type: 'PAUSE' } } }],
     })
     component.update({ state: {}, timeMs: 1_000, activeActions: [] })
-    expect(artboard.advance).not.toHaveBeenCalled()
+    // Paused, the artboard is only advanced by zero: it is drawn, and receives no time.
+    expect(vi.mocked(artboard.advance).mock.calls.map(([seconds]) => seconds)).toEqual([0, 0])
 
     component.update({
       state: {},
@@ -146,6 +148,9 @@ describe('Rive V2 integration', () => {
       timeMs: 2_000,
       activeActions: [{ name: 'stop', startAt: 2_000, elapsedMs: 0, action: { broadcast: { type: 'STOP' } } }],
     })
+    expect(component.getTarget().getRevision()).toBe(2)
+    const stop = { name: 'stop', startAt: 2_000, elapsedMs: 100, action: { broadcast: { type: 'STOP' } } }
+    component.update({ state: {}, timeMs: 2_100, activeActions: [stop] })
     expect(component.getTarget().getRevision()).toBe(2)
     component.destroy()
   })
@@ -189,9 +194,53 @@ describe('Rive V2 integration', () => {
 
     const advances = vi.mocked(artboard.lastStateMachineAdvance).mock.calls
       .map(([seconds]) => seconds)
-    expect(advances).toEqual([0.1, 0.1])
+    // A new machine is first advanced by zero, as Rive's own runtime does on its first frame.
+    expect(advances).toEqual([0, 0.1, 0.1])
     expect(artboard.lastStateMachineInput.value).toBe(2)
 
+    stateMachine.destroy()
+    document.destroy()
+  })
+
+  it('advances the artboard again when an attached machine changed it at the same time', () => {
+    const artboard = createArtboard()
+    const runtime = createRuntime(artboard)
+    registerRiveResource('/same-time.riv', { runtime, file: createFile(artboard) })
+    const component = createComponent(runtime, '/same-time.riv')
+    const animations: ComponentAnimation[] = []
+    component.initialize()
+    component.update({ state: {}, timeMs: 0, activeActions: [], registerAnimation: (animation) => animations.push(animation) })
+    const advance = animations[1]!
+    advance.sample(0)!.apply()
+    const settled = advance.sample(1_000)!
+    settled.apply()
+
+    component.getTarget().invalidate()
+    const changed = advance.sample(1_000)!
+    expect(changed.value).not.toBe(settled.value)
+    changed.apply()
+    expect(vi.mocked(artboard.advance).mock.calls.map(([seconds]) => seconds)).toEqual([0, 1, 0])
+    component.destroy()
+  })
+
+  it('does not count native time twice when a START is seen again while the machine plays', () => {
+    const artboard = createArtboard()
+    const runtime = createRuntime(artboard)
+    registerRiveResource('/start-again.riv', { runtime, file: createFile(artboard) })
+    const document = createComponent(runtime, '/start-again.riv')
+    const stateMachine = new RiveStateMachineComponent({
+      services: emptyServices(),
+      runtime: { getLibrary: () => runtime },
+      perso: { id: 'state-machine', storyId: 'main', initial: { stateMachine: 'Coach machine' }, actions: { start: { broadcast: { type: 'START' } } } },
+    } as never)
+    document.initialize()
+    const start = { name: 'start', startAt: 0, elapsedMs: 0, action: { broadcast: { type: 'START' } } }
+    stateMachine.update({ state: {}, timeMs: 0, target: document.getTarget(), activeActions: [start] })
+    stateMachine.update({ state: {}, timeMs: 100, target: document.getTarget(), activeActions: [] })
+    stateMachine.update({ state: {}, timeMs: 100, target: document.getTarget(), activeActions: [start] })
+
+    const advances = vi.mocked(artboard.lastStateMachineAdvance).mock.calls.map(([seconds]) => seconds)
+    expect(advances).toEqual([0, 0.1])
     stateMachine.destroy()
     document.destroy()
   })
@@ -245,6 +294,7 @@ function createComponent(runtime: RiveRuntime, src = '/demo.riv'): RiveDocumentC
 function createFile(artboard: RiveArtboard): RiveFile {
   return {
     viewModelByName: () => null,
+    unref: () => undefined,
     defaultArtboard: () => artboard,
     artboardByName: () => artboard,
   }

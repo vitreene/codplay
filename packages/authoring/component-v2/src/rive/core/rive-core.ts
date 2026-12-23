@@ -5,7 +5,7 @@ import type {
 } from 'codplay'
 
 import { RiveDocumentComponent } from './rive-document-component'
-import { getRiveRuntime } from './rive-preload'
+import { getRiveRuntime, RIVE_FORMAT } from './rive-preload'
 import { RiveStateMachineComponent } from '../state-machine/rive-state-machine-component'
 import { validateRiveStateMachineAction, validateRiveStateMachineInitial } from '../state-machine/rive-state-machine-validation'
 import { RiveViewModelComponent } from '../view-model/rive-view-model-component'
@@ -53,8 +53,9 @@ export const RIVE_COMPONENTS: readonly RuntimeComponentDefinition[] = [
   },
 ]
 
-/** Engine capabilities needed by the Rive document host. */
-export const RIVE_ENGINE: Pick<CodPlayEngineOptions, 'libraries' | 'components'> = {
+/** Engine capabilities needed by the Rive document host, its `.riv` format included: a host always needs one. */
+export const RIVE_ENGINE: Pick<CodPlayEngineOptions, 'libraries' | 'components' | 'formats'> = {
   libraries: { register: [RIVE_LIBRARY] },
   components: { register: RIVE_COMPONENTS },
+  formats: [RIVE_FORMAT],
 }

@@ -346,16 +346,14 @@ désactivent séparément l'un de ces comportements. Les gestes restent portés 
 
 Le module fournit un host `rive` qui charge et joue un document Rive, ainsi
 qu’un composant logique `rive-state-machine` pour piloter une state machine
-attachée au host. Le package fournit les capacités et la stratégie de preload :
+attachée au host. `RIVE_ENGINE` fournit les capacités et déclare le format
+`.riv` à l'engine :
 
 ```ts
 import { CodPlay } from 'codplay'
-import { RIVE_ENGINE, RIVE_PRELOAD_STRATEGIES } from '@codplay/component-v2'
+import { RIVE_ENGINE } from '@codplay/component-v2'
 
-const codplay = new CodPlay({
-  engine: RIVE_ENGINE,
-  preload: { strategies: RIVE_PRELOAD_STRATEGIES },
-})
+const codplay = new CodPlay({ engine: RIVE_ENGINE })
 ```
 
 Le document se déclare avec `type: 'rive'`, un `src` `.riv` et, si besoin, un
