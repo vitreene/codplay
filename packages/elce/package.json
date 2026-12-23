@@ -34,7 +34,6 @@
     "@codplay/component-v2": "*",
     "@codplay/exclusive-sync": "*",
     "@codplay/remote": "*",
-    "@codplay/scene-factory": "*",
     "@codplay/sighty": "*",
     "@codplay/sighty-scorm": "*",
     "@codplay/story": "*",
