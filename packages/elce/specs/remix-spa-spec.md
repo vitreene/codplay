@@ -127,9 +127,12 @@ de celui du paquet `remix`. La branche RC4 et ses anciens runtimes `ui` et
   Si le port API est déjà occupé en mode local, le serveur ne réutilise son
   listener que si `GET /api/projects`, envoyé avec une origine locale, renvoie
   le catalogue et les en-têtes `Access-Control-Allow-Origin` et `Vary: Origin`
-  attendus. Une ancienne API sans ce contrat fait échouer le démarrage avec un
-  diagnostic explicite du port ; l’éditeur ne démarre pas avec une API qui
-  ferait échouer ses lectures navigateur.
+  attendus, et si une requête sans effet vers une ressource média inexistante
+  renvoie `404` avec les mêmes en-têtes. La sonde média vérifie le CORS de la
+  réponse réellement consommée par `fetch` sans dépendre d’un projet ou d’un
+  fichier existant. Une ancienne API sans ce contrat fait échouer le démarrage
+  avec un diagnostic explicite du port ; l’éditeur ne démarre pas avec une API
+  qui ferait échouer ses lectures navigateur.
   En développement, elle n’émet pas les `modulepreload` de l’entrée Remix :
   les modules sont chargés à leur import et le navigateur n’affiche pas les
   avertissements de préchargements inutilisés. En production, les indications

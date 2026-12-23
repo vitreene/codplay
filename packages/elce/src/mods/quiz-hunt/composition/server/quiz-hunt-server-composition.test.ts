@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { QuizHuntDocumentService } from '../../document/quiz-hunt-document-service'
+import { applyQuizHuntCommand } from '../../commands/quiz-hunt-command-test-utils'
 import { QuizHuntProjectDocument } from '../../persistence/quiz-hunt-document-codec'
 import { openElceProjectDatabase } from '../../../../server/elce-project-database'
 import type { SqliteDatabase } from 'remix/data-table/sqlite'
@@ -37,7 +38,9 @@ describe('Quiz Hunt server composition media routes', () => {
       size: bytes.byteLength,
       caption: '',
     }
-    const document = documents.attachQuestionMedia(initial, questionPage.bdcIds[0]!, media)
+    const document = applyQuizHuntCommand(initial, {
+      type: 'bdc.question.media.attach', bdcId: questionPage.bdcIds[0]!, media,
+    })
     const project = new QuizHuntProjectDocument(document)
     const created = await composition.router.fetch(new Request('http://elce.test/api/projects', {
       method: 'POST',

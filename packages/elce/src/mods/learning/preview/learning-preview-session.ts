@@ -1,3 +1,4 @@
+import { BDC_TYPE } from '../learning-definition'
 import type { PageId } from '../../../core/document/content-document-types'
 import type { PageSceneCache } from '../../../core/reading/page-scene-cache'
 import { loadPreviewMediaSources, loadServerPreviewMediaSources } from '../../../core/preview/preview-media-sources'
@@ -16,7 +17,12 @@ import { learningTestStateService } from '../reading/learning-test-state-service
 import { LearningTestStateSession } from './learning-test-state-session'
 import { learningPreviewService } from './learning-preview-service'
 import type { LearningPlayer } from '../reading/learning-player'
-import { LearningPreviewUnitFollower } from './learning-preview-unit-follower'
+import { PreviewUnitFollower } from '../../../core/preview/preview-unit-follower'
+import { LearningUnitCodec } from '../units/learning-unit-codec'
+import { CATALOG_UNIT_KEY, LEARNING_UNIT_KIND } from '../units/learning-unit-types'
+import type { LearningCatalogUnit } from '../units/learning-unit-types'
+import type { LearningBdc } from '../document/learning-document-types'
+import { unitIdOf, unitKindOf } from '../../../core/units/unit-key'
 
 export interface LearningPreviewSnapshot {
   readonly documentModel: LearningDocument
@@ -27,7 +33,9 @@ export interface LearningPreviewSnapshot {
 }
 
 export interface LearningPreviewSessionView {
-  readonly snapshot: LearningPreviewSnapshot | null
+  readonly snapshot: Pick<LearningPreviewSnapshot, 'selectedPageId' | 'testState'> | null
+  readonly isCatalogPage: boolean
+  readonly hasEvaluationResultBdc: boolean
   readonly error: string | null
   readonly pending: boolean
   readonly automaticSync: boolean
@@ -75,6 +83,10 @@ export class LearningPreviewSession {
   private readonly listeners = new Set<() => void>()
   /** The document and consultation state currently shown. */
   private snapshot: LearningPreviewSnapshot | null = null
+  /** Pages placed in the author-only catalog. */
+  private catalogPageIds: ReadonlySet<string> = new Set()
+  /** Result BDCs enabling the author control in the installed document. */
+  private evaluationResultIds = new Set<string>()
   /** The running player, or null when none is shown. */
   private composition: LearningPlayer | null = null
   /** The exchange with the editor window: handshake, requests, following and unit patches. */
@@ -96,7 +108,7 @@ export class LearningPreviewSession {
   /** Stops the theme stylesheet watch of a network preview. */
   private stopWatchingStylesheet: (() => void) | null = null
   /** Applies the editor's unit patches to the shown document and player. */
-  private readonly unitFollower = new LearningPreviewUnitFollower()
+  private readonly unitFollower = new PreviewUnitFollower<LearningDocument>()
 
   /** Receives the Learning adapters and the host stage for this preview window. */
   public constructor(options: LearningPreviewSessionOptions) {
@@ -131,6 +143,8 @@ export class LearningPreviewSession {
     const { error, pending, automaticSync } = this.protocol.getView()
     return {
       snapshot: this.snapshot,
+      isCatalogPage: this.snapshot?.selectedPageId != null && this.catalogPageIds.has(this.snapshot.selectedPageId),
+      hasEvaluationResultBdc: this.evaluationResultIds.size > 0,
       error,
       pending,
       automaticSync,
@@ -180,6 +194,7 @@ export class LearningPreviewSession {
     if (this.destroyed) return
     const snapshot = { ...nextSnapshot, selectedPageId }
     this.snapshot = snapshot
+    this.updateDocumentControls(snapshot.documentModel)
     this.testStateNotice = learningPreviewService.isPageExcludedByProfile(
       snapshot.documentModel,
       selectedPageId,
@@ -217,6 +232,14 @@ export class LearningPreviewSession {
     }
   }
 
+  /** Rebuilds the reader for a local test action, using every patch already received. */
+  private rebuildPlayer(snapshot: LearningPreviewSnapshot, selectedPageId: PageId | null): Promise<void> {
+    return this.presentSnapshot({
+      ...snapshot,
+      documentModel: this.unitFollower.store?.view() ?? snapshot.documentModel,
+    }, selectedPageId)
+  }
+
   /** Updates consultation state and persists only explicit profile operations. */
   public async updateConsultationState(
     state: ProjectTestState,
@@ -233,7 +256,7 @@ export class LearningPreviewSession {
     this.notify()
     const profilePersistence = options.profilePersistence ?? (submittedNow ? 'save' : undefined)
     if (profilePersistence !== undefined) await this.persistProfile(profilePersistence, state)
-    if (rebuild) await this.presentSnapshot(this.snapshot, selectedPageId)
+    if (rebuild) await this.rebuildPlayer(this.snapshot, selectedPageId)
   }
 
   /** Applies a compiled theme update while retaining the current reader instance. */
@@ -292,7 +315,7 @@ export class LearningPreviewSession {
       return
     }
     const selectedPageId = this.composition?.getCurrentPageId?.() ?? current.selectedPageId
-    void this.presentSnapshot(current, selectedPageId)
+    void this.rebuildPlayer(current, selectedPageId)
   }
 
   /** Selects a temporary Result branch for the author preview without changing test progress. */
@@ -306,7 +329,7 @@ export class LearningPreviewSession {
       return
     }
     const selectedPageId = this.composition?.getCurrentPageId?.() ?? current.selectedPageId
-    void this.presentSnapshot(current, selectedPageId)
+    void this.rebuildPlayer(current, selectedPageId)
   }
 
   /** Closes the message bridge and releases the player, Blob URLs, and scene cache. */
@@ -392,7 +415,7 @@ export class LearningPreviewSession {
       testState,
       adminStylesheet,
     }
-    this.unitFollower.reset(unitSequence)
+    this.unitFollower.reset(LearningUnitCodec.createStore(documentModel), mediaSources, unitSequence)
     await this.presentSnapshot(snapshot)
   }
 
@@ -406,29 +429,35 @@ export class LearningPreviewSession {
    * (structural change, missing predecessor, reader state made stale) asks for a full synchronization.
    */
   private async applyUnits(message: Extract<PreviewFollowedChange, Readonly<{ type: 'units' }>>): Promise<PreviewChangeOutcome> {
-    const snapshot = this.snapshot
-    if (snapshot === null) return 'resync'
-    try {
-      const result = await this.unitFollower.apply(message, {
-        snapshot,
-        composition: this.composition,
-        resolveMediaSources: (documentModel) => loadPreviewMediaSources({
-          documentId: documentModel.id,
-          media: documentModel.medias,
-          store: this.store,
-          urlProvider: this.projectApi,
-          sourceUrls: this.sourceUrls,
-        }),
-      })
-      if (this.destroyed || result.kind === 'ignored') return 'ignored'
-      if (result.kind === 'resync') return 'resync'
-      this.snapshot = result.snapshot
-      this.notify()
-      return 'applied'
-    } catch (cause: unknown) {
-      this.unitFollower.reset(null)
-      throw new Error(cause instanceof Error ? cause.message : 'Le changement reçu n’a pas pu être appliqué.')
-    }
+    const { snapshot, composition } = this
+    const store = this.unitFollower.store
+    if (snapshot === null || composition === null || store === null) return 'resync'
+    const result = await this.unitFollower.apply(
+      message,
+      (ids) => loadPreviewMediaSources({
+        documentId: snapshot.documentModel.id,
+        media: ids.map((id) => ({ id })),
+        store: this.store,
+        urlProvider: this.projectApi,
+        sourceUrls: this.sourceUrls,
+      }),
+      async (batch, sources) => {
+        if (this.destroyed || this.composition !== composition) return false
+        if (!await composition.applyUnits(store.units, batch, sources, this.snapshot?.testState ?? snapshot.testState)) return false
+        if (this.destroyed || this.composition !== composition) return false
+        for (const { key, after } of batch.changes) {
+          if (key === CATALOG_UNIT_KEY) this.catalogPageIds = new Set((after as LearningCatalogUnit).pageIds)
+          if (unitKindOf(key) !== LEARNING_UNIT_KIND.BDC) continue
+          const id = unitIdOf(key)!
+          if ((after as LearningBdc | undefined)?.type === BDC_TYPE.EVALUATION_RESULT) this.evaluationResultIds.add(id)
+          else this.evaluationResultIds.delete(id)
+        }
+        this.snapshot = { ...(this.snapshot ?? snapshot), mediaSources: sources }
+        return true
+      },
+    )
+    if (result === 'applied') this.notify()
+    return result
   }
 
   /**
@@ -447,6 +476,12 @@ export class LearningPreviewSession {
     }
     this.notify()
     return 'applied'
+  }
+
+  /** Reads the document-wide controls only when the installed organization changes. */
+  private updateDocumentControls(document: LearningDocument): void {
+    this.catalogPageIds = new Set(document.catalogPageIds)
+    this.evaluationResultIds = new Set(document.bdcs.flatMap((bdc) => bdc.type === BDC_TYPE.EVALUATION_RESULT ? [bdc.id] : []))
   }
 
   /** Persists only the profile fields and retries once after a test-state conflict. */

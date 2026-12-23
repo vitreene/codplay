@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
+import { applyQuizHuntCommand, applyQuizHuntCommands } from '../../commands/quiz-hunt-command-test-utils'
 import { QuizHuntDocumentService } from '../../document/quiz-hunt-document-service'
 import { createQuizHuntGameCatalog } from '../../reading/quiz-hunt-game-catalog'
 import { createQuizHuntScenarioModel } from '../../reading/quiz-hunt-scenario-builder'
@@ -38,15 +39,14 @@ describe('Quiz Hunt Sighty export', () => {
     const questionChapter = initial.chapters.find((chapter) => chapter.type === 'questions')!
     const finalChapter = initial.chapters.find((chapter) => chapter.type === 'finals')!
     const trialPage = initial.pages.find((page) => page.chapterId === questionChapter.id)!
-    const createdFinal = documents.createPage(initial, finalChapter.id, 'Finale rouge')
+    const createdFinal = applyQuizHuntCommand(initial, { type: 'page.create', chapterId: finalChapter.id, name: 'Finale rouge' })
     const finalPage = createdFinal.pages.find((page) => page.chapterId === finalChapter.id)!
     const group = initial.settings.groups[0]!
-    const colored = documents.setPageColor(
-      documents.setPageColor(createdFinal, trialPage.id, group.id),
-      finalPage.id,
-      group.id,
-    )
-    const authored = documents.updateSettings(colored, { seed: 7, random: false })
+    const authored = applyQuizHuntCommands(createdFinal, [
+      { type: 'page.color.set', pageId: trialPage.id, colorId: group.id },
+      { type: 'page.color.set', pageId: finalPage.id, colorId: group.id },
+      { type: 'settings.update', settings: { seed: 7, random: false } },
+    ])
     const trial = createQuizHuntGameCatalog(authored, 'release').trials[0]
     if (trial === undefined) throw new Error('The export fixture must draw a trial question.')
 
@@ -58,7 +58,7 @@ describe('Quiz Hunt Sighty export', () => {
       size: mediaBytes.byteLength,
       caption: 'Indice illustré',
     }
-    const document = documents.attachQuestionMedia(authored, trial.questionBdc.id, media)
+    const document = applyQuizHuntCommand(authored, { type: 'bdc.question.media.attach', bdcId: trial.questionBdc.id, media })
     expect(document.bdcs.find((bdc) => bdc.id === trial.questionBdc.id)?.question?.mediaId).toBe(media.id)
     expect([...quizHuntScenarioExportMediaIds(document, { [media.id]: './media/media-0.svg' })]).toContain(media.id)
     const form = new FormData()

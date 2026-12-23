@@ -22,4 +22,14 @@ describe('Quiz Hunt document codec', () => {
 
     expect(readQuizHuntDocument(serialized).settings.extraTriggerPageId).toBeNull()
   })
+
+  it('rejects ids that cannot form unit keys when reading a document', () => {
+    const document = new QuizHuntDocumentService().createInitialDocument('quiz-hunt-invalid-id', 'Invalid ID')
+    const serialized = JSON.parse(JSON.stringify(writeQuizHuntDocument(document))) as {
+      document: { pages: Array<{ id: string }> }
+    }
+    serialized.document.pages[0]!.id = 'page:invalid'
+
+    expect(() => readQuizHuntDocument(serialized)).toThrow(/Identifiant invalide pour une page/)
+  })
 })

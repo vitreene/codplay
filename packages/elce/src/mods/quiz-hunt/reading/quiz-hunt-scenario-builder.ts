@@ -57,6 +57,11 @@ const SUMMARY_VIEW = 'summary'
 const SUMMARY_PATH = `${ROOT_CONTENT_PATH}/${SUMMARY_VIEW}`
 const RESULT_SUCCESS_VIEW = 'result-success'
 const RESULT_FAILURE_VIEW = 'result-failure'
+/** Names the author preview route to a page already exposed in the root scenario. */
+export function quizHuntPreviewPageEvent(pageId: string): string {
+  return `quiz-hunt:preview:page:${pageId}`
+}
+
 export const QUIZ_HUNT_MENU_PROJECT_EVENT = 'quiz-hunt:menu:project'
 const QUESTION_REVEAL_DUE_PREFIX = 'quiz-hunt:question:reveal-due:'
 const EXTRA_OFFER_DUE_PREFIX = 'quiz-hunt:extra:offer-due:'
@@ -82,6 +87,7 @@ export function createQuizHuntScenarioModel(
   loadGameState?: () => Promise<QuizHuntSavedGameState | null>,
   onRestartRequested?: () => void,
   showAuthoringGridDebug = false,
+  followAuthoringSelection = false,
 ): QuizHuntScenarioModel {
   const run = context === 'release' ? savedRun : null
   const game = createQuizHuntGameCatalog(document, context, run?.seed)
@@ -136,6 +142,12 @@ export function createQuizHuntScenarioModel(
             actions: {
               'quiz-hunt:game:initialize': { action: 'action:quiz-hunt:project' },
               ...createRootEventActions(game),
+              ...(followAuthoringSelection ? Object.fromEntries(document.pages.flatMap((page) => {
+                const viewId = contentViewId(page)
+                return contentGraph.views[viewId] === undefined
+                  ? []
+                  : [[quizHuntPreviewPageEvent(page.id), { go: { path: contentPath(page) } }]]
+              })) : {}),
             },
             view: {
               scene: 'scene-layout',

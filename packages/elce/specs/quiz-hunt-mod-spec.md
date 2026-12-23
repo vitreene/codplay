@@ -31,8 +31,12 @@ ne fait pas échouer le tirage.
 
 `QuizHuntDocumentService` possède les opérations d’organisation du document et
 délègue le contenu des Questions et des Cartes à leurs services de ressource.
-Le contrôleur auteur conserve le document et l’historique dans son acteur
-XState ; Annuler et Rétablir restaurent aussi la page sélectionnée.
+Le contrôleur auteur conserve le `DocumentUnitStore` et l’historique dans son
+acteur XState. `QuizHuntCommandProcessor` applique les commandes aux unités
+ciblées et vérifie leurs règles avant validation ; Annuler et Rétablir
+appliquent les lots d’unités et restaurent aussi la page sélectionnée. L’écran
+auteur lit ses projections depuis ces unités ; les opérations qui exportent ou
+transmettent un document complet demandent `view()` à leur frontière.
 
 Pour l’édition de contenu, `QuizHuntEditorFacade` compose les façades ressource
 `ElceQuestionFacade` et `ElceCardFacade`. Elles lisent le contenu actuel dans
@@ -145,6 +149,25 @@ pointeur avec `elementsFromPoint`, puis transmet la cible au graphe Sighty. Une
 tuile en échec ne devient une reprise qu’après la sortie animée du jeton ; la
 garde n’admet alors que cette épreuve échouée avec un extra disponible.
 
+### Prévisualisation par unités
+
+La fenêtre auteur reçoit les lots par la session de prévisualisation commune.
+Une retouche compatible réutilise le tirage installé. Le lecteur reconstruit
+les seules scènes qui dépendent d’une unité modifiée, y compris les BDC
+imbriqués et les médias. Le panier, le minuteur et l’état Sighty de la partie
+sont conservés. Une sélection d’Introduction ou du Sommaire peut suivre une
+route installée lorsque la partie le permet.
+
+La session demande un nouvel instantané si le lot touche les paramètres du
+jeu, la structure utilisée par le tirage, les identifiants ou la correction
+d’une Question, ou le type d’indice dont dépend sa route. Une sélection qui
+ne peut pas être suivie dans le lecteur installé utilise aussi cette reprise.
+Recommencer part des dernières unités acceptées et conserve la politique de
+seed du mode auteur. Le
+[test du lecteur](../src/mods/quiz-hunt/reading/quiz-hunt-player.test.ts)
+vérifie une retouche en cours d’épreuve sans appel au codec ni changement
+d’état de la partie.
+
 ## Médias des Questions
 
 Une Question vidéo reste un média de ressource partagé. Le catalogue de scènes
@@ -182,6 +205,12 @@ catalogues sans ajouter le mod au document.
 
 Les contrats d’ouverture de la base, des routes de projet et des ressources
 média figurent dans la [spécification API projet](./project-api-spec.md).
+
+À la lecture, les identifiants du document, des chapitres, des pages, des BDC
+et des médias sont contrôlés avec `assertUnitId` avant la validation de leurs
+références. Le test
+[`quiz-hunt-document-codec.test.ts`](../src/mods/quiz-hunt/persistence/quiz-hunt-document-codec.test.ts)
+vérifie qu’un identifiant de page invalide est rejeté à cette frontière.
 
 ## Export Sighty
 

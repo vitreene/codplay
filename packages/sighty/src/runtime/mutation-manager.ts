@@ -223,8 +223,15 @@ export class RuntimeMutationManager<SceneKey extends string, SlotName extends st
 
   /** Resolves the deepest still-declared selection for preserve mode. */
   private resolvePreservedTarget(): ActiveSelection<SceneKey, SlotName> | undefined {
+    const activeView = this.navigation.active?.view
+    const activePath = activeView !== undefined && 'path' in activeView ? activeView.path : undefined
     const previousSelections = [...this.state.machine.composition.selections.values()]
-      .sort((left, right) => right.entry.path.length - left.entry.path.length)
+      .sort((left, right) => {
+        const leftIsActive = left.entry.path === activePath
+        const rightIsActive = right.entry.path === activePath
+        if (leftIsActive !== rightIsActive) return leftIsActive ? -1 : 1
+        return right.entry.path.length - left.entry.path.length
+      })
     for (const previous of previousSelections) {
       const entry = this.state.views.index.entriesByPath.get(previous.entry.path)
       const slot = this.state.views.index.slotsByAddress.get(previous.slotAddress)

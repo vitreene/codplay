@@ -308,29 +308,26 @@ instantané est alors demandé). Les sessions de Learning et de Quiz Hunt
 sont deux adaptateurs de cette même session ; sans `applyChange`, l'adaptateur
 ne suit que des instantanés.
 
-**Réception.** `LearningPreviewUnitFollower` tient la copie du document en
-unités du lecteur et son rang. Un patch de rang inférieur ou égal est ignoré ;
-un patch qui ne suit pas immédiatement le rang connu demande un instantané. Le
-patch est appliqué à la copie, dont la vue est transmise au lecteur
-(`LearningPlayer.applyDocumentChange`). Une Question dont la réponse devient
-incompatible, ou un patch reçu pendant une demande en cours, déclenche un
-instantané. Les patchs sont appliqués l'un après l'autre. Quand le suivi est
-arrêté, aucun patch n'est appliqué.
+**Réception.** Le `PreviewUnitFollower` commun initialise le magasin à
+l’ouverture et retient le rang de l’instantané. Il transmet chaque lot en
+ordre au lecteur et résout les seuls médias du lot. Un rang ancien est
+ignoré. Un trou dans les rangs, une unité `document` ou un lot refusé
+déclenche une reprise par instantané. Le remontage demandé depuis
+« Test auteur » assemble la version courante du magasin.
 
-**Application au lecteur.** `LearningSceneUpdatePlanner` classe le changement :
+**Application Learning.** `LearningSceneUpdatePlanner` travaille à partir du
+lot et des unités. `LearningSceneDependencyIndex` maintient les BDC, leurs
+descendants et leurs références média par page. Le calcul relit et projette
+les contenus des pages touchées. Il actualise les références de Question
+et de Résultat, les règles de sortie et les données de présentation
+concernées. La compatibilité des réponses et des tentatives est évaluée sur
+les Questions et évaluations affectées.
 
-- une unité `document` n'est pas exprimable : le lecteur est reconstruit ;
-- une unité `page:`, `bdc:` ou `media:` désigne, par l'index des dépendances
-  (`LearningSceneDependencyIndex`, calculé sur l'ancien et le nouveau document),
-  les pages dont la scène la lit : une page, ses BDC et leurs descendants, les
-  médias qu'ils référencent ; la scène de ces pages est reconstruite par
-  `LearningPageSceneCatalog.buildPages`, dont la signature de cache laisse en
-  place celle qui n'a pas changé ;
-- une unité `chapter:`, `scenario:` ou `catalog`, ou un changement de l'ordre
-  ou de l'ensemble des pages du scénario, est structurel : les scènes
-  Sommaire et menu sont remplacées, ainsi que celles des pages qui montrent un
-  Sommaire ; un changement qui touche seulement le nom d'une page ou d'un
-  chapitre ne change pas le graphe ni les scènes.
+Quand l’organisation change, le planificateur utilise les métadonnées des
+pages et les entrées de scénario pour recalculer la navigation et les
+Sommaires. Les builders des scènes lisent les BDC, le profil et les médias
+des pages qu’ils reconstruisent. Le lecteur garde une scène dont la
+signature reste identique. Ce chemin n’assemble aucun document complet.
 
 `page.rename` et `chapter.rename` mettent à jour les noms dans `elceRuntime`
 et transmettent le nouveau titre aux éléments déjà montés : titre courant,
@@ -352,8 +349,10 @@ champ de vue retiré et un graphe en liste ; elle ne produit alors aucune
 opération.
 
 Les données dérivées du document (`ElceRuntimeData`) vivent dans le contexte
-Sighty sous la clé `elceRuntime`. Elles sont recalculées à chaque changement et
-envoyées par `runtime.updateContext` quand leur valeur change. La présentation
+Sighty sous la clé `elceRuntime`. Pour un lot de contenu traité directement,
+le lecteur ajuste les valeurs locales touchées. Pour une modification de
+structure, il recalcule aussi les routes et les entrées de Sommaire. Il
+publie les données modifiées par `runtime.updateContext`. La présentation
 (`PRESENTATION_REFRESH`) n'est actualisée que lorsque ces données changent ou
 qu'une scène affichée a été remplacée et que son état de présentation est
 restitué par l'actualisation : une scène non page (menu, titre, navigation), une
@@ -396,7 +395,8 @@ un instantané (reconstruction du lecteur) quand :
 - le graphe de vues change d'une façon que `ViewGraphDiff` ne sait pas dire :
   changement de page de départ d'un chapitre ou du scénario, qui est une portée
   de graphe pour laquelle Sighty n'offre pas de mutation ; retrait de la
-  première page d'un chapitre, qui en est un cas ;
+  première page d'un chapitre, qui en est un cas. Une mutation refusée par
+  les gardes suit la même reprise ;
 - la page affichée est retirée sans page survivante vers laquelle naviguer ;
 - la narration d'une page Carousel change (la télécommande de navigation est
   liée une seule fois, au démarrage du lecteur) ;
@@ -466,6 +466,16 @@ détruit les ressources du lecteur.
   erreur n'est relevé dans la console de la popup.
 
 ### Mises à jour par unités
+
+- [`learning-preview-session.test.tsx`](../src/mods/learning/integration/learning-preview-session.test.tsx)
+  ouvre 1 500 pages et reçoit une retouche de Section, une annulation, un
+  rétablissement, un renommage et un ajout. La même composition applique
+  les cinq lots avec zéro appel au codec. Un remontage demandé ensuite
+  retrouve le dernier texte.
+- [`learning-scene-update-planner.test.ts`](../src/mods/learning/reading/learning-scene-update-planner.test.ts)
+  couvre le déplacement d'un BDC imbriqué entre deux pages, puis son retrait
+  et l'actualisation des références média.
+
 
 - [`learning-player-document-change.test.ts`](../src/mods/learning/reading/learning-player-document-change.test.ts)
   monte la composition réelle : une édition de BDC ne remplace que la scène de

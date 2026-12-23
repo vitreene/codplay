@@ -1,7 +1,11 @@
 /** @vitest-environment jsdom */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PreviewUnitFollower } from '../../../core/preview/preview-unit-follower'
+import { QuizHuntUnitIndex } from '../commands/quiz-hunt-unit-index'
+import { QuizHuntUnitCodec } from '../units/quiz-hunt-unit-codec'
 import { QuizHuntDocumentService } from '../document/quiz-hunt-document-service'
+import { applyQuizHuntCommand } from '../commands/quiz-hunt-command-test-utils'
 import type { QuizHuntDocument } from '../document/quiz-hunt-document-types'
 import { SECTION_BDC_TYPE } from '../../../resources/bdcs/section/section-config'
 import { QuizHuntPlayer } from './quiz-hunt-player'
@@ -106,14 +110,11 @@ function createPlayableDocument(): QuizHuntDocument {
   const finalBank = initial.chapters.find((chapter) => chapter.type === 'finals')!
   const group = initial.settings.groups[0]!
   const trialPage = initial.pages.find((page) => page.chapterId === questionBank.id)!
-  const finale = documents.createPage(initial, finalBank.id, 'Finale rouge')
+  const finale = applyQuizHuntCommand(initial, { type: 'page.create', chapterId: finalBank.id, name: 'Finale rouge' })
   const finalPage = finale.pages.find((page) => page.chapterId === finalBank.id)!
-  const playable = documents.setPageColor(
-    documents.setPageColor(finale, trialPage.id, group.id),
-    finalPage.id,
-    group.id,
-  )
-  return documents.updateSettings(playable, {
+  const coloredTrial = applyQuizHuntCommand(finale, { type: 'page.color.set', pageId: trialPage.id, colorId: group.id })
+  const playable = applyQuizHuntCommand(coloredTrial, { type: 'page.color.set', pageId: finalPage.id, colorId: group.id })
+  return applyQuizHuntCommand(playable, { type: 'settings.update', settings: {
     seed: 1,
     random: false,
     timeBudgetMs: 60_000,
@@ -122,7 +123,7 @@ function createPlayableDocument(): QuizHuntDocument {
     extraEnabled: false,
     extraTriggerPageId: null,
     authoringGridDebug: false,
-  })
+  } })
 }
 
 describe('Quiz Hunt real reading runtime', () => {
@@ -139,6 +140,46 @@ describe('Quiz Hunt real reading runtime', () => {
     document.body.replaceChildren()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('applies a ranked Question content patch without rebuilding the game or reading a complete document', async () => {
+    installBrowserTestAdapters(pendingFrames)
+    const authored = createPlayableDocument()
+    const trial = createQuizHuntGameCatalog(authored, 'authoring').trials[0]!
+    const stage = document.createElement('div')
+    document.body.append(stage)
+    const store = QuizHuntUnitCodec.createStore(authored)
+    const index = new QuizHuntUnitIndex(store.units)
+    index.observe(store.units)
+    const follower = new PreviewUnitFollower<QuizHuntDocument>()
+    follower.reset(store, {}, 0)
+    const started = new QuizHuntPlayer({
+      stage, document: authored, context: 'authoring',
+      startPageId: authored.pages.find(({ type }) => type === 'summary')?.id,
+      readPreviewDocument: () => store.view(),
+    })
+    player = started
+    await started.initialize()
+    const runtime = (started as unknown as { runtime: RuntimeHarness }).runtime
+    await runtime.api.dispatch({ name: `quiz-hunt:trial:open:${trial.page.id}`, sourceSceneKey: 'scene-summary' })
+    await flushPlayer(pendingFrames)
+    expect(started.getCurrentPageId()).toBe(trial.page.id)
+    const initialGame = runtime.api.scenarioState.context.game
+    const codec = vi.spyOn(QuizHuntUnitCodec.prototype, 'read')
+
+    const bdc = trial.questionBdc
+    const updated = { ...bdc, question: { ...bdc.question!, prompt: 'Question corrigée en direct' } }
+    const result = await follower.apply({
+      type: 'units', sessionId: 'quiz-units-fixture', sequence: 1,
+      patch: { units: [{ key: `bdc:${bdc.id}`, value: updated }] },
+    }, async () => ({}), (batch, sources) => started.applyUnits(store.units, batch, index, sources))
+    await flushPlayer(pendingFrames)
+
+    expect(result).toBe('applied')
+    expect(codec).not.toHaveBeenCalled()
+    expect(stage.textContent).toContain('Question corrigée en direct')
+    expect(runtime.api.scenarioState.context.game).toBe(initialGame)
+    expect(started.getCurrentPageId()).toBe(trial.page.id)
   })
 
   it('plays a trial, updates the basket, runs the finale, and resets from the result scene', async () => {
@@ -228,20 +269,23 @@ describe('Quiz Hunt real reading runtime', () => {
 
   it('renders a shared Section in a bank page through the real Quiz Hunt reader', async () => {
     installBrowserTestAdapters(pendingFrames)
-    const documents = new QuizHuntDocumentService()
     const initial = createPlayableDocument()
     const page = initial.pages.find((candidate) => candidate.type === 'flux')
     if (page === undefined) throw new Error('The Quiz Hunt reader fixture has no bank page.')
-    const withSection = documents.addSection(initial, page.id, page.bdcIds.length)
+    const withSection = applyQuizHuntCommand(initial, { type: 'section.create', pageId: page.id, index: page.bdcIds.length })
     const sectionBdc = withSection.bdcs.find((bdc) => bdc.type === SECTION_BDC_TYPE)
     if (sectionBdc?.section == null) throw new Error('The Quiz Hunt Section fixture has no content.')
-    const authored = documents.updateSection(withSection, sectionBdc.id, {
-      ...sectionBdc.section,
-      title: 'Indice partagé',
-      markup: '<p id="quiz-hunt-section-text">Texte du bloc partagé</p>',
-      content: {
-        ...createEmptyRichTextDocument(),
-        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Texte du bloc partagé' }] }],
+    const authored = applyQuizHuntCommand(withSection, {
+      type: 'section.update',
+      bdcId: sectionBdc.id,
+      section: {
+        ...sectionBdc.section,
+        title: 'Indice partagé',
+        markup: '<p id="quiz-hunt-section-text">Texte du bloc partagé</p>',
+        content: {
+          ...createEmptyRichTextDocument(),
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Texte du bloc partagé' }] }],
+        },
       },
     })
     const trial = createQuizHuntGameCatalog(authored, 'authoring').trials[0]
@@ -260,11 +304,10 @@ describe('Quiz Hunt real reading runtime', () => {
 
   it('defers an actual scenario timeout until the required answer feedback finishes', async () => {
     installBrowserTestAdapters(pendingFrames)
-    const documents = new QuizHuntDocumentService()
-    const authored = documents.updateSettings(createPlayableDocument(), {
+    const authored = applyQuizHuntCommand(createPlayableDocument(), { type: 'settings.update', settings: {
       timeBudgetMs: 1_200,
       feedbackDelayMs: 600,
-    })
+    } })
     const trial = createQuizHuntGameCatalog(authored, 'authoring').trials[0]
     if (trial === undefined) throw new Error('Playable Quiz Hunt fixture is incomplete.')
     const stage = document.createElement('div')
@@ -306,15 +349,14 @@ describe('Quiz Hunt real reading runtime', () => {
 
   it('collects the offered extra and retries a failed trial through the layout drop path', async () => {
     installBrowserTestAdapters(pendingFrames)
-    const documents = new QuizHuntDocumentService()
     const base = createPlayableDocument()
     const triggerPageId = base.pages.find((page) => page.chapterId !== null)!.id
-    const authored = Array.from({ length: 128 }, (_unused, index) => documents.updateSettings(base, {
+    const authored = Array.from({ length: 128 }, (_unused, index) => applyQuizHuntCommand(base, { type: 'settings.update', settings: {
       seed: index + 1,
       extraEnabled: true,
       extraTriggerPageId: triggerPageId,
       feedbackDelayMs: 100,
-    })).find((candidate) => createQuizHuntGameCatalog(candidate, 'authoring').extraOffsetMs < 900)
+    } })).find((candidate) => createQuizHuntGameCatalog(candidate, 'authoring').extraOffsetMs < 900)
     if (authored === undefined) throw new Error('No bounded Quiz Hunt seed was available for the extra acceptance fixture.')
     const game = createQuizHuntGameCatalog(authored, 'authoring')
     const trial = game.trials.find((candidate) => candidate.page.id === game.extraPageId)
@@ -388,8 +430,7 @@ describe('Quiz Hunt real reading runtime', () => {
 
   it('resumes a release game without replaying a resolved trial and resets the persisted run', async () => {
     installBrowserTestAdapters(pendingFrames)
-    const documents = new QuizHuntDocumentService()
-    const authored = documents.updateSettings(createPlayableDocument(), { random: true, feedbackDelayMs: 100 })
+    const authored = applyQuizHuntCommand(createPlayableDocument(), { type: 'settings.update', settings: { random: true, feedbackDelayMs: 100 } })
     const savedRuns = new Map<string, QuizHuntSavedGameState>()
     const persistence = {
       readGameState: async (projectId: string) => savedRuns.get(projectId) ?? null,

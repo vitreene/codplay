@@ -13,13 +13,13 @@ const mediaResourceService = new ElceMediaResourceService()
 export async function resolveImportedMedia(
   file: File,
   media: MediaMetadata,
-  document: Readonly<{ medias: readonly MediaMetadata[] }>,
+  existingMedia: readonly MediaMetadata[],
   store: MediaImportStore,
   signal: AbortSignal,
 ): Promise<Readonly<{ media: MediaMetadata; created: boolean }>> {
   const duplicate = await mediaResourceService.findDuplicate(
     file,
-    document.medias,
+    existingMedia,
     (mediaId) => store.loadMedia(mediaId),
   )
   if (signal.aborted) throw new Error('Import annulé.')

@@ -26,13 +26,13 @@ describe('appearance panel targets', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    const page = controller.getSnapshot().context.document.pages[0]!
+    const page = controller.getSnapshot().context.units.view().pages[0]!
     const target: AppearanceTarget = kind === 'document' ? { kind }
       : kind === 'page' ? { kind, pageId: page.id } : { kind, bdcId: page.bdcIds[0]! }
     if (kind !== 'document') {
       actions.setAppearanceProperty({ kind: 'document' }, property, { kind: 'custom', value: '#a1c4df' })
     }
-    const before = controller.getSnapshot().context.document
+    const before = controller.getSnapshot().context.units.view()
     const inheritedColor = resolveAppearance(before.data, target)[property].value.color
     const historyLength = controller.getSnapshot().context.history.past.length
     const id = property === 'background' ? 'elce-appearance-background' : 'elce-appearance-text-color'
@@ -44,7 +44,7 @@ describe('appearance panel targets', () => {
       picker.value = '#275f94'
       picker.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    const changed = controller.getSnapshot().context.document
+    const changed = controller.getSnapshot().context.units.view()
     expect(resolveAppearance(changed.data, target)[property].value.color).toBe('#275f94')
     expect(createDocumentAppearanceStyleSheet(changed)).toContain('#275f94')
     await panel.act(() => {
@@ -58,13 +58,13 @@ describe('appearance panel targets', () => {
       {renderAppearancePanel({ view: actions.authoring.selectAppearanceViewModel(controller.getSnapshot(), target), actions, target })}
     </div>)
     await resetPanel.act(() => resetPanel.$(`#${id}-reset`)?.click())
-    const reset = controller.getSnapshot().context.document
+    const reset = controller.getSnapshot().context.units.view()
     expect(resolveAppearance(reset.data, target)[property].value.color).toBe(inheritedColor)
     expect(createDocumentAppearanceStyleSheet(reset)).not.toContain('#275f94')
     await resetPanel.act(() => actions.core.undo())
-    expect(resolveAppearance(controller.getSnapshot().context.document.data, target)[property].value.color).toBe('#275f94')
+    expect(resolveAppearance(controller.getSnapshot().context.units.view().data, target)[property].value.color).toBe('#275f94')
     await resetPanel.act(() => actions.core.redo())
-    expect(resolveAppearance(controller.getSnapshot().context.document.data, target)[property].value.color).toBe(inheritedColor)
+    expect(resolveAppearance(controller.getSnapshot().context.units.view().data, target)[property].value.color).toBe(inheritedColor)
     resetPanel.cleanup()
     controller.stop()
   })
@@ -74,32 +74,32 @@ describe('appearance panel targets', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    const initialDocument = controller.getSnapshot().context.document
+    const initialDocument = controller.getSnapshot().context.units.view()
     const page = initialDocument.pages[0]
     if (page === undefined) throw new Error('The appearance panel fixture has no page.')
 
-    actions.createEvaluationChapter(initialDocument)
-    let documentModel = controller.getSnapshot().context.document
+    actions.createEvaluationChapter()
+    let documentModel = controller.getSnapshot().context.units.view()
     const evaluationChapter = documentModel.chapters.find((chapter) => chapter.type === CHAPTER_TYPE.EVALUATION)
     if (evaluationChapter === undefined) throw new Error('The appearance panel fixture has no Evaluation chapter.')
     actions.movePage(page.id, { kind: PAGE_LOCATION.CHAPTER, chapterId: evaluationChapter.id })
-    documentModel = controller.getSnapshot().context.document
+    documentModel = controller.getSnapshot().context.units.view()
     let currentPage = documentModel.pages.find((candidate) => candidate.id === page.id)
     if (currentPage === undefined) throw new Error('The appearance panel fixture lost its page.')
-    actions.createQuestion(documentModel, page.id, currentPage.bdcIds.length)
-    documentModel = controller.getSnapshot().context.document
+    actions.createQuestion(page.id, currentPage.bdcIds.length)
+    documentModel = controller.getSnapshot().context.units.view()
     currentPage = documentModel.pages.find((candidate) => candidate.id === page.id)
     if (currentPage === undefined) throw new Error('The appearance panel fixture lost its page after Question creation.')
     actions.createEvaluationResult(page.id, currentPage.bdcIds.length)
-    documentModel = controller.getSnapshot().context.document
+    documentModel = controller.getSnapshot().context.units.view()
     currentPage = documentModel.pages.find((candidate) => candidate.id === page.id)
     if (currentPage === undefined) throw new Error('The appearance panel fixture lost its page after Result creation.')
     actions.createCarousel(page.id, currentPage.bdcIds.length)
-    documentModel = controller.getSnapshot().context.document
+    documentModel = controller.getSnapshot().context.units.view()
     currentPage = documentModel.pages.find((candidate) => candidate.id === page.id)
     if (currentPage === undefined) throw new Error('The appearance panel fixture lost its page after Carousel creation.')
     actions.createStatisticalGraph(page.id, currentPage.bdcIds.length)
-    documentModel = controller.getSnapshot().context.document
+    documentModel = controller.getSnapshot().context.units.view()
 
     const targets: AppearanceTarget[] = [
       { kind: 'document' },
@@ -161,7 +161,7 @@ describe('appearance panel targets', () => {
       frameToggle.checked = true
       frameToggle.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.data.appearance?.frame).toBe(true)
+    expect(controller.getSnapshot().context.units.view().data.appearance?.frame).toBe(true)
     projectPanel.cleanup()
     const projectResetPanel = render(<div id="appearance-frame-reset-test-root">
       {renderAppearancePanel({
@@ -173,7 +173,7 @@ describe('appearance panel targets', () => {
     const frameReset = projectResetPanel.$('#elce-appearance-frame-reset') as HTMLButtonElement | null
     if (frameReset === null) throw new Error('The project panel has no Cadre reset button.')
     await projectResetPanel.act(() => frameReset.click())
-    expect(controller.getSnapshot().context.document.data.appearance?.frame).toBeUndefined()
+    expect(controller.getSnapshot().context.units.view().data.appearance?.frame).toBeUndefined()
     projectResetPanel.cleanup()
 
     const pageReadingPanel = render(<div id="appearance-page-reading-test-root">
@@ -190,7 +190,7 @@ describe('appearance panel targets', () => {
       pageReadingToggle.checked = true
       pageReadingToggle.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.pages.find((candidate) => candidate.id === page.id)?.allowEarlyExit)
+    expect(controller.getSnapshot().context.units.view().pages.find((candidate) => candidate.id === page.id)?.allowEarlyExit)
       .toBe(true)
     pageReadingPanel.cleanup()
 
@@ -220,7 +220,7 @@ describe('appearance panel targets', () => {
     const gradientChoice = imageTitlePanel.$('#elce-appearance-background-gradient-background-surface') as HTMLButtonElement | null
     if (gradientChoice === null) throw new Error('The image-title Card panel has no gradient choices.')
     await imageTitlePanel.act(() => gradientChoice.click())
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === textCard.id)?.appearance?.background)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === textCard.id)?.appearance?.background)
       .toEqual({ kind: 'gradient', id: 'background-surface' })
     imageTitlePanel.cleanup()
     actions.resetAppearanceProperty(cardTarget, 'background')
@@ -248,7 +248,7 @@ describe('appearance panel targets', () => {
       pairSelect.dispatchEvent(new Event('change', { bubbles: true }))
     })
 
-    const updatedDocument = controller.getSnapshot().context.document
+    const updatedDocument = controller.getSnapshot().context.units.view()
     const updatedCard = updatedDocument.bdcs.find((bdc) => bdc.id === textCard.id)
     if (updatedCard === undefined) throw new Error('The changed text Card is absent from its document.')
     expect(updatedCard.appearance?.density).toBe('large')
@@ -269,14 +269,14 @@ describe('appearance panel targets', () => {
       transparentToggle.checked = true
       transparentToggle.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === textCard.id)?.appearance?.density).toBe('none')
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === textCard.id)?.appearance?.density).toBe('none')
     const backgroundPicker = transparentPanel.$('#elce-appearance-background-picker') as HTMLInputElement | null
     if (backgroundPicker === null) throw new Error('The text Card panel has no background color picker.')
     await transparentPanel.act(() => {
       backgroundPicker.value = '#324b5a'
       backgroundPicker.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    const reactivatedCard = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === textCard.id)
+    const reactivatedCard = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === textCard.id)
     expect(reactivatedCard?.appearance?.density).toBe('normal')
     expect(reactivatedCard?.appearance?.background).toEqual({ kind: 'custom', value: '#324b5a' })
     transparentPanel.cleanup()

@@ -1,9 +1,8 @@
 import type {
-  SightyMutationRequest,
+  SightyScenarioMutation,
   SightyScenarioDefinition,
   SightySceneMutation,
   SightyViewGraph,
-  SightyViewMutation,
 } from '@codplay/sighty'
 import { RIVE_PRELOAD_STRATEGIES } from '@codplay/component-v2'
 import { ELCE_EVENTS, ELCE_RUNTIME_DATA_CONTEXT_KEY, ELCE_SCENARIO } from './learning-reading-events'
@@ -17,7 +16,9 @@ import { createLearningPlayerStyleSheet } from './learning-player-style'
 import { LearningPageSceneCatalog } from './learning-page-scene-catalog'
 import { createPlaybackBySceneKey, LearningSceneUpdatePlanner } from './learning-scene-update-planner'
 import { ViewGraphDiff } from '../../../core/reading/view-graph-diff'
-import type { UnitKey } from '../../../core/units/unit-types'
+import type { ChangeBatch, UnitReader } from '../../../core/units/unit-types'
+import { mediaUnitKey } from '../units/learning-unit-types'
+import type { MediaMetadata } from '../document/learning-document-types'
 import type { LearningDocument } from '../document/learning-document'
 import { createViewportExpansionStyleSheet } from '../../../resources/viewport-expansion/viewport-expansion-style'
 import {
@@ -30,6 +31,7 @@ import type { LearningPlayerOptions } from './learning-player-types'
 import { bindPageMediaPlayback } from '../../../core/reading/media-playback/page-media-playback'
 import { ReadingRuntime } from '../../../core/reading/reading-runtime'
 import { bindLearningMenuDrawer } from './learning-menu-drawer'
+import type { ProjectTestState } from './learning-test-state-types'
 import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
 import { learningTestStateService } from './learning-test-state-service'
 import { ELCE_SCORM_PROGRESS_SINK_CONTEXT_KEY } from '../../../scorm/scorm-types'
@@ -66,14 +68,12 @@ export class LearningPlayer {
   private readonly playbackBySceneKey: LearningPagePlayback
   /** The appearance theme stylesheets linked into the stage document. */
   private readonly appearanceThemeCssLinks: AppearanceThemeCssLinks
-  /** The projected document the scenes were built from. */
-  private document: LearningPlayerOptions['document']
   /** The view graph the runtime shows, compared with the next one to find the view operations. */
   private viewGraph: SightyViewGraph<ElceSceneKey, ElceSlotName>
   /** The runtime data held in the Sighty context, kept to derive its next value. */
   private runtimeData: ElceRuntimeData
   /** Decides which scenes a document change replaces. */
-  private readonly updatePlanner = new LearningSceneUpdatePlanner()
+  private readonly updatePlanner: LearningSceneUpdatePlanner
   /** Remembers the presentation each summary scene shows, so a refresh sends only what changed. */
   private readonly presentationDispatcher = new LearningPresentationDispatcher()
   /** The page `showPage` is moving to: the reader did not choose it, so `onPageChange` does not report it. */
@@ -88,7 +88,6 @@ export class LearningPlayer {
       document: prepared.document,
       startPageId: prepared.startPageId,
     }
-    this.document = prepared.document
     this.playbackBySceneKey = createPlaybackBySceneKey(prepared.document)
     this.appearanceThemeCssLinks = loadAppearanceThemeCssLinks(
       options.stage.ownerDocument,
@@ -97,6 +96,7 @@ export class LearningPlayer {
     const scenario = prepared.scenario
     // The scenario builder produced `data` as ElceRuntimeData; the player keeps it to derive the next one.
     this.runtimeData = scenario.data as ElceRuntimeData
+    this.updatePlanner = new LearningSceneUpdatePlanner(options.document, prepared.document, this.runtimeData)
     this.viewGraph = scenario.views
     for (const warning of validateHtmlElementMethodActions(scenario.scenes ?? {})) {
       options.onLog?.(warning, 'warn')
@@ -137,8 +137,10 @@ export class LearningPlayer {
     })
     await this.runtime.initialize()
     this.removePageChangeSubscription = this.runtime.api.onSlotChange(ELCE_SCENARIO.CONTENT_SLOT, (sceneKey) => {
-      const page = this.document.pages.find((candidate) => `scene-${candidate.id}` === sceneKey)
-      if (page !== undefined && page.id !== this.programmaticPageId) this.options.onPageChange?.(page.id)
+      const pageId = pageIdFromSceneKey(sceneKey)
+      if (pageId !== undefined && this.runtimeData.pages[pageId] !== undefined && pageId !== this.programmaticPageId) {
+        this.options.onPageChange?.(pageId)
+      }
     })
     this.removePageMediaPlayback = bindPageMediaPlayback(
       this.runtime.api,
@@ -178,7 +180,8 @@ export class LearningPlayer {
   /** Reads the current page from Sighty before a preview composition is rebuilt. */
   public getCurrentPageId(): string | undefined {
     const sceneKey = this.runtime.api.scenarioState.active?.sceneKey
-    return this.document.pages.find((page) => `scene-${page.id}` === sceneKey)?.id
+    const pageId = sceneKey === undefined ? undefined : pageIdFromSceneKey(sceneKey)
+    return pageId !== undefined && this.runtimeData.pages[pageId] !== undefined ? pageId : undefined
   }
 
   /**
@@ -197,81 +200,75 @@ export class LearningPlayer {
     return this.getCurrentPageId() === pageId
   }
 
-  /**
-   * Applies a document change by replacing only the scenes and views the changed units feed,
-   * then refreshes the runtime data held in the Sighty context. Returns `false`, having changed
-   * nothing, when the change cannot be expressed that way (the caller rebuilds the player:
-   * `temp` until every structural gesture is expressible as view operations).
-   */
-  public async applyDocumentChange(
-    document: LearningDocument,
-    unitKeys: readonly UnitKey[],
+  /** Applies a ranked unit batch through Sighty's scene and view mutations. */
+  public async applyUnits(
+    reader: UnitReader,
+    batch: ChangeBatch,
     mediaSources: LearningPlayerOptions['mediaSources'],
+    testState: ProjectTestState = this.options.testState ?? INITIAL_PROJECT_TEST_STATE,
   ): Promise<boolean> {
     if (this.destroyed) return false
-    const testState = this.options.testState ?? INITIAL_PROJECT_TEST_STATE
-    const next = projectLearningPlayerDocument(document, testState).document
-    const update = this.updatePlanner.plan(this.document, next, unitKeys)
-    if (update === undefined) return false
-    const shownSceneKeys = new Set<string>(this.runtime.api.scenarioState.current.map(({ sceneKey }) => sceneKey))
-    const removedShownPageIds = update.removedPageIds.filter((pageId) => shownSceneKeys.has(`scene-${pageId}`))
-    if (removedShownPageIds.length > 0) {
-      // The page being read leaves the scenario: the reader first moves to its nearest remaining neighbor.
-      const removed = new Set(update.removedPageIds)
-      const order = this.document.scenarioPageIds
-      const index = order.indexOf(this.getCurrentPageId() ?? '')
-      const survivor = [...order.slice(index + 1), ...order.slice(0, Math.max(index, 0)).reverse()].find((pageId) => !removed.has(pageId))
-      const onlyReadPageRemoved = removedShownPageIds.length === 1 && removedShownPageIds[0] === this.getCurrentPageId()
-      if (!onlyReadPageRemoved || survivor === undefined || !await this.showPage(survivor)) return false
-    }
-    const nextViewGraph = update.structural
-      ? learningScenarioBuilder.viewGraph(next, this.options.startPageId, {
+    const plan = this.updatePlanner.plan(reader, batch, testState, this.runtimeData, this.playbackBySceneKey)
+    if (plan === undefined) return false
+    const nextViewGraph = plan.graphChanged
+      ? learningScenarioBuilder.viewGraph(plan.source, this.options.startPageId, {
         testState,
         previewAccessMode: this.options.previewAccessMode,
-      })
+      }, plan.runtimeData)
       : this.viewGraph
-    const viewMutations = update.structural ? ViewGraphDiff.between(this.viewGraph, nextViewGraph) : []
+    const viewMutations = nextViewGraph === this.viewGraph ? [] : ViewGraphDiff.between(this.viewGraph, nextViewGraph)
     if (viewMutations === undefined) return false
+    const shownPageId = this.getCurrentPageId()
+    if (shownPageId !== undefined && plan.removed.has(shownPageId)) {
+      const order = this.runtimeData.pageIds
+      const index = order.indexOf(shownPageId)
+      const survivor = [...order.slice(index + 1), ...order.slice(0, index).reverse()].find((id) => !plan.removed.has(id))
+      if (survivor === undefined || !await this.showPage(survivor)) return false
+    }
 
+    const catalog = new LearningPageSceneCatalog()
     const cache = this.options.sceneCache
-    const added = new Set(update.addedPageIds)
-    const installed = new Map(update.pageIds.map((pageId) => [pageId, cache?.get(pageId)?.source]))
-    const pageScenes = new LearningPageSceneCatalog().buildPages(next, update.pageIds, mediaSources, cache).scenes
-    const sceneMutations = update.pageIds.flatMap((pageId): SightySceneMutation<ElceSceneKey>[] => {
-      const sceneKey = `scene-${pageId}` as ElceSceneKey
-      const source = pageScenes[sceneKey]
-      if (source === undefined) return []
-      if (added.has(pageId)) return [{ kind: 'add-scene', sceneKey, source }]
-      return source === installed.get(pageId) && cache !== undefined ? [] : [{ kind: 'replace-scene', sceneKey, source }]
+    const readMedia = (id: string) => reader.read(mediaUnitKey(id)) as MediaMetadata | undefined
+    const pageScenes = plan.pages.flatMap(({ page, bdcs }): SightySceneMutation<ElceSceneKey>[] => {
+      const installed = cache?.get(page.id)?.source
+      const source = catalog.buildPageSource(plan.source, page, bdcs, mediaSources, readMedia, cache)
+      const sceneKey = `scene-${page.id}` as const
+      if (plan.added.has(page.id)) return [{ kind: 'add-scene', sceneKey, source }]
+      return installed === source ? [] : [{ kind: 'replace-scene', sceneKey, source }]
     })
-    const summaryMutations = update.summaryScenesChanged
-      ? Object.entries(learningScenarioBuilder.summaryScenes(next, mediaSources)).map(([sceneKey, source]) => ({
-        kind: 'replace-scene' as const,
-        sceneKey: sceneKey as ElceSceneKey,
-        source,
-      }))
+    for (const id of plan.removed) cache?.delete(id)
+    const summaryScenes = plan.summaryScenesChanged || plan.summaryBackgroundChanged
+      ? Object.entries(learningScenarioBuilder.summaryScenes(plan.source, mediaSources))
+        .filter(([sceneKey]) => plan.summaryScenesChanged || sceneKey === ELCE_SCENARIO.SUMMARY_SCENE)
+        .map(([sceneKey, source]) => ({ kind: 'replace-scene' as const, sceneKey: sceneKey as ElceSceneKey, source }))
       : []
-    for (const pageId of update.removedPageIds) cache?.delete(pageId)
-    // Scenes are added before the views that show them, and removed after the views that showed them.
-    const mutations: SightyMutationRequest<ElceSceneKey, ElceSlotName> = [
-      ...sceneMutations.filter((mutation) => mutation.kind === 'add-scene'),
-      ...(viewMutations as readonly SightyViewMutation<ElceSceneKey, ElceSlotName>[]),
-      ...update.removedPageIds.map((pageId) => ({ kind: 'remove-scene' as const, sceneKey: `scene-${pageId}` as ElceSceneKey })),
-      ...sceneMutations.filter((mutation) => mutation.kind === 'replace-scene'),
-      ...summaryMutations,
+    const mutations: readonly SightyScenarioMutation<ElceSceneKey, ElceSlotName>[] = [
+      ...pageScenes.filter((mutation) => mutation.kind === 'add-scene'),
+      ...viewMutations,
+      ...[...plan.removed].map((id) => ({ kind: 'remove-scene' as const, sceneKey: `scene-${id}` as const })),
+      ...pageScenes.filter((mutation) => mutation.kind === 'replace-scene'),
+      ...summaryScenes,
     ]
-    const previousRuntimeData = this.runtimeData
-    this.document = next
-    this.options = { ...this.options, document: next, mediaSources }
+    const runtimeDataChanged = this.runtimeData !== plan.runtimeData
+    if (!await this.applySceneMutations(mutations, runtimeDataChanged ? plan.runtimeData : undefined)) return false
     this.viewGraph = nextViewGraph
-    this.runtimeData = learningScenarioBuilder.runtimeData(next, previousRuntimeData.previewStartPageId)
-    const runtimeDataChanged = JSON.stringify(this.runtimeData) !== JSON.stringify(previousRuntimeData)
+    return true
+  }
+
+  /** Installs the planned scene and view changes, then restores presentation where needed. */
+  private async applySceneMutations(
+    mutations: readonly SightyScenarioMutation<ElceSceneKey, ElceSlotName>[],
+    nextData: ElceRuntimeData | undefined,
+  ): Promise<boolean> {
+    if (mutations.length > 0 && !await this.runtime.api.mutate(mutations, 'preserve')) return false
     // A replaced scene shows its authored state again: the dispatcher must send it its presentation anew.
     for (const mutation of mutations) {
       if (mutation.kind === 'replace-scene') this.presentationDispatcher.forget(mutation.sceneKey)
     }
-    if (mutations.length > 0) await this.runtime.api.mutate(mutations, 'preserve')
-    if (runtimeDataChanged) await this.runtime.api.updateContext({ [ELCE_RUNTIME_DATA_CONTEXT_KEY]: this.runtimeData })
+    if (nextData !== undefined) {
+      this.runtimeData = nextData
+      await this.runtime.api.updateContext({ [ELCE_RUNTIME_DATA_CONTEXT_KEY]: nextData })
+    }
     // The refresh sends one event per menu entry: it runs only when what it shows can have changed
     // (runtime data) or when a replaced scene lost the dynamic state the refresh restores.
     const replacedKeys = new Set<string>(
@@ -279,7 +276,7 @@ export class LearningPlayer {
     )
     const shownSceneReplaced = this.runtime.api.scenarioState.current.some(({ sceneKey }) => replacedKeys.has(sceneKey)
       && this.restoresPresentation(sceneKey))
-    if (runtimeDataChanged || shownSceneReplaced) {
+    if (nextData !== undefined || shownSceneReplaced) {
       const refreshed = await this.runtime.api.dispatch({ name: ELCE_EVENTS.PRESENTATION_REFRESH })
       if (!refreshed) this.options.onLog?.('La présentation Elcé n’a pas pu être actualisée.', 'warn')
     }

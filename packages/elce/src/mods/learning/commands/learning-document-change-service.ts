@@ -4,17 +4,19 @@ import type { MediaImportStore } from '../../../core/media/media-import-service'
 import { mediaTypeFromMimeType } from '../../../domain/media/media-resource-service'
 import { createLearningAnchorDropService } from '../anchoring/learning-anchor-drop-service'
 import { learningDocumentService } from '../document/learning-document-service'
-import type { LearningDocument } from '../document/learning-document'
 import type { MediaMetadata } from '../../../core/document/content-document-types'
 import type { LearningDocumentCommand } from './learning-document-command-types'
 import { LearningSelectionService } from '../authoring/learning-selection-service'
 import type { LearningSelection } from '../authoring/learning-selection-service'
+import type { UnitReader } from '../../../core/units/unit-types'
 import type {
   LearningDocumentChange,
   LearningHistoryMetadata,
   PreparedLearningDocumentChange,
 } from './learning-document-change-types'
 import type { LearningControllerEvent } from '../authoring/learning-controller-types'
+import { DOCUMENT_UNIT_KEY, LEARNING_UNIT_KIND } from '../units/learning-unit-types'
+import type { LearningDocumentUnit } from '../units/learning-unit-types'
 
 /** Maps Learning authoring events to queued changes and prepares their resources. */
 export class LearningDocumentChangeService {
@@ -61,7 +63,7 @@ export class LearningDocumentChangeService {
   /** Persists imported files and resolves canonical media before command commit. */
   public async prepare(
     operation: LearningDocumentChange,
-    document: LearningDocument,
+    units: UnitReader,
     store: MediaImportStore | null,
     signal: AbortSignal,
   ): Promise<PreparedLearningDocumentChange> {
@@ -72,7 +74,7 @@ export class LearningDocumentChangeService {
       const { media, created } = await resolveImportedMedia(
         file,
         operation.operation.change.target.media,
-        document,
+        this.readMedia(units),
         store,
         signal,
       )
@@ -94,7 +96,7 @@ export class LearningDocumentChangeService {
       throw new Error('Seules les images peuvent servir de fond au Sommaire.')
     }
     if (store === null) throw new Error('Le stockage Elcé n’est pas configuré pour un dépôt de fichier.')
-    const { media, created } = await resolveImportedMedia(operation.file, operation.media, document, store, signal)
+    const { media, created } = await resolveImportedMedia(operation.file, operation.media, this.readMedia(units), store, signal)
     const source = created ? createObjectUrl(operation.file) : null
     return {
       operation: { ...operation, media },
@@ -107,13 +109,13 @@ export class LearningDocumentChangeService {
   public commandForChange(
     operation: LearningDocumentChange,
     mediaCreated: boolean,
-    document: LearningDocument,
+    units: UnitReader,
   ): LearningDocumentCommand {
     switch (operation.kind) {
       case 'command':
         return operation.command
       case 'page-create':
-        return learningDocumentService.createDefaultPageCommand(document, operation.placement, operation.name, operation.pageType)
+        return learningDocumentService.createDefaultPageCommand(units, operation.placement, operation.name, operation.pageType)
       case 'anchor':
         return this.anchorDropService.createDocumentCommand(operation.operation.sectionBdcId, operation.operation.change)
       case 'avatar-take-import':
@@ -126,10 +128,12 @@ export class LearningDocumentChangeService {
         return mediaCreated
           ? { type: 'bdc.card.media.attach', bdcId: operation.bdcId, media: operation.media }
           : { type: 'bdc.card.media.set', bdcId: operation.bdcId, mediaId: operation.media.id }
-      case 'summary-media-import':
+      case 'summary-media-import': {
+        const document = units.read(DOCUMENT_UNIT_KEY) as LearningDocumentUnit
         return mediaCreated
           ? { type: 'summary.background.media.attach', media: operation.media }
-          : { type: 'summary.settings.update', summary: { ...document.data.summary, backgroundMediaId: operation.media.id } }
+          : { type: 'summary.settings.update', summary: { ...document.summary, backgroundMediaId: operation.media.id } }
+      }
       case 'history-undo':
       case 'history-redo':
         throw new Error('Les déplacements Undo/Redo ne produisent pas de commande documentaire.')
@@ -148,6 +152,14 @@ export class LearningDocumentChangeService {
       || change?.kind === 'question-media-import'
       || change?.kind === 'summary-media-import'
       || (change?.kind === 'anchor' && change.operation.change.kind === 'file-drop')
+  }
+
+  /** Reads media metadata from media units for duplicate detection without assembling the document. */
+  private readMedia(units: UnitReader): readonly MediaMetadata[] {
+    return units.keysOfKind(LEARNING_UNIT_KIND.MEDIA).flatMap((key) => {
+      const media = units.read(key) as MediaMetadata | undefined
+      return media === undefined ? [] : [media]
+    })
   }
 
   /** Returns history metadata and full Learning selection snapshots for one change. */

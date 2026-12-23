@@ -18,6 +18,13 @@ Des fenêtres sur des projets différents gardent des caches indépendantes.
   du projet et diffuse les demandes de transfert par `BroadcastChannel`. Il ne
   demande le verrou que si la fenêtre est visible et possède le focus ; une
   fenêtre ouverte en arrière-plan reste en attente.
+- Un acteur XState interne à `ProjectEditorLock` possède les états d’accès
+  `idle`, `waiting`, `granting`, `active`, `suspending` et `lost`. Il sépare le
+  refus ou l’échec de l’acquisition, l’échec récupérable d’une suspension, et la
+  fermeture de l’accès perdu. Un axe distinct garde l’exception du sélecteur
+  natif (`awaitingEvent` puis `eventReceived`) jusqu’au retour visible et
+  focalisé ; Web Locks, `BroadcastChannel` et les effets serveur restent dans
+  la façade.
 - L’éditeur attend le Web Lock et la paire de droit serveur avant d’autoriser les
   commandes. `controllerMachine` démarre dans l’état `suspended` ; les commandes
   documentaires et les imports sont acceptés uniquement lorsque son contexte
@@ -132,6 +139,10 @@ Des fenêtres sur des projets différents gardent des caches indépendantes.
 - [`project-editor-lock.ts`](../src/core/sync/project-editor-lock.ts) contient
   l’usage de Web Locks, de `BroadcastChannel`, de `focus` et de
   `visibilitychange`.
+- [`project-editor-lock-machine.ts`](../src/core/sync/project-editor-lock-machine.ts)
+  possède les transitions d’accès et l’exception du sélecteur ;
+  [`project-editor-lock-machine.test.ts`](../src/core/sync/project-editor-lock-machine.test.ts)
+  vérifie attente, acquisition, refus, suspension, perte et sélecteur.
 - [`controller-machine.ts`](../src/core/controller/controller-machine.ts)
   possède le verrou d’édition logique et refuse les commandes lorsque l’accès
   est suspendu.
@@ -156,66 +167,22 @@ Des fenêtres sur des projets différents gardent des caches indépendantes.
 
 ## Tests de référence
 
-- Les tests XState confirment que l’édition est suspendue avant acquisition,
-  qu’un import déjà accepté termine avant la suspension et que les commandes
-  suivantes sont refusées.
-- Les tests de persistance confirment qu’une seconde fenêtre restaure la
-  dernière copie locale avant de recevoir l’accès d’édition.
-- Les tests du coordinateur confirment que les sauvegardes serveur restent en
-  attente pendant la suspension, puis reprennent après l’acquisition.
-- [`project-session-coordinator.test.ts`](../src/mods/learning/integration/project-session-coordinator.test.ts)
-  vérifie l’envoi au blur et l’installation d’une révision serveur plus récente
-  avant la reprise de l’édition.
-  [`project-editor-lock.test.ts`](../src/core/sync/project-editor-lock.test.ts)
-  vérifie qu’une fenêtre visible sans focus attend, et qu’un retour de focus
-  pendant le transfert du verrou déclenche une nouvelle demande. Le test du
-  coordinateur couvre aussi un `TypeError` temporaire pendant la perte de focus
-  : l’accès reste en attente sans `projectError`, puis le retour en ligne/focus
-  et l’acquisition réactivent l’édition sans message.
-  [`project-sync-coordinator.test.ts`](../src/mods/learning/integration/project-sync-coordinator.test.ts)
-  vérifie qu’un blur qui arrive pendant une écriture n’ajoute pas une seconde
-  tentative réseau et que le document courant, remplacé dans XState, est publié
-  après le flush local.
+- [`project-editor-lock-machine.test.ts`](../src/core/sync/project-editor-lock-machine.test.ts)
+  couvre les transitions d’attente, acquisition, refus, suspension, perte,
+  reprise et exception du sélecteur.
 - [`project-editor-lock.test.ts`](../src/core/sync/project-editor-lock.test.ts)
-  vérifie le maintien du droit pendant le sélecteur, le traitement d’un
-  transfert concurrent après `change`, les retours de focus et de visibilité
-  avant ou après `change`/`cancel`, l’annulation et la reprise du blur ordinaire.
+  couvre le transfert, le focus et la visibilité, les événements `change` et
+  `cancel`, les erreurs de suspension, le renouvellement et la reprise.
 - [`project-session-coordinator.test.ts`](../src/mods/learning/integration/project-session-coordinator.test.ts)
-  reproduit une erreur de transport visible à l’acquisition, puis une reprise
-  refusée par `409 edit_access_occupied` ; l’erreur transitoire disparaît et le
-  projet reste en lecture seule. Le test de la machine confirme que cette
-  transition conserve les alertes de récupération et de synchronisation.
-  Le test du
-  [page editor](../src/app/remix/workspace/page-editor.test.tsx) relie ce blur
-  au vrai input Remix et confirme qu’un JPG choisi avant le retour du focus
-  rejoint le document par la file XState existante sans suspendre l’accès.
-  La boîte de dialogue système réelle reste à valider dans un navigateur.
-- Les tests SQLite couvrent le renouvellement du bail, sa récupération après
-  expiration, le forçage d’un détenteur actif et le refus d’une écriture avec
-  l’ancien droit. Le projet temporaire a ensuite été supprimé. Cette
-  vérification n’établit pas le transfert de focus entre deux navigateurs réels
-  ; cette preuve reste au plan.
-- Le test SQLite Learning de renouvellement après expiration vérifie que le
-  titulaire récupère son bail si aucune autre page ne l’a repris.
-  [`learning-sqlite-project-persistence.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts)
-  porte ce parcours.
-
-Le test HTTP en écoute passe avec le port local autorisé. La relecture d’une
-nouvelle révision au focus a été observée. Les régressions ciblées vérifient
-aussi le Web Lock retenu après une sortie échouée, sa libération au retour du
-réseau, et la disponibilité de la copie locale sur la vue lectrice malgré
-l’installation du document confirmé.
-
-Les tests
-[`project-editor-lock.test.ts`](../src/core/sync/project-editor-lock.test.ts) et
-[`project-application.test.tsx`](../src/app/remix/project-application.test.tsx)
-vérifient la priorité sur interaction, l’absence de message et de commandes
-d’accès dans le lecteur ordinaire, l’apparition du secours après trois échecs et
-son effacement après acquisition.
-
-Avec la zone centrale à `scrollTop = 240`, une perte et une reprise simulées du
-focus ont conservé ce repère : l’état intermédiaire était « Lecture seule » avec
-`inert`, puis l’éditeur est revenu à « Synchronisé » et actif. Le cadre
-`elce-remix-project-app--project-open`, la hauteur de la zone (760 px) et le
-défilement de page (0 px) sont restés stables. Aucun contenu du projet n’a été
-modifié.
+  couvre l’installation de la révision confirmée, les refus d’accès et la
+  reprise après erreur de transport.
+- [`project-sync-coordinator.test.ts`](../src/mods/learning/integration/project-sync-coordinator.test.ts)
+  couvre le flush au blur, l’attente d’une écriture active et la reprise de la
+  publication du document courant.
+- [`page-editor.test.tsx`](../src/app/remix/workspace/page-editor.test.tsx)
+  couvre l’import d’un fichier accepté pendant une perte de focus.
+- [`project-application.test.tsx`](../src/app/remix/project-application.test.tsx)
+  couvre les commandes de reprise d’accès et leur affichage.
+- [`learning-sqlite-project-persistence.test.ts`](../src/mods/learning/persistence/server/sqlite/learning-sqlite-project-persistence.test.ts)
+  couvre le renouvellement, l’expiration, la reprise et le refus d’un ancien
+  droit serveur.

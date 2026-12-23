@@ -2,6 +2,8 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SightyScenarioDefinition } from '../src'
+import { createSightyRuntime } from '../src/runtime/controller'
+import { SightyScenarioImpl } from '../src/scenario'
 import {
   createBenchPageSource,
   createBenchScenario,
@@ -50,6 +52,70 @@ describe('Sighty mutation request', () => {
 
     expect(started.scenario.version).toBe(version + 1)
     expect(started.measure()).toEqual(expectedCounters({ viewIndexRebuilds: 1 }))
+  })
+
+  it('keeps the active navigation when a parallel slot has a longer view path', async () => {
+    const definition: SightyScenarioDefinition<string, 'main' | 'panel'> = {
+      format: 'sighty',
+      version: 1,
+      id: 'preserve-active-fixture',
+      actions: {
+        'action:fixture:published': ({ updateContext }) => updateContext({ patched: true }),
+      },
+      scenes: {
+        layout: {
+          id: 'fixture-layout',
+          stories: { main: { id: 'main', persos: [
+            { id: 'layout', type: 'layout', initial: { move: '@root', markup: '<div id="fixture"><div id="content" data-part="main"></div><div id="companion" data-part="panel"></div></div>' } },
+            { id: 'main-slot', name: 'main', type: 'slot', initial: { move: { target: 'main' } } },
+            { id: 'panel-slot', name: 'panel', type: 'slot', initial: { move: { target: 'panel' } } },
+          ] } },
+        },
+        'page-0000': { id: 'fixture-a', stories: {} },
+        'page-0001': { id: 'fixture-b', stories: {} },
+        'page-0002': { id: 'fixture-companion', stories: {} },
+      },
+      views: [{
+        id: 'root',
+        actions: { 'fixture:open': { go: { path: 'root/main/b' } } },
+        view: {
+          scene: 'layout',
+          slots: {
+            main: [
+              { id: 'a', view: { scene: 'page-0000' } },
+              { id: 'b', exitBy: () => false, view: { scene: 'page-0001' } },
+            ],
+            panel: [{ id: 'permanent-companion-view-with-a-long-label', view: { scene: 'page-0002' } }],
+          },
+        },
+      }],
+    }
+    const root = document.createElement('div')
+    document.body.append(root)
+    const scenario = new SightyScenarioImpl(definition)
+    const runtime = createSightyRuntime(scenario, {
+      root,
+      scenario,
+      instanceIds: { layout: 'fixture-layout', 'page-0000': 'fixture-a', 'page-0001': 'fixture-b', 'page-0002': 'fixture-panel' },
+    })
+    try {
+      await runtime.initialize()
+      await expect(runtime.dispatch({ name: 'fixture:open' })).resolves.toBe(true)
+      expect(runtime.scenarioState.active?.sceneKey).toBe('page-0001')
+
+      await expect(runtime.mutate([
+        { kind: 'update-view', target: { path: 'root/main/a' }, patch: { data: { changed: true } } },
+        { kind: 'update-view', target: { path: 'root' }, patch: {
+          actions: { 'fixture:published': { action: 'action:fixture:published' } },
+        } },
+      ], 'preserve')).resolves.toBe(true)
+      expect(runtime.scenarioState.active?.sceneKey).toBe('page-0001')
+      expect(runtime.getMountedSceneKey('panel')).toBe('page-0002')
+      await expect(runtime.dispatch({ name: 'fixture:published' })).resolves.toBe(true)
+      expect(runtime.scenarioState.context.patched).toBe(true)
+    } finally {
+      runtime.destroy()
+    }
   })
 
   it('publishes nothing when one operation of the list fails', async () => {

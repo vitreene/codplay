@@ -178,20 +178,17 @@ Réalisé : le coordinateur envoie le patch des unités en attente
 SSE `units` porte la révision et les clés écrites ; une fenêtre en lecture
 seule lit les seules clés publiées et les applique à son magasin
 (`document.units.apply`), avec relecture complète si une révision manque.
-Limite connue : `view()` reconstruit encore le document entier après chaque
-application ; C8 le retire du chemin de rendu.
+Le contrôleur applique le lot au magasin. Les vues de l’éditeur suivent les
+unités concernées.
 
 ### 6. Quiz Hunt
 
-Quiz Hunt passe sur la persistance commune avec ses définitions d'unité.
-
-Réalisé : Quiz Hunt emploie `SqliteProjectCatalog` (étape 3). Reste : son
-écriture par unité, qui dépend du découpage de son document en unités (étape 11
-du [plan de réalignement](2026-12-16-elce-realignement-domaine-plan.md), chantier
-C10) : son codec n'a aujourd'hui qu'une unité `document`. À ce moment, il fournit
-ses définitions d'unité, ses lecteur et écrivain de lignes, implémente
-`patchDocument` et `readUnits`, et l'indicateur `patchesByUnit` ainsi que le
-caractère optionnel de ces membres disparaissent.
+Quiz Hunt suit le même protocole granulaire que Learning. L’acceptation de
+C10 figure à l’étape 11 du
+[plan de réalignement](2026-12-16-elce-realignement-domaine-plan.md). Les
+contrats sont dans les spécifications
+[API projet](../specs/project-api-spec.md) et
+[Unités](../specs/document-units-spec.md).
 
 ### 7. Vérification dans l'application
 

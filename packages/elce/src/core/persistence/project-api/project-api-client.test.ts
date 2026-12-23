@@ -43,6 +43,20 @@ describe('generic project API client', () => {
     })
   })
 
+  it('bypasses the browser cache when downloading source media for an independent copy', async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(new Uint8Array([1, 2, 3])))
+    const api = new ProjectApiClient<FixtureDocument, FixtureDocumentData>(
+      codec,
+      new ProjectHttpTransport('http://elce.test', request),
+    )
+
+    await expect(api.downloadMedia('lesson-source', 'media-source')).resolves.toMatchObject({ size: 3 })
+    expect(request).toHaveBeenCalledWith(
+      new URL('http://elce.test/api/projects/lesson-source/media/media-source'),
+      { cache: 'no-store' },
+    )
+  })
+
   it('reports the revision of a revision event and of a published patch', () => {
     const sources: FakeEventSource[] = []
     class FakeEventSource extends EventTarget {

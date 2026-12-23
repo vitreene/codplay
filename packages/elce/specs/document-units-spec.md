@@ -67,18 +67,27 @@ fourni par le mod :
 | --- | --- |
 | `definitions` | Les types d'unités du mod |
 | `writeAll` | Écrit toutes les unités d'un document |
-| `writeDifference` | Écrit les seules unités dont la valeur diffère entre deux documents |
 | `read` | Assemble le document à partir des unités |
 | `rebaseMediaMerge` | Réécrit un lot après la fusion d'un média en double |
 | `createdMediaIds` | Liste les médias qu'un lot a ajoutés |
 
-`view()` renvoie le document assemblé ; il n'est reconstruit que si une
-transaction a changé une unité depuis la dernière lecture, y compris par une
-simple suppression. Un mod dont les commandes calculent encore une valeur de
-document (Quiz Hunt) fournit `writeDifference` et passe par `moveTo(avant,
-après)`, qui écrit les unités dont la valeur diffère et fait de `après` la vue ;
-un mod dont les commandes écrivent leurs unités (Learning) n'en fournit pas.
-`applyPatch()` écrit les unités d'un patch publié par le serveur en un seul geste, sans historique ; le contrôleur l'emploie pour les fenêtres en lecture seule.
+`view()` assemble et met en cache le document complet à la révision courante
+du magasin. Le codec n'est relu qu'après un changement d'unité et à la
+prochaine demande explicite de cette vue. Les traitements de commandes,
+l'historique et l'application d'un patch travaillent directement sur les
+unités ; ils ne demandent pas `view()`. `applyPatch()` applique les unités
+publiées par le serveur en un seul geste, sans historique.
+
+## Prévisualisation
+
+Le protocole de prévisualisation applique les patchs à un magasin initialisé
+depuis l’instantané d’ouverture. Les lecteurs Learning et Quiz Hunt lisent
+les unités concernées pour préparer les scènes. Learning utilise aussi
+l’organisation du scénario pour préparer les opérations de vues. La vue
+complète est réservée aux ouvertures, reprises et exports.
+Les règles de reprise sont décrites dans les spécifications
+[Learning](player-preview-spec.md#mises-à-jour-par-unités) et
+[Quiz Hunt](quiz-hunt-mod-spec.md#prévisualisation-par-unités).
 
 ## Unités de Learning
 
@@ -96,8 +105,14 @@ réparties par [`learning-unit-projection.ts`](../src/mods/learning/units/learni
 Les listes de pages, BDC, chapitres et médias suivent l'ordre de création des
 unités. Un chapitre non modifié garde son identité d'objet entre deux vues.
 
-Quiz Hunt tient son document dans une seule unité `document`
-([`quiz-hunt-unit-codec.ts`](../src/mods/quiz-hunt/units/quiz-hunt-unit-codec.ts)).
+Quiz Hunt utilise les mêmes familles d'unités, propres au mod :
+`document`, `scenario:root`, `scenario:<chapterId>`, `catalog`,
+`chapter:<id>`, `page:<id>`, `bdc:<id>` et `media:<id>`. Le document porte
+l'identité, le nom, l'apparence et les réglages du jeu ; les unités de scénario
+portent les listes ordonnées. Le codec est
+[`quiz-hunt-unit-codec.ts`](../src/mods/quiz-hunt/units/quiz-hunt-unit-codec.ts)
+et sa projection est
+[`quiz-hunt-unit-projection.ts`](../src/mods/quiz-hunt/units/quiz-hunt-unit-projection.ts).
 
 ## Commandes sur unités (Learning)
 
@@ -156,13 +171,25 @@ Les contrôles par unité (BDC, page, apparence, profil) sont aussi ceux de la
 passe globale `assertDocumentInvariants`, qui valide un document lu depuis le
 disque ou le serveur et sert d'oracle aux tests ; aucune commande ne l'appelle.
 
+## Commandes sur unités (Quiz Hunt)
+
+`QuizHuntCommandProcessor` applique chaque commande dans une transaction sur
+les unités qu'elle possède. Il initialise à l'ouverture ses index de
+relations, évalue les règles d'unités avant validation et vérifie les lots
+reçus avec ces mêmes règles. Les commandes et la fusion de média n'assemblent
+pas le document ; les listes et enregistrements ciblés se lisent par clé.
+[`quiz-hunt-command-units.test.ts`](../src/mods/quiz-hunt/commands/quiz-hunt-command-units.test.ts)
+vérifie notamment le renommage d'une page sans appel à `view()` et les lots de
+chaque famille de commande.
+
 ## Contrôleur et historique
 
-Le contrôleur XState garde le `DocumentUnitStore` dans son contexte
-(`units`) avec la vue courante (`document`). Une commande, une fusion de média
-confirmée par le serveur, Annuler et Rétablir écrivent dans ce magasin ; le
-remplacement du document (ouverture, restauration, synchronisation) en crée un
-nouveau.
+Le contrôleur XState garde uniquement le `DocumentUnitStore` dans son contexte
+(`units`), sans document assemblé courant. Une commande, une fusion de média
+confirmée par le serveur, Annuler, Rétablir et un patch reçu écrivent dans ce
+magasin. Le remplacement du document (ouverture, restauration, synchronisation)
+en crée un nouveau. Les opérations qui prennent explicitement un document
+complet obtiennent leur vue au point d'appel.
 
 L'historique ([`document-history.ts`](../src/core/history/document-history.ts))
 conserve, par geste, le lot, la sélection avant et la sélection après. Annuler
@@ -247,5 +274,8 @@ autres unités `bdc`.
   rappel après l'instantané seulement pour une famille suivie ou un lot nul.
 - [`controller-unit-change-source.test.ts`](../src/core/units/controller-unit-change-source.test.ts) :
   lots du contrôleur courant, remplacement du magasin.
+- [`controller-machine.test.ts`](../src/mods/learning/integration/controller-machine.test.ts) :
+  sur 1500 pages, commande, Undo, Redo et patch reçu n'appellent pas le lecteur
+  complet du codec ; les valeurs visibles et la sélection restent cohérentes.
 - [`isolated-region.test.tsx`](../src/core/authoring/layout/isolated-region.test.tsx) :
   redessin pour une famille suivie ou une signature modifiée, aucun redessin sinon.

@@ -1,3 +1,4 @@
+import { unitReaderOf } from '../integration/fixtures/learning-unit-test-utils'
 import { describe, expect, it } from 'vitest'
 import { buildLargeLearningDocument } from '../bench/large-document-generator'
 import { learningDocumentCommandService } from '../commands/learning-command-composition'
@@ -44,9 +45,9 @@ describe('Learning units', () => {
   it('records the units a created chapter and page are made of', () => {
     const document = learningDocumentService.createInitialDocument()
     const store = LearningUnitCodec.createStore(document)
-    const chapterCommand = createChapterCommand(document, 'Chapitre')
+    const chapterCommand = createChapterCommand(unitReaderOf(document), 'Chapitre')
     const chapterBatch = learningDocumentCommandService.applyToStore(store, chapterCommand)
-    const pageCommand = createDefaultPageCommand(store.view(), { kind: PAGE_LOCATION.CHAPTER, chapterId: chapterCommand.chapterId }, 'Page')
+    const pageCommand = createDefaultPageCommand(store.units, { kind: PAGE_LOCATION.CHAPTER, chapterId: chapterCommand.chapterId }, 'Page')
     expect(chapterBatch.changes.map((change) => change.key)).toEqual(expect.arrayContaining([
       `chapter:${chapterCommand.chapterId}`, `scenario:${chapterCommand.chapterId}`, 'scenario:root',
     ]))
@@ -60,7 +61,7 @@ describe('Learning units', () => {
   it('goes back and forth between two documents by reverting and replaying a batch', () => {
     const document = buildLargeLearningDocument(smallShape)
     const store = LearningUnitCodec.createStore(document)
-    const batch = learningDocumentCommandService.applyToStore(store, createChapterCommand(document, 'Autre'))
+    const batch = learningDocumentCommandService.applyToStore(store, createChapterCommand(unitReaderOf(document), 'Autre'))
     const updated = store.view().data
     store.revert(batch)
     expect(store.view().data).toEqual(document.data)

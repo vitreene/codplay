@@ -5,12 +5,14 @@ import { buildFluxScene } from '../../../resources/pages/flux/flux-scene-builder
 import type { FluxSceneBuildOptions } from '../../../resources/pages/flux/flux-scene-builder-types'
 import { buildDiapoScene } from '../../../resources/pages/diapo/diapo-scene-builder'
 import { resetQuestionScene } from './learning-scenario-actions'
+import type { LearningReadingOrganization } from './learning-reading-organization'
 import type { LearningDocument } from '../document/learning-document'
 import { pageAppearanceClassNames } from '../../../builders/scene-style/appearance-class-names'
 import { mediaTypeFromMimeType } from '../../../domain/media/media-resource-service'
 import type { PageSceneCache } from '../../../core/reading/page-scene-cache'
 import { ElceEditorSettingsResolver } from '../../../domain/editor-settings/editor-settings-resolver'
-import { bdcMediaIds } from './learning-scene-dependency-index'
+import type { LearningBdc, LearningPage, MediaMetadata } from '../document/learning-document-types'
+import { bdcMediaIds, LearningSceneDependencyIndex } from './learning-scene-dependency-index'
 import { createLearningSceneBuilders } from './learning-scene-builders'
 import { createLearningAdditionalBdcBuilder } from '../evaluation/reading/learning-additional-bdc-builder'
 import type { LearningPlayerOptions } from './learning-player-types'
@@ -41,32 +43,30 @@ export class LearningPageSceneCatalog {
     mediaSources: LearningPlayerOptions['mediaSources'],
     cache?: PageSceneCache,
   ): Readonly<{ scenes: Readonly<Record<string, SightySceneSourceValue>> }> {
-    const sceneBuilders = createLearningSceneBuilders(document.bdcs)
-    const scenes = Object.fromEntries(pageIds.map((pageId) => [
-      `scene-${pageId}`,
-      this.buildPageSource(document, pageId, mediaSources, sceneBuilders, cache),
-    ]))
+    const index = new LearningSceneDependencyIndex(document)
+    const scenes = Object.fromEntries(pageIds.map((pageId) => {
+      const page = document.page(pageId)
+      if (page === undefined) throw new Error(`Page absente du document : ${pageId}`)
+      return [`scene-${pageId}`, this.buildPageSource(document, page, index.bdcsOf(pageId), mediaSources,
+        (id) => document.media(id), cache)]
+    }))
     return { scenes }
   }
 
-  /** Builds one page scene source, or returns the cached one when its dependencies are unchanged. */
-  private buildPageSource(
-    document: LearningDocument,
-    pageId: string,
+  /** Builds one page using its projected content and the installed scenario for an embedded Summary. */
+  public buildPageSource(
+    document: LearningReadingOrganization,
+    page: LearningPage,
+    sceneBdcs: readonly LearningBdc[],
     mediaSources: LearningPlayerOptions['mediaSources'],
-    sceneBuilders: ReturnType<typeof createLearningSceneBuilders>,
+    readMedia: (id: string) => MediaMetadata | undefined,
     cache?: PageSceneCache,
   ): SightySceneSourceValue {
-    const page = document.pages.find((candidate) => candidate.id === pageId)
-    if (page === undefined) throw new Error(`Page absente du document : ${pageId}`)
-    const pageBdcs = page.bdcIds.map((bdcId) => document.bdcs.find((bdc) => bdc.id === bdcId))
+    const pageId = page.id
     const chapterType = page.chapterId === null
       ? undefined
       : document.chapters.find((chapter) => chapter.id === page.chapterId)?.type
     const sceneChapterType = chapterType === CHAPTER_TYPE.EVALUATION ? CHAPTER_TYPE.EVALUATION : undefined
-    const pageBdcIds = new Set(pageBdcs.flatMap((bdc) => bdc === undefined ? [] : [bdc.id]))
-    const childBdcs = document.bdcs.filter((bdc) => bdc.parentBdcId !== null && pageBdcIds.has(bdc.parentBdcId))
-    const sceneBdcs = pageBdcs.flatMap((bdc) => bdc === undefined ? [] : [bdc]).concat(childBdcs)
     const hasSummaryBdc = sceneBdcs.some((bdc) => bdc.type === BDC_TYPE.SUMMARY)
     const mediaIds = new Set(sceneBdcs.flatMap(bdcMediaIds))
     const pageMediaSources = Object.fromEntries([...mediaIds].flatMap((mediaId) => {
@@ -74,12 +74,12 @@ export class LearningPageSceneCatalog {
       return source === undefined ? [] : [[mediaId, source]]
     }))
     const pageMediaTypes = Object.fromEntries([...mediaIds].flatMap((mediaId) => {
-      const media = document.medias.find((candidate) => candidate.id === mediaId)
+      const media = readMedia(mediaId)
       if (media === undefined) return []
       const type = mediaTypeFromMimeType(media.mimeType)
       return type === null ? [] : [[mediaId, type]]
     }))
-    const editorSettings = editorSettingsResolver.resolvePage(page, document.bdcs, document.data.revelationDefaults)
+    const editorSettings = editorSettingsResolver.resolvePage(page, sceneBdcs, document.data.revelationDefaults)
     const scenePage = {
       id: page.id,
       type: page.type,
@@ -108,7 +108,7 @@ export class LearningPageSceneCatalog {
       return cached.source
     }
     const appearanceClassNamesByTarget = pageAppearanceClassNames(
-      document.data,
+      { ...document.data, pages: [page], bdcs: sceneBdcs },
       page,
       sceneBdcs,
       (bdc) => {
@@ -116,7 +116,8 @@ export class LearningPageSceneCatalog {
         return undefined
       },
     )
-    const scene = buildPageScene(page, document.bdcs, {
+    const sceneBuilders = createLearningSceneBuilders(sceneBdcs)
+    const scene = buildPageScene(page, sceneBdcs, {
       mediaSources: pageMediaSources,
       mediaTypes: pageMediaTypes,
       editorSettings,
@@ -125,6 +126,8 @@ export class LearningPageSceneCatalog {
       ...sceneBuilders,
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         document,
+        page,
+        sceneBdcs,
         sceneBuilders.cardBdcSceneBuilder,
         appearanceClassNamesByTarget,
         sceneBuilders.inlineTextSceneFeature,

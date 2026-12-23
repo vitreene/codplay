@@ -1,14 +1,20 @@
+import { patchBetweenFixtures, unitReaderOf, unitStoreOf } from '../integration/fixtures/learning-unit-test-utils'
 import { describe, expect, it } from 'vitest'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { applyDocumentCommand, createDefaultPageCommand, createSummaryBdcCommand } from '../../../domain/commands/document-commands'
+import { LearningDocument } from '../document/learning-document'
+import { LearningUnitCodec } from '../units/learning-unit-codec'
+import { BDC_TYPE } from '../learning-definition'
 import { learningDocumentService } from '../document/learning-document-service'
 import { LearningSceneDependencyIndex } from './learning-scene-dependency-index'
-import { LearningSceneUpdatePlanner } from './learning-scene-update-planner'
+import { createPlaybackBySceneKey, LearningSceneUpdatePlanner } from './learning-scene-update-planner'
+import { learningScenarioBuilder } from './learning-scenario-builder'
+import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
 
 /** Builds a document with two scenario pages, the second one holding a Summary BDC. */
 function createFixture() {
   const initial = learningDocumentService.createInitialDocument()
-  const second = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, 'Page B')
+  const second = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO }, 'Page B')
   const withSecond = applyDocumentCommand(initial, second)
   const summary = createSummaryBdcCommand('bdc-summary-b', second.pageId, withSecond.pages.find((page) => page.id === second.pageId)!.bdcIds.length)
   return { base: applyDocumentCommand(withSecond, summary), firstPageId: 'page-a', secondPageId: second.pageId, secondBdcId: second.bdcId }
@@ -34,6 +40,29 @@ describe('LearningSceneDependencyIndex', () => {
     expect(index.pageIdsOf(['scenario:root'])).toBeUndefined()
   })
 
+  it('moves a nested media dependency to its new page and removes it when the BDC is deleted', () => {
+    const { base, firstPageId, secondPageId, secondBdcId } = createFixture()
+    const card = {
+      ...base.bdc('bdc-section-1')!,
+      id: 'bdc-nested', type: BDC_TYPE.CARD, pageId: null, parentBdcId: 'bdc-section-1', section: null,
+      card: { mediaId: 'media-nested' },
+    } as NonNullable<ReturnType<LearningDocument['bdc']>>
+    const source = new LearningDocument({ ...base.data, bdcs: [...base.bdcs, card] })
+    const units = LearningUnitCodec.createStore(source)
+    const index = new LearningSceneDependencyIndex(source)
+    expect(index.pageIdsOf(['media:media-nested'])).toEqual(new Set([firstPageId]))
+
+    const move = units.applyPatch({ units: [{ key: 'bdc:bdc-nested', value: { ...card, parentBdcId: secondBdcId } }] })
+    expect(index.applyContent(units.units, move)).toEqual(new Set([firstPageId, secondPageId]))
+    expect(index.pageIdsOf(['media:media-nested'])).toEqual(new Set([secondPageId]))
+    expect(index.bdcsOf(firstPageId)).not.toContainEqual(card)
+    expect(index.bdcsOf(secondPageId).map(({ id }) => id)).toContain(card.id)
+
+    const removal = units.applyPatch({ units: [{ key: 'bdc:bdc-nested', removed: true }] })
+    expect(index.applyContent(units.units, removal)).toEqual(new Set([secondPageId]))
+    expect(index.pageIdsOf(['media:media-nested'])).toEqual(new Set())
+  })
+
   it('lists the pages that show the summary', () => {
     const { base, secondPageId } = createFixture()
 
@@ -41,9 +70,17 @@ describe('LearningSceneDependencyIndex', () => {
   })
 })
 
-describe('LearningSceneUpdatePlanner', () => {
-  const planner = new LearningSceneUpdatePlanner()
+/** Plans the transition of two authored test snapshots using the real unit patch. */
+function planBetween(before: LearningDocument, after: LearningDocument) {
+  const store = unitStoreOf(before)
+  const runtime = learningScenarioBuilder.runtimeData(before, 'page-a')
+  const planner = new LearningSceneUpdatePlanner(before, before, runtime)
+  const batch = store.applyPatch(patchBetweenFixtures(before, after))
+  return planner.plan(store.units, batch, { ...INITIAL_PROJECT_TEST_STATE, profileEnabled: false },
+    runtime, createPlaybackBySceneKey(before))
+}
 
+describe('LearningSceneUpdatePlanner', () => {
   it('replaces only the page of an edited BDC', () => {
     const { base, firstPageId } = createFixture()
     const edited = applyDocumentCommand(base, {
@@ -54,27 +91,17 @@ describe('LearningSceneUpdatePlanner', () => {
       markup: '<p></p>',
     })
 
-    expect(planner.plan(base, edited, ['bdc:bdc-section-1'])).toEqual({
-      pageIds: [firstPageId],
-      addedPageIds: [],
-      removedPageIds: [],
-      summaryScenesChanged: false,
-      structural: false,
-    })
+    const plan = planBetween(base, edited)!
+    expect(plan.pages.map(({ page }) => page.id)).toEqual([firstPageId])
+    expect(plan.graphChanged).toBe(false)
   })
 
   it('leaves scene sources and structure unchanged when a page title is renamed', () => {
     const { base, firstPageId } = createFixture()
     const renamed = applyDocumentCommand(base, { type: 'page.rename', pageId: firstPageId, name: 'Autre nom' })
-    const plan = planner.plan(base, renamed, [`page:${firstPageId}`])
+    const plan = planBetween(base, renamed)
 
-    expect(plan).toEqual({
-      pageIds: [],
-      addedPageIds: [],
-      removedPageIds: [],
-      summaryScenesChanged: false,
-      structural: false,
-    })
+    expect(plan).toMatchObject({ pages: [], graphChanged: false, summaryScenesChanged: false })
   })
 
   it('leaves scene sources and structure unchanged when a chapter title is renamed', () => {
@@ -82,46 +109,39 @@ describe('LearningSceneUpdatePlanner', () => {
     const chapterId = base.chapters[0]!.id
     const renamed = applyDocumentCommand(base, { type: 'chapter.rename', chapterId, name: 'Autre chapitre' })
 
-    expect(planner.plan(base, renamed, [`chapter:${chapterId}`])).toEqual({
-      pageIds: [],
-      addedPageIds: [],
-      removedPageIds: [],
-      summaryScenesChanged: false,
-      structural: false,
-    })
+    expect(planBetween(base, renamed)).toMatchObject({ pages: [], graphChanged: false, summaryScenesChanged: false })
   })
 
   it('refuses a document unit: the whole player is rebuilt', () => {
     const { base } = createFixture()
 
-    expect(planner.plan(base, base, ['document'])).toBeUndefined()
-    expect(planner.plan(base, base, ['bdc:bdc-section-1', 'document'])).toBeUndefined()
+    expect(planBetween(base, new LearningDocument({ ...base.data, name: 'Autre document' }))).toBeUndefined()
   })
 
   it('plans the scene and view of a page that enters the scenario, and the summary scenes', () => {
     const { base, secondPageId } = createFixture()
-    const command = createDefaultPageCommand(base, { kind: PAGE_LOCATION.SCENARIO }, 'Page C')
+    const command = createDefaultPageCommand(unitReaderOf(base), { kind: PAGE_LOCATION.SCENARIO }, 'Page C')
     const added = applyDocumentCommand(base, command)
-    const plan = planner.plan(base, added, [`page:${command.pageId}`, 'scenario:root'])
+    const plan = planBetween(base, added)
 
-    expect(plan).toMatchObject({ addedPageIds: [command.pageId], removedPageIds: [], summaryScenesChanged: true, structural: true })
-    expect(plan!.pageIds).toEqual(expect.arrayContaining([command.pageId, secondPageId]))
+    expect(plan).toMatchObject({ added: new Set([command.pageId]), removed: new Set(), summaryScenesChanged: true, graphChanged: true })
+    expect(plan!.pages.map(({ page }) => page.id)).toEqual(expect.arrayContaining([command.pageId, secondPageId]))
   })
 
   it('plans the removal of a page that leaves the scenario', () => {
     const { base, secondPageId } = createFixture()
-    const command = createDefaultPageCommand(base, { kind: PAGE_LOCATION.SCENARIO }, 'Page C')
+    const command = createDefaultPageCommand(unitReaderOf(base), { kind: PAGE_LOCATION.SCENARIO }, 'Page C')
     const added = applyDocumentCommand(base, command)
-    const plan = planner.plan(added, base, [`page:${command.pageId}`, 'scenario:root'])
+    const plan = planBetween(added, base)
 
-    expect(plan).toMatchObject({ addedPageIds: [], removedPageIds: [command.pageId], structural: true })
-    expect(plan!.pageIds).toEqual([secondPageId])
+    expect(plan).toMatchObject({ added: new Set(), removed: new Set([command.pageId]), graphChanged: true })
+    expect(plan!.pages.map(({ page }) => page.id)).toEqual([secondPageId])
   })
 
-  it('treats a chapter or catalog unit as a structural change', () => {
+  it('does not replan the reader when only the detached catalog changes', () => {
     const { base } = createFixture()
-
-    expect(planner.plan(base, base, ['chapter:chapter-1'])).toMatchObject({ structural: true, summaryScenesChanged: true })
-    expect(planner.plan(base, base, ['catalog'])).toMatchObject({ structural: true })
+    const command = createDefaultPageCommand(unitReaderOf(base), { kind: PAGE_LOCATION.CATALOG }, 'Page hors scénario')
+    const withCatalogPage = applyDocumentCommand(base, command)
+    expect(planBetween(base, withCatalogPage)).toMatchObject({ graphChanged: false, pages: [] })
   })
 })

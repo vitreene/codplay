@@ -1,3 +1,4 @@
+import { patchBetweenFixtures, unitReaderOf, unitStoreOf } from '../integration/fixtures/learning-unit-test-utils'
 /** @vitest-environment jsdom */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -5,6 +6,7 @@ import type { SightyRuntimeApi } from '@codplay/sighty'
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import { applyDocumentCommand, createDefaultPageCommand } from '../../../domain/commands/document-commands'
 import { createQuestionBdcCommand } from '../../../resources/bdcs/question/authoring/question-command-factory'
+import { LearningDocument } from '../document/learning-document'
 import { learningDocumentService } from '../document/learning-document-service'
 import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
 import { ELCE_EVENTS, ELCE_RUNTIME_DATA_CONTEXT_KEY } from './learning-reading-events'
@@ -14,7 +16,7 @@ import type { PageSceneCache } from '../../../core/reading/page-scene-cache'
 /** Opens a player on a two-page document with a shared scene cache; `free` lets the reader leave a page unfinished. */
 async function openPlayer(options: Readonly<{ free?: boolean; question?: boolean; showAtRoot?: boolean; onPageChange?: (pageId: string) => void }> = {}) {
   const initial = learningDocumentService.createInitialDocument()
-  const second = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, 'Page B')
+  const second = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO }, 'Page B')
   const withSecond = applyDocumentCommand(initial, second)
   const created = options.question === true
     ? applyDocumentCommand(withSecond, createQuestionBdcCommand('bdc-question-a', 'page-a', 1))
@@ -41,7 +43,13 @@ async function openPlayer(options: Readonly<{ free?: boolean; question?: boolean
   })
   await player.initialize()
   const api = (player as unknown as { runtime: { api: SightyRuntimeApi } }).runtime.api
-  return { player, api, model, cache, stage, secondPageId: second.pageId }
+  const units = unitStoreOf(model)
+  /** Applies real unit patches to the player opened for the test. */
+  const update = (next: LearningDocument) => {
+    const batch = units.applyPatch(patchBetweenFixtures(model, next))
+    return player.applyUnits(units.units, batch, {})
+  }
+  return { player, api, model, cache, stage, update, secondPageId: second.pageId }
 }
 
 describe('LearningPlayer document change', () => {
@@ -68,7 +76,7 @@ describe('LearningPlayer document change', () => {
       markup: '<p>Texte modifié</p>',
     })
 
-    const applied = await player.applyDocumentChange(edited, ['bdc:bdc-section-1'], {})
+    const applied = await opened.update(edited)
 
     expect(applied).toBe(true)
     expect(opened.stage.textContent).toContain('Texte modifié')
@@ -91,7 +99,7 @@ describe('LearningPlayer document change', () => {
       markup: '<p>Texte modifié</p>',
     })
 
-    expect(await player.applyDocumentChange(edited, ['bdc:bdc-section-1'], {})).toBe(true)
+    expect(await opened.update(edited)).toBe(true)
     expect(dispatch).toHaveBeenCalledTimes(1)
   })
 
@@ -109,7 +117,7 @@ describe('LearningPlayer document change', () => {
       markup: '<p>Autre page</p>',
     })
 
-    expect(await player.applyDocumentChange(edited, [`bdc:${secondBdcId}`], {})).toBe(true)
+    expect(await opened.update(edited)).toBe(true)
     expect(updateContext).not.toHaveBeenCalled()
     expect(dispatch).not.toHaveBeenCalled()
   })
@@ -125,7 +133,7 @@ describe('LearningPlayer document change', () => {
     const title = opened.stage.querySelector<HTMLElement>('.elce-player-title')!
     const renamed = applyDocumentCommand(opened.model, { type: 'page.rename', pageId: 'page-a', name: 'Titre renommé' })
 
-    const applied = await player.applyDocumentChange(renamed, ['page:page-a'], {})
+    const applied = await opened.update(renamed)
 
     expect(applied).toBe(true)
     expect(mutate).not.toHaveBeenCalled()
@@ -147,7 +155,7 @@ describe('LearningPlayer document change', () => {
     const chapterId = opened.model.chapters[0]!.id
     const renamed = applyDocumentCommand(opened.model, { type: 'chapter.rename', chapterId, name: 'Chapitre renommé' })
 
-    expect(await player.applyDocumentChange(renamed, [`chapter:${chapterId}`], {})).toBe(true)
+    expect(await opened.update(renamed)).toBe(true)
     expect(mutate).not.toHaveBeenCalled()
     expect(opened.stage.querySelector('.elce-player-menu__group-title')).toBe(heading)
     expect(heading.textContent).toBe('Chapitre renommé')
@@ -162,7 +170,7 @@ describe('LearningPlayer document change', () => {
     const rootLink = opened.stage.querySelector<HTMLAnchorElement>('.elce-summary__entry-link[data-page-id="page-a"]')!
     const renamed = applyDocumentCommand(opened.model, { type: 'page.rename', pageId: 'page-a', name: 'Titre du Sommaire' })
 
-    expect(await player.applyDocumentChange(renamed, ['page:page-a'], {})).toBe(true)
+    expect(await opened.update(renamed)).toBe(true)
     expect(mutate).not.toHaveBeenCalled()
     expect(opened.stage.querySelector('.elce-summary__entry-link[data-page-id="page-a"]')).toBe(rootLink)
     expect(rootLink.textContent).toBe('Titre du Sommaire')
@@ -174,24 +182,26 @@ describe('LearningPlayer document change', () => {
     const mutate = vi.spyOn(opened.api, 'mutate')
     const updateContext = vi.spyOn(opened.api, 'updateContext')
 
-    expect(await player.applyDocumentChange(opened.model, ['bdc:bdc-section-1', 'document'], {})).toBe(false)
+    expect(await opened.update(new LearningDocument({ ...opened.model.data, name: 'Autre document' }))).toBe(false)
     expect(mutate).not.toHaveBeenCalled()
     expect(updateContext).not.toHaveBeenCalled()
   })
 
   it('adds the scene and the view of a new page and routes its predecessor to it', async () => {
-    const opened = await openPlayer()
+    const opened = await openPlayer({ free: true })
     player = opened.player
-    const command = createDefaultPageCommand(opened.model, { kind: PAGE_LOCATION.SCENARIO }, 'Page C')
+    const command = createDefaultPageCommand(unitReaderOf(opened.model), { kind: PAGE_LOCATION.SCENARIO }, 'Page C')
     const added = applyDocumentCommand(opened.model, command)
     const mutate = vi.spyOn(opened.api, 'mutate')
 
-    expect(await player.applyDocumentChange(added, [`page:${command.pageId}`, 'scenario:root'], {})).toBe(true)
+    expect(await opened.update(added)).toBe(true)
     const kinds = (mutate.mock.calls[0]![0] as readonly { kind: string }[]).map((mutation) => mutation.kind)
     expect(kinds).toEqual(expect.arrayContaining(['add-scene', 'add-view', 'update-view', 'replace-scene']))
     expect(kinds.indexOf('add-scene')).toBeLessThan(kinds.indexOf('add-view'))
     expect(opened.stage.querySelectorAll('.elce-player-menu__page-button')).toHaveLength(3)
     expect(opened.stage.textContent).toContain('Page C')
+    expect(await opened.player.showPage(command.pageId)).toBe(true)
+    expect(opened.player.getCurrentPageId()).toBe(command.pageId)
   })
 
   it('removes the view and the scene of a page that leaves the scenario', async () => {
@@ -200,7 +210,7 @@ describe('LearningPlayer document change', () => {
     const removed = applyDocumentCommand(opened.model, { type: 'page.delete', pageId: opened.secondPageId })
     const mutate = vi.spyOn(opened.api, 'mutate')
 
-    expect(await player.applyDocumentChange(removed, [`page:${opened.secondPageId}`, 'scenario:chapter-1'], {})).toBe(true)
+    expect(await opened.update(removed)).toBe(true)
     const kinds = (mutate.mock.calls[0]![0] as readonly { kind: string }[]).map((mutation) => mutation.kind)
     expect(kinds).toEqual(expect.arrayContaining(['remove-view', 'remove-scene']))
     expect(kinds.indexOf('remove-view')).toBeLessThan(kinds.indexOf('remove-scene'))
@@ -213,7 +223,7 @@ describe('LearningPlayer document change', () => {
     expect(await player.showPage(opened.secondPageId)).toBe(true)
     const removed = applyDocumentCommand(opened.model, { type: 'page.delete', pageId: opened.secondPageId })
 
-    expect(await player.applyDocumentChange(removed, [`page:${opened.secondPageId}`, 'scenario:chapter-1'], {})).toBe(true)
+    expect(await opened.update(removed)).toBe(true)
 
     expect(player.getCurrentPageId()).toBe('page-a')
     expect(opened.stage.querySelectorAll('.elce-player-menu__page-button')).toHaveLength(1)
@@ -226,7 +236,7 @@ describe('LearningPlayer document change', () => {
     vi.spyOn(player, 'showPage').mockResolvedValue(false)
     const mutate = vi.spyOn(opened.api, 'mutate')
 
-    expect(await player.applyDocumentChange(removed, ['page:page-a', 'scenario:chapter-1'], {})).toBe(false)
+    expect(await opened.update(removed)).toBe(false)
     expect(mutate).not.toHaveBeenCalled()
   })
 
@@ -254,7 +264,7 @@ describe('LearningPlayer document change', () => {
     })
     const mutate = vi.spyOn(opened.api, 'mutate')
 
-    expect(await player.applyDocumentChange(moved, [`page:${opened.secondPageId}`, `scenario:${chapterId}`, 'scenario:root'], {})).toBe(true)
+    expect(await opened.update(moved)).toBe(true)
     const operations = mutate.mock.calls[0]![0] as readonly { kind: string; id?: string; target?: { path: string } }[]
     expect(operations.some((operation) => operation.kind === 'remove-view' && operation.target?.path.endsWith(`page-${opened.secondPageId}`))).toBe(true)
     expect(operations.some((operation) => operation.kind === 'add-view' && operation.id === opened.secondPageId)).toBe(true)

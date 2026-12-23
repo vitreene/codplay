@@ -1,3 +1,5 @@
+import { assign, createActor, setup, waitFor } from 'xstate'
+import type { ActorRefFrom } from 'xstate'
 import { MEDIA_TYPE } from '../media/media-config'
 import { PROJECT_SYNC_DEBOUNCE_MS } from '../persistence/project-api/project-api-config'
 import { mediaTypeFromMimeType } from '../media/media-resource-service'
@@ -12,9 +14,145 @@ import type { ProjectDocumentServices } from '../projects/project-document-servi
 import { sameDocument } from '../projects/document-equality'
 import type { UnitStore } from '../units/unit-store'
 import type { UnitKey } from '../units/unit-types'
+import type { DocumentUnitStore } from '../units/document-unit-store'
+
+type SyncTarget<TDocument> = Readonly<{
+  units: DocumentUnitStore<TDocument>
+  revision: number
+}>
 
 /** The units a patch carried, with the version each had when it was read. */
 type SentUnits = ReadonlyMap<UnitKey, number>
+
+type ProjectSyncContext<TDocument> = Readonly<{
+  latestTarget: SyncTarget<TDocument> | null
+  inFlightTarget: SyncTarget<TDocument> | null
+  lastFailure: unknown | null
+  suspendAfterWrite: boolean
+}>
+
+type ProjectSyncEvent<TDocument> =
+  | Readonly<{ type: 'SCHEDULE'; target: SyncTarget<TDocument> }>
+  | Readonly<{ type: 'RESUME'; target: SyncTarget<TDocument> }>
+  | Readonly<{ type: 'FLUSH' }>
+  | Readonly<{ type: 'SUSPEND' }>
+  | Readonly<{ type: 'CANCEL_TIMER' }>
+  | Readonly<{ type: 'WRITE.SUCCEEDED' }>
+  | Readonly<{ type: 'WRITE.FAILED'; error: unknown }>
+
+/** Creates the coordinator actor that owns scheduling and write transitions. */
+function createProjectSyncMachine<TDocument>(
+  synchronizeDocument: (target: SyncTarget<TDocument> | null) => Promise<void>,
+  onFailure: (error: unknown) => void,
+) {
+  return setup({
+    types: {
+      context: {} as ProjectSyncContext<TDocument>,
+      events: {} as ProjectSyncEvent<TDocument>,
+    },
+    delays: {
+      debounce: () => PROJECT_SYNC_DEBOUNCE_MS,
+    },
+    actions: {
+      scheduleDocument: assign(({ event }) => event.type === 'SCHEDULE'
+        ? { latestTarget: event.target, lastFailure: null }
+        : {}),
+      resumeDocument: assign(({ event }) => event.type === 'RESUME'
+        ? { latestTarget: event.target, lastFailure: null, suspendAfterWrite: false }
+        : {}),
+      captureLatestDocument: assign(({ context }) => ({ inFlightTarget: context.latestTarget })),
+      startWrite: ({ context, self }) => {
+        void synchronizeDocument(context.inFlightTarget).then(
+          () => self.send({ type: 'WRITE.SUCCEEDED' }),
+          (error: unknown) => self.send({ type: 'WRITE.FAILED', error }),
+        )
+      },
+      requestSuspension: assign({ suspendAfterWrite: true }),
+      resumeDuringWrite: assign(({ event }) => event.type === 'RESUME'
+        ? { latestTarget: event.target, lastFailure: null, suspendAfterWrite: false }
+        : {}),
+      clearFailure: assign({ lastFailure: null }),
+      recordFailure: assign(({ event }) => {
+        if (event.type !== 'WRITE.FAILED') return {}
+        onFailure(event.error)
+        return { lastFailure: event.error }
+      }),
+      clearSuspension: assign({ suspendAfterWrite: false }),
+    },
+    guards: {
+      suspensionRequested: ({ context }) => context.suspendAfterWrite,
+      hasFailure: ({ context }) => context.lastFailure !== null,
+      hasNewerDocument: ({ context }) => context.latestTarget !== context.inFlightTarget,
+    },
+  }).createMachine({
+    id: 'project-sync-coordinator',
+    initial: 'idle',
+    context: {
+      latestTarget: null,
+      inFlightTarget: null,
+      lastFailure: null,
+      suspendAfterWrite: false,
+    } satisfies ProjectSyncContext<TDocument>,
+    states: {
+      idle: {
+        on: {
+          SCHEDULE: { target: 'scheduled', actions: 'scheduleDocument' },
+          RESUME: { target: 'scheduled', actions: 'resumeDocument' },
+          FLUSH: { target: 'writing', actions: 'clearFailure' },
+          SUSPEND: 'suspended',
+        },
+      },
+      scheduled: {
+        after: {
+          debounce: 'writing',
+        },
+        on: {
+          SCHEDULE: { target: 'scheduled', reenter: true, actions: 'scheduleDocument' },
+          RESUME: { target: 'scheduled', reenter: true, actions: 'resumeDocument' },
+          FLUSH: { target: 'writing', actions: 'clearFailure' },
+          SUSPEND: 'suspended',
+          CANCEL_TIMER: 'idle',
+        },
+      },
+      writing: {
+        entry: ['captureLatestDocument', 'startWrite'],
+        on: {
+          SCHEDULE: { actions: 'scheduleDocument' },
+          RESUME: { actions: 'resumeDuringWrite' },
+          SUSPEND: { actions: 'requestSuspension' },
+          'WRITE.SUCCEEDED': { target: 'settling', actions: 'clearFailure' },
+          'WRITE.FAILED': { target: 'settling', actions: 'recordFailure' },
+        },
+      },
+      settling: {
+        always: [
+          { guard: 'suspensionRequested', target: 'suspended', actions: 'clearSuspension' },
+          { guard: 'hasFailure', target: 'failed' },
+          { guard: 'hasNewerDocument', target: 'writing', reenter: true },
+          { target: 'idle' },
+        ],
+      },
+      failed: {
+        on: {
+          SCHEDULE: { target: 'scheduled', actions: 'scheduleDocument' },
+          RESUME: { target: 'scheduled', actions: 'resumeDocument' },
+          FLUSH: { target: 'writing', actions: 'clearFailure' },
+          SUSPEND: 'suspended',
+        },
+      },
+      suspended: {
+        on: {
+          SCHEDULE: { actions: 'scheduleDocument' },
+          RESUME: { target: 'scheduled', actions: 'resumeDocument' },
+          FLUSH: {},
+          SUSPEND: {},
+        },
+      },
+    },
+  })
+}
+
+type ProjectSyncActor<TDocument> = ActorRefFrom<ReturnType<typeof createProjectSyncMachine<TDocument>>>
 
 /** Coalesces local saves into serialized project and media API requests. */
 export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
@@ -22,13 +160,7 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
   private readonly store: DocumentStore<TDocument>
   private readonly api: ProjectApiClient<TDocument, TSerialized>
   private readonly documentServices: ProjectDocumentServices<TDocument>
-  private latestDocument: TDocument | null = null
-  private timer: ReturnType<typeof setTimeout> | null = null
-  private running = false
-  private runningCompletion: Promise<void> | null = null
-  private queued = false
-  private suspended = false
-  private lastFailure: unknown = null
+  private readonly actor: ProjectSyncActor<TDocument>
 
   public constructor(
     controller: ProjectControllerPort<TDocument, TSelection, ElceProjectSummary, ProjectSessionOperation>,
@@ -40,45 +172,44 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
     this.store = store
     this.api = api
     this.documentServices = documentServices
+    this.actor = createActor(createProjectSyncMachine<TDocument>(
+      (target) => target === null ? Promise.resolve() : this.synchronize(target),
+      (error) => {
+        this.controller.send({ type: 'document.sync.status', status: 'pending' })
+        console.error('La synchronisation locale Elcé a échoué.', error)
+      },
+    )).start()
     if (typeof window !== 'undefined') window.addEventListener('online', this.retry)
   }
 
   /** Schedules synchronization after the matching document has been cached. */
-  public schedule(document: TDocument): void {
-    this.latestDocument = document
-    this.lastFailure = null
+  public schedule(units: DocumentUnitStore<TDocument>): void {
     this.controller.send({ type: 'document.sync.status', status: 'pending' })
-    if (this.timer !== null) clearTimeout(this.timer)
-    if (this.suspended) return
-    this.timer = setTimeout(() => {
-      this.timer = null
-      void this.flush()
-    }, PROJECT_SYNC_DEBOUNCE_MS)
+    this.actor.send({ type: 'SCHEDULE', target: { units, revision: units.units.currentRevision } })
   }
 
   /** Waits for the queued document and every referenced media upload to be acknowledged. */
   public async waitUntilCurrentDocumentSynced(flushLocal?: () => Promise<void>): Promise<void> {
-    if (this.suspended) throw new Error('La synchronisation Elcé est suspendue.')
+    if (String(this.actor.getSnapshot().value) === 'suspended') throw new Error('La synchronisation Elcé est suspendue.')
     for (;;) {
       await flushLocal?.()
-      const document = this.controller.getSnapshot().context.document
-      if (this.latestDocument !== document) {
+      const units = this.controller.getSnapshot().context.units
+      const revision = units.units.currentRevision
+      const target = this.actor.getSnapshot().context.latestTarget
+      if (target?.units !== units || target.revision !== revision) {
         if (flushLocal === undefined) {
           throw new Error('Le document courant doit être enregistré localement avant sa synchronisation.')
         }
-        this.schedule(document)
+        this.schedule(units)
       }
-      if (this.timer !== null) clearTimeout(this.timer)
-      this.timer = null
-      this.lastFailure = null
-      await this.flush()
+      await this.flushNow()
 
-      if (this.controller.getSnapshot().context.document !== document) {
+      if (this.controller.getSnapshot().context.units !== units || units.units.currentRevision !== revision) {
         if (flushLocal === undefined) throw new Error('Le document a changé pendant l’attente de sa synchronisation.')
         continue
       }
 
-      const syncState = await this.store.loadSyncState(this.documentServices.id(document))
+      const syncState = await this.store.loadSyncState(this.documentServices.idFromUnits(units.units))
       switch (syncState.status) {
         case 'synced':
           if (syncState.remoteRevision !== null) return
@@ -89,89 +220,52 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
           break
       }
 
-      if (this.lastFailure !== null) throw this.lastFailure
+      const { lastFailure } = this.actor.getSnapshot().context
+      if (lastFailure !== null) throw lastFailure
       throw new Error('La synchronisation du document ne s’est pas terminée.')
     }
   }
 
   /** Flushes pending writes immediately or waits for an attempt already in progress. */
   public async flushNow(): Promise<void> {
-    if (this.timer !== null) clearTimeout(this.timer)
-    this.timer = null
-    this.lastFailure = null
-    if (this.runningCompletion !== null) {
-      while (this.runningCompletion !== null) {
-        await this.runningCompletion
-        if (this.timer !== null) clearTimeout(this.timer)
-        this.timer = null
-      }
-      return
-    }
-    await this.flush()
+    this.actor.send({ type: 'FLUSH' })
+    await waitFor(this.actor, (snapshot) => ['idle', 'failed', 'suspended'].includes(String(snapshot.value)))
   }
 
   /** Stops new network writes and waits for the current write to settle. */
   public async suspend(): Promise<void> {
-    this.suspended = true
-    if (this.timer !== null) clearTimeout(this.timer)
-    this.timer = null
-    if (this.runningCompletion !== null) await this.runningCompletion
+    this.actor.send({ type: 'SUSPEND' })
+    await waitFor(this.actor, (snapshot) => String(snapshot.value) === 'suspended')
   }
 
   /** Resumes server synchronization from the latest locally restored document. */
-  public resume(document: TDocument): void {
-    this.suspended = false
-    this.schedule(document)
+  public resume(units: DocumentUnitStore<TDocument>): void {
+    this.controller.send({ type: 'document.sync.status', status: 'pending' })
+    this.actor.send({ type: 'RESUME', target: { units, revision: units.units.currentRevision } })
   }
 
   /** Reports synchronization work that must keep its edit grant alive. */
   public hasPendingWork(): boolean {
-    return this.running || this.queued || this.timer !== null || this.lastFailure !== null
+    const snapshot = this.actor.getSnapshot()
+    return ['scheduled', 'writing'].includes(String(snapshot.value)) || snapshot.context.lastFailure !== null
   }
 
   /** Releases pending timers and the browser network-recovery listener. */
   public destroy(): void {
-    if (this.timer !== null) clearTimeout(this.timer)
-    this.timer = null
+    this.actor.send({ type: 'CANCEL_TIMER' })
     if (typeof window !== 'undefined') window.removeEventListener('online', this.retry)
   }
 
-  /** Serializes server writes and repeats with the latest saved document. */
-  private async flush(): Promise<void> {
-    if (this.running) {
-      this.queued = true
-      await this.runningCompletion
+  /** Saves the current document revision before transferring its media. */
+  private async synchronize(target: SyncTarget<TDocument>): Promise<void> {
+    const { units: documentUnits, revision: scheduledRevision } = target
+    const units = documentUnits.units
+    if (units.currentRevision !== scheduledRevision) {
+      this.schedule(documentUnits)
       return
     }
-    if (this.suspended) return
-    this.running = true
-    let complete!: () => void
-    this.runningCompletion = new Promise<void>((resolve) => { complete = resolve })
-    try {
-      do {
-        if (this.suspended) break
-        this.queued = false
-        const document = this.latestDocument
-        if (document === null) return
-        await this.synchronize(document)
-        if (this.latestDocument !== document && !this.suspended) this.queued = true
-      } while (this.queued && !this.suspended)
-    } catch (error) {
-      this.lastFailure = error
-      this.controller.send({ type: 'document.sync.status', status: 'pending' })
-      console.error('La synchronisation locale Elcé a échoué.', error)
-    } finally {
-      this.running = false
-      this.runningCompletion = null
-      complete()
-      if (this.queued && !this.suspended) void this.flush()
-    }
-  }
-
-  /** Saves the current document revision before transferring its media. */
-  private async synchronize(document: TDocument): Promise<void> {
-    const documentId = this.documentServices.id(document)
-    const media = this.documentServices.media(document)
+    const documentId = this.documentServices.idFromUnits(units)
+    const media = this.documentServices.mediaFromUnits(units)
     let syncState = await this.store.loadSyncState(documentId)
     if (syncState.status === 'conflict') {
       this.controller.send({ type: 'document.sync.status', status: 'conflict' })
@@ -182,26 +276,26 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
       return
     }
 
-    const unitsRevision = this.units.currentRevision
+    const unitsRevision = units.currentRevision
     let remoteRevision: number
     let sent: SentUnits | null = null
     switch (syncState.remoteRevision) {
       case null:
-        remoteRevision = await this.createOrConfirmProject(document, syncState)
+        remoteRevision = await this.createOrConfirmProject(documentUnits, syncState)
         if (remoteRevision < 0) return
         break
       default:
-        if (this.documentServices.patchesByUnit === true && syncState.pendingUnitKeys !== undefined) {
-          sent = new Map(syncState.pendingUnitKeys.map((key) => [key, this.units.version(key)]))
-          remoteRevision = await this.patchOrConfirmDocument(document, syncState, syncState.pendingUnitKeys)
+        if (syncState.pendingUnitKeys !== undefined) {
+          sent = new Map(syncState.pendingUnitKeys.map((key) => [key, units.version(key)]))
+          remoteRevision = await this.patchOrConfirmDocument(documentId, documentUnits, syncState, syncState.pendingUnitKeys)
         } else {
-          remoteRevision = await this.saveOrConfirmDocument(document, syncState)
+          remoteRevision = await this.saveOrConfirmDocument(documentUnits, syncState)
         }
         if (remoteRevision < 0) return
         break
     }
 
-    syncState = await this.settleProgress(documentId, remoteRevision, sent, unitsRevision)
+    syncState = await this.settleProgress(documentId, remoteRevision, sent, units, unitsRevision)
 
     for (const mediaItem of media) {
       if (syncState.uploadedMediaIds.includes(mediaItem.id)) continue
@@ -217,7 +311,7 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
       try {
         source = await this.api.uploadMedia(documentId, mediaItem, blob)
       } catch (error) {
-        if (this.mergeServerDuplicate(error, document, mediaItem.id)) return
+        if (this.mergeServerDuplicate(error, documentUnits, mediaItem.id)) return
         throw error
       }
 
@@ -232,42 +326,52 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
       }
     }
 
-    const status = this.latestDocument === document ? 'synced' : 'pending'
+    const latestTarget = this.actor.getSnapshot().context.latestTarget
+    const status = latestTarget?.units === documentUnits && latestTarget.revision === scheduledRevision
+      && units.currentRevision === scheduledRevision
+      ? 'synced'
+      : 'pending'
     await this.saveProgress(documentId, { uploadedMediaIds: syncState.uploadedMediaIds, status })
     this.controller.send({ type: 'document.sync.status', status })
   }
 
   /** Creates a project or verifies an identical remote project after a lost checkpoint. */
-  private async createOrConfirmProject(document: TDocument, syncState: DocumentSyncState): Promise<number> {
+  private async createOrConfirmProject(documentUnits: DocumentUnitStore<TDocument>, syncState: DocumentSyncState): Promise<number> {
     try {
-      return await this.api.createProject(document)
+      return await this.api.createProject(documentUnits.view())
     } catch (error) {
       if (!(error instanceof ElceProjectApiError) || error.code !== 'project_already_exists') throw error
-      return this.confirmRemoteDocument(document, syncState)
+      return this.confirmRemoteDocument(documentUnits, syncState)
     }
   }
 
   /** Updates a project with If-Match and marks a changed remote revision as conflict. */
-  private async saveOrConfirmDocument(document: TDocument, syncState: DocumentSyncState): Promise<number> {
+  private async saveOrConfirmDocument(documentUnits: DocumentUnitStore<TDocument>, syncState: DocumentSyncState): Promise<number> {
     try {
-      return await this.api.saveDocument(document, syncState.remoteRevision!)
+      return await this.api.saveDocument(documentUnits.view(), syncState.remoteRevision!)
     } catch (error) {
       if (!(error instanceof ElceProjectApiError) || error.code !== 'revision_mismatch') throw error
-      return this.confirmRemoteDocument(document, syncState)
+      return this.confirmRemoteDocument(documentUnits, syncState)
     }
   }
 
   /** Sends the pending units as a patch; a stale revision follows the same confirmation as a replacement. */
-  private async patchOrConfirmDocument(document: TDocument, syncState: DocumentSyncState, keys: readonly UnitKey[]): Promise<number> {
+  private async patchOrConfirmDocument(
+    documentId: string,
+    documentUnits: DocumentUnitStore<TDocument>,
+    syncState: DocumentSyncState,
+    keys: readonly UnitKey[],
+  ): Promise<number> {
     if (keys.length === 0) return syncState.remoteRevision!
+    const units = documentUnits.units
     const patch = {
-      units: keys.map((key) => this.units.has(key) ? { key, value: this.units.read(key) } : { key, removed: true as const }),
+      units: keys.map((key) => units.has(key) ? { key, value: units.read(key) } : { key, removed: true as const }),
     }
     try {
-      return await this.api.patchDocument(this.documentServices.id(document), patch, syncState.remoteRevision!)
+      return await this.api.patchDocument(documentId, patch, syncState.remoteRevision!)
     } catch (error) {
       if (!(error instanceof ElceProjectApiError) || error.code !== 'revision_mismatch') throw error
-      return this.confirmRemoteDocument(document, syncState)
+      return this.confirmRemoteDocument(documentUnits, syncState)
     }
   }
 
@@ -281,13 +385,14 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
     documentId: string,
     remoteRevision: number,
     sent: SentUnits | null,
+    units: UnitStore,
     unitsRevision: number,
   ): Promise<DocumentSyncState> {
     const stored = await this.store.loadSyncState(documentId)
     const { pendingUnitKeys: _previous, ...rest } = stored
     const pendingUnitKeys = sent === null
-      ? this.units.currentRevision === unitsRevision ? [] : undefined
-      : stored.pendingUnitKeys?.filter((key) => !sent.has(key) || this.units.version(key) !== sent.get(key))
+      ? units.currentRevision === unitsRevision ? [] : undefined
+      : stored.pendingUnitKeys?.filter((key) => !sent.has(key) || units.version(key) !== sent.get(key))
     const settled: DocumentSyncState = {
       ...rest,
       remoteRevision,
@@ -308,14 +413,10 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
     return next
   }
 
-  /** The units of the document being edited. */
-  private get units(): UnitStore {
-    return this.controller.getSnapshot().context.units.units
-  }
-
   /** Accepts a lost response only when the server document already matches locally. */
-  private async confirmRemoteDocument(document: TDocument, syncState: DocumentSyncState): Promise<number> {
-    const remote = await this.api.readProject(this.documentServices.id(document))
+  private async confirmRemoteDocument(documentUnits: DocumentUnitStore<TDocument>, syncState: DocumentSyncState): Promise<number> {
+    const document = documentUnits.view()
+    const remote = await this.api.readProject(this.documentServices.idFromUnits(documentUnits.units))
     if (sameDocument(this.documentServices, remote.document, document)) return remote.revision
     await this.store.saveSyncState({ ...syncState, remoteRevision: remote.revision, status: 'conflict' })
     this.controller.send({ type: 'document.sync.status', status: 'conflict' })
@@ -323,10 +424,10 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
   }
 
   /** Merges content the server identifies as a duplicate through the document command. */
-  private mergeServerDuplicate(error: unknown, document: TDocument, duplicateMediaId: string): boolean {
+  private mergeServerDuplicate(error: unknown, documentUnits: DocumentUnitStore<TDocument>, duplicateMediaId: string): boolean {
     if (!(error instanceof ElceProjectApiError) || error.code !== 'media_already_exists' || error.mediaId === null) return false
-    if (!this.documentServices.media(document).some((media) => media.id === error.mediaId)) return false
-    const documentId = this.documentServices.id(document)
+    if (!this.documentServices.mediaFromUnits(documentUnits.units).some((media) => media.id === error.mediaId)) return false
+    const documentId = this.documentServices.idFromUnits(documentUnits.units)
     if (this.controller.getSnapshot().context.activeProject?.id !== documentId) return false
     this.controller.send({
       type: 'document.sync.merge',
@@ -346,7 +447,7 @@ export class ProjectSyncCoordinator<TDocument, TSerialized, TSelection> {
 
   /** Schedules a retry after the browser reports network access again. */
   private readonly retry = (): void => {
-    const document = this.latestDocument
-    if (document !== null) this.schedule(document)
+    const target = this.actor.getSnapshot().context.latestTarget
+    if (target !== null) this.schedule(target.units)
   }
 }

@@ -40,6 +40,7 @@ export async function createQuizHuntAuthoringComposition(requestedProjectId?: st
     authoringRoot,
     openDocument: (documentId) => actions.core.openProjectAndWait(documentId),
     dispose: async () => {
+      actions.workspaceOrganization.dispose()
       await projectSession.dispose()
       controller.stop()
     },

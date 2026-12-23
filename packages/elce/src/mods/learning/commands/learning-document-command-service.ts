@@ -3,8 +3,9 @@ import { LearningDocument } from '../document/learning-document'
 import type { LearningDocumentCommand } from './learning-document-command-types'
 import type { LearningDocumentService } from '../document/learning-document-service'
 import type { LearningCommandResourceServices } from './learning-command-resource-services'
-import type { DocumentUnitStore } from '../../../core/units/document-unit-store'
+import { DocumentUnitStore } from '../../../core/units/document-unit-store'
 import type { ChangeBatch, UnitReader } from '../../../core/units/unit-types'
+import type { UnitStore } from '../../../core/units/unit-store'
 import { LearningUnitCodec } from '../units/learning-unit-codec'
 import { LearningCommandProcessor } from './processing/learning-command-processor'
 import { DOCUMENT_SETTINGS_HANDLERS } from './handlers/document-settings-handlers'
@@ -44,6 +45,12 @@ export class LearningDocumentCommandService {
   /** Applies one command to the document held by a unit store, writing the units it changes, and returns the batch. */
   public applyToStore(store: DocumentUnitStore<LearningDocument>, command: LearningDocumentCommand): ChangeBatch {
     return this.processor.apply(store, command)
+  }
+
+  /** Validates one command through its existing unit handlers without assembling or changing the live document. */
+  public validateCommand(units: UnitStore, command: LearningDocumentCommand): void {
+    const isolated = DocumentUnitStore.fromEntries(new LearningUnitCodec(), units.snapshot())
+    this.processor.apply(isolated, command)
   }
 
   /** Checks the rules a batch triggers, reading the rest of the document through `reader`; used for a batch that did not come from a command. */

@@ -17,6 +17,20 @@ import { downloadQuizHuntSightyPackage, requestQuizHuntSightyPackage } from '../
 import { requestQuizHuntScormPackage } from '../persistence/quiz-hunt-scorm-export-client.ts'
 import { readQuizHuntDocument, writeQuizHuntDocument } from '../persistence/quiz-hunt-document-codec'
 import type { QuizHuntDocument } from '../document/quiz-hunt-document-types'
+import type { QuizHuntPage } from '../document/quiz-hunt-document-types'
+import type { QuizHuntWorkspaceOrganization } from './quiz-hunt-workspace-organization'
+import type { MediaMetadata } from '../../../core/document/content-document-types'
+import { unitIdOf } from '../../../core/units/unit-key'
+import {
+  DOCUMENT_UNIT_KEY,
+  QUIZ_HUNT_UNIT_KIND,
+  bdcUnitKey,
+  mediaUnitKey,
+  pageUnitKey,
+} from '../units/quiz-hunt-unit-types'
+import type { QuizHuntDocumentUnit } from '../units/quiz-hunt-unit-types'
+import { mediaTypeFromMimeType } from '../../../domain/media/media-resource-service'
+import type { ResourceBdc } from '../../../resources/document/resource-document-types'
 import { isQuizHuntImportChange, createQuizHuntControllerMachine } from './quiz-hunt-controller'
 import { QuizHuntEditorContextProvider } from '../composition/quiz-hunt-editor-context'
 import { renderQuizHuntWorkspace } from './quiz-hunt-workspace'
@@ -39,7 +53,7 @@ export function QuizHuntProjectApplication(handle: Handle) {
   const { controller, actions } = handle.context.get(QuizHuntEditorContextProvider)
   if (controller === null || actions === null) return () => <div id="elce-remix-project-app" />
 
-  let view = selectQuizHuntProjectView(controller.getSnapshot())
+  let view = selectQuizHuntProjectView(controller.getSnapshot(), actions.workspaceOrganization)
   const sectionSession = new SectionEditorSession()
   let exportBusy = false
   let exportKind: 'sighty' | 'scorm' | null = null
@@ -60,7 +74,7 @@ export function QuizHuntProjectApplication(handle: Handle) {
   let trashAnimationTimer: ReturnType<typeof setTimeout> | undefined
   let introductionFolderOpen = false
   let resultPage: QuizHuntResultPage = null
-  let summarySettingsOpen = view.workspace.document.pages.some((page) =>
+  let summarySettingsOpen = view.workspace.pages.some((page) =>
     page.id === view.workspace.selection.pageId && page.type === 'summary')
 
   /** Updates the active BDC insertion target and refreshes its shared highlight. */
@@ -148,8 +162,10 @@ export function QuizHuntProjectApplication(handle: Handle) {
       const url = new URL(window.__ELCE_PREVIEW_ORIGIN__)
       url.searchParams.set(POPUP_PREVIEW_MOD_PARAM, 'quiz-hunt')
       url.searchParams.set(POPUP_PREVIEW_PROJECT_PARAM, activeProject.id)
-      const selectedPageId = context.selection.pageId ?? context.document.pages[0]?.id
-      if (selectedPageId === undefined) url.searchParams.delete(POPUP_PREVIEW_PAGE_PARAM)
+      const selectedPageId = context.selection.pageId
+        ?? unitIdOf(context.units.units.keysOfKind(QUIZ_HUNT_UNIT_KIND.PAGE)[0] ?? '')
+        ?? null
+      if (selectedPageId === null) url.searchParams.delete(POPUP_PREVIEW_PAGE_PARAM)
       else url.searchParams.set(POPUP_PREVIEW_PAGE_PARAM, selectedPageId)
       const popup = window.open(url.href, 'elce-player-preview', 'popup,width=1280,height=840')
       if (popup === null) previewError = 'Le navigateur a bloqué la fenêtre de lecture.'
@@ -162,13 +178,17 @@ export function QuizHuntProjectApplication(handle: Handle) {
       if (context.activeProject === null) return null
       return {
         projectId: context.activeProject.id,
-        document: context.document,
-        selectedPageId: context.selection.pageId ?? context.document.pages[0]?.id ?? null,
+        documentIdentity: context.units,
+        documentRevision: context.units.units.currentRevision,
+        readDocument: () => context.units.view(),
+        selectedPageId: context.selection.pageId
+          ?? unitIdOf(context.units.units.keysOfKind(QUIZ_HUNT_UNIT_KIND.PAGE)[0] ?? '')
+          ?? null,
       }
     }, quizHuntPreviewDocumentCodec, (listener) => {
       const subscription = controller.subscribe(() => listener())
       return () => subscription.unsubscribe()
-    })
+    }, PopupPreviewHost.unitChangesOf(controller))
     if (!popupPreviewHost.open('quiz-hunt')) previewError = 'Le navigateur a bloqué la fenêtre de lecture.'
     void handle.update()
   }
@@ -178,7 +198,7 @@ export function QuizHuntProjectApplication(handle: Handle) {
     closeExportDialog()
     const context = controller.getSnapshot().context
     if (exportBusy || context.activeProject === null || context.projectStatus !== 'active' || context.editAccess !== 'active') return
-    const documentSnapshot = context.document
+    const documentSnapshot = context.units.view()
     const mediaSources = context.mediaSources
     exportBusy = true
     exportKind = 'sighty'
@@ -205,7 +225,7 @@ export function QuizHuntProjectApplication(handle: Handle) {
     closeExportDialog()
     const context = controller.getSnapshot().context
     if (exportBusy || context.activeProject === null || context.projectStatus !== 'active' || context.editAccess !== 'active') return
-    const documentSnapshot = context.document
+    const documentSnapshot = context.units.view()
     const mediaSources = context.mediaSources
     exportBusy = true
     exportKind = 'scorm'
@@ -238,16 +258,16 @@ export function QuizHuntProjectApplication(handle: Handle) {
   handle.queueTask(() => {
     const subscription = controller.subscribe((snapshot) => {
       const previousHistoryRestore = view.workspace.historySelection
-      const next = selectQuizHuntProjectView(snapshot)
+      const next = selectQuizHuntProjectView(snapshot, actions.workspaceOrganization)
       if (sameQuizHuntProjectView(view, next)) return
       if (view.project.activeProject?.id !== next.project.activeProject?.id
         || view.workspace.selection.pageId !== next.workspace.selection.pageId) {
-        summarySettingsOpen = next.workspace.document.pages.some((page) =>
+        summarySettingsOpen = next.workspace.pages.some((page) =>
           page.id === next.workspace.selection.pageId && page.type === 'summary')
         introductionFolderOpen = false
         resultPage = null
       }
-      for (const bdc of next.workspace.document.bdcs) {
+      for (const bdc of next.workspace.bdcsById.values()) {
         if (bdc.section !== null) sectionSession.updateSection(bdc.id, bdc.section)
       }
       view = next
@@ -349,13 +369,36 @@ export function QuizHuntProjectApplication(handle: Handle) {
 }
 
 /** Projects actor-owned document, session and selection values into the shared frame. */
-function selectQuizHuntProjectView(snapshot: QuizHuntSnapshot): QuizHuntProjectView {
+function selectQuizHuntProjectView(snapshot: QuizHuntSnapshot, organization: QuizHuntWorkspaceOrganization): QuizHuntProjectView {
   const context = snapshot.context
+  const units = context.units.units
+  const document = units.read(DOCUMENT_UNIT_KEY) as QuizHuntDocumentUnit
+  const { chapters, pages, scenarioEntries } = organization.read(units)
+  const selectedPage = context.selection.pageId === null
+    ? undefined
+    : units.read(pageUnitKey(context.selection.pageId)) as QuizHuntPage | undefined
+  const bdcIds = new Set([
+    ...(selectedPage?.bdcIds ?? []),
+    document.settings.successCardBdcId,
+    document.settings.failureCardBdcId,
+  ])
+  const bdcsById = new Map<string, ResourceBdc>([...bdcIds].flatMap((bdcId) => {
+    const bdc = units.read(bdcUnitKey(bdcId)) as ResourceBdc | undefined
+    return bdc === undefined ? [] : [[bdcId, bdc] as const]
+  }))
+  const mediaIds = new Set([...bdcsById.values()].flatMap((bdc) => [bdc.question?.mediaId, bdc.card?.mediaId]
+    .filter((mediaId): mediaId is string => mediaId !== null && mediaId !== undefined)))
+  const mediaById = Object.fromEntries([...mediaIds].flatMap((mediaId) => {
+    const media = units.read(mediaUnitKey(mediaId)) as MediaMetadata | undefined
+    if (media === undefined) return []
+    const type = mediaTypeFromMimeType(media.mimeType)
+    return type === null ? [] : [[mediaId, { ...media, type, source: context.mediaSources[mediaId] ?? null }] as const]
+  })) as QuizHuntWorkspaceView['mediaById']
   return {
     project: {
       projects: context.projects,
       activeProject: context.activeProject,
-      projectName: context.activeProject === null ? null : context.document.name,
+      projectName: context.activeProject === null ? null : document.name,
       projectStatus: context.projectStatus,
       projectError: context.projectError,
       accessRecoveryAvailable: context.accessRecoveryAvailable,
@@ -366,7 +409,15 @@ function selectQuizHuntProjectView(snapshot: QuizHuntSnapshot): QuizHuntProjectV
       syncStatus: context.syncStatus,
     },
     workspace: {
-      document: context.document,
+      unitIdentity: context.units,
+      unitRevision: units.currentRevision,
+      documentName: document.name,
+      settings: document.settings,
+      scenarioEntries,
+      chapters,
+      pages,
+      bdcsById,
+      mediaById,
       selection: context.selection,
       historySelection: context.historyRestore?.selection ?? null,
       mediaSources: context.mediaSources,
@@ -391,10 +442,12 @@ function sameQuizHuntProjectView(left: QuizHuntProjectView, right: QuizHuntProje
     && left.project.accessRecoveryAvailable === right.project.accessRecoveryAvailable
     && left.project.recoverableLocalCopy === right.project.recoverableLocalCopy
     && left.project.editAccess === right.project.editAccess
+    && left.project.projectName === right.project.projectName
     && left.project.history === right.project.history
     && left.project.importPending === right.project.importPending
     && left.project.syncStatus === right.project.syncStatus
-    && left.workspace.document === right.workspace.document
+    && left.workspace.unitIdentity === right.workspace.unitIdentity
+    && left.workspace.unitRevision === right.workspace.unitRevision
     && left.workspace.selection === right.workspace.selection
     && left.workspace.historySelection === right.workspace.historySelection
     && left.workspace.mediaSources === right.workspace.mediaSources

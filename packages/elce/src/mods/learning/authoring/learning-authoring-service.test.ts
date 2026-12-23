@@ -14,15 +14,16 @@ describe('editor view model selector', () => {
     actor.start()
     actor.send({ type: 'editor.access.activate' })
     const snapshot = actor.getSnapshot()
+    const expectedDocument = snapshot.context.units.view()
     const read = vi.spyOn(snapshot.context.units.units, 'read')
     const assemble = vi.spyOn(snapshot.context.units, 'view')
 
     const view = authoring.selectScenarioViewModel(snapshot)
 
-    expect(view.documentName).toBe(snapshot.context.document.data.name)
+    expect(view.documentName).toBe(expectedDocument.data.name)
     expect(view.scenarioPageIds).toEqual(['page-a'])
-    expect(view.pageById.get('page-a')?.name).toEqual(snapshot.context.document.pages[0]?.name)
-    expect(view.scenarioTree.scenarioEntries).toEqual(snapshot.context.document.data.scenarioEntries)
+    expect(view.pageById.get('page-a')?.name).toEqual(expectedDocument.pages[0]?.name)
+    expect(view.scenarioTree.scenarioEntries).toEqual(expectedDocument.data.scenarioEntries)
     expect(read.mock.calls.some(([key]) => key.startsWith('bdc:'))).toBe(false)
     expect(assemble).not.toHaveBeenCalled()
 

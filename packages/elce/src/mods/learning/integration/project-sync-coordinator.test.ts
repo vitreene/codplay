@@ -1,3 +1,4 @@
+import { unitStoreOf } from './fixtures/learning-unit-test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyDocumentCommand } from '../../../domain/commands/document-commands'
 import { learningDocumentService } from '../document/learning-document-service'
@@ -12,6 +13,7 @@ import type { ChangeBatch } from '../../../core/units/unit-types'
 import { learningControllerMachine as controllerMachine } from '../authoring/learning-controller-machine'
 import { attachLearningDocumentPersistence as attachDocumentPersistence } from '../persistence/learning-document-persistence'
 import { LearningProjectSyncCoordinator as ProjectSyncCoordinator } from '../persistence/learning-project-sync-coordinator'
+import { applyBatchesToDocument } from './fixtures/learning-unit-test-utils'
 
 class MemoryDocumentStore implements ElceDocumentStore {
   public readonly media = new Map<string, Blob>()
@@ -26,16 +28,19 @@ class MemoryDocumentStore implements ElceDocumentStore {
     await this.mark(document, null)
   }
 
-  public async appendBatches(document: LearningDocument, batches: readonly ChangeBatch[], mediaIds: readonly string[] = []): Promise<void> {
-    await this.mark(document, batches.flatMap((batch) => batch.changes.map((change) => change.key)))
-    for (const mediaId of mediaIds) this.media.delete(mediaId)
+  public async appendBatches(documentId: string, currentMediaIds: readonly string[], batches: readonly ChangeBatch[], removedMediaIds: readonly string[] = []): Promise<void> {
+    const current = this.document
+    if (current === null || current.id !== documentId) throw new Error('Document de test absent du cache.')
+    const document = applyBatchesToDocument(current, batches)
+    await this.mark(document, batches.flatMap((batch) => batch.changes.map((change) => change.key)), currentMediaIds)
+    for (const mediaId of removedMediaIds) this.media.delete(mediaId)
   }
 
   /** Leaves the checkpoint a local write leaves in the real store. */
-  private async mark(document: LearningDocument, changedKeys: readonly string[] | null): Promise<void> {
+  private async mark(document: LearningDocument, changedKeys: readonly string[] | null, currentMediaIds: readonly string[] = document.medias.map((media) => media.id)): Promise<void> {
     this.document = document
     const stored = this.syncState?.documentId === document.id ? this.syncState : undefined
-    this.syncState = markedPending(stored, document.id, new Set(document.medias.map((media) => media.id)), changedKeys)
+    this.syncState = markedPending(stored, document.id, new Set(currentMediaIds), changedKeys)
   }
 
   public async compact(): Promise<void> { }
@@ -92,7 +97,7 @@ describe('Elcé project synchronization', () => {
     actor.send({ type: 'document.replace', document })
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, document.id))
 
-    coordinator.schedule(document)
+    coordinator.schedule(unitStoreOf(document))
     await coordinator.flushNow()
 
     expect(request).toHaveBeenCalledOnce()
@@ -115,7 +120,7 @@ describe('Elcé project synchronization', () => {
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, document.id))
     const reportError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    coordinator.schedule(document)
+    coordinator.schedule(unitStoreOf(document))
     const blurFlush = coordinator.flushNow()
     await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
     const overlappingBlurFlush = coordinator.flushNow()
@@ -153,7 +158,7 @@ describe('Elcé project synchronization', () => {
     actor.start()
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, document.id))
 
-    coordinator.schedule(document)
+    coordinator.schedule(unitStoreOf(document))
     await waitForSync()
 
     expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(['POST', 'PUT'])
@@ -197,7 +202,7 @@ describe('Elcé project synchronization', () => {
     actor.send({ type: 'media.source.register', mediaId: media.id, source: 'blob:video-local' })
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, document.id))
 
-    coordinator.schedule(document)
+    coordinator.schedule(unitStoreOf(document))
     await waitForSync()
 
     expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(['POST', 'PUT'])
@@ -233,7 +238,7 @@ describe('Elcé project synchronization', () => {
     actor.start()
     actor.send({ type: 'document.replace', document })
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, document.id))
-    coordinator.schedule(document)
+    coordinator.schedule(actor.getSnapshot().context.units)
     await coordinator.waitUntilCurrentDocumentSynced()
     expect(request.mock.calls.map(([input, init]) => `${init?.method ?? 'GET'} ${new URL(input.toString()).pathname}`)).toEqual([
       `PUT /api/projects/${document.id}/document`,
@@ -270,7 +275,7 @@ describe('Elcé project synchronization', () => {
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, document.id))
     const reportError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    coordinator.schedule(document)
+    coordinator.schedule(actor.getSnapshot().context.units)
     await expect(coordinator.waitUntilCurrentDocumentSynced()).rejects.toMatchObject({
       code: 'source_media_unavailable', mediaId: media.id,
     })
@@ -316,14 +321,14 @@ describe('Elcé project synchronization', () => {
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, document.id))
     const persistence = await attachDocumentPersistence(actor, store, { onLocalSave: (next) => coordinator.schedule(next) })
     actor.send({ type: 'editor.access.activate' })
-    coordinator.schedule(actor.getSnapshot().context.document)
+    coordinator.schedule(actor.getSnapshot().context.units)
     const completed = coordinator.waitUntilCurrentDocumentSynced(() => persistence.flushLocalChanges())
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
     actor.send({ type: 'editor.access.suspend' })
     resolveUpload(Response.json({ error: 'media_already_exists', mediaId: canonical.id }, { status: 409 }))
     await completed
 
-    expect(actor.getSnapshot().context.document.medias.map((media) => media.id)).toEqual([canonical.id])
+    expect(actor.getSnapshot().context.units.view().medias.map((media) => media.id)).toEqual([canonical.id])
     expect(actor.getSnapshot().context.editAccess).toBe('waiting')
     expect(actor.getSnapshot().context.history.past).toHaveLength(0)
     expect(store.syncState).toMatchObject({ status: 'synced', remoteRevision: 2 })
@@ -394,7 +399,7 @@ describe('Elcé project synchronization', () => {
     actor.send({ type: 'document.replace', document })
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, document.id))
 
-    coordinator.schedule(document)
+    coordinator.schedule(unitStoreOf(document))
     await coordinator.flushNow()
 
     expect(request.mock.calls[0]?.[1]?.method).toBe('PUT')
@@ -421,7 +426,7 @@ describe('Elcé project synchronization', () => {
     actor.send({ type: 'document.replace', document: original })
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, current.id))
 
-    coordinator.schedule(original)
+    coordinator.schedule(unitStoreOf(original))
     actor.send({ type: 'document.replace', document: current })
     await coordinator.waitUntilCurrentDocumentSynced(async () => { await store.saveDocument(current) })
 
@@ -460,7 +465,7 @@ describe('Elcé project synchronization', () => {
     actor.send({ type: 'document.replace', document })
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, document.id))
 
-    coordinator.schedule(document)
+    coordinator.schedule(actor.getSnapshot().context.units)
     let completed = false
     const waitForSync = coordinator.waitUntilCurrentDocumentSynced().then(() => { completed = true })
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
@@ -495,8 +500,8 @@ describe('Elcé project synchronization', () => {
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, renamed.id))
 
     await store.saveDocument(renamed)
-    coordinator.schedule(original)
-    coordinator.schedule(renamed)
+    coordinator.schedule(unitStoreOf(original))
+    coordinator.schedule(unitStoreOf(renamed))
     await waitForSync()
 
     expect(request).toHaveBeenCalledTimes(1)
@@ -526,7 +531,7 @@ describe('Elcé project synchronization', () => {
 
     await store.saveDocument(local)
     await store.saveSyncState({ documentId: local.id, remoteRevision: 4, uploadedMediaIds: [], status: 'pending' })
-    coordinator.schedule(local)
+    coordinator.schedule(actor.getSnapshot().context.units)
     await expect(coordinator.waitUntilCurrentDocumentSynced()).rejects.toThrow('conflit')
 
     expect(request.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['PUT', 'GET'])
@@ -550,11 +555,11 @@ describe('Elcé project synchronization', () => {
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, local.id))
 
     await coordinator.suspend()
-    coordinator.schedule(local)
+    coordinator.schedule(unitStoreOf(local))
     await waitForSync()
     expect(request).not.toHaveBeenCalled()
 
-    coordinator.resume(local)
+    coordinator.resume(unitStoreOf(local))
     await waitForSync()
     expect(request).toHaveBeenCalledOnce()
     expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toMatchObject({ name: 'Cache locale actuelle' })
@@ -581,7 +586,7 @@ describe('Elcé project synchronization', () => {
     const coordinator = new ProjectSyncCoordinator(actor, store, await grantedApi(request, document.id))
 
     await store.saveDocument(document)
-    coordinator.schedule(document)
+    coordinator.schedule(actor.getSnapshot().context.units)
     await expect(coordinator.waitUntilCurrentDocumentSynced()).rejects.toThrow('Network unavailable')
     expect(request).toHaveBeenCalledOnce()
     expect(actor.getSnapshot().context.syncStatus).toBe('pending')

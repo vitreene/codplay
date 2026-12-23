@@ -14,7 +14,7 @@ describe('Learning controller composition', () => {
     controller.send({ type: 'document.apply', command: { type: 'document.rename', name: 'Composition injectée' } })
 
     expect(applyCommand).toHaveBeenCalledOnce()
-    expect(controller.getSnapshot().context.document.data.name).toBe('Composition injectée')
+    expect(controller.getSnapshot().context.units.view().data.name).toBe('Composition injectée')
     controller.stop()
   })
 })

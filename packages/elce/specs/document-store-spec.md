@@ -35,6 +35,16 @@ Le raccord de persistance programme `compact` après un temps calme
 fermeture (`detach`). Un unique écrivain par document est supposé : l’image et
 le journal décrivent le document que le contrôleur tient.
 
+`DocumentPersistence` utilise un acteur XState interne pour les phases de cycle
+de vie `restoring`, `prepared`, `listening`, `restoreFailed`, `detaching` et
+`detached`, les états d’écriture `idle`, `writing`, `settling` et le délai de
+compaction `idle` ou `waiting`. La façade conserve les appels vers IndexedDB,
+les remplacements de document et la restauration des sources média. Une
+écriture en échec marque le journal comme incomplet ; la machine transmet cette
+information à la prochaine tâche de sauvegarde au moment où elle démarre. Ainsi,
+même une tâche déjà en file remplace l’image entière avant de poursuivre les
+écritures par lots.
+
 ### Checkpoint
 
 Le checkpoint `sync` est indexé par `documentId`. Un enregistrement local le
@@ -102,4 +112,8 @@ contrat de persistance technique.
   vérifie, sur un magasin image + journal en mémoire et le contrôleur réel,
   qu’un geste n’écrit que son lot, que le document relu égale le document vivant
   avant et après compaction, que la compaction a lieu au calme et à la
-  fermeture, et que l’image est réécrite après un échec.
+  fermeture, et que l’image est réécrite après un échec, y compris si l’écriture
+  suivante était déjà en file.
+- [`document-persistence.test.ts`](../src/mods/learning/integration/document-persistence.test.ts)
+  vérifie la restauration et l’installation de documents confirmés avec les
+  écritures locales en attente.

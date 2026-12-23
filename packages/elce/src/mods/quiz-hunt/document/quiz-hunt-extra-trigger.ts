@@ -2,7 +2,9 @@ import { QUIZ_HUNT_COLOR_SLOT_COUNT } from './quiz-hunt-document-types'
 import type { QuizHuntDocument, QuizHuntPage } from './quiz-hunt-document-types'
 
 /** Lists only playable Question pages that the draw can guarantee in its grid. */
-export function getQuizHuntExtraTriggerCandidates(document: QuizHuntDocument): readonly QuizHuntPage[] {
+export function getQuizHuntExtraTriggerCandidates(
+  document: Pick<QuizHuntDocument, 'chapters' | 'pages' | 'settings'>,
+): readonly QuizHuntPage[] {
   const questionBank = document.chapters.find((chapter) => chapter.type === 'questions')
   const finalBank = document.chapters.find((chapter) => chapter.type === 'finals')
   if (questionBank === undefined || finalBank === undefined) return []

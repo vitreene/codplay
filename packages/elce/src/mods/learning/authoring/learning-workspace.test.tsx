@@ -30,12 +30,12 @@ describe('Remix editor workspace', () => {
 
   it('updates one Section and its exact-key Style view without redrawing the Scenario or sibling BDC', async () => {
     const workspace = createWorkspace(undefined, null, false, null, null, true)
-    const page = workspace.controller.getSnapshot().context.document.pages[0]
+    const page = workspace.controller.getSnapshot().context.units.view().pages[0]
     if (page === undefined) throw new Error('Workspace fixture page is missing.')
     const sectionId = page.bdcIds[0]
     if (sectionId === undefined) throw new Error('Workspace fixture Section is missing.')
     workspace.actions.createQuestion(page.id, page.bdcIds.length)
-    const questionId = workspace.controller.getSnapshot().context.document.pages[0]?.bdcIds[1]
+    const questionId = workspace.controller.getSnapshot().context.units.view().pages[0]?.bdcIds[1]
     if (questionId === undefined) throw new Error('Workspace fixture Question was not created.')
     workspace.actions.selectPage(page.id)
     workspace.setAppearanceTarget({ kind: 'bdc', bdcId: sectionId })
@@ -55,7 +55,7 @@ describe('Remix editor workspace', () => {
     const pageProjection = vi.spyOn(workspace.actions.authoring, 'selectPageEditorViewModel')
     const scenarioProjectionCalls = scenarioProjection.mock.calls.length
     const pageProjectionCalls = pageProjection.mock.calls.length
-    const section = workspace.controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === sectionId)
+    const section = workspace.controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === sectionId)
     if (section?.section == null) throw new Error('Workspace fixture Section content is missing.')
 
     await rendered.act(() => workspace.actions.submitSectionChange(sectionId, {
@@ -80,7 +80,7 @@ describe('Remix editor workspace', () => {
 
   it('keeps the summary first in the scenario without changing document pages or insertion positions', async () => {
     const { controller, mount, cleanup } = createWorkspace()
-    const initial = controller.getSnapshot().context.document
+    const initial = controller.getSnapshot().context.units.view()
     let rendered = mount()
     expect(rendered.$('#elce-scenario-entry-list')?.firstElementChild?.id).toBe('elce-scenario-summary-entry')
     rendered.cleanup()
@@ -102,8 +102,8 @@ describe('Remix editor workspace', () => {
     rendered.cleanup()
     rendered = mount()
     expect(rendered.$('#elce-scenario-entry-list')?.firstElementChild?.id).toBe('elce-scenario-summary-entry')
-    expect(controller.getSnapshot().context.document.pages).toEqual(initial.pages)
-    expect(controller.getSnapshot().context.document.data.scenarioEntries).toEqual(initial.data.scenarioEntries)
+    expect(controller.getSnapshot().context.units.view().pages).toEqual(initial.pages)
+    expect(controller.getSnapshot().context.units.view().data.scenarioEntries).toEqual(initial.data.scenarioEntries)
 
     rendered.cleanup()
     cleanup()
@@ -123,7 +123,7 @@ describe('Remix editor workspace', () => {
     await rendered.act(() => rendered.$('#elce-preview-open')?.dispatchEvent(new Event('click', { bubbles: true })))
     expect(onPreview).toHaveBeenCalledOnce()
 
-    const evaluationChapter = controller.getSnapshot().context.document.chapters.find((chapter) => chapter.type === CHAPTER_TYPE.EVALUATION)
+    const evaluationChapter = controller.getSnapshot().context.units.view().chapters.find((chapter) => chapter.type === CHAPTER_TYPE.EVALUATION)
     if (evaluationChapter === undefined) throw new Error('Evaluation fixture chapter is missing.')
     rendered.cleanup()
     rendered = mount()
@@ -162,7 +162,7 @@ describe('Remix editor workspace', () => {
   it('opens chapter settings and moves a page to the catalogue through the Scenario drop target', async () => {
     const { controller, mount, cleanup } = createWorkspace()
     let rendered = mount()
-    const evaluationChapter = controller.getSnapshot().context.document.chapters.find((chapter) => chapter.type === CHAPTER_TYPE.EVALUATION)
+    const evaluationChapter = controller.getSnapshot().context.units.view().chapters.find((chapter) => chapter.type === CHAPTER_TYPE.EVALUATION)
 
     if (evaluationChapter === undefined) throw new Error('Evaluation fixture chapter is missing.')
     await rendered.act(() => rendered.$(`#elce-chapter-select-${evaluationChapter.id}`)?.dispatchEvent(new Event('click', { bubbles: true })))
@@ -174,8 +174,8 @@ describe('Remix editor workspace', () => {
 
     rendered.cleanup()
     rendered = mount()
-    const pageId = controller.getSnapshot().context.document.pages[0]?.id
-    const pageChapterId = controller.getSnapshot().context.document.pages[0]?.chapterId
+    const pageId = controller.getSnapshot().context.units.view().pages[0]?.id
+    const pageChapterId = controller.getSnapshot().context.units.view().pages[0]?.chapterId
     if (pageId === undefined || pageChapterId === null || pageChapterId === undefined) throw new Error('Workspace fixture page is missing.')
     const pageRow = rendered.$(`#elce-scenario-entry-list-${pageChapterId}-row-${pageId}`)
     expect(pageRow?.querySelector('.elce-delete-button')).toBeNull()
@@ -190,7 +190,7 @@ describe('Remix editor workspace', () => {
     const catalogDrop = new Event('drop', { bubbles: true, cancelable: true })
     Object.defineProperty(catalogDrop, 'dataTransfer', { value: dataTransfer })
     await rendered.act(() => rendered.$('#elce-scenario-catalog')?.dispatchEvent(catalogDrop))
-    const movedDocument = controller.getSnapshot().context.document
+    const movedDocument = controller.getSnapshot().context.units.view()
     expect(movedDocument.pages.some((page) => page.id === pageId)).toBe(true)
     expect(movedDocument.catalogPageIds).toContain(pageId)
     expect(movedDocument.scenarioPageIds).not.toContain(pageId)
@@ -214,15 +214,15 @@ describe('Remix editor workspace', () => {
 
     await rendered.act(() => rendered.$('#elce-profile-property-add')?.dispatchEvent(new Event('click', { bubbles: true })))
     expect(workspaceState.profileDraft?.properties).toHaveLength(1)
-    expect(controller.getSnapshot().context.document.data.profile.properties).toHaveLength(0)
+    expect(controller.getSnapshot().context.units.view().data.profile.properties).toHaveLength(0)
     const propertyId = workspaceState.profileDraft?.properties[0]?.id
     if (propertyId === undefined) throw new Error('The profile property draft was not created.')
     await rendered.act(() => rendered.$('#elce-profile-constraints-form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-    expect(controller.getSnapshot().context.document.data.profile.properties).toHaveLength(1)
-    expect(controller.getSnapshot().context.document.data.profile.fieldPropertyIds).toEqual([
-      controller.getSnapshot().context.document.data.profile.properties[0]?.id,
+    expect(controller.getSnapshot().context.units.view().data.profile.properties).toHaveLength(1)
+    expect(controller.getSnapshot().context.units.view().data.profile.fieldPropertyIds).toEqual([
+      controller.getSnapshot().context.units.view().data.profile.properties[0]?.id,
     ])
-    expect(controller.getSnapshot().context.document.data.profile.properties[0]?.id).toBe(propertyId)
+    expect(controller.getSnapshot().context.units.view().data.profile.properties[0]?.id).toBe(propertyId)
     expect(workspaceState.profileDraft).toBeNull()
     rendered.cleanup()
     rendered = mount()
@@ -279,7 +279,7 @@ function createWorkspace(
   controller.send({ type: 'editor.access.activate' })
   const actions = new LearningEditorFacade(controller)
   const workspaceState = new LearningWorkspaceState()
-  actions.createEvaluationChapter(controller.getSnapshot().context.document)
+  actions.createEvaluationChapter()
   let responsivePanel: ResponsivePanel = null
   let sidePanelTab: SidePanelTab = 'clipboard'
   let appearanceTarget: AppearanceTarget = { kind: 'document' }

@@ -1166,8 +1166,12 @@ différée.
 
 #### Politiques
 
-- `preserve` conserve la sélection active encore déclarée et les occurrences
-  compatibles ;
+- `preserve` conserve en priorité la sélection suivie par le pointeur de
+  navigation si cette vue désigne toujours la même scène. Il garde les
+  occurrences compatibles. Les routes et actions modifiées prennent effet
+  même si les occurrences montées sont les mêmes. Le
+  [test de mutation](../tests/mutation-request.spec.ts) vérifie ce cas sur
+  deux slots avec une vue parallèle dont le chemin est plus long.
 - `rewind` rembobine les occurrences de la composition résultante ;
 - `reset` réconcilie la composition depuis l’ancre initiale après le reset
   logique CodPlay des occurrences existantes ;

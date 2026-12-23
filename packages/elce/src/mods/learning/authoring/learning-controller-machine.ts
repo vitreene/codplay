@@ -16,6 +16,7 @@ import type {
 import type { LearningDocumentCommand } from '../commands/learning-document-command-types'
 import type { LearningDocument } from '../document/learning-document'
 import type { LearningSelection } from './learning-selection-service'
+import { mediaUnitKey } from '../units/learning-unit-types'
 import type { ElceProjectSummary } from '../../../infrastructure/project-api/project-api-types'
 import type { ProjectSessionOperation, ProjectSessionPort } from '../../../app/projects/project-session-types'
 import type { ElceDocumentStore } from '../../../infrastructure/indexed-db/document-store-types'
@@ -42,38 +43,37 @@ function createLearningControllerServices(documentCommands: LearningDocumentComm
   document: {
     createInitialDocument: () => learningDocumentService.createInitialDocument(),
     createUnits: (document) => LearningUnitCodec.createStore(document),
-    createPageCommand: (document, event) => learningDocumentService.createDefaultPageCommand(
-      document,
+    createPageCommand: (units, event) => learningDocumentService.createDefaultPageCommand(
+      units,
       event.placement,
       event.name,
       event.pageType,
     ),
     applyCommand: (units, command) => documentCommands.applyToStore(units, command),
     mergeMedia: (units, canonicalMediaId, duplicateMediaIds) => {
-      const mediaIds = new Set(units.view().medias.map((media) => media.id))
-      if (!mediaIds.has(canonicalMediaId) || duplicateMediaIds.some((mediaId) => !mediaIds.has(mediaId))) return null
+      if (!units.units.has(mediaUnitKey(canonicalMediaId)) || duplicateMediaIds.some((mediaId) => !units.units.has(mediaUnitKey(mediaId)))) return null
       return documentCommands.applyToStore(units, { type: 'media.merge', canonicalMediaId, duplicateMediaIds })
     },
   },
   changes: {
     documentChangeForEvent: (event, recordedAt) => changeService.documentChangeForEvent(event, recordedAt),
-    prepare: (change, document, store, signal) => changeService.prepare(change, document, store, signal),
-    commandForChange: (change, mediaCreated, document) => changeService.commandForChange(change, mediaCreated, document),
+      prepare: (change, units, store, signal) => changeService.prepare(change, units, store, signal),
+      commandForChange: (change, mediaCreated, units) => changeService.commandForChange(change, mediaCreated, units),
     isImportChange: (change) => changeService.isImportChange(change),
     historyMetadata: (change, selection) => changeService.historyMetadata(change, selection),
   },
   selection: {
-    initial: (document) => selectionService.initial(document),
-    afterReplace: (document, current) => selectionService.afterReplace(document, current),
-    afterCommand: (document, command, current, selectCreatedPage, selectionAfter) => selectionService.afterCommand(
-      document,
+    initial: (units) => selectionService.initial(units),
+    afterReplace: (units, current) => selectionService.afterReplace(units, current),
+    afterCommand: (units, command, _batch, current, selectCreatedPage, selectionAfter) => selectionService.afterCommand(
+      units,
       command,
       current,
       selectCreatedPage,
       selectionAfter?.sectionSelection,
     ),
-    selectPage: (document, current, pageId) => selectionService.selectPage(document, current, pageId),
-    selectChapter: (document, current, chapterId) => selectionService.selectChapter(document, current, chapterId),
+    selectPage: (units, current, pageId) => selectionService.selectPage(units, current, pageId),
+    selectChapter: (units, current, chapterId) => selectionService.selectChapter(units, current, chapterId),
   },
   queuedEventTypes: [
     'section.change',
@@ -83,10 +83,10 @@ function createLearningControllerServices(documentCommands: LearningDocumentComm
     'avatar.take.file.import',
   ],
   additionalEventTypes: ['carousel.card.select', 'catalog.tab.select'],
-  createInitialCompositionState: (_input, _document) => ({ catalogTab: CATALOG_TAB.AVAILABLE_BDCS }),
+  createInitialCompositionState: () => ({ catalogTab: CATALOG_TAB.AVAILABLE_BDCS }),
   handleAdditionalEvent: (context, event) => {
     if (event.type === 'carousel.card.select') {
-      return { selection: selectionService.selectCarouselCard(context.document, context.selection, event.bdcId) }
+      return { selection: selectionService.selectCarouselCard(context.units.units, context.selection, event.bdcId) }
     }
     if (event.type === 'catalog.tab.select') {
       return { composition: { ...context.composition, catalogTab: event.tabId } }

@@ -13,6 +13,7 @@ import { QUESTION_TYPE } from '../../resources/bdcs/question/question-config'
 import { BDC_LOCATION } from '../../core/document/content-location'
 import { learningDocumentService } from '../../mods/learning/document/learning-document-service'
 import { ELCE_DOCUMENT_VERSION, LearningDocument } from '../../mods/learning/document/learning-document'
+import { LearningUnitCodec } from '../../mods/learning/units/learning-unit-codec'
 import type { BdcPlacement } from '../../core/document/content-location'
 import { ElceQuestionService } from '../../resources/bdcs/question/domain/question-service'
 import { ListService } from '../../resources/list/domain/list-service'
@@ -53,10 +54,10 @@ describe('Elcé document commands', () => {
     document = applyDocumentCommand(document, createQuestionBdcCommand('bdc-catalog-question', fluxPage.id, 2))
     document = applyDocumentCommand(document, createCarouselBdcCommand('bdc-catalog-carousel', fluxPage.id, 3, 'bdc-carousel-child'))
 
-    const evaluationChapterCommand = createChapterCommand(document, 'Évaluation', CHAPTER_TYPE.EVALUATION)
+    const evaluationChapterCommand = createChapterCommand(unitsOf(document), 'Évaluation', CHAPTER_TYPE.EVALUATION)
     document = applyDocumentCommand(document, evaluationChapterCommand)
     const evaluationPageCommand = createDefaultPageCommand(
-      document,
+      unitsOf(document),
       { kind: PAGE_LOCATION.CHAPTER, chapterId: evaluationChapterCommand.chapterId },
       'Page résultat',
     )
@@ -173,7 +174,7 @@ describe('Elcé document commands', () => {
   it('creates a Diapo with a default Carousel and its first Card child', () => {
     const initial = learningDocumentService.createInitialDocument()
     const command = createDefaultPageCommand(
-      initial,
+      unitsOf(initial),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo de test',
       PAGE_TYPE.DIAPO,
@@ -199,7 +200,7 @@ describe('Elcé document commands', () => {
 
   it('keeps one direct Diapo BDC and permits a standalone Card or Quiz after removing the default Carousel', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const pageCommand = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
+    const pageCommand = createDefaultPageCommand(unitsOf(initial), { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
     let document = applyDocumentCommand(initial, pageCommand)
     document = applyDocumentCommand(document, { type: 'bdc.carousel.delete', bdcId: pageCommand.bdcId })
     document = applyDocumentCommand(document, createStandaloneCardBdcCommand('bdc-diapo-card', pageCommand.pageId))
@@ -260,7 +261,7 @@ describe('Elcé document commands', () => {
 
   it('stores Evaluation chapter options and keeps the 80 percent threshold fixed', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const evaluationChapter = applyDocumentCommand(initial, createChapterCommand(initial, undefined, CHAPTER_TYPE.EVALUATION))
+    const evaluationChapter = applyDocumentCommand(initial, createChapterCommand(unitsOf(initial), undefined, CHAPTER_TYPE.EVALUATION))
     const updated = applyDocumentCommand(evaluationChapter, {
       type: 'chapter.evaluation.settings.update',
       chapterId: evaluationChapter.chapters[1]!.id,
@@ -1071,7 +1072,7 @@ describe('Elcé document commands', () => {
 
   it('only deletes an empty chapter', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const added = applyDocumentCommand(initial, createChapterCommand(initial, 'Annexe'))
+    const added = applyDocumentCommand(initial, createChapterCommand(unitsOf(initial), 'Annexe'))
 
     expect(added.chapters).toHaveLength(2)
     const emptyDeleted = applyDocumentCommand(added, { type: 'chapter.delete', chapterId: added.chapters[1]!.id })
@@ -1249,13 +1250,13 @@ function createCardWithMedia(
 /** Creates a Flux page with its default Question inside a dedicated Evaluation chapter. */
 function createEvaluationPage(document: ReturnType<typeof learningDocumentService.createInitialDocument>) {
   const withChapter = applyDocumentCommand(document, createChapterCommand(
-    document,
+    unitsOf(document),
     'Chapitre Évaluation de test',
     CHAPTER_TYPE.EVALUATION,
   ))
   const chapter = withChapter.chapters.at(-1)!
   const pageCommand = createDefaultPageCommand(
-    withChapter,
+    unitsOf(withChapter),
     { kind: PAGE_LOCATION.CHAPTER, chapterId: chapter.id },
     'Page Évaluation de test',
     PAGE_TYPE.FLUX,
@@ -1265,4 +1266,9 @@ function createEvaluationPage(document: ReturnType<typeof learningDocumentServic
     pageId: pageCommand.pageId,
     defaultBdcId: pageCommand.bdcId,
   }
+}
+
+/** Supplies the unit reader expected by command factories that derive names or placements. */
+function unitsOf(document: LearningDocument) {
+  return LearningUnitCodec.createStore(document).units
 }

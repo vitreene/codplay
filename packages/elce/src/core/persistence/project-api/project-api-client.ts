@@ -251,7 +251,10 @@ export class ProjectApiClient<TDocument, TSerialized> {
 
   /** Retrieves confirmed source bytes for a new independent project copy. */
   public async downloadMedia(documentId: string, mediaId: MediaId): Promise<Blob> {
-    const response = await this.transport.request(`/api/projects/${encodeURIComponent(documentId)}/media/${encodeURIComponent(mediaId)}`)
+    const response = await this.transport.request(
+      `/api/projects/${encodeURIComponent(documentId)}/media/${encodeURIComponent(mediaId)}`,
+      { cache: 'no-store' },
+    )
     if (!response.ok) throw new ElceProjectApiError(response.status, 'source_media_unavailable', mediaId)
     return response.blob()
   }

@@ -212,7 +212,6 @@ export class ProjectApiController<Document extends ProjectApiDocument> {
 
   /** Returns the requested units with the project revision they were read at. */
   public async getUnits(request: Request, projectId: string): Promise<Response> {
-    if (this.persistence.readUnits === undefined) return apiError(API_ERROR.INVALID_REQUEST, 501)
     const keys = new URL(request.url).searchParams.get('keys')?.split(',').filter((key) => key.length > 0) ?? []
     if (keys.length === 0) return apiError(API_ERROR.INVALID_REQUEST, 400)
     const read = await this.persistence.readUnits(projectId, keys)
@@ -238,7 +237,6 @@ export class ProjectApiController<Document extends ProjectApiDocument> {
     }
     const body = await readJsonBody(request)
     if (body.kind === 'invalid') return this.invalidDocumentRequest(projectId, 'invalid_json', undefined, 'PATCH')
-    if (this.persistence.patchDocument === undefined) return apiError(API_ERROR.INVALID_REQUEST, 501)
 
     try {
       const patch = readUnitPatch(body.value)

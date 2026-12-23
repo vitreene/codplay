@@ -6,7 +6,7 @@ import {
   scenarioEntriesForParent,
   scenarioParentChapterId,
 } from '../organization/learning-scenario-tree'
-import type { LearningDocument } from '../document/learning-document'
+import type { LearningReadingOrganization } from './learning-reading-organization'
 import type { ProfileProperty, ProfileValue } from '../profile/domain/learning-profile-types'
 import { learningProfileService } from '../profile/domain/learning-profile-service'
 import { learningTestStateService } from './learning-test-state-service'
@@ -19,7 +19,7 @@ import type { ElceRuntimeData } from './learning-scenario-types'
 export class LearningProgressionService {
   /** Checks profile visibility and chapter prerequisites for a full document. */
   public pageProfileConstraintsAllowAccess(
-    document: LearningDocument,
+    document: LearningReadingOrganization,
     pageId: string,
     context: Readonly<Record<string, unknown>>,
     questionBdcByPage: Readonly<Record<string, string>>,
@@ -47,12 +47,12 @@ export class LearningProgressionService {
 
   /** Checks the configured chapter prerequisite against completed reader progress. */
   public chapterReadingRequirementMet(
-    document: LearningDocument,
+    document: LearningReadingOrganization,
     pageId: string,
     context: Readonly<Record<string, unknown>>,
     questionBdcByPage: Readonly<Record<string, string>>,
   ): boolean {
-    const page = document.pages.find((candidate) => candidate.id === pageId)
+    const page = document.page(pageId)
     if (page?.chapterId === null || page?.chapterId === undefined) return true
     const chapter = document.chapters.find((candidate) => candidate.id === page.chapterId)
     if (chapter === undefined) return true
@@ -143,7 +143,7 @@ export class LearningProgressionService {
   }
 
   /** Returns the ordered pages covered by the previous sibling entry of a chapter. */
-  private previousDocumentEntryPageIds(document: LearningDocument, chapterId: string): readonly string[] {
+  private previousDocumentEntryPageIds(document: LearningReadingOrganization, chapterId: string): readonly string[] {
     const parentChapterId = scenarioParentChapterId(document.data, chapterId)
     const entries = scenarioEntriesForParent(document.data, parentChapterId)
     const chapterIndex = entries.findIndex((entry) => entry.kind === SCENARIO_ENTRY_KIND.CHAPTER && entry.chapterId === chapterId)

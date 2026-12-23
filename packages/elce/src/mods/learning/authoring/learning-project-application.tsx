@@ -138,8 +138,12 @@ export function LearningProjectApplication(handle: Handle) {
       if (context.activeProject === null) return null
       return {
         projectId: context.activeProject.id,
-        document: context.document,
-        selectedPageId: context.selection.selectedPageId ?? context.document.pages[0]?.id ?? null,
+        documentIdentity: context.units,
+        documentRevision: context.units.units.currentRevision,
+        readDocument: () => context.units.view(),
+        selectedPageId: context.selection.selectedPageId
+          ?? actions.authoring.selectScenarioViewModel(controller.getSnapshot()).selectedPage?.id
+          ?? null,
         stylesheet: adminThemes.stylesheet,
       }
     }, learningPreviewDocumentCodec, (listener) => {
@@ -164,14 +168,14 @@ export function LearningProjectApplication(handle: Handle) {
     closeExportDialog()
     const context = controller.getSnapshot().context
     if (context.activeProject === null || context.projectStatus !== 'active' || context.editAccess !== 'active') return
-    exportFacade.exportSighty(context.document, context.mediaSources)
+    exportFacade.exportSighty(context.units.view(), context.mediaSources)
   }
   /** Builds the existing Sighty archive, then lets the dedicated SCORM CLI package it. */
   const exportScorm = (version: ScormVersion, monoSco: boolean): void => {
     closeExportDialog()
     const context = controller.getSnapshot().context
     if (context.activeProject === null || context.projectStatus !== 'active' || context.editAccess !== 'active') return
-    exportFacade.exportScorm(context.document, context.mediaSources, version, monoSco)
+    exportFacade.exportScorm(context.units.view(), context.mediaSources, version, monoSco)
   }
   /** Routes either button or shortcut through the same controller gesture. */
   const runHistoryAction = (kind: 'undo' | 'redo'): void => {

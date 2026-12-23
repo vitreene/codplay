@@ -27,6 +27,11 @@ export interface ProfilePropertyUsageSource {
   readonly bdcs: readonly LearningBdc[]
 }
 
+/** Reads the authored data needed to resolve profile visibility without a full document view. */
+type ProfileVisibilityDocument = ProfileOrganization & Pick<LearningDocument, 'bdc'>
+type ProfileOrganization = Pick<LearningDocument, 'page' | 'chapters'>
+  & { data: Pick<LearningDocument['data'], 'profile' | 'chapters' | 'scenarioEntries'> }
+
 export class LearningProfileService {
 
   /** Applies the one profile-collection rule to preview and scenario preparation. */
@@ -244,7 +249,7 @@ export class LearningProfileService {
   }
 
   /** Resolves one complete visibility list for a BDC, honoring the nearest local override. */
-  public profileVisibilityForBdc(document: LearningDocument, bdcId: string): ProfileConstraint | undefined {
+  public profileVisibilityForBdc(document: ProfileVisibilityDocument, bdcId: string): ProfileConstraint | undefined {
     const bdc = document.bdc(bdcId)
     if (bdc === undefined) return undefined
     const pageId = bdc.pageId ?? this.parentPageId(document, bdc)
@@ -271,8 +276,8 @@ export class LearningProfileService {
   }
 
   /** Returns visibility rules inherited through the chapter path and any local page rule. */
-  public profileVisibilityRulesForPage(document: LearningDocument, pageId: string): readonly ProfileConstraint[] {
-    const page = document.pages.find((candidate) => candidate.id === pageId)
+  public profileVisibilityRulesForPage(document: ProfileOrganization, pageId: string): readonly ProfileConstraint[] {
+    const page = document.page(pageId)
     const chapter = page?.chapterId === null || page?.chapterId === undefined
       ? undefined
       : document.chapters.find((candidate) => candidate.id === page.chapterId)
@@ -293,7 +298,7 @@ export class LearningProfileService {
   }
 
   /** Returns every visibility rule inherited by one chapter from its ancestor path. */
-  public profileVisibilityRulesForChapter(document: LearningDocument, chapterId: string): readonly ProfileConstraint[] {
+  public profileVisibilityRulesForChapter(document: ProfileOrganization, chapterId: string): readonly ProfileConstraint[] {
     const chapter = document.chapters.find((candidate) => candidate.id === chapterId)
     if (chapter === undefined) return []
     const chapterPath = [...scenarioChapterAncestors(document.data, chapter.id), chapter]
@@ -309,7 +314,7 @@ export class LearningProfileService {
 
   /** Returns whether a profile-locked page can be opened. */
   public pageVisibilityAllowsAccess(
-    document: LearningDocument,
+    document: ProfileOrganization,
     pageId: string,
     profileValues: Readonly<Record<string, ProfileValue>>,
   ): boolean {
@@ -320,7 +325,7 @@ export class LearningProfileService {
 
   /** Returns whether a profile-locked chapter remains openable from its own summary entry. */
   public chapterVisibilityAllowsAccess(
-    document: LearningDocument,
+    document: ProfileOrganization,
     chapterId: string,
     profileValues: Readonly<Record<string, ProfileValue>>,
   ): boolean {
@@ -331,7 +336,7 @@ export class LearningProfileService {
 
   /** Returns whether one BDC remains visible under the reader's profile values. */
   public bdcMatchesProfile(
-    document: LearningDocument,
+    document: ProfileVisibilityDocument,
     bdcId: string,
     profileValues: Readonly<Record<string, ProfileValue>>,
   ): boolean {
@@ -575,7 +580,7 @@ export class LearningProfileService {
   }
 
   /** Finds the page that owns an inline or Carousel child BDC. */
-  private parentPageId(document: LearningDocument, bdc: LearningBdc): PageId | null {
+  private parentPageId(document: ProfileVisibilityDocument, bdc: LearningBdc): PageId | null {
     let current = bdc
     while (current.parentBdcId !== null) {
       const parent = document.bdc(current.parentBdcId)
@@ -586,7 +591,7 @@ export class LearningProfileService {
   }
 
   /** Returns parent BDC identifiers in nearest-to-farthest order. */
-  private parentBdcIds(document: LearningDocument, bdc: LearningBdc): readonly string[] {
+  private parentBdcIds(document: ProfileVisibilityDocument, bdc: LearningBdc): readonly string[] {
     const ids: string[] = []
     let parentId = bdc.parentBdcId
     while (parentId !== null) {

@@ -8,7 +8,6 @@ import { decodeSqliteText, encodeNullableSqliteText } from '../../../../../resou
 import {
   CONTENT_BLOCKS_SQLITE_SELECT,
   CONTENT_BLOCK_PLACEMENTS_SQLITE_SELECT,
-  contentBlockFromSqliteRows,
   prepareContentBlockInsert,
   prepareContentBlockPlacementInsert,
 } from '../../../../../resources/document/persistence/sqlite/content-block-queries'
@@ -26,13 +25,16 @@ import {
   sqliteNumberValue,
   sqliteStringValue,
 } from '../../../../../core/persistence/sqlite/sqlite-query-types'
-import { CARD_SQLITE_SELECT, cardContentFromSqliteRow, prepareCardInsert } from '../../../../../resources/bdcs/card/persistence/sqlite/card-queries'
-import { CAROUSEL_SQLITE_SELECT, carouselContentFromSqliteRows, prepareCarouselInsert } from '../../../../../resources/bdcs/carousel/persistence/sqlite/carousel-queries'
-import { QUESTION_ANSWERS_SQLITE_SELECT, QUESTION_SQLITE_SELECT, prepareQuestionInsert, questionContentFromSqliteRows } from '../../../../../resources/bdcs/question/persistence/sqlite/question-queries'
-import { SECTION_SQLITE_SELECT, prepareSectionInsert, sectionContentFromSqliteRow } from '../../../../../resources/bdcs/section/persistence/sqlite/section-queries'
-import { STATISTICAL_GRAPH_SQLITE_SELECT, prepareStatisticalGraphInsert, statisticalGraphContentFromSqliteRow } from '../../../../../resources/bdcs/statistical-graph/persistence/sqlite/statistical-graph-queries'
-import type { ResourceBdc } from '../../../../../resources/document/resource-document-types'
+import { CARD_SQLITE_SELECT, prepareCardInsert } from '../../../../../resources/bdcs/card/persistence/sqlite/card-queries'
+import { CAROUSEL_SQLITE_SELECT, prepareCarouselInsert } from '../../../../../resources/bdcs/carousel/persistence/sqlite/carousel-queries'
+import { QUESTION_ANSWERS_SQLITE_SELECT, QUESTION_SQLITE_SELECT, prepareQuestionInsert } from '../../../../../resources/bdcs/question/persistence/sqlite/question-queries'
+import { SECTION_SQLITE_SELECT, prepareSectionInsert } from '../../../../../resources/bdcs/section/persistence/sqlite/section-queries'
+import { STATISTICAL_GRAPH_SQLITE_SELECT, prepareStatisticalGraphInsert } from '../../../../../resources/bdcs/statistical-graph/persistence/sqlite/statistical-graph-queries'
 import type { MediaMetadata } from '../../../../../core/document/content-document-types'
+import type { UnitKey } from '../../../../../core/units/unit-types'
+import { LazyUnitReader } from '../../../../../core/units/lazy-unit-reader'
+import { InvalidUnitPatchError } from '../../../../../core/units/unit-patch'
+import type { UnitPatch } from '../../../../../core/units/unit-patch'
 import type {
   AcquireProjectEditResult,
   CreateProjectResult,
@@ -48,13 +50,22 @@ import type { MediaPersistence, StoreMediaFileResult, StoredMediaResource } from
 import { QuizHuntProjectDocument, readQuizHuntDocument } from '../../quiz-hunt-document-codec'
 import type { QuizHuntDocument } from '../../../document/quiz-hunt-document-types'
 import type { QuizHuntGameStatePersistence, QuizHuntSavedGameState } from '../../quiz-hunt-game-state-persistence'
+import { mediaFromRow, resourceBdcFromRows, scenarioEntryFromRow } from './quiz-hunt-sqlite-row-mappers'
+import { QuizHuntUnitRowReader } from './quiz-hunt-unit-row-reader'
+import { writeQuizHuntSettingsRows } from './quiz-hunt-settings-row-writer'
+import { QuizHuntUnitRowWriter } from './quiz-hunt-unit-row-writer'
+import { assertQuizHuntUnit } from '../../../units/quiz-hunt-unit-definitions'
+import { QuizHuntCommandProcessor } from '../../../commands/quiz-hunt-command-processor'
 
 type QuizHuntProject = QuizHuntProjectDocument
 type QuizHuntBdc = QuizHuntDocument['bdcs'][number]
 
 /** Persists Quiz Hunt organization and settings around the shared BDC tables. */
 export class QuizHuntSqliteProjectPersistence implements ProjectPersistence<QuizHuntProject>, MediaPersistence, QuizHuntGameStatePersistence {
+  /** Shared SQLite database used by Quiz Hunt persistence operations. */
   private readonly database: SqliteDatabase
+  /** Unit command processor used to validate domain rules for persisted changes. */
+  private readonly commands = new QuizHuntCommandProcessor()
   /** What every mod's persistence shares: grants, revisions, summaries and media files. */
   private readonly catalog: SqliteProjectCatalog
 
@@ -92,6 +103,20 @@ export class QuizHuntSqliteProjectPersistence implements ProjectPersistence<Quiz
   /** Reads one Quiz Hunt project and reconstructs its shared BDC content. */
   public async findProject(projectId: string): Promise<StoredProject<QuizHuntProject> | null> {
     return this.database.transaction((transaction) => readStoredProject(transaction, projectId))
+  }
+
+  /** Reads only the requested Quiz Hunt units and their project summary. */
+  public async readUnits(
+    projectId: string,
+    keys: readonly UnitKey[],
+  ): Promise<Readonly<{ project: ProjectSummary; units: Readonly<Record<string, unknown>> }> | null> {
+    return this.database.transaction(async (transaction) => {
+      const [row] = await queryRows(transaction,
+        "SELECT project_id, name, revision FROM projects WHERE project_id = ? AND mod_key = 'quiz-hunt'", [projectId])
+      if (row === undefined) return null
+      const units = await new QuizHuntUnitRowReader(transaction, projectId).load(keys)
+      return { project: projectSummaryFromRow(row), units: Object.fromEntries(units) }
+    })
   }
 
   /** Reads the latest saved game only for a project in the Quiz Hunt catalog. */
@@ -188,6 +213,39 @@ export class QuizHuntSqliteProjectPersistence implements ProjectPersistence<Quiz
       await clearDocumentRows(transaction, projectId)
       await writeDocumentRows(transaction, document.data)
       return advanced
+    })
+    return typeof written === 'string' ? { kind: written } : { kind: 'saved', project: written }
+  }
+
+  /** Validates and writes only the units in a Quiz Hunt patch. */
+  public async patchDocument(
+    projectId: string,
+    expectedRevision: number,
+    patch: UnitPatch,
+    grant: ProjectEditGrant,
+  ): Promise<SaveProjectDocumentResult> {
+    const written = await this.catalog.writeWithGrant(projectId, grant, async (transaction) => {
+      if (await this.catalog.readRevision(transaction, projectId) !== expectedRevision) return 'revision-mismatch' as const
+      const source = new QuizHuntUnitRowReader(transaction, projectId)
+      const before = await source.load(patch.units.map((unit) => unit.key))
+      const batch = {
+        changes: patch.units.map((unit) => ({
+          key: unit.key,
+          before: before.get(unit.key),
+          after: unit.removed === true ? undefined : unit.value,
+        })),
+      }
+      try {
+        for (const { key, after } of batch.changes) if (after !== undefined) assertQuizHuntUnit(key, after)
+        await new LazyUnitReader(source, batch).run((reader) => this.commands.checkBatch(reader, batch))
+      } catch (error) {
+        throw new InvalidUnitPatchError(error instanceof Error ? error.message : 'Unité refusée.')
+      }
+      await new QuizHuntUnitRowWriter(transaction, projectId).write(batch.changes.map((change) => ({
+        key: change.key,
+        value: change.after,
+      })))
+      return this.catalog.advanceRevision(transaction, projectId, {})
     })
     return typeof written === 'string' ? { kind: written } : { kind: 'saved', project: written }
   }
@@ -334,29 +392,6 @@ async function readDocument(database: ProjectDatabase, projectRow: SqlRow): Prom
   })
 }
 
-/** Reconstructs a shared resource BDC from its common identity and detail tables. */
-function resourceBdcFromRows(
-  row: SqlRow,
-  placement: SqlRow | undefined,
-  section: SqlRow | undefined,
-  question: SqlRow | undefined,
-  answerRows: readonly SqlRow[],
-  carousel: SqlRow | undefined,
-  card: SqlRow | undefined,
-  graph: SqlRow | undefined,
-  allPlacementRows: readonly SqlRow[],
-): ResourceBdc {
-  return {
-    ...contentBlockFromSqliteRows(row, placement),
-    type: sqliteStringValue(row, 'content_block_type'),
-    section: section === undefined ? null : sectionContentFromSqliteRow(section),
-    question: question === undefined ? null : questionContentFromSqliteRows(question, answerRows),
-    carousel: carousel === undefined ? null : carouselContentFromSqliteRows(carousel, allPlacementRows),
-    card: card === undefined ? null : cardContentFromSqliteRow(card),
-    ...(graph === undefined ? {} : { statisticalGraph: statisticalGraphContentFromSqliteRow(graph) }),
-  }
-}
-
 /** Writes Quiz Hunt data while delegating every BDC payload to its shared resource. */
 async function writeDocumentRows(database: ProjectDatabase, document: QuizHuntDocument): Promise<void> {
   await synchronizeMediaRows(database, document.id, document.medias)
@@ -386,7 +421,7 @@ async function writeDocumentRows(database: ProjectDatabase, document: QuizHuntDo
   for (const [position, pageId] of document.catalogPageIds.entries()) {
     await queryRows(database, 'INSERT INTO catalog_pages (project_id, page_id, position) VALUES (?, ?, ?)', [document.id, pageId, position])
   }
-  await synchronizeQuizHuntSettings(database, document)
+  await writeQuizHuntSettingsRows(database, document)
   for (const page of document.pages) {
     await queryRows(database, `
       INSERT INTO quiz_hunt_page_options (project_id, page_id, color_id, mandatory)
@@ -396,37 +431,6 @@ async function writeDocumentRows(database: ProjectDatabase, document: QuizHuntDo
   for (const bdc of document.bdcs) await executePreparedQuery(database, prepareContentBlockInsert(document.id, bdc))
   for (const bdc of document.bdcs) await insertBdcPlacement(database, document, bdc)
   for (const bdc of document.bdcs) await insertBdcDetail(database, document.id, bdc)
-}
-
-/** Persists the Quiz Hunt game settings and its ordered group/color choices. */
-async function synchronizeQuizHuntSettings(database: ProjectDatabase, document: QuizHuntDocument): Promise<void> {
-  const settings = document.settings
-  await queryRows(database, `
-    INSERT INTO quiz_hunt_settings (
-      project_id, menu_presentation, success_card_bdc_id, failure_card_bdc_id,
-      seed, random, time_budget_ms, clue_delay_ms, feedback_delay_ms, extra_enabled,
-      extra_trigger_page_id, authoring_grid_debug
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(project_id) DO UPDATE SET
-      menu_presentation = excluded.menu_presentation,
-      success_card_bdc_id = excluded.success_card_bdc_id,
-      failure_card_bdc_id = excluded.failure_card_bdc_id,
-      seed = excluded.seed, random = excluded.random, time_budget_ms = excluded.time_budget_ms,
-      clue_delay_ms = excluded.clue_delay_ms, feedback_delay_ms = excluded.feedback_delay_ms,
-      extra_enabled = excluded.extra_enabled,
-      extra_trigger_page_id = excluded.extra_trigger_page_id,
-      authoring_grid_debug = excluded.authoring_grid_debug
-  `, [document.id, 'grid', settings.successCardBdcId, settings.failureCardBdcId,
-    settings.seed, Number(settings.random), settings.timeBudgetMs,
-    settings.clueDelayMs, settings.feedbackDelayMs, Number(settings.extraEnabled), settings.extraTriggerPageId,
-    Number(settings.authoringGridDebug)])
-  await queryRows(database, 'DELETE FROM quiz_hunt_groups WHERE project_id = ?', [document.id])
-  for (const [position, group] of settings.groups.entries()) {
-    await queryRows(database, `
-      INSERT INTO quiz_hunt_groups (project_id, group_id, name, color, position)
-      VALUES (?, ?, ?, ?, ?)
-    `, [document.id, group.id, group.name, group.color, position])
-  }
 }
 
 /** Inserts one root or chapter page reference in the shared scenario table. */
@@ -532,18 +536,3 @@ async function clearDocumentRows(database: ProjectDatabase, projectId: string): 
 }
 
 /** Converts a scenario database row to its authored page or chapter reference. */
-function scenarioEntryFromRow(row: SqlRow): QuizHuntDocument['scenarioEntries'][number] {
-  if (row.chapter_id === null) return { kind: 'page', pageId: sqliteStringValue(row, 'page_id') }
-  return { kind: 'chapter', chapterId: sqliteStringValue(row, 'chapter_id') }
-}
-
-/** Converts a shared media row to its document metadata. */
-function mediaFromRow(row: SqlRow): MediaMetadata {
-  return {
-    id: sqliteStringValue(row, 'media_id'),
-    name: sqliteStringValue(row, 'name'),
-    mimeType: sqliteStringValue(row, 'mime_type'),
-    size: sqliteNumberValue(row, 'size_bytes'),
-    caption: sqliteNullableText(row, 'media_caption') ?? '',
-  }
-}

@@ -1,3 +1,4 @@
+import { unitReaderOf } from './fixtures/learning-unit-test-utils'
 import { describe, expect, it } from 'vitest'
 import { CodPlay } from 'codplay'
 import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../learning-definition'
@@ -546,14 +547,12 @@ describe('Elcé Flux scene builder', () => {
 
   it('projects one Result BDC with success and failure persos through CodPlay', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const withChapter = applyDocumentCommand(initial, createChapterCommand(
-      initial,
+    const withChapter = applyDocumentCommand(initial, createChapterCommand(unitReaderOf(initial),
       'Évaluation de test',
       CHAPTER_TYPE.EVALUATION,
     ))
     const chapter = withChapter.chapters.at(-1)!
-    const pageCommand = createDefaultPageCommand(
-      withChapter,
+    const pageCommand = createDefaultPageCommand(unitReaderOf(withChapter),
       { kind: PAGE_LOCATION.CHAPTER, chapterId: chapter.id },
       'Page Évaluation',
       PAGE_TYPE.FLUX,
@@ -566,6 +565,8 @@ describe('Elcé Flux scene builder', () => {
     const emptyBuild = buildFluxSceneForTest(emptyPage, withResult.bdcs, {
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         withResult,
+        emptyPage,
+        withResult.bdcs,
         createLearningSceneBuilders().cardBdcSceneBuilder,
       ),
     })
@@ -599,6 +600,8 @@ describe('Elcé Flux scene builder', () => {
     const build = buildFluxSceneForTest(page, configured.bdcs, {
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         configured,
+        page,
+        configured.bdcs,
         createLearningSceneBuilders().cardBdcSceneBuilder,
       ),
     })

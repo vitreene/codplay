@@ -1,3 +1,4 @@
+import { unitReaderOf } from '../integration/fixtures/learning-unit-test-utils'
 /** @vitest-environment jsdom */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -104,7 +105,7 @@ describe('Elcé player composition', () => {
   it.each(['flux', 'diapo'] as const)('restores current Question answers while reusing the %s page resource', async (pageType) => {
     const initial = learningDocumentService.createInitialDocument()
     const pageCommand = pageType === 'diapo'
-      ? createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, 'Question', PAGE_TYPE.DIAPO)
+      ? createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO }, 'Question', PAGE_TYPE.DIAPO)
       : undefined
     const pageId = pageCommand?.pageId ?? 'page-a'
     const questionId = `question-cache-${pageType}`
@@ -176,7 +177,7 @@ describe('Elcé player composition', () => {
 
   it('reuses unchanged page scenes across organization changes and rebuilds only an edited page scene', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const pageCommand = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO })
+    const pageCommand = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO })
     const withPages = applyDocumentCommand(initial, pageCommand)
     const cache: PageSceneCache = new Map()
     const first = new LearningPageSceneCatalog().build(withPages, {}, cache)
@@ -455,7 +456,7 @@ describe('Elcé player composition', () => {
       })
     }
     if (pageType === 'diapo') {
-      const pageCommand = createDefaultPageCommand(documentModel, { kind: PAGE_LOCATION.SCENARIO }, 'Diapo Sommaire', PAGE_TYPE.DIAPO)
+      const pageCommand = createDefaultPageCommand(unitReaderOf(documentModel), { kind: PAGE_LOCATION.SCENARIO }, 'Diapo Sommaire', PAGE_TYPE.DIAPO)
       pageId = pageCommand.pageId
       documentModel = applyDocumentCommand(documentModel, pageCommand)
       documentModel = applyDocumentCommand(documentModel, { type: 'bdc.carousel.delete', bdcId: pageCommand.bdcId })
@@ -799,13 +800,12 @@ describe('Elcé player composition', () => {
 
   it('plays the default Question BDC of a page created in an Evaluation chapter', async () => {
     const initialDocument = learningDocumentService.createInitialDocument()
-    const withEvaluation = applyDocumentCommand(initialDocument, createChapterCommand(
-      initialDocument,
+    const withEvaluation = applyDocumentCommand(initialDocument, createChapterCommand(unitReaderOf(initialDocument),
       undefined,
       CHAPTER_TYPE.EVALUATION,
     ))
     const evaluationChapter = withEvaluation.chapters.at(-1)!
-    const pageCommand = createDefaultPageCommand(withEvaluation, {
+    const pageCommand = createDefaultPageCommand(unitReaderOf(withEvaluation), {
       kind: PAGE_LOCATION.CHAPTER,
       chapterId: evaluationChapter.id,
     })
@@ -924,8 +924,7 @@ describe('Elcé player composition', () => {
 
   it('renders an image-title Card as a direct Diapo block', async () => {
     const initialDocument = learningDocumentService.createInitialDocument()
-    const diapoCommand = createDefaultPageCommand(
-      initialDocument,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(initialDocument),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Titre sur image',
       PAGE_TYPE.DIAPO,
@@ -971,8 +970,7 @@ describe('Elcé player composition', () => {
     })
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     const initialDocument = learningDocumentService.createInitialDocument()
-    const diapoCommand = createDefaultPageCommand(
-      initialDocument,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(initialDocument),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Carte',
       PAGE_TYPE.DIAPO,
@@ -1053,8 +1051,7 @@ describe('Elcé player composition', () => {
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
     const initialDocument = learningDocumentService.createInitialDocument()
-    const diapoCommand = createDefaultPageCommand(
-      initialDocument,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(initialDocument),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Carousel',
       PAGE_TYPE.DIAPO,
@@ -1134,8 +1131,7 @@ describe('Elcé player composition', () => {
     })
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     const initialDocument = learningDocumentService.createInitialDocument()
-    const diapoCommand = createDefaultPageCommand(
-      initialDocument,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(initialDocument),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Quiz',
       PAGE_TYPE.DIAPO,
@@ -1234,8 +1230,7 @@ describe('Elcé player composition', () => {
       type: 'media.add',
       media: { id: 'media-diapo-carousel-card', name: 'diapo-card.svg', mimeType: 'image/svg+xml', size: 100, caption: '' },
     })
-    const diapoCommand = createDefaultPageCommand(
-      withMedia,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(withMedia),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Carousel image',
       PAGE_TYPE.DIAPO,
@@ -1320,8 +1315,7 @@ describe('Elcé player composition', () => {
       type: 'media.add',
       media: { id: 'media-diapo-replay', name: 'diapo-replay.svg', mimeType: 'image/svg+xml', size: 100, caption: '' },
     })
-    const diapoCommand = createDefaultPageCommand(
-      documentModel,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(documentModel),
       { kind: PAGE_LOCATION.CHAPTER, chapterId },
       'Diapo Carousel',
       PAGE_TYPE.DIAPO,
@@ -1635,8 +1629,7 @@ describe('Elcé player composition', () => {
 
   it('stops automatic progression after selecting a Diapo Carousel point', async () => {
     const initialDocument = learningDocumentService.createInitialDocument()
-    const diapoCommand = createDefaultPageCommand(
-      initialDocument,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(initialDocument),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Carousel automatique',
       PAGE_TYPE.DIAPO,
@@ -3061,8 +3054,7 @@ describe('Elcé player composition', () => {
       type: 'media.add',
       media: { id: 'media-diapo-direct-expansion', name: 'diapo-direct.svg', mimeType: 'image/svg+xml', size: 100, caption: '' },
     })
-    const diapoCommand = createDefaultPageCommand(
-      withMedia,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(withMedia),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo image directe',
       PAGE_TYPE.DIAPO,
@@ -3112,8 +3104,7 @@ describe('Elcé player composition', () => {
       type: 'media.add',
       media: { id: 'media-diapo-question-expansion', name: 'question.svg', mimeType: 'image/svg+xml', size: 100, caption: '' },
     })
-    const diapoCommand = createDefaultPageCommand(
-      withMedia,
+    const diapoCommand = createDefaultPageCommand(unitReaderOf(withMedia),
       { kind: PAGE_LOCATION.SCENARIO },
       'Diapo Question image',
       PAGE_TYPE.DIAPO,
@@ -3318,8 +3309,7 @@ function createCardWithMedia(document: ReturnType<typeof learningDocumentService
 /** Creates an Evaluation chapter with Page F and G, optionally preceded by another Question. */
 function createEvaluationQuestionPages(precedingQuestionName?: string) {
   const initialDocument = learningDocumentService.createInitialDocument()
-  let documentModel = applyDocumentCommand(initialDocument, createChapterCommand(
-    initialDocument,
+  let documentModel = applyDocumentCommand(initialDocument, createChapterCommand(unitReaderOf(initialDocument),
     'Évaluation',
     CHAPTER_TYPE.EVALUATION,
   ))
@@ -3327,11 +3317,11 @@ function createEvaluationQuestionPages(precedingQuestionName?: string) {
   const placement = { kind: PAGE_LOCATION.CHAPTER, chapterId: evaluationChapterId } as const
   const precedingQuestion = precedingQuestionName === undefined
     ? undefined
-    : createDefaultPageCommand(documentModel, placement, precedingQuestionName)
+    : createDefaultPageCommand(unitReaderOf(documentModel), placement, precedingQuestionName)
   if (precedingQuestion !== undefined) documentModel = applyDocumentCommand(documentModel, precedingQuestion)
-  const pageF = createDefaultPageCommand(documentModel, placement, 'Page F')
+  const pageF = createDefaultPageCommand(unitReaderOf(documentModel), placement, 'Page F')
   documentModel = applyDocumentCommand(documentModel, pageF)
-  const pageG = createDefaultPageCommand(documentModel, placement, 'Page G')
+  const pageG = createDefaultPageCommand(unitReaderOf(documentModel), placement, 'Page G')
   documentModel = applyDocumentCommand(documentModel, pageG)
   documentModel = applyDocumentCommand(documentModel, { type: 'bdc.question.delete', bdcId: pageG.bdcId })
   documentModel = applyDocumentCommand(documentModel, createSectionBdcCommand('bdc-result-text-g', pageG.pageId, 0))

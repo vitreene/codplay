@@ -14,15 +14,19 @@ describe('popup preview host', () => {
     const postMessage = vi.fn()
     const popup = { postMessage, focus: vi.fn() } as unknown as Window
     const open = vi.spyOn(window, 'open').mockReturnValue(popup)
+    let document = { pages: [{ id: 'page-a' }] }
+    const readDocument = vi.fn(() => document)
     let currentSnapshot = {
       projectId: 'project-a',
-      document: { pages: [{ id: 'page-a' }] },
+      documentIdentity: document,
+      documentRevision: 0,
+      readDocument,
       selectedPageId: 'page-a',
     }
     const readSnapshot = vi.fn(() => currentSnapshot)
     const host = new PopupPreviewHost(readSnapshot, {
       encode: (document) => document,
-      decode: (payload) => payload as typeof currentSnapshot.document,
+      decode: (payload) => payload as typeof document,
     })
 
     try {
@@ -37,9 +41,12 @@ describe('popup preview host', () => {
         }))
       }
 
+      document = { pages: [{ id: 'page-a' }, { id: 'page-b' }] }
       currentSnapshot = {
         projectId: 'project-a',
-        document: { pages: [{ id: 'page-a' }, { id: 'page-b' }] },
+        documentIdentity: document,
+        documentRevision: 1,
+        readDocument,
         selectedPageId: 'page-b',
       }
       sendRequest('ready', 0)
@@ -67,12 +74,14 @@ describe('popup preview host', () => {
     const postMessage = vi.fn()
     const popup = { postMessage, focus: vi.fn() } as unknown as Window
     const open = vi.spyOn(window, 'open').mockReturnValue(popup)
-    let current = { projectId: 'project-a', document: { version: 0 }, selectedPageId: 'page-a' }
+    const documentIdentity = {}
+    let document = { version: 0 }
+    let current = { projectId: 'project-a', documentIdentity, documentRevision: 0, readDocument: () => document, selectedPageId: 'page-a' }
     let notify: () => void = () => undefined
     let report: (batch: ChangeBatch | null) => void = () => undefined
     const host = new PopupPreviewHost(
       () => current,
-      { encode: (document) => document, decode: (payload) => payload as typeof current.document },
+      { encode: (value) => value, decode: (payload) => payload as typeof document },
       (listener) => {
         notify = listener
         return () => undefined
@@ -91,7 +100,8 @@ describe('popup preview host', () => {
       /** Commits a gesture: the owner reports its batch, changes its document, then notifies. */
       gesture(batch: ChangeBatch | null, next: Partial<typeof current>) {
         report(batch)
-        current = { ...current, document: { version: current.document.version + 1 }, ...next }
+        document = { version: document.version + 1 }
+        current = { ...current, documentRevision: document.version, ...next }
         notify()
       },
       /** Moves only the owner's selection: its document is the same value. */

@@ -41,7 +41,12 @@ export interface DocumentStore<TDocument> {
    * Adds the batches of the gestures since the last write to the journal, which
    * is the only write a gesture costs. `document` is the document after them.
    */
-  appendBatches(document: TDocument, batches: readonly ChangeBatch[], removedMediaIds?: readonly MediaId[]): Promise<void>
+  appendBatches(
+    documentId: string,
+    currentMediaIds: readonly MediaId[],
+    batches: readonly ChangeBatch[],
+    removedMediaIds?: readonly MediaId[],
+  ): Promise<void>
   /** Folds the journal into the image and empties it. */
   compact(documentId: string): Promise<void>
   deleteDocument(documentId: string): Promise<void>

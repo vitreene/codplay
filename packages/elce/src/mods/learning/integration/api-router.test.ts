@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyDocumentCommand } from '../../../domain/commands/document-commands'
 import { learningDocumentService } from '../document/learning-document-service'
 import { LearningDocument } from '../document/learning-document'
+import { LearningUnitCodec } from '../units/learning-unit-codec'
 import { INITIAL_PROJECT_TEST_STATE, type ProjectTestState, type VersionedProjectTestState } from '../reading/learning-test-state-types'
 import type {
   CreateProjectResult,
@@ -11,6 +12,7 @@ import type {
   SaveProjectDocumentResult,
   StoredProject,
 } from '../../../core/server/projects/project-persistence'
+import type { UnitPatch } from '../../../core/units/unit-patch'
 import type { LearningTestStatePersistence, SaveLearningTestStateResult } from '../persistence/server/learning-test-state-persistence'
 import { createLearningApiRouter } from '../composition/server/learning-api-router'
 
@@ -323,6 +325,18 @@ class MemoryProjectPersistence implements ProjectPersistence<LearningDocument>, 
     return this.projects.get(projectId) ?? null
   }
 
+  /** Reads only requested fixture units and their project summary. */
+  public async readUnits(projectId: string, keys: readonly string[]) {
+    const stored = this.projects.get(projectId)
+    if (stored === undefined) return null
+    const store = LearningUnitCodec.createStore(stored.document)
+    const units = Object.fromEntries(keys.flatMap((key) => {
+      const value = store.units.read(key)
+      return value === undefined ? [] : [[key, value] as const]
+    }))
+    return { project: stored.project, units }
+  }
+
   /** Stores a document fixture unless its identifier is already present. */
   public async createProject(document: LearningDocument): Promise<CreateProjectResult> {
     switch (this.projects.has(document.id)) {
@@ -383,6 +397,25 @@ class MemoryProjectPersistence implements ProjectPersistence<LearningDocument>, 
           }
         }
     }
+  }
+
+  /** Applies a fixture unit patch after checking its revision and grant. */
+  public async patchDocument(
+    projectId: string,
+    expectedRevision: number,
+    patch: UnitPatch,
+    grant: ProjectEditGrant,
+  ): Promise<SaveProjectDocumentResult> {
+    const stored = this.projects.get(projectId)
+    if (stored === undefined) return { kind: 'not-found' }
+    if (!await this.hasEditAccess(projectId, grant)) return { kind: 'edit-access-lost' }
+    if (stored.project.revision !== expectedRevision) return { kind: 'revision-mismatch' }
+    const store = LearningUnitCodec.createStore(stored.document)
+    store.applyPatch(patch)
+    const document = store.view()
+    const project = { ...stored.project, name: document.data.name, revision: stored.project.revision + 1 }
+    this.projects.set(projectId, { project, document })
+    return { kind: 'saved', project }
   }
 
   /** Reads preview state independently from the project document revision. */

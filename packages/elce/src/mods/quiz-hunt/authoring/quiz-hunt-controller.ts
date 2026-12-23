@@ -3,35 +3,22 @@ import type { ControllerMachineServices } from '../../../core/controller/control
 import type { ElceProjectSummary } from '../../../core/persistence/project-api/project-api-types'
 import type { DocumentStore } from '../../../core/persistence/indexed-db/document-store-types'
 import type { ProjectSessionOperation, ProjectSessionPort } from '../../../core/projects/project-session-types'
-import type { QuestionEditCommand } from '../../../resources/bdcs/question/authoring/question-command-types'
-import type { CardEditCommand } from '../../../resources/bdcs/card/authoring/card-command-types'
 import type { SectionContent } from '../../../resources/bdcs/section/domain/section-types'
 import type { ElceSectionChange } from '../../../resources/anchoring/domain/anchor-types'
 import type { SectionSelection } from '../../../resources/bdcs/section/authoring/section-selection-types'
 import { SECTION_BDC_TYPE } from '../../../resources/bdcs/section/section-config'
 import type { MediaMetadata } from '../../../core/document/content-document-types'
+import type { UnitReader } from '../../../core/units/unit-types'
+import { unitIdOf, unitKindOf } from '../../../core/units/unit-key'
 import { createObjectUrl, resolveImportedMedia } from '../../../core/media/media-import-service'
 import { QuizHuntDocumentService } from '../document/quiz-hunt-document-service'
 import { QuizHuntUnitCodec } from '../units/quiz-hunt-unit-codec'
-import type { QuizHuntDocument, QuizHuntGroup, QuizHuntSettings } from '../document/quiz-hunt-document-types'
+import { QuizHuntCommandProcessor } from '../commands/quiz-hunt-command-processor'
+import type { QuizHuntDocument } from '../document/quiz-hunt-document-types'
+import type { QuizHuntCommand } from '../commands/quiz-hunt-command-types'
+import { bdcUnitKey, QUIZ_HUNT_UNIT_KIND, pageUnitKey } from '../units/quiz-hunt-unit-types'
 
-export type QuizHuntCommand =
-  | Readonly<{ type: 'document.rename'; name: string }>
-  | Readonly<{ type: 'chapter.rename'; chapterId: string; name: string }>
-  | Readonly<{ type: 'page.rename'; pageId: string; name: string }>
-  | Readonly<{ type: 'page.create'; chapterId: string | null; name: string }>
-  | Readonly<{ type: 'page.delete'; pageId: string }>
-  | Readonly<{ type: 'page.color.set'; pageId: string; colorId: string | null }>
-  | Readonly<{ type: 'page.mandatory.set'; pageId: string; mandatory: boolean }>
-  | Readonly<{ type: 'group.set'; group: QuizHuntGroup }>
-  | Readonly<{ type: 'group.delete'; colorId: string }>
-  | Readonly<{ type: 'settings.update'; settings: Partial<Omit<QuizHuntSettings, 'groups' | 'successCardBdcId' | 'failureCardBdcId'>> }>
-  | Readonly<{ type: 'section.create'; pageId: string; index: number }>
-  | Readonly<{ type: 'section.delete'; bdcId: string }>
-  | Readonly<{ type: 'section.update'; bdcId: string; section: SectionContent }>
-  | Readonly<{ type: 'bdc.move'; bdcId: string; pageId: string; index: number }>
-  | QuestionEditCommand
-  | CardEditCommand
+export type { QuizHuntCommand } from '../commands/quiz-hunt-command-types'
 
 export type QuizHuntCompositionEvent =
   | Readonly<{ type: 'question.media.file.import'; bdcId: string; file: File; media: MediaMetadata }>
@@ -73,57 +60,35 @@ type QuizHuntControllerServices = ControllerMachineServices<
   ProjectSessionPort<QuizHuntDocument>, PageCreateEvent, QuizHuntCompositionEvent, null
 >
 
-/** Routes typed authoring commands to the owning mod and shared resource services. */
-function applyCommand(documents: QuizHuntDocumentService, document: QuizHuntDocument, command: QuizHuntCommand): QuizHuntDocument {
-  switch (command.type) {
-    case 'document.rename': return { ...document, name: command.name }
-    case 'chapter.rename': return documents.renameChapter(document, command.chapterId, command.name)
-    case 'page.rename': return documents.renamePage(document, command.pageId, command.name)
-    case 'page.create': return documents.createPage(document, command.chapterId, command.name)
-    case 'page.delete': return documents.deletePage(document, command.pageId)
-    case 'page.color.set': return documents.setPageColor(document, command.pageId, command.colorId)
-    case 'page.mandatory.set': return documents.setMandatory(document, command.pageId, command.mandatory)
-    case 'group.set': return documents.setGroup(document, command.group)
-    case 'group.delete': return documents.removeGroup(document, command.colorId)
-    case 'settings.update': return documents.updateSettings(document, command.settings)
-    case 'section.create': return documents.addSection(document, command.pageId, command.index)
-    case 'section.delete': return documents.deleteSection(document, command.bdcId)
-    case 'section.update': return documents.updateSection(document, command.bdcId, command.section)
-    case 'bdc.move': return documents.moveBdc(document, command.bdcId, command.pageId, command.index)
-    case 'bdc.question.update': return documents.updateQuestion(document, command.bdcId, command.question)
-    case 'bdc.question.media.set': return documents.setQuestionMedia(document, command.bdcId, command.mediaId)
-    case 'bdc.question.media.attach': return documents.attachQuestionMedia(document, command.bdcId, command.media)
-    case 'bdc.question.delete': return documents.deleteQuestion(document, command.bdcId)
-    case 'bdc.card.update': return documents.updateCard(document, command.bdcId, command.card)
-    case 'bdc.card.layout.set': return documents.setCardLayout(document, command.bdcId, command.layoutId)
-    case 'bdc.card.media.set': return documents.setCardMedia(document, command.bdcId, command.mediaId)
-    case 'bdc.card.media.attach': return documents.attachCardMedia(document, command.bdcId, command.media)
-  }
-}
-
 /** Resolves the current Section content for a queued rich-text transaction. */
-function findSection(document: QuizHuntDocument, bdcId: string): SectionContent {
-  const bdc = document.bdcs.find((candidate) => candidate.id === bdcId)
+function findSection(units: UnitReader, bdcId: string): SectionContent {
+  const bdc = units.read(bdcUnitKey(bdcId)) as QuizHuntDocument['bdcs'][number] | undefined
   if (bdc?.type !== SECTION_BDC_TYPE || bdc.section === null) throw new Error('La Section Quiz Hunt est absente.')
   return bdc.section
 }
 
+/** Reads Quiz Hunt media units for deduplication without assembling the document. */
+function readQuizHuntMedia(units: UnitReader): readonly MediaMetadata[] {
+  return units.keysOfKind(QUIZ_HUNT_UNIT_KIND.MEDIA).flatMap((key) => {
+    const media = units.read(key) as MediaMetadata | undefined
+    return media === undefined ? [] : [media]
+  })
+}
+
 /** Creates the Quiz Hunt composition of the existing queued XState controller. */
 export function createQuizHuntControllerMachine(documents = new QuizHuntDocumentService()) {
+  const commands = new QuizHuntCommandProcessor(documents)
   const services: QuizHuntControllerServices = {
     document: {
       createInitialDocument: () => documents.createInitialDocument(),
-      createUnits: (document) => QuizHuntUnitCodec.createStore(document, documents),
+      createUnits: (document) => {
+        const units = QuizHuntUnitCodec.createStore(document, documents)
+        commands.initialize(units)
+        return units
+      },
       createPageCommand: (_document, event) => event,
-      applyCommand: (units, command) => {
-        const before = units.view()
-        return units.moveTo(before, applyCommand(documents, before, command))
-      },
-      mergeMedia: (units, canonicalMediaId, duplicateMediaIds) => {
-        const before = units.view()
-        const merged = documents.mergeMedia(before, canonicalMediaId, duplicateMediaIds)
-        return merged === null ? null : units.moveTo(before, merged)
-      },
+      applyCommand: (units, command) => commands.apply(units, command),
+      mergeMedia: (units, canonicalMediaId, duplicateMediaIds) => commands.mergeMedia(units, canonicalMediaId, duplicateMediaIds),
     },
     changes: {
       documentChangeForEvent: (event, recordedAt) => {
@@ -149,12 +114,12 @@ export function createQuizHuntControllerMachine(documents = new QuizHuntDocument
         if (event.type !== 'document.apply') return null
         return { kind: 'command', command: event.command, recordedAt, groupKey: event.historyGroupKey ?? null, recordHistory: event.recordHistory !== false }
       },
-      prepare: async (change, document, store, signal) => {
+      prepare: async (change, units, store, signal) => {
         if (change.kind !== 'question-media-import' && change.kind !== 'card-media-import') {
           return { operation: change, mediaCreated: false, mediaSource: null }
         }
         if (store === null) throw new Error('Le stockage Quiz Hunt n’est pas configuré pour un import média.')
-        const { media, created } = await resolveImportedMedia(change.file, change.media, document, store, signal)
+        const { media, created } = await resolveImportedMedia(change.file, change.media, readQuizHuntMedia(units), store, signal)
         const source = created ? createObjectUrl(change.file) : null
         return {
           operation: { ...change, media },
@@ -162,12 +127,12 @@ export function createQuizHuntControllerMachine(documents = new QuizHuntDocument
           mediaSource: source === null ? null : { mediaId: media.id, source },
         }
       },
-      commandForChange: (change, mediaCreated, document) => {
+      commandForChange: (change, mediaCreated, units) => {
         if (change.kind === 'page-create') return change.command
         if (change.kind === 'command') return change.command
         if (change.kind === 'section-edit') {
           if (change.change.kind !== 'content') throw new Error('Quiz Hunt édite les Sections sans ancres.')
-          const previous = findSection(document, change.bdcId)
+          const previous = findSection(units, change.bdcId)
           return {
             type: 'section.update',
             bdcId: change.bdcId,
@@ -211,25 +176,29 @@ export function createQuizHuntControllerMachine(documents = new QuizHuntDocument
       },
     },
     selection: {
-      initial: (document) => ({ pageId: document.pages[0]?.id ?? null, chapterId: null, sectionSelection: null }),
-      afterReplace: (document, current) => document.pages.some((page) => page.id === current.pageId)
+      initial: (units) => ({ pageId: firstPageId(units), chapterId: null, sectionSelection: null }),
+      afterReplace: (units, current) => units.has(pageUnitKey(current.pageId ?? ''))
         ? { ...current, sectionSelection: null }
-        : { pageId: document.pages[0]?.id ?? null, chapterId: null, sectionSelection: null },
-      afterCommand: (document, command, current, selectCreatedPage, selectionAfter) => {
-        if (command.type === 'page.create' && selectCreatedPage) return { pageId: document.pages.at(-1)?.id ?? null, chapterId: null, sectionSelection: null }
+        : { pageId: firstPageId(units), chapterId: null, sectionSelection: null },
+      afterCommand: (units, command, batch, current, selectCreatedPage, selectionAfter) => {
+        const createdPageKey = selectCreatedPage && command.type === 'page.create'
+          ? batch.changes.find((change) => unitKindOf(change.key) === QUIZ_HUNT_UNIT_KIND.PAGE && change.before === undefined)?.key
+          : undefined
+        const createdPageId = createdPageKey === undefined ? undefined : unitIdOf(createdPageKey)
+        if (createdPageId !== undefined) return { pageId: createdPageId, chapterId: null, sectionSelection: null }
         if (command.type === 'page.delete' && current.pageId === command.pageId) {
-          return { pageId: document.pages.find((page) => page.type === 'summary')?.id ?? document.pages[0]?.id ?? null, chapterId: null, sectionSelection: null }
+          return { pageId: summaryPageId(units), chapterId: null, sectionSelection: null }
         }
         const sectionSelection = selectionAfter?.sectionSelection ?? current.sectionSelection
         return {
           ...current,
-          sectionSelection: sectionSelection !== null && document.bdcs.some((bdc) => bdc.id === sectionSelection.sectionBdcId)
+          sectionSelection: sectionSelection !== null && units.has(bdcUnitKey(sectionSelection.sectionBdcId))
             ? sectionSelection
             : null,
         }
       },
-      selectPage: (_document, _current, pageId) => ({ pageId, chapterId: null, sectionSelection: null }),
-      selectChapter: (_document, _current, chapterId) => ({ pageId: null, chapterId, sectionSelection: null }),
+      selectPage: (_units, current, pageId) => ({ ...current, pageId, chapterId: null, sectionSelection: null }),
+      selectChapter: (_units, current, chapterId) => ({ ...current, pageId: null, chapterId, sectionSelection: null }),
     },
     queuedEventTypes: ['question.media.file.import', 'card.media.file.import', 'section.change'],
     additionalEventTypes: [],
@@ -238,6 +207,22 @@ export function createQuizHuntControllerMachine(documents = new QuizHuntDocument
     isBootstrapOperation: (operation) => operation.kind === 'bootstrap',
   }
   return createControllerMachine(services)
+}
+
+/** Returns the first page in the store's stable creation order. */
+function firstPageId(units: UnitReader): string | null {
+  const firstKey = units.keysOfKind(QUIZ_HUNT_UNIT_KIND.PAGE)[0]
+  return firstKey === undefined ? null : unitIdOf(firstKey) as string
+}
+
+/** Prefers the required summary page when a selected page was removed. */
+function summaryPageId(units: UnitReader): string | null {
+  const pageKeys = units.keysOfKind(QUIZ_HUNT_UNIT_KIND.PAGE)
+  const summaryKey = pageKeys.find((key) => {
+    const page = units.read(key) as QuizHuntDocument['pages'][number] | undefined
+    return page?.type === 'summary'
+  })
+  return summaryKey === undefined ? firstPageId(units) : unitIdOf(summaryKey) as string
 }
 
 /** Reports whether a queued Quiz Hunt media import can be cancelled. */

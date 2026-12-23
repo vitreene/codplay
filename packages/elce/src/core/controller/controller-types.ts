@@ -43,7 +43,6 @@ export interface ControllerContext<
   TStore,
   TProjectSession,
 > {
-  readonly document: TDocument
   /** Holds the document as units; the controller is the only writer. */
   readonly units: DocumentUnitStore<TDocument>
   readonly selection: TSelection
@@ -100,7 +99,6 @@ export type ControllerEvent<
   | TCompositionEvent
 
 export interface ProjectControllerSnapshotContext<TDocument, TSelection, TProject> {
-  readonly document: TDocument
   readonly units: DocumentUnitStore<TDocument>
   readonly history: DocumentHistory<TSelection>
   readonly mediaSources: Readonly<Record<MediaId, string>>

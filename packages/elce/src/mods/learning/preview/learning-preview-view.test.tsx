@@ -1,3 +1,4 @@
+import { unitReaderOf } from '../integration/fixtures/learning-unit-test-utils'
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -47,7 +48,7 @@ describe('Learning preview presentation', () => {
     })
     await vi.waitFor(() => expect(rendered.$('#elce-player-stage')?.hidden).toBe(false))
 
-    const newPageCommand = createDefaultPageCommand(originalDocument, { kind: PAGE_LOCATION.SCENARIO })
+    const newPageCommand = createDefaultPageCommand(unitReaderOf(originalDocument), { kind: PAGE_LOCATION.SCENARIO })
     const editedDocument = applyDocumentCommand(originalDocument, newPageCommand)
     await rendered.act(() => (rendered.$('#elce-popup-reader-edited-page') as HTMLButtonElement).click())
     expect(requests.at(-1)).toMatchObject({ type: 'synchronize', requestId: 1 })

@@ -53,8 +53,12 @@ propriétaire du document, de la sélection et de l’accès d’édition.
   confirmé affiché, sans modifier le projet source. La copie garde les
   identifiants de ses médias ; pour les fichiers absents localement, elle garde
   l’identité du projet source. Elle peut rester éditable hors connexion et
-  publier ses médias à la reprise. Un média source introuvable laisse la copie
-  locale en attente avec une indication explicite.
+  publier ses médias à la reprise. `ProjectApiClient.downloadMedia` récupère
+  ces octets avec `cache: 'no-store'` pour éviter qu’une ancienne réponse
+  navigateur sans CORS soit réutilisée après le redémarrage de l’API. Un média
+  source introuvable laisse la copie locale en attente avec une indication
+  explicite. Le test du client API vérifie l’option de cache ; le parcours Brave
+  réel vérifie le transfert média et le retour à l’état « Synchronisé ».
 - Si la synchronisation du projet source échoue, « Enregistrer la copie locale
   sous… » peut conserver sous une autre identité son cache `pending` ou
   `conflict`, puis libérer le droit source sans publier l’ancienne valeur. La
@@ -126,7 +130,12 @@ codec et son catalogue de mod.
   vaut que si la révision lue est celle du dernier patch publié ; sinon, comme
   pour une révision manquée ou publiée sans clés, la fenêtre relit le projet
   entier. Le coût réseau et serveur d'une révision suit le nombre d'unités
-  écrites, pas la taille du document.
+  écrites, pas la taille du document. Son acteur interne porte les états
+  `idle`, `scheduled`, `writing`, `settling`, `failed` et `suspended`. Il garde
+  le document courant et celui de l’écriture active séparément : une nouvelle
+  valeur reçue pendant une publication est envoyée après celle-ci, tandis
+  qu’une suspension attend l’écriture en cours avant de bloquer les suivantes.
+  Le coordinateur conserve les effets API, checkpoint, médias et écoute réseau.
 
 ## Tests de référence
 
@@ -141,3 +150,6 @@ codec et son catalogue de mod.
   couvrent la synchronisation, la création nommée, l’ouverture demandée, la
   conservation de la session après erreur et la libération inter-mod via le
   même acteur.
+- [`project-sync-coordinator.test.ts`](../src/mods/learning/integration/project-sync-coordinator.test.ts)
+  vérifie la publication regroupée, les patchs d’unités, les uploads, l’échec
+  réseau, la suspension pendant une requête et la reprise.

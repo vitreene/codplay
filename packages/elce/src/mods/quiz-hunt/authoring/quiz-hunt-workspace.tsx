@@ -9,7 +9,6 @@ import { renderEditorFrame } from '../../../core/authoring/layout/editor-frame'
 import type { EditorPanelName, EditorPanelVisibility } from '../../../core/authoring/layout/editor-frame'
 import { renderEditorPanelReduceButton } from '../../../core/authoring/layout/editor-panel-controls.tsx'
 import { renderLucideIcon } from '../../../core/authoring/lucide-static-icon'
-import type { ResourceBdc } from '../../../resources/document/resource-document-types'
 import { renderQuestionEditor } from '../../../resources/bdcs/question/authoring/question-editor.tsx'
 import { renderRemixCardEditor } from '../../../resources/bdcs/card/authoring/remix-card-editor'
 import { SectionEditorSession } from '../../../resources/bdcs/section/authoring/section-editor-session'
@@ -26,17 +25,27 @@ import { FLUX_PAGE_ICON } from '../../../resources/pages/flux/flux-page-icon'
 import { DIAPO_PAGE_ICON } from '../../../resources/pages/diapo/diapo-page-icon'
 import { mediaTypeFromMimeType } from '../../../domain/media/media-resource-service'
 import type { SupportedMediaType } from '../../../domain/media/media-resource-service'
-import type { QuizHuntChapter, QuizHuntDocument, QuizHuntPage } from '../document/quiz-hunt-document-types'
+import type { QuizHuntChapter, QuizHuntDocument, QuizHuntPage, QuizHuntSettings, QuizHuntRootEntry } from '../document/quiz-hunt-document-types'
 import { getQuizHuntExtraTriggerCandidates } from '../document/quiz-hunt-extra-trigger'
 import { createQuizHuntGameDraw } from '../reading/quiz-hunt-game-draw'
 import type { QuizHuntEditorFacade } from './quiz-hunt-editor-facade'
 import type { QuizHuntSelection } from './quiz-hunt-controller'
 import { SUMMARY_PROFILE_ACCESS_ICON } from '../../../app/remix/summary-profile-access-icon'
+import type { MediaMetadata } from '../../../core/document/content-document-types'
+import type { ResourceBdc } from '../../../resources/document/resource-document-types'
 
-type QuizHuntMediaById = Readonly<Record<string, Readonly<{ name: string; type: SupportedMediaType; source: string | null }>>>
+type QuizHuntMediaById = Readonly<Record<string, MediaMetadata & Readonly<{ type: SupportedMediaType; source: string | null }>>>
 
 export interface QuizHuntWorkspaceView {
-  readonly document: QuizHuntDocument
+  readonly unitIdentity: object
+  readonly unitRevision: number
+  readonly documentName: string
+  readonly settings: QuizHuntSettings
+  readonly scenarioEntries: readonly QuizHuntRootEntry[]
+  readonly chapters: readonly QuizHuntChapter[]
+  readonly pages: readonly QuizHuntPage[]
+  readonly bdcsById: ReadonlyMap<string, ResourceBdc>
+  readonly mediaById: QuizHuntMediaById
   readonly selection: QuizHuntSelection
   readonly historySelection: QuizHuntSelection | null
   readonly mediaSources: Readonly<Record<string, string>>
@@ -80,18 +89,17 @@ export function renderQuizHuntWorkspace(
   handle: RemixRenderHandle,
   interaction: QuizHuntWorkspaceInteraction,
 ): RemixNode {
-  const selectedPage = view.document.pages.find((page) => page.id === view.selection.pageId)
-  const selectedChapter = view.document.chapters.find((chapter) => (
+  const selectedPage = view.pages.find((page) => page.id === view.selection.pageId)
+  const selectedChapter = view.chapters.find((chapter) => (
     chapter.id === (view.selection.chapterId ?? selectedPage?.chapterId)
   ))
   const summarySettingsOpen = interaction.summarySettingsOpen
   const selectedBdcs = selectedPage === undefined
     ? []
-    : selectedPage.bdcIds.flatMap((bdcId) => view.document.bdcs.filter((bdc) => bdc.id === bdcId))
-  const mediaById: QuizHuntMediaById = Object.fromEntries(view.document.medias.flatMap((media) => {
-    const type = mediaTypeFromMimeType(media.mimeType)
-    return type === null ? [] : [[media.id, { name: media.name, type, source: view.mediaSources[media.id] ?? null }]]
-  }))
+    : selectedPage.bdcIds.flatMap((bdcId) => {
+      const bdc = view.bdcsById.get(bdcId)
+      return bdc === undefined ? [] : [bdc]
+    })
 
   return renderEditorFrame({
     leftPanel: renderQuizHuntScenarioPanel(view, actions, interaction),
@@ -99,7 +107,7 @@ export function renderQuizHuntWorkspace(
       ? <div id="quiz-hunt-result-page-host" className="elce-remix-center-column">
         {interaction.resultPage === 'overview'
           ? renderResultFolderLanding()
-          : renderResultPage(view.document, interaction.resultPage, actions, mediaById)}
+          : renderResultPage(view.settings, view.bdcsById, interaction.resultPage, actions, view.mediaById)}
       </div>
       : interaction.introductionFolderOpen
         ? <div id="quiz-hunt-introduction-page-host" className="elce-remix-center-column">
@@ -107,7 +115,7 @@ export function renderQuizHuntWorkspace(
         </div>
       : summarySettingsOpen
       ? <div id="quiz-hunt-summary-host" className="elce-remix-center-column">
-        {renderSummaryWorkspace(view.document, actions)}
+        {renderSummaryWorkspace(view, actions)}
       </div>
       : selectedPage === undefined
         ? <div id="elce-remix-chapter-settings-host" className="elce-remix-center-column">
@@ -139,11 +147,11 @@ function renderQuizHuntScenarioPanel(
   actions: QuizHuntEditorFacade,
   interaction: QuizHuntWorkspaceInteraction,
 ): RemixNode {
-  const chapters = view.document.scenarioEntries.flatMap((entry) => entry.kind === 'chapter'
-    ? view.document.chapters.filter((chapter) => chapter.id === entry.chapterId && chapter.type !== 'introduction')
+  const chapters = view.scenarioEntries.flatMap((entry) => entry.kind === 'chapter'
+    ? view.chapters.filter((chapter) => chapter.id === entry.chapterId && chapter.type !== 'introduction')
     : [])
-  const introductionChapter = view.document.chapters.find((chapter) => chapter.type === 'introduction')
-  const summaryPage = view.document.pages.find((page) => page.type === 'summary')
+  const introductionChapter = view.chapters.find((chapter) => chapter.type === 'introduction')
+  const summaryPage = view.pages.find((page) => page.type === 'summary')
   const summaryPageSelected = summaryPage?.id === view.selection.pageId
   const summarySelected = interaction.resultPage === null
     && !interaction.introductionFolderOpen
@@ -161,7 +169,7 @@ function renderQuizHuntScenarioPanel(
       <h1 id="elce-outline-title">Scénario</h1>
     </header>
     <div id="elce-outline-scroll-content" className="elce-outline-scroll-content">
-      <p id="elce-document-name">{view.document.name}</p>
+      <p id="elce-document-name">{view.documentName}</p>
       <ol id="quiz-hunt-root-entry-list" className="elce-outline-list">
         <li id="quiz-hunt-scenario-summary-entry">
           <button
@@ -190,7 +198,7 @@ function renderIntroductionFolder(
   actions: QuizHuntEditorFacade,
   interaction: QuizHuntWorkspaceInteraction,
 ): RemixNode {
-  const page = chapter?.pageIds.flatMap((pageId) => view.document.pages.filter((candidate) => candidate.id === pageId))[0]
+  const page = chapter?.pageIds.flatMap((pageId) => view.pages.filter((candidate) => candidate.id === pageId))[0]
   const selected = page?.id === view.selection.pageId || (page === undefined && interaction.introductionFolderOpen)
   return <li id="quiz-hunt-introduction-folder">
     <div id="quiz-hunt-introduction-folder-heading" className="elce-outline-item-heading">
@@ -332,10 +340,10 @@ function renderChapterPages(
 ): RemixNode {
   return <ul id={`quiz-hunt-bank-page-list-${chapter.id}`} className="elce-outline-list">
     {chapter.pageIds.map((pageId) => {
-      const page = view.document.pages.find((candidate) => candidate.id === pageId)
+      const page = view.pages.find((candidate) => candidate.id === pageId)
       if (page === undefined) return null
       const active = view.selection.pageId === page.id
-      const group = view.document.settings.groups.find((candidate) => candidate.id === page.colorId)
+      const group = view.settings.groups.find((candidate) => candidate.id === page.colorId)
       return <li key={page.id} id={`quiz-hunt-bank-page-row-${page.id}`}>
         <div
           id={`quiz-hunt-bank-page-heading-${page.id}`}
@@ -424,7 +432,7 @@ function renderQuizHuntPropertiesPanel(
       : interaction.summarySettingsOpen
       ? null
       : selectedPage !== undefined && (selectedChapter?.type === 'questions' || selectedChapter?.type === 'finals')
-        ? renderQuestionOptions(selectedPage, view.document, actions)
+        ? renderQuestionOptions(selectedPage, view.settings, actions)
       : selectedChapter !== undefined && selectedPage === undefined
           ? renderBankInspector(selectedChapter)
           : selectedPage !== undefined
@@ -435,15 +443,15 @@ function renderQuizHuntPropertiesPanel(
 
 /** Renders the Sommaire and its current deterministic draw. */
 function renderSummaryWorkspace(
-  document: QuizHuntDocument,
+  view: QuizHuntWorkspaceView,
   actions: QuizHuntEditorFacade,
 ): RemixNode {
   return <section id="quiz-hunt-summary-workspace" className="elce-summary-profile-settings quiz-hunt-summary-workspace">
       <header id="quiz-hunt-summary-workspace-heading" className="elce-summary-profile-settings__heading">
         <h1 id="quiz-hunt-summary-workspace-title">Sommaire</h1>
       </header>
-      {renderGameSettings(document, actions)}
-      {renderDrawPreview(document, actions)}
+      {renderGameSettings(view.settings, actions)}
+      {renderDrawPreview({ chapters: view.chapters, pages: view.pages, settings: view.settings }, actions)}
   </section>
 }
 
@@ -457,15 +465,16 @@ function renderIntroductionFolderLanding(): RemixNode {
 
 /** Renders the fixed game result Card inside its virtual authoring page. */
 function renderResultPage(
-  document: QuizHuntDocument,
+  settings: QuizHuntSettings,
+  bdcsById: ReadonlyMap<string, ResourceBdc>,
   resultPage: Exclude<QuizHuntResultPage, 'overview' | null>,
   actions: QuizHuntEditorFacade,
   mediaById: QuizHuntMediaById,
 ): RemixNode {
   const success = resultPage === 'success'
   const title = success ? 'Réussite' : 'Échec'
-  const cardId = success ? document.settings.successCardBdcId : document.settings.failureCardBdcId
-  const card = document.bdcs.find((bdc) => bdc.id === cardId)
+  const cardId = success ? settings.successCardBdcId : settings.failureCardBdcId
+  const card = bdcsById.get(cardId)
   return <section id={`quiz-hunt-result-editor-${resultPage}`} className="elce-panel elce-work-area quiz-hunt-result-editor">
     <h1 id={`quiz-hunt-result-editor-title-${resultPage}`} className="elce-work-area-chapter-title">{title}</h1>
     {card?.type === CARD_BDC_TYPE
@@ -533,7 +542,9 @@ function renderPage(
         return renderQuizHuntSection(bdc, bdc.section, sectionSession, actions, handle, view.historySelection)
       }
       if (bdc.type !== QUESTION_BDC_TYPE || bdc.question === null) return null
-      const media = view.document.medias.find((candidate) => candidate.id === bdc.question?.mediaId) ?? null
+      const media = bdc.question?.mediaId === null || bdc.question?.mediaId === undefined
+        ? null
+        : view.mediaById[bdc.question.mediaId] ?? null
       return renderQuestionEditor({
         bdcId: bdc.id,
         question: bdc.question,
@@ -860,10 +871,9 @@ function renderQuizHuntSection(
 
 /** Renders game timing, extra, and color settings in the Sommaire. */
 function renderGameSettings(
-  document: QuizHuntDocument,
+  settings: QuizHuntSettings,
   actions: QuizHuntEditorFacade,
 ): RemixNode {
-  const settings = document.settings
   const updateNumber = (key: 'timeBudgetMs' | 'clueDelayMs' | 'feedbackDelayMs', value: string): void => {
     const seconds = Number(value)
     if (Number.isFinite(seconds)) actions.updateSettings({ [key]: Math.round(seconds * 1_000) })
@@ -883,7 +893,7 @@ function renderGameSettings(
 
 /** Renders seed, distribution policy and extra-trigger settings in the Sommaire. */
 function renderDrawPreview(
-  document: QuizHuntDocument,
+  document: Pick<QuizHuntDocument, 'chapters' | 'pages' | 'settings'>,
   actions: QuizHuntEditorFacade,
 ): RemixNode {
   const draw = createQuizHuntGameDraw(document, document.settings.seed)
@@ -996,7 +1006,7 @@ function renderGroups(
 }
 
 /** Renders the Sommaire color select and guaranteed-presence option for a bank page. */
-function renderQuestionOptions(page: QuizHuntPage, document: QuizHuntDocument, actions: QuizHuntEditorFacade): RemixNode {
+function renderQuestionOptions(page: QuizHuntPage, settings: QuizHuntSettings, actions: QuizHuntEditorFacade): RemixNode {
   return <fieldset id={`quiz-hunt-page-options-${page.id}`} className="quiz-hunt-page-options">
     <legend id={`quiz-hunt-page-options-title-${page.id}`}>Question du jeu</legend>
     <label id={`quiz-hunt-page-color-label-${page.id}`} htmlFor={`quiz-hunt-page-color-${page.id}`}>Couleur</label>
@@ -1006,7 +1016,7 @@ function renderQuestionOptions(page: QuizHuntPage, document: QuizHuntDocument, a
       mix={on<HTMLSelectElement, 'change'>('change', (event) => actions.setPageColor(page.id, event.currentTarget.value || null))}
     >
       <option id={`quiz-hunt-page-color-none-${page.id}`} value="" selected={page.colorId === null}>Aucune</option>
-      {document.settings.groups.map((group) => <option
+      {settings.groups.map((group) => <option
         id={`quiz-hunt-page-color-option-${page.id}-${group.id}`}
         key={group.id}
         value={group.id}

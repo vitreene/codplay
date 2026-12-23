@@ -9,12 +9,6 @@ export interface DocumentUnitCodec<TDocument> {
   readonly definitions: readonly UnitDefinition[]
   /** Writes every unit of a document, which is how a store is first filled. */
   writeAll(transaction: UnitTransaction, document: TDocument): void
-  /**
-   * `temp` bridge, for a mod whose commands still produce a whole document:
-   * writes the units whose value differs between two documents. Removed when
-   * the mod's commands write through their owners.
-   */
-  writeDifference?(transaction: UnitTransaction, before: TDocument, after: TDocument): void
   /** Assembles the read view of the document from the units. */
   read(reader: UnitReader): TDocument
   /** Rewrites the values of a batch so every reference to a duplicate media points to the canonical one. */
@@ -24,9 +18,9 @@ export interface DocumentUnitCodec<TDocument> {
 }
 
 /**
- * Holds one document as units. The controller owns it; everything else reads
- * the document through `view()`, an immutable value rebuilt only when a
- * transaction changed a unit.
+ * Holds one document as units. The controller owns it; consumers read units
+ * directly or request the complete immutable `view()` when their operation
+ * needs a document value.
  */
 export class DocumentUnitStore<TDocument> {
   /** The unit store this document is held in. */
@@ -66,19 +60,6 @@ export class DocumentUnitStore<TDocument> {
     const document = this.codec.read(this.units)
     this.cachedView = { revision, document }
     return document
-  }
-
-  /**
-   * `temp` bridge: moves the store from one document value to another and
-   * returns the batch. The target value then is the view, so the objects the
-   * readers already hold stay the same.
-   */
-  public moveTo(from: TDocument, to: TDocument): ChangeBatch {
-    const { writeDifference } = this.codec
-    if (writeDifference === undefined) throw new Error('Ce document écrit ses unités par ses commandes : moveTo ne s’applique pas.')
-    const { batch } = this.units.transact((transaction) => writeDifference.call(this.codec, transaction, from, to))
-    this.cachedView = { revision: this.units.currentRevision, document: to }
-    return batch
   }
 
   /** Writes the units of a patch the server published, as one gesture without history; returns its batch. */

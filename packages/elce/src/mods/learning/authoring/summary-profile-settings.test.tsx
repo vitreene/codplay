@@ -31,7 +31,7 @@ describe('Sommaire et profils auteur', () => {
       displayMode.value = 'chapters'
       displayMode.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.data.summary.displayMode).toBe('chapters')
+    expect(controller.getSnapshot().context.units.view().data.summary.displayMode).toBe('chapters')
 
     rendered.cleanup()
     controller.stop()
@@ -42,7 +42,7 @@ describe('Sommaire et profils auteur', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    const summary = controller.getSnapshot().context.document.data.summary
+    const summary = controller.getSnapshot().context.units.view().data.summary
     const rendered = render(renderSummaryProfileSettings({
       view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
@@ -56,9 +56,9 @@ describe('Sommaire et profils auteur', () => {
     const checkbox = rendered.$('#elce-summary-show-in-menu') as HTMLInputElement
     expect(checkbox.checked).toBe(true)
     await rendered.act(() => checkbox.click())
-    expect(controller.getSnapshot().context.document.data.summary).toEqual({ ...summary, showInMenu: false })
+    expect(controller.getSnapshot().context.units.view().data.summary).toEqual({ ...summary, showInMenu: false })
     controller.send({ type: 'history.undo' })
-    expect(controller.getSnapshot().context.document.data.summary).toEqual(summary)
+    expect(controller.getSnapshot().context.units.view().data.summary).toEqual(summary)
 
     rendered.cleanup()
     controller.stop()
@@ -86,7 +86,7 @@ describe('Sommaire et profils auteur', () => {
         joinWithNext: null,
       }],
     }
-    const initialProfile = controller.getSnapshot().context.document.data.profile
+    const initialProfile = controller.getSnapshot().context.units.view().data.profile
     actions.updateProfileDefinition({ ...initialProfile, properties: [property], constraints: [constraint] })
     const onClose = vi.fn()
     const rendered = render(renderSummaryProfileSettings({
@@ -110,12 +110,12 @@ describe('Sommaire et profils auteur', () => {
       title.value = 'Sommaire modifié'
       title.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.data.summary.title).toBe('Sommaire modifié')
+    expect(controller.getSnapshot().context.units.view().data.summary.title).toBe('Sommaire modifié')
 
     await rendered.act(() => rendered.$('#elce-summary-profile-settings-close')?.dispatchEvent(new Event('click', { bubbles: true })))
     expect(onClose).toHaveBeenCalledOnce()
-    expect(controller.getSnapshot().context.document.data.profile.properties).toEqual([property])
-    expect(controller.getSnapshot().context.document.data.profile.constraints).toEqual([constraint])
+    expect(controller.getSnapshot().context.units.view().data.profile.properties).toEqual([property])
+    expect(controller.getSnapshot().context.units.view().data.profile.constraints).toEqual([constraint])
 
     rendered.cleanup()
     controller.stop()
@@ -127,7 +127,7 @@ describe('Sommaire et profils auteur', () => {
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
     const importBackground = vi.spyOn(actions, 'importSummaryBackgroundFile').mockImplementation(() => undefined)
-    let document = controller.getSnapshot().context.document
+    let document = controller.getSnapshot().context.units.view()
     let rendered = render(renderSummaryProfileSettings({
       view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
@@ -160,7 +160,7 @@ describe('Sommaire et profils auteur', () => {
     actions.updateSummarySettings({ ...document.data.summary, backgroundMediaId: background.id })
     const alternativeBackground = { ...background, id: 'media-summary-background-alternative', name: 'autre-fond.jpg' }
     controller.send({ type: 'document.apply', command: { type: 'media.add', media: alternativeBackground } })
-    document = controller.getSnapshot().context.document
+    document = controller.getSnapshot().context.units.view()
     rendered = render(renderSummaryProfileSettings({
       view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {
@@ -186,10 +186,10 @@ describe('Sommaire et profils auteur', () => {
       })
       rendered.$('#elce-summary-background-illustration')?.dispatchEvent(drop)
     })
-    expect(controller.getSnapshot().context.document.data.summary.backgroundMediaId).toBe(alternativeBackground.id)
+    expect(controller.getSnapshot().context.units.view().data.summary.backgroundMediaId).toBe(alternativeBackground.id)
 
     rendered.cleanup()
-    document = controller.getSnapshot().context.document
+    document = controller.getSnapshot().context.units.view()
     rendered = render(renderSummaryProfileSettings({
       view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: { [alternativeBackground.id]: 'blob:summary-background-alternative' },
@@ -199,7 +199,7 @@ describe('Sommaire et profils auteur', () => {
       onError: () => undefined,
     }))
     await rendered.act(() => rendered.$('#elce-summary-background-media-clear')?.dispatchEvent(new Event('click', { bubbles: true })))
-    expect(controller.getSnapshot().context.document.data.summary.backgroundMediaId).toBeNull()
+    expect(controller.getSnapshot().context.units.view().data.summary.backgroundMediaId).toBeNull()
     rendered.cleanup()
     controller.stop()
   })
@@ -209,9 +209,9 @@ describe('Sommaire et profils auteur', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    const initial = controller.getSnapshot().context.document
+    const initial = controller.getSnapshot().context.units.view()
     actions.updateSummarySettings({ ...initial.data.summary, permanentAccess: true })
-    let document = controller.getSnapshot().context.document
+    let document = controller.getSnapshot().context.units.view()
     let rendered = render(renderSummaryProfileSettings({
       view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
       mediaSources: {},
@@ -226,7 +226,7 @@ describe('Sommaire et profils auteur', () => {
 
       rendered.cleanup()
       actions.updateSummarySettings({ ...document.data.summary, showAtRoot: true })
-      document = controller.getSnapshot().context.document
+      document = controller.getSnapshot().context.units.view()
       rendered = render(renderSummaryProfileSettings({
         view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
         mediaSources: {},
@@ -262,7 +262,7 @@ describe('Sommaire et profils auteur', () => {
       continuation.value = 'free'
       continuation.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.data.summary.pageContinuationMode).toBe('free')
+    expect(controller.getSnapshot().context.units.view().data.summary.pageContinuationMode).toBe('free')
 
     rendered.cleanup()
     controller.stop()
@@ -274,8 +274,8 @@ describe('Sommaire et profils auteur', () => {
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
     actions.createPage({ kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-1' })
-    actions.createChapter(controller.getSnapshot().context.document)
-    const currentProfile = controller.getSnapshot().context.document.data.profile
+    actions.createChapter()
+    const currentProfile = controller.getSnapshot().context.units.view().data.profile
     const property: ProfileProperty = {
       id: 'profile-audience',
       name: 'audience',
@@ -373,7 +373,7 @@ describe('Sommaire et profils auteur', () => {
       required: false,
       choices: [],
     }
-    const initialProfile = controller.getSnapshot().context.document.data.profile
+    const initialProfile = controller.getSnapshot().context.units.view().data.profile
     actions.updateProfileDefinition({ ...initialProfile, properties: [property] })
     const onClose = vi.fn()
     const rendered = render(renderSummaryProfileSettings({
@@ -396,7 +396,7 @@ describe('Sommaire et profils auteur', () => {
     })
 
     expect(onClose).toHaveBeenCalledOnce()
-    const savedProfile = controller.getSnapshot().context.document.data.profile
+    const savedProfile = controller.getSnapshot().context.units.view().data.profile
     expect(savedProfile.constraints).toEqual(expect.arrayContaining([
       expect.objectContaining({
         target: { kind: 'chapter', id: 'chapter-1' },
@@ -409,12 +409,12 @@ describe('Sommaire et profils auteur', () => {
     ]))
 
     actions.createPage({ kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-1' })
-    const futurePage = controller.getSnapshot().context.document.pages.at(-1)
+    const futurePage = controller.getSnapshot().context.units.view().pages.at(-1)
     if (futurePage === undefined) throw new Error('The future chapter page fixture was not created.')
     actions.createSection(futurePage.id, 0)
-    const futureSection = controller.getSnapshot().context.document.pages.at(-1)?.bdcIds[0]
+    const futureSection = controller.getSnapshot().context.units.view().pages.at(-1)?.bdcIds[0]
     if (futureSection === undefined) throw new Error('The future chapter Section fixture was not created.')
-    expect(learningProfileService.profileVisibilityForBdc(controller.getSnapshot().context.document, futureSection)).toEqual(
+    expect(learningProfileService.profileVisibilityForBdc(controller.getSnapshot().context.units.view(), futureSection)).toEqual(
       expect.objectContaining({
         target: { kind: 'chapter', id: 'chapter-1' },
         conditions: [{
@@ -441,7 +441,7 @@ describe('Sommaire et profils auteur', () => {
       required: false,
       choices: [],
     }
-    const initialProfile = controller.getSnapshot().context.document.data.profile
+    const initialProfile = controller.getSnapshot().context.units.view().data.profile
     const chapterRule = {
       id: 'chapter-audience-rule',
       target: { kind: 'chapter' as const, id: 'chapter-1' },
@@ -479,7 +479,7 @@ describe('Sommaire et profils auteur', () => {
     })
 
     expect(onClose).toHaveBeenCalledOnce()
-    let document = controller.getSnapshot().context.document
+    let document = controller.getSnapshot().context.units.view()
     expect(document.data.profile.constraints).toEqual(expect.arrayContaining([
       chapterRule,
       expect.objectContaining({
@@ -497,12 +497,12 @@ describe('Sommaire et profils auteur', () => {
     }))
 
     actions.createPage({ kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-1' })
-    const futurePage = controller.getSnapshot().context.document.pages.at(-1)
+    const futurePage = controller.getSnapshot().context.units.view().pages.at(-1)
     if (futurePage === undefined) throw new Error('The future chapter page fixture was not created.')
     actions.createSection(futurePage.id, 0)
-    const futureSection = controller.getSnapshot().context.document.pages.at(-1)?.bdcIds[0]
+    const futureSection = controller.getSnapshot().context.units.view().pages.at(-1)?.bdcIds[0]
     if (futureSection === undefined) throw new Error('The future chapter Section fixture was not created.')
-    document = controller.getSnapshot().context.document
+    document = controller.getSnapshot().context.units.view()
     expect(learningProfileService.profileVisibilityForBdc(document, futureSection)).toEqual(expect.objectContaining({
       target: { kind: 'chapter', id: 'chapter-1' },
       conditions: [expect.objectContaining({ condition: { kind: 'text', operator: 'equals', value: 'student' } })],
@@ -525,7 +525,7 @@ describe('Sommaire et profils auteur', () => {
       choices: [],
     }
     actions.updateProfileDefinition({
-      ...controller.getSnapshot().context.document.data.profile,
+      ...controller.getSnapshot().context.units.view().data.profile,
       properties: [property],
     })
     const onClose = vi.fn()
@@ -566,7 +566,7 @@ describe('Sommaire et profils auteur', () => {
     })
 
     expect(onClose).toHaveBeenCalledOnce()
-    const document = controller.getSnapshot().context.document
+    const document = controller.getSnapshot().context.units.view()
     const chapterVisibility = document.data.profile.constraints.find((entry) => entry.target.kind === 'chapter')
     expect(chapterVisibility?.conditions).toEqual([
       { propertyId: property.id, condition: { kind: 'text', operator: 'equals', value: 'teacher' }, joinWithNext: 'or' },
@@ -611,7 +611,7 @@ describe('Sommaire et profils auteur', () => {
       }],
     }
     actions.updateProfileDefinition({
-      ...controller.getSnapshot().context.document.data.profile,
+      ...controller.getSnapshot().context.units.view().data.profile,
       properties: [property],
       constraints: [chapterVisibility, pageVisibility],
     })
@@ -634,7 +634,7 @@ describe('Sommaire et profils auteur', () => {
       ;(rendered.$('#elce-summary-profile-settings-save') as HTMLButtonElement).click()
     })
 
-    const document = controller.getSnapshot().context.document
+    const document = controller.getSnapshot().context.units.view()
     expect(document.data.profile.constraints).toEqual([chapterVisibility])
     expect(learningProfileService.profileVisibilityForBdc(document, 'bdc-section-1')).toEqual(chapterVisibility)
     rendered.cleanup()
@@ -697,12 +697,12 @@ describe('Sommaire et profils auteur', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    actions.createChapter(controller.getSnapshot().context.document)
-    actions.createChapter(controller.getSnapshot().context.document)
+    actions.createChapter()
+    actions.createChapter()
     actions.createPage({ kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-1' })
-    const secondChapter = controller.getSnapshot().context.document.chapters[1]
-    const thirdChapter = controller.getSnapshot().context.document.chapters[2]
-    const additionalPageId = controller.getSnapshot().context.document.chapters[0]?.pageIds[1]
+    const secondChapter = controller.getSnapshot().context.units.view().chapters[1]
+    const thirdChapter = controller.getSnapshot().context.units.view().chapters[2]
+    const additionalPageId = controller.getSnapshot().context.units.view().chapters[0]?.pageIds[1]
     if (secondChapter === undefined) throw new Error('The second chapter fixture was not created.')
     if (thirdChapter === undefined) throw new Error('The third chapter fixture was not created.')
     if (additionalPageId === undefined) throw new Error('The chapter partial-selection fixture was not created.')
@@ -725,7 +725,7 @@ describe('Sommaire et profils auteur', () => {
       }],
     }
     const profile: ProfileDefinition = {
-      ...controller.getSnapshot().context.document.data.profile,
+      ...controller.getSnapshot().context.units.view().data.profile,
       properties: [property],
       constraints: [
         {
@@ -818,7 +818,7 @@ describe('Sommaire et profils auteur', () => {
     })
 
     expect(onClose).toHaveBeenCalledOnce()
-    const savedProfile = controller.getSnapshot().context.document.data.profile
+    const savedProfile = controller.getSnapshot().context.units.view().data.profile
     expect(savedProfile.constraints).toHaveLength(3)
     expect(savedProfile.constraints).toContainEqual(existingBdcConstraint)
     expect(savedProfile.constraints.filter((rule) => rule.target.id === 'page-a' || rule.target.id === secondChapter.id)
@@ -836,12 +836,12 @@ describe('Sommaire et profils auteur', () => {
     }])
 
     actions.createPage({ kind: PAGE_LOCATION.CHAPTER, chapterId: secondChapter.id })
-    const futurePage = controller.getSnapshot().context.document.pages.at(-1)
+    const futurePage = controller.getSnapshot().context.units.view().pages.at(-1)
     if (futurePage === undefined) throw new Error('The future-page fixture was not created.')
     actions.createSection(futurePage.id, 0)
-    const futureSection = controller.getSnapshot().context.document.pages.at(-1)?.bdcIds[0]
+    const futureSection = controller.getSnapshot().context.units.view().pages.at(-1)?.bdcIds[0]
     if (futureSection === undefined) throw new Error('The future-page Section was not created.')
-    expect(learningProfileService.profileVisibilityForBdc(controller.getSnapshot().context.document, futureSection)).toEqual(expect.objectContaining({
+    expect(learningProfileService.profileVisibilityForBdc(controller.getSnapshot().context.units.view(), futureSection)).toEqual(expect.objectContaining({
       target: { kind: 'chapter', id: secondChapter.id },
       conditions: [expect.objectContaining({ condition: { kind: 'text', operator: 'equals', value: 'teacher' } })],
     }))
@@ -855,8 +855,8 @@ describe('Sommaire et profils auteur', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    actions.createChapter(controller.getSnapshot().context.document)
-    const secondChapter = controller.getSnapshot().context.document.chapters[1]
+    actions.createChapter()
+    const secondChapter = controller.getSnapshot().context.units.view().chapters[1]
     if (secondChapter === undefined) throw new Error('Le second chapitre fixture est absent.')
     const rendered = render(renderSummaryProfileSettings({
       view: actions.authoring.selectSummaryProfileViewModel(controller.getSnapshot()),
@@ -881,7 +881,7 @@ describe('Sommaire et profils auteur', () => {
       saveButton.click()
     })
 
-    expect(controller.getSnapshot().context.document.data.profile.readingConstraints).toEqual([{
+    expect(controller.getSnapshot().context.units.view().data.profile.readingConstraints).toEqual([{
       id: expect.any(String),
       target: { kind: 'chapter', id: secondChapter.id },
       requirement: { kind: 'previous-chapter' },

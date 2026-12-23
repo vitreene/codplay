@@ -334,21 +334,34 @@ async function isPortAvailable(port: number, host: string): Promise<boolean> {
 /** Recognizes an Elcé API that follows the local browser CORS contract. */
 async function isElceApiAvailable(port: number): Promise<boolean> {
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/api/projects`, {
-      headers: { Origin: LOCAL_API_PROBE_ORIGIN },
+    const apiOrigin = `http://127.0.0.1:${port}`
+    const requestHeaders = { Origin: LOCAL_API_PROBE_ORIGIN }
+    const response = await fetch(`${apiOrigin}/api/projects`, {
+      headers: requestHeaders,
       signal: AbortSignal.timeout(1500),
     })
     if (!response.ok) return false
-    if (response.headers.get('Access-Control-Allow-Origin') !== LOCAL_API_PROBE_ORIGIN) return false
-    const variesByOrigin = response.headers.get('Vary')?.split(',')
-      .some((value) => value.trim().toLowerCase() === 'origin')
-    if (!variesByOrigin) return false
+    if (!hasExpectedLocalCors(response, LOCAL_API_PROBE_ORIGIN)) return false
     const body: unknown = await response.json()
-    return typeof body === 'object' && body !== null
-      && Array.isArray((body as { readonly projects?: unknown }).projects)
+    if (typeof body !== 'object' || body === null
+      || !Array.isArray((body as { readonly projects?: unknown }).projects)) return false
+
+    const mediaResponse = await fetch(
+      `${apiOrigin}/api/projects/__elce_cors_probe__/media/__elce_cors_probe__`,
+      { headers: requestHeaders, signal: AbortSignal.timeout(1500) },
+    )
+    return mediaResponse.status === 404
+      && hasExpectedLocalCors(mediaResponse, LOCAL_API_PROBE_ORIGIN)
   } catch {
     return false
   }
+}
+
+/** Checks the CORS response headers required by local Elcé browser requests. */
+function hasExpectedLocalCors(response: Response, origin: string): boolean {
+  if (response.headers.get('Access-Control-Allow-Origin') !== origin) return false
+  return response.headers.get('Vary')?.split(',')
+    .some((value) => value.trim().toLowerCase() === 'origin') ?? false
 }
 
 /** Resolves the browser API origin without sending a mobile client to its own loopback. */

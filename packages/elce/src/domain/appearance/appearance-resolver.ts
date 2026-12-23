@@ -43,7 +43,7 @@ interface AppearanceLayer {
 }
 
 /** Resolves sparse local appearance values through BDC, page, project and app scopes. */
-export function resolveAppearance(document: ResourceDocumentData, target: AppearanceTarget): ResolvedAppearance {
+export function resolveAppearance(document: Pick<ResourceDocumentData, 'appearance' | 'pages' | 'bdcs'>, target: AppearanceTarget): ResolvedAppearance {
   const layers = [...appearanceLayers(document, target), {
     source: { kind: 'application' } as const,
     settings: APP_APPEARANCE_DEFAULTS,
@@ -125,7 +125,7 @@ export function resolveAppearanceContrastContext(
 }
 
 /** Builds the nearest-to-farthest document context for one appearance target. */
-function appearanceLayers(document: ResourceDocumentData, target: AppearanceTarget): AppearanceLayer[] {
+function appearanceLayers(document: Pick<ResourceDocumentData, 'appearance' | 'pages' | 'bdcs'>, target: AppearanceTarget): AppearanceLayer[] {
   const layers: AppearanceLayer[] = []
   const addDocument = (): void => {
     layers.push({ source: { kind: 'document' }, settings: document.appearance })

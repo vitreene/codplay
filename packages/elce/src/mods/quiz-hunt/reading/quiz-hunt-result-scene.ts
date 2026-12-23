@@ -76,7 +76,7 @@ const RESULT_PRESENTATION_STYLES = `
 
 /** Builds the editable success and failure Cards as normal game-content views. */
 export function buildQuizHuntResultScenes(
-  document: QuizHuntDocument,
+  document: Pick<QuizHuntDocument, 'settings' | 'bdcs' | 'medias'>,
   mediaSources: Readonly<Record<string, string>> = {},
 ): Readonly<{ success: ResultScene; failure: ResultScene }> {
   const successBdc = document.bdcs.find((bdc) => bdc.id === document.settings.successCardBdcId)

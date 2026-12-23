@@ -2,6 +2,7 @@ import { applyDocumentCommand, createChapterCommand, createDefaultPageCommand } 
 import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import type { LearningDocument } from '../document/learning-document'
 import { learningDocumentService } from '../document/learning-document-service'
+import { LearningUnitCodec } from '../units/learning-unit-codec'
 
 /** Shape of the synthetic document built by the measurement bench. */
 export type LargeDocumentShape = Readonly<{
@@ -30,11 +31,13 @@ function sectionText(seed: number, wordCount: number): string {
 export function buildLargeLearningDocument(shape: LargeDocumentShape): LearningDocument {
   let document = learningDocumentService.createInitialDocument()
   for (let chapterIndex = 0; chapterIndex < shape.chapters; chapterIndex += 1) {
-    const chapterCommand = createChapterCommand(document, `Chapitre ${chapterIndex + 1}`)
+    const units = LearningUnitCodec.createStore(document).units
+    const chapterCommand = createChapterCommand(units, `Chapitre ${chapterIndex + 1}`)
     document = applyDocumentCommand(document, chapterCommand)
     for (let pageIndex = 0; pageIndex < shape.pagesPerChapter; pageIndex += 1) {
+      const pageUnits = LearningUnitCodec.createStore(document).units
       const pageCommand = createDefaultPageCommand(
-        document,
+        pageUnits,
         { kind: PAGE_LOCATION.CHAPTER, chapterId: chapterCommand.chapterId },
         `Page ${chapterIndex + 1}.${pageIndex + 1}`,
       )

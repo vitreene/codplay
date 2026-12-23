@@ -26,6 +26,9 @@ import type { QuizHuntGameCatalog } from './quiz-hunt-game-catalog'
 import { resolveQuizHuntColorStyle } from './quiz-hunt-color-style.ts'
 import { createQuizHuntInlineTextSceneFeature } from './quiz-hunt-inline-text-scene'
 
+/** Reads the page-local resources and the game settings used by its scene. */
+type QuizHuntPageSceneInput = Pick<QuizHuntDocument, 'settings' | 'chapters' | 'bdcs' | 'medias'>
+
 export const QUIZ_HUNT_VIDEO_EVENT = {
   PLAY: 'quiz-hunt:video:play',
   PAUSE: 'quiz-hunt:video:pause',
@@ -39,7 +42,7 @@ export function quizHuntVideoStartEvent(pageId: string): string {
 }
 
 /** Finds the first video-backed Question BDC on a non-summary Quiz Hunt page. */
-export function findQuizHuntClueVideoBdc(page: QuizHuntPage, document: QuizHuntDocument) {
+export function findQuizHuntClueVideoBdc(page: QuizHuntPage, document: Pick<QuizHuntPageSceneInput, 'bdcs' | 'medias'>) {
   if (page.type === 'summary') return undefined
   const pageBdcs = page.bdcIds.flatMap((bdcId) => document.bdcs.find((bdc) => bdc.id === bdcId) ?? [])
   return pageBdcs.find((bdc) => {
@@ -215,6 +218,54 @@ export function buildQuizHuntPageSceneCatalog(
   game: QuizHuntGameCatalog,
   mediaSources: Readonly<Record<string, string>> = {},
 ): Readonly<Record<string, SightySceneSourceValue>> {
+  const bdcsById = new Map(document.bdcs.map((bdc) => [bdc.id, bdc]))
+  const childIds = new Map<string, string[]>()
+  for (const { id, parentBdcId } of document.bdcs) {
+    if (parentBdcId === null) continue
+    const children = childIds.get(parentBdcId) ?? []
+    children.push(id)
+    childIds.set(parentBdcId, children)
+  }
+  const mediaById = new Map(document.medias.map((media) => [media.id, media]))
+  const chaptersById = new Map(document.chapters.map((chapter) => [chapter.id, chapter]))
+  return Object.fromEntries(document.pages.flatMap((page) => {
+    if (page.type === 'summary') return []
+    const chapter = page.chapterId === null ? undefined : chaptersById.get(page.chapterId)
+    const input = {
+      settings: document.settings,
+      chapters: chapter === undefined ? [] : [chapter],
+      ...quizHuntSceneResources(page.bdcIds, (id) => bdcsById.get(id),
+        (id) => childIds.get(id) ?? [], (id) => mediaById.get(id)),
+    }
+    return [[`scene-page-${page.id}`, buildQuizHuntPageScene(page, input, game, mediaSources)]]
+  }))
+}
+
+/** Reads the resources of a page or result card, including nested BDCs. */
+export function quizHuntSceneResources(
+  ids: readonly string[],
+  readBdc: (id: string) => QuizHuntDocument['bdcs'][number] | undefined,
+  childrenOf: (id: string) => readonly string[],
+  readMedia: (id: string) => QuizHuntDocument['medias'][number] | undefined,
+) {
+  /** Reads the descendants of a BDC through their authored placement links. */
+  const subtree = (id: string): QuizHuntDocument['bdcs'] => {
+    const bdc = readBdc(id)
+    return bdc === undefined ? [] : [bdc, ...childrenOf(id).flatMap(subtree)]
+  }
+  const bdcs = ids.flatMap(subtree)
+  const mediaIds = new Set(bdcs.flatMap((bdc) => [bdc.question?.mediaId, bdc.card?.mediaId, bdc.avatar?.take?.audioMediaId]))
+  const medias = [...mediaIds].flatMap((id) => id == null ? [] : readMedia(id) ?? [])
+  return { bdcs, medias }
+}
+
+/** Builds one authored page through the same resource and game builders used at opening. */
+export function buildQuizHuntPageScene(
+  page: QuizHuntPage,
+  document: QuizHuntPageSceneInput,
+  game: QuizHuntGameCatalog,
+  mediaSources: Readonly<Record<string, string>>,
+): SightySceneSourceValue {
   const presetBuilder = new ElceCardPresetBuilder(QUIZ_HUNT_RESOURCE_PRESETS)
   const inlineTextSceneFeature = createQuizHuntInlineTextSceneFeature()
   const cardBdcSceneBuilder = new ElceCardBdcSceneBuilder(presetBuilder, inlineTextSceneFeature)
@@ -224,44 +275,41 @@ export function buildQuizHuntPageSceneCatalog(
     return type === null ? [] : [[media.id, type]]
   }))
 
-  return Object.fromEntries(document.pages.flatMap((page) => {
-    if (page.type === 'summary') return []
-    const editorSettings = editorSettingsResolver.resolvePage(
-      page,
-      document.bdcs,
-      ELCE_EDITOR_SETTINGS.revelation.projectDefaults,
-    )
-    const options = {
-      mediaSources,
-      mediaTypes,
-      editorSettings,
-      presetBuilder,
-      cardBdcSceneBuilder,
-      carouselSceneBuilder,
-      inlineTextSceneFeature,
+  const editorSettings = editorSettingsResolver.resolvePage(
+    page,
+    document.bdcs,
+    ELCE_EDITOR_SETTINGS.revelation.projectDefaults,
+  )
+  const options = {
+    mediaSources,
+    mediaTypes,
+    editorSettings,
+    presetBuilder,
+    cardBdcSceneBuilder,
+    carouselSceneBuilder,
+    inlineTextSceneFeature,
+  }
+  const pageScene = page.type === 'diapo'
+    ? buildDiapoScene(page, document.bdcs, options)
+    : buildFluxScene(page, document.bdcs, options)
+  const chapter = document.chapters.find((candidate) => candidate.id === page.chapterId)
+  const isBankPage = chapter?.type === 'questions' || chapter?.type === 'finals'
+  const sceneDoc = isBankPage ? buildQuizHuntGamePageScene(pageScene.sceneDoc, page, document, game) : pageScene.sceneDoc
+  const questionReset = pageScene.questionReset
+  const styleSheet = [
+    QUIZ_HUNT_RESOURCE_STYLE_SHEET,
+    QUIZ_HUNT_CLUE_STYLE_SHEET,
+    ...pageScene.styleSheets,
+    ...(isBankPage ? [QUIZ_HUNT_GAME_PAGE_STYLE_SHEET] : []),
+  ].filter((css) => css.length > 0).join('\n')
+  const source: SightySceneSourceValue = styleSheet.length === 0 && questionReset === undefined
+    ? sceneDoc
+    : {
+      sceneDoc,
+      ...(styleSheet.length === 0 ? {} : { styleSheet }),
+      ...(questionReset === undefined ? {} : { onReset: createQuizHuntQuestionResetHandler(page.id) }),
     }
-    const pageScene = page.type === 'diapo'
-      ? buildDiapoSceneForQuizHunt(page, document, options)
-      : buildFluxScene(page, document.bdcs, options)
-    const chapter = document.chapters.find((candidate) => candidate.id === page.chapterId)
-    const isBankPage = chapter?.type === 'questions' || chapter?.type === 'finals'
-    const sceneDoc = isBankPage ? buildQuizHuntGamePageScene(pageScene.sceneDoc, page, document, game) : pageScene.sceneDoc
-    const questionReset = pageScene.questionReset
-    const styleSheet = [
-      QUIZ_HUNT_RESOURCE_STYLE_SHEET,
-      QUIZ_HUNT_CLUE_STYLE_SHEET,
-      ...pageScene.styleSheets,
-      ...(isBankPage ? [QUIZ_HUNT_GAME_PAGE_STYLE_SHEET] : []),
-    ].filter((css) => css.length > 0).join('\n')
-    const source: SightySceneSourceValue = styleSheet.length === 0 && questionReset === undefined
-      ? sceneDoc
-      : {
-        sceneDoc,
-        ...(styleSheet.length === 0 ? {} : { styleSheet }),
-        ...(questionReset === undefined ? {} : { onReset: createQuizHuntQuestionResetHandler(page.id) }),
-      }
-    return [[`scene-page-${page.id}`, source]]
-  }))
+  return source
 }
 
 /** Resets only the shared Question story requested by a Quiz Hunt retry. */
@@ -280,7 +328,7 @@ export function quizHuntQuestionResetKey(pageId: string): string {
 function buildQuizHuntGamePageScene(
   sceneDoc: SceneDoc<string>,
   page: QuizHuntPage,
-  document: QuizHuntDocument,
+  document: QuizHuntPageSceneInput,
   game: QuizHuntGameCatalog,
 ): SceneDoc<string> {
   if (page.type === 'summary') throw new Error('Le Sommaire ne peut pas être composé comme une épreuve Quiz Hunt.')
@@ -459,13 +507,4 @@ export function quizHuntQuestionRevealEvent(pageId: string): string {
 /** Resolves the story that owns one built Flux or Diapo page. */
 export function quizHuntPageSceneStoryId(pageId: string, pageType: 'flux' | 'diapo'): string {
   return pageType === 'diapo' ? `${pageId}-diapo-page` : `${pageId}-page`
-}
-
-/** Dispatches imported Diapo pages through their existing common resource builder. */
-function buildDiapoSceneForQuizHunt(
-  page: QuizHuntDocument['pages'][number],
-  document: QuizHuntDocument,
-  options: Parameters<typeof buildDiapoScene>[2],
-) {
-  return buildDiapoScene(page, document.bdcs, options)
 }

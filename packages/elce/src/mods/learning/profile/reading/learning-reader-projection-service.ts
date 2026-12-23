@@ -13,7 +13,7 @@ interface ReaderTextProjectionContext {
   readonly values: Readonly<Record<string, ProfileValue>>
   readonly properties: ReadonlyMap<string, ProfileProperty>
   readonly now: Date
-  readonly pageTitles: ReadonlyMap<string, string>
+  readonly pageTitle: (pageId: string) => string | undefined
   readonly retainedPageIds: ReadonlySet<string>
 }
 
@@ -33,18 +33,176 @@ export class LearningReaderProjectionService {
         return pageId !== null && scenarioPageIds.has(pageId)
       })
       .map((bdc) => bdc.id))
-    const retainedBdcIds = new Set<string>()
+    const { projectBdc, projectedById } = this.contentProjection(document.bdcs, (id) => document.bdc(id),
+      (id) => !profileEnabled || learningProfileService.bdcMatchesProfile(document, id, profileValues))
+
+    const retainedPages = new Map<string, LearningPage>()
+    for (const pageId of scenarioPageIds) {
+      const page = document.pages.find((candidate) => candidate.id === pageId)
+      if (page === undefined) continue
+      const bdcIds = page.bdcIds.flatMap((bdcId) => projectBdc(bdcId)?.id ?? [])
+      if (bdcIds.length > 0) retainedPages.set(page.id, {
+        ...page,
+        bdcIds,
+      })
+    }
+
+    const textContext = this.createTextProjectionContext(document, profileValues, new Set(retainedPages.keys()))
+    for (const [pageId, page] of retainedPages) {
+      retainedPages.set(pageId, { ...page, name: this.projectAuthoredText(page.name, textContext) })
+    }
+    for (const [bdcId, bdc] of projectedById) {
+      projectedById.set(bdcId, this.projectBdcText(bdc, textContext))
+    }
+
+    const { chapters, scenarioEntries, retainedChapterIds } = this.projectOrganization(
+      document.data, new Set(retainedPages.keys()), (name) => this.projectAuthoredText(name, textContext),
+      document.data.profile, profileEnabled,
+    )
+
+    const pages = document.pages.flatMap((page) => {
+      if (document.data.catalogPageIds.includes(page.id)) return [page]
+      const projected = retainedPages.get(page.id)
+      return projected === undefined ? [] : [projected]
+    })
+    const bdcs = document.bdcs.flatMap((bdc) => {
+      if (!scenarioBdcIds.has(bdc.id)) return [bdc]
+      if (!projectedById.has(bdc.id)) return []
+      return [projectedById.get(bdc.id) ?? bdc]
+    })
+    const constraints = document.data.profile.constraints.filter((constraint) => {
+      switch (constraint.target.kind) {
+        case 'chapter': return retainedChapterIds.has(constraint.target.id)
+        case 'page': return retainedPages.has(constraint.target.id)
+        case 'bdc': return projectedById.has(constraint.target.id)
+      }
+    })
+    const readingConstraints = document.data.profile.readingConstraints.filter((constraint) => retainedChapterIds.has(constraint.target.id))
+
+    return new LearningDocument({
+      ...document.data,
+      summary: {
+        ...document.data.summary,
+        title: this.projectAuthoredText(document.data.summary.title, textContext),
+        description: this.projectAuthoredText(document.data.summary.description, textContext),
+      },
+      chapters,
+      pages,
+      scenarioEntries,
+      bdcs,
+      profile: { ...document.data.profile, constraints, readingConstraints },
+    })
+  }
+
+  /** Applies profile exclusions to the scenario tree while preserving order and identifiers. */
+  public projectOrganization(
+    tree: Pick<LearningDocument['data'], 'chapters' | 'scenarioEntries'>,
+    retainedPageIds: ReadonlySet<string>,
+    projectName: (name: LearningPage['name']) => LearningPage['name'],
+    profile: LearningDocument['data']['profile'],
+    profileEnabled: boolean,
+  ) {
+    const chaptersById = new Map(tree.chapters.map((chapter) => [chapter.id, chapter]))
+    const retainedEntriesByChapter = new Map<string, ScenarioEntry[]>()
+    const projectScenarioEntries = (entries: readonly ScenarioEntry[]): ScenarioEntry[] => entries.flatMap<ScenarioEntry>((entry) => {
+      if (entry.kind === SCENARIO_ENTRY_KIND.PAGE) return retainedPageIds.has(entry.pageId) ? [entry] : []
+      const chapter = chaptersById.get(entry.chapterId)
+      if (chapter === undefined) return []
+      const retainedEntries = projectScenarioEntries(chapter.entries)
+      if (retainedEntries.length === 0) return []
+      retainedEntriesByChapter.set(chapter.id, retainedEntries)
+      return [entry]
+    })
+    const scenarioEntries = projectScenarioEntries(tree.scenarioEntries)
+    const chapters = tree.chapters.flatMap((chapter) => {
+      const entries = retainedEntriesByChapter.get(chapter.id)
+      if (entries === undefined) return []
+      const pageIds = entries.flatMap((entry) => entry.kind === SCENARIO_ENTRY_KIND.PAGE ? [entry.pageId] : [])
+      return [{
+        ...chapter,
+        name: projectName(chapter.name),
+        entries,
+        pageIds,
+      }]
+    })
+    const retainedChapterIds = new Set(chapters.map((chapter) => chapter.id))
+    if (profileEnabled) this.assertReadingTargetsRetained(profile, retainedChapterIds)
+
+    return { chapters, scenarioEntries, retainedChapterIds }
+  }
+
+  /** Resolves a chapter or page title against the current profile and authored page titles. */
+  public projectName(
+    name: LearningPage['name'],
+    profile: LearningDocument['data']['profile'],
+    values: Readonly<Record<string, ProfileValue>>,
+    readPage: (id: string) => LearningPage | undefined,
+    retainedPageIds: ReadonlySet<string>,
+  ): LearningPage['name'] {
+    const now = new Date()
+    const properties = new Map(profile.properties.map((property) => [property.id, property]))
+    return this.projectAuthoredText(name, {
+      now,
+      values,
+      properties,
+      retainedPageIds,
+      pageTitle: (id) => {
+        const name = readPage(id)?.name
+        return name === undefined ? undefined : this.authoredValueToLabel(name, values, properties, now)
+      },
+    })
+  }
+
+  /** Projects only the content of a scenario page, using the same profile and text rules as opening the reader. */
+  public projectPageContent(
+    document: Pick<LearningDocument, 'bdc' | 'page' | 'chapters'> & { data: Pick<LearningDocument['data'], 'profile' | 'chapters' | 'scenarioEntries'> },
+    page: LearningPage,
+    bdcs: readonly LearningBdc[],
+    values: Readonly<Record<string, ProfileValue>>,
+    profileEnabled: boolean,
+    retainedPageIds: ReadonlySet<string>,
+  ): Readonly<{ page: LearningPage; bdcs: readonly LearningBdc[] }> {
+    const { projectBdc, projectedById } = this.contentProjection(bdcs, (id) => document.bdc(id),
+      (id) => !profileEnabled || learningProfileService.bdcMatchesProfile(document, id, values))
+    const bdcIds = page.bdcIds.flatMap((id) => projectBdc(id)?.id ?? [])
+    const now = new Date()
+    const properties = new Map(document.data.profile.properties.map((property) => [property.id, property]))
+    const context: ReaderTextProjectionContext = {
+      values,
+      properties,
+      now,
+      pageTitle: (id) => {
+        const name = document.page(id)?.name
+        return name === undefined ? undefined : this.authoredValueToLabel(name, values, properties, now)
+      },
+      retainedPageIds,
+    }
+    return {
+      page: { ...page, bdcIds, name: this.projectAuthoredText(page.name, context) },
+      bdcs: bdcs.flatMap((bdc) => {
+        const projected = projectedById.get(bdc.id)
+        return projected === undefined ? [] : [this.projectBdcText(projected, context)]
+      }),
+    }
+  }
+
+  /** Resolves visible BDC trees for either the whole scenario or one page. */
+  private contentProjection(
+    bdcs: readonly LearningBdc[],
+    readBdc: (id: string) => LearningBdc | undefined,
+    matchesProfile: (id: string) => boolean,
+  ) {
     const projectedById = new Map<string, LearningBdc>()
     const listBdcIdsByOwner = new Map<string, string[]>()
-    for (const reference of this.listReferenceService.referencesIn(document.bdcs)) {
+    for (const reference of this.listReferenceService.referencesIn(bdcs)) {
       const bdcIds = listBdcIdsByOwner.get(reference.ownerBdcId) ?? []
       listBdcIdsByOwner.set(reference.ownerBdcId, [...bdcIds, reference.bdcId])
     }
 
     /** Projects one visible scenario BDC and its only authored child shapes. */
     const projectBdc = (bdcId: string): LearningBdc | undefined => {
-      const bdc = document.bdc(bdcId)
-      if (bdc === undefined || profileEnabled && !learningProfileService.bdcMatchesProfile(document, bdcId, profileValues)) return undefined
+      const bdc = readBdc(bdcId)
+      if (bdc === undefined || !matchesProfile(bdcId)) return undefined
       switch (bdc.type) {
         case BDC_TYPE.CAROUSEL: {
           const carousel = bdc.carousel
@@ -56,7 +214,6 @@ export class LearningReaderProjectionService {
           if (cards.length === 0) return undefined
           const projected: LearningBdc = { ...bdc, carousel: { ...carousel, cards } }
           projectedById.set(bdcId, projected)
-          retainedBdcIds.add(bdcId)
           return projected
         }
         case BDC_TYPE.SECTION: {
@@ -78,7 +235,6 @@ export class LearningReaderProjectionService {
           }
           const projected = { ...bdc, section }
           projectedById.set(bdcId, projected)
-          retainedBdcIds.add(bdcId)
           return projected
         }
         case BDC_TYPE.CARD: {
@@ -95,7 +251,6 @@ export class LearningReaderProjectionService {
           }
           const projected: LearningBdc = { ...bdc, card }
           projectedById.set(bdcId, projected)
-          retainedBdcIds.add(bdcId)
           return projected
         }
         case BDC_TYPE.EVALUATION_RESULT: {
@@ -103,100 +258,23 @@ export class LearningReaderProjectionService {
           projectBdc(bdc.evaluationResult.success.cardBdcId)
           projectBdc(bdc.evaluationResult.failure.cardBdcId)
           projectedById.set(bdcId, bdc)
-          retainedBdcIds.add(bdcId)
           return bdc
         }
         default:
-          retainedBdcIds.add(bdcId)
           projectedById.set(bdcId, bdc)
-          return projectedById.get(bdcId)
+          return bdc
       }
     }
 
-    const retainedPages = new Map<string, LearningPage>()
-    for (const pageId of scenarioPageIds) {
-      const page = document.pages.find((candidate) => candidate.id === pageId)
-      if (page === undefined) continue
-      const bdcIds = page.bdcIds.flatMap((bdcId) => projectBdc(bdcId)?.id ?? [])
-      if (bdcIds.length > 0) retainedPages.set(page.id, {
-        ...page,
-        bdcIds,
-      })
-    }
-
-    const textContext = this.createTextProjectionContext(document, profileValues, new Set(retainedPages.keys()))
-    for (const [pageId, page] of retainedPages) {
-      retainedPages.set(pageId, { ...page, name: this.projectAuthoredText(page.name, textContext) })
-    }
-    for (const [bdcId, bdc] of projectedById) {
-      projectedById.set(bdcId, this.projectBdcText(bdc, textContext))
-    }
-
-    const retainedEntriesByChapter = new Map<string, ScenarioEntry[]>()
-    const projectScenarioEntries = (entries: readonly ScenarioEntry[]): ScenarioEntry[] => entries.flatMap<ScenarioEntry>((entry) => {
-      if (entry.kind === SCENARIO_ENTRY_KIND.PAGE) return retainedPages.has(entry.pageId) ? [entry] : []
-      const chapter = document.chapters.find((candidate) => candidate.id === entry.chapterId)
-      if (chapter === undefined) return []
-      const retainedEntries = projectScenarioEntries(chapter.entries)
-      if (retainedEntries.length === 0) return []
-      retainedEntriesByChapter.set(chapter.id, retainedEntries)
-      return [entry]
-    })
-    const scenarioEntries = projectScenarioEntries(document.data.scenarioEntries)
-    const chapters = document.chapters.flatMap((chapter) => {
-      const entries = retainedEntriesByChapter.get(chapter.id)
-      if (entries === undefined) return []
-      const pageIds = entries.flatMap((entry) => entry.kind === SCENARIO_ENTRY_KIND.PAGE ? [entry.pageId] : [])
-      return [{
-        ...chapter,
-        name: this.projectAuthoredText(chapter.name, textContext),
-        entries,
-        pageIds,
-      }]
-    })
-    const retainedChapterIds = new Set(chapters.map((chapter) => chapter.id))
-    if (profileEnabled) this.assertReadingTargetsRetained(document, retainedChapterIds)
-
-    const pages = document.pages.flatMap((page) => {
-      if (document.data.catalogPageIds.includes(page.id)) return [page]
-      const projected = retainedPages.get(page.id)
-      return projected === undefined ? [] : [projected]
-    })
-    const bdcs = document.bdcs.flatMap((bdc) => {
-      if (!scenarioBdcIds.has(bdc.id)) return [bdc]
-      if (!retainedBdcIds.has(bdc.id)) return []
-      return [projectedById.get(bdc.id) ?? bdc]
-    })
-    const constraints = document.data.profile.constraints.filter((constraint) => {
-      switch (constraint.target.kind) {
-        case 'chapter': return retainedChapterIds.has(constraint.target.id)
-        case 'page': return retainedPages.has(constraint.target.id)
-        case 'bdc': return retainedBdcIds.has(constraint.target.id)
-      }
-    })
-    const readingConstraints = document.data.profile.readingConstraints.filter((constraint) => retainedChapterIds.has(constraint.target.id))
-
-    return new LearningDocument({
-      ...document.data,
-      summary: {
-        ...document.data.summary,
-        title: this.projectAuthoredText(document.data.summary.title, textContext),
-        description: this.projectAuthoredText(document.data.summary.description, textContext),
-      },
-      chapters,
-      pages,
-      scenarioEntries,
-      bdcs,
-      profile: { ...document.data.profile, constraints, readingConstraints },
-    })
+    return { projectBdc, projectedById }
   }
 
   /** Fails when a retained chapter requires an explicit chapter removed by profiling. */
   private assertReadingTargetsRetained(
-    document: LearningDocument,
+    profile: LearningDocument['data']['profile'],
     retainedChapterIds: ReadonlySet<string>,
   ): void {
-    for (const constraint of document.data.profile.readingConstraints) {
+    for (const constraint of profile.readingConstraints) {
       if (retainedChapterIds.has(constraint.target.id)
         && constraint.requirement.kind === 'chapters') {
         const excludedChapterId = constraint.requirement.chapterIds.find((chapterId) => !retainedChapterIds.has(chapterId))
@@ -219,7 +297,7 @@ export class LearningReaderProjectionService {
       page.id,
       this.authoredValueToLabel(page.name, values, properties, now),
     ]))
-    return { values, properties, now, pageTitles, retainedPageIds }
+    return { values, properties, now, pageTitle: (id) => pageTitles.get(id), retainedPageIds }
   }
 
   /** Resolves profile, date, and page-link labels in every authored BDC text field. */
@@ -306,7 +384,7 @@ export class LearningReaderProjectionService {
       const pageId = String(node.attrs?.pageId ?? '')
       const label = typeof node.attrs?.label === 'string'
         ? node.attrs.label
-        : context.pageTitles.get(pageId) ?? String(node.attrs?.fallbackLabel ?? pageId)
+        : context.pageTitle(pageId) ?? String(node.attrs?.fallbackLabel ?? pageId)
       return [{
         ...node,
         attrs: {
@@ -410,7 +488,7 @@ export class LearningReaderProjectionService {
       if (pageId === null) return span
       const authoredLabel = markupAttribute(span, 'data-elce-page-label')
       const fallbackLabel = markupAttribute(span, 'data-elce-page-fallback')
-      const label = authoredLabel ?? context.pageTitles.get(pageId) ?? fallbackLabel ?? pageId
+      const label = authoredLabel ?? context.pageTitle(pageId) ?? fallbackLabel ?? pageId
       return this.replaceMarkupSpanText(span, label)
     })
   }

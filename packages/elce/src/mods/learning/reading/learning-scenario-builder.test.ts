@@ -1,3 +1,4 @@
+import { unitReaderOf } from '../integration/fixtures/learning-unit-test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import type { SceneDoc } from 'codplay/scene/types'
 import { BDC_TYPE, DEFAULT_PRESET_ID } from '../learning-definition'
@@ -489,14 +490,12 @@ describe('Elcé scenario builder', () => {
       name: 'Évaluation',
       chapterType: CHAPTER_TYPE.EVALUATION,
     })
-    const questionPage = createDefaultPageCommand(
-      document,
+    const questionPage = createDefaultPageCommand(unitReaderOf(document),
       { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-evaluation-link' },
       'Question',
     )
     document = applyDocumentCommand(document, questionPage)
-    const resultPage = createDefaultPageCommand(
-      document,
+    const resultPage = createDefaultPageCommand(unitReaderOf(document),
       { kind: PAGE_LOCATION.CHAPTER, chapterId: 'chapter-evaluation-link' },
       'Résultat',
     )

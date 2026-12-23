@@ -1,5 +1,6 @@
 import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
+import { applyQuizHuntCommand, applyQuizHuntCommands } from '../commands/quiz-hunt-command-test-utils'
 import { QuizHuntDocumentService } from '../document/quiz-hunt-document-service'
 import { createQuizHuntGameCatalog } from '../reading/quiz-hunt-game-catalog'
 import { writeQuizHuntDocument } from '../persistence/quiz-hunt-document-codec'
@@ -13,17 +14,14 @@ describe('Quiz Hunt SCORM package', () => {
     const questionChapter = initial.chapters.find((chapter) => chapter.type === 'questions')!
     const finalChapter = initial.chapters.find((chapter) => chapter.type === 'finals')!
     const trialPage = initial.pages.find((page) => page.chapterId === questionChapter.id)!
-    const createdFinal = documents.createPage(initial, finalChapter.id, 'Finale rouge')
+    const createdFinal = applyQuizHuntCommand(initial, { type: 'page.create', chapterId: finalChapter.id, name: 'Finale rouge' })
     const finalPage = createdFinal.pages.find((page) => page.chapterId === finalChapter.id)!
     const group = initial.settings.groups[0]!
-    const authored = documents.updateSettings(
-      documents.setPageColor(
-        documents.setPageColor(createdFinal, trialPage.id, group.id),
-        finalPage.id,
-        group.id,
-      ),
-      { seed: 7, random: false },
-    )
+    const authored = applyQuizHuntCommands(createdFinal, [
+      { type: 'page.color.set', pageId: trialPage.id, colorId: group.id },
+      { type: 'page.color.set', pageId: finalPage.id, colorId: group.id },
+      { type: 'settings.update', settings: { seed: 7, random: false } },
+    ])
     const trial = createQuizHuntGameCatalog(authored, 'release').trials[0]
     if (trial === undefined) throw new Error('The SCORM fixture must draw a trial question.')
     const mediaBytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><title>Quiz Hunt</title></svg>')
@@ -34,7 +32,7 @@ describe('Quiz Hunt SCORM package', () => {
       size: mediaBytes.byteLength,
       caption: 'Indice illustré',
     }
-    const document = documents.attachQuestionMedia(authored, trial.questionBdc.id, media)
+    const document = applyQuizHuntCommand(authored, { type: 'bdc.question.media.attach', bdcId: trial.questionBdc.id, media })
     const sightyPackage = await exportQuizHuntSightyPackage(
       writeQuizHuntDocument(document),
       new Map([[media.id, mediaBytes]]),

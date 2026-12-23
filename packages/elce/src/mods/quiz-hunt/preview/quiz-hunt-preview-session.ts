@@ -1,10 +1,13 @@
 import { loadPreviewMediaSources, loadServerPreviewMediaSources } from '../../../core/preview/preview-media-sources'
 import { PreviewSession } from '../../../core/preview/preview-session'
-import type { PreviewSnapshotMessage } from '../../../core/preview/preview-session-machine'
+import type { PreviewChangeOutcome, PreviewFollowedChange, PreviewSnapshotMessage } from '../../../core/preview/preview-session-machine'
 import { createQuizHuntDocumentStore } from '../persistence/quiz-hunt-document-store'
 import { createQuizHuntProjectApi } from '../persistence/quiz-hunt-project-api'
 import type { QuizHuntDocument } from '../document/quiz-hunt-document-types'
 import type { QuizHuntPlayer } from '../reading/quiz-hunt-player'
+import { PreviewUnitFollower } from '../../../core/preview/preview-unit-follower'
+import { QuizHuntUnitCodec } from '../units/quiz-hunt-unit-codec'
+import { QuizHuntUnitIndex } from '../commands/quiz-hunt-unit-index'
 import { readQuizHuntDocument } from '../persistence/quiz-hunt-document-codec'
 
 export interface QuizHuntPreviewSnapshot {
@@ -49,6 +52,10 @@ export class QuizHuntPreviewSession {
   private readonly listeners = new Set<() => void>()
   /** The exchange with the editor window: handshake, requests and following. */
   private readonly protocol: PreviewSession
+  /** Follows ranked editor patches and resolves only their changed media. */
+  private readonly follower = new PreviewUnitFollower<QuizHuntDocument>()
+  /** Relationships of the installed units used by the page builders. */
+  private unitIndex: QuizHuntUnitIndex | null = null
   /** The document and page currently shown. */
   private snapshot: QuizHuntPreviewSnapshot | null = null
   /** The running player, or null when none is shown. */
@@ -74,6 +81,7 @@ export class QuizHuntPreviewSession {
         loadServerProject: (projectId) => this.loadServerProject(projectId),
         presentSnapshot: (message, automatic, following) => this.presentEditorSnapshot(message, automatic, following),
         hasSnapshot: () => this.snapshot !== null,
+        applyChange: (message) => this.applyChange(message),
       },
       onChange: () => this.notify(),
     })
@@ -138,7 +146,38 @@ export class QuizHuntPreviewSession {
       sourceUrls: this.sourceUrls,
     })
     if (this.destroyed || (automatic && !following())) return
+    const units = QuizHuntUnitCodec.createStore(documentModel)
+    this.follower.reset(units, mediaSources, message.sequence ?? null)
+    this.unitIndex = new QuizHuntUnitIndex(units.units)
+    this.unitIndex.observe(units.units)
     await this.presentDocument(documentModel, message.selectedPageId, mediaSources)
+  }
+
+  /** Follows the author selection or applies a content patch to the installed game. */
+  private async applyChange(message: PreviewFollowedChange): Promise<PreviewChangeOutcome> {
+    const { player, snapshot, unitIndex } = this
+    const store = this.follower.store
+    if (this.destroyed || player === null || snapshot === null || unitIndex === null || store === null) return 'resync'
+    if (message.type === 'selection') {
+      if (message.selectedPageId === null || message.selectedPageId === snapshot.selectedPageId) return 'ignored'
+      if (!await player.showPreviewPage(message.selectedPageId)) return 'resync'
+      this.snapshot = { ...snapshot, selectedPageId: message.selectedPageId }
+      this.notify()
+      return 'applied'
+    }
+    return this.follower.apply(
+      message,
+      (ids) => loadPreviewMediaSources({
+        documentId: snapshot.document.id,
+        media: ids.map((id) => ({ id })),
+        store: this.store,
+        urlProvider: this.projectApi,
+        sourceUrls: this.sourceUrls,
+      }),
+      (batch, sources) => !this.destroyed && this.player === player
+        ? player.applyUnits(store.units, batch, unitIndex, sources)
+        : Promise.resolve(false),
+    )
   }
 
   /** Loads a stable server project before starting its player and media sources. */
@@ -174,6 +213,10 @@ export class QuizHuntPreviewSession {
       mediaSources,
       startPageId: selectedPageId ?? undefined,
       context: this.projectId === null ? 'authoring' : 'release',
+      ...(this.projectId === null ? {
+        readPreviewDocument: () => this.follower.store?.view() ?? documentModel,
+        readPreviewMediaSources: () => this.follower.mediaSources,
+      } : {}),
       showAuthoringGridDebug: documentModel.settings.authoringGridDebug,
       onLog: (message, level) => {
         if (level === 'error') console.error(`[Quiz Hunt] ${message}`)

@@ -6,6 +6,7 @@ import { UnitImage, journalChangesOf } from '../../../core/persistence/local-cac
 import type { DocumentSyncState, MediaBlob } from '../../../core/persistence/indexed-db/document-store-types'
 import { BDC_TYPE, DEFAULT_PRESET_ID } from '../learning-definition'
 import { BDC_LOCATION } from '../../../core/document/content-location'
+import { PAGE_LOCATION } from '../organization/learning-page-placement'
 import type { LearningDocument } from '../document/learning-document'
 import { learningDocumentService } from '../document/learning-document-service'
 import { learningControllerMachine as controllerMachine } from '../authoring/learning-controller-machine'
@@ -20,6 +21,7 @@ class ImageJournalStore implements LearningDocumentStore {
   public wholeImageWrites = 0
   public compactions = 0
   public failNextAppend = false
+  public holdNextAppend: (() => Promise<void>) | null = null
   public readonly syncStates = new Map<string, DocumentSyncState>()
 
   public async loadDocument(): Promise<LearningDocument | null> {
@@ -39,12 +41,15 @@ class ImageJournalStore implements LearningDocumentStore {
     await this.saveDocument(document)
   }
 
-  public async appendBatches(_document: LearningDocument, batches: readonly ChangeBatch[]): Promise<void> {
+  public async appendBatches(documentId: string, _currentMediaIds: readonly string[], batches: readonly ChangeBatch[], _removedMediaIds: readonly string[] = []): Promise<void> {
+    const holdAppend = this.holdNextAppend
+    this.holdNextAppend = null
+    await holdAppend?.()
     if (this.failNextAppend) {
       this.failNextAppend = false
       throw new Error('quota')
     }
-    for (const batch of batches) this.journal.push({ documentId: 'd', changes: journalChangesOf(batch) })
+    for (const batch of batches) this.journal.push({ documentId, changes: journalChangesOf(batch) })
   }
 
   public async compact(): Promise<void> {
@@ -93,7 +98,7 @@ describe('local cache journal', () => {
     expect(store.wholeImageWrites).toBe(1)
     expect(store.journal).toHaveLength(1)
     expect(store.journal[0]?.changes.map((change) => change.key)).toEqual(['document'])
-    expect(written(await store.loadDocument())).toEqual(written(actor.getSnapshot().context.document))
+    expect(written(await store.loadDocument())).toEqual(written(actor.getSnapshot().context.units.view()))
     persistence.detach()
     actor.stop()
   })
@@ -113,7 +118,7 @@ describe('local cache journal', () => {
     actor.send({ type: 'history.undo' })
     actor.send({ type: 'history.redo' })
     await persistence.flushLocalChanges()
-    const live = written(actor.getSnapshot().context.document)
+    const live = written(actor.getSnapshot().context.units.view())
 
     expect(store.journal.length).toBeGreaterThan(0)
     expect(written(await store.loadDocument())).toEqual(live)
@@ -144,7 +149,7 @@ describe('local cache journal', () => {
     await flushActor()
     expect(store.compactions).toBe(2)
     expect(store.journal).toHaveLength(0)
-    expect(written(await store.loadDocument())).toEqual(written(actor.getSnapshot().context.document))
+    expect(written(await store.loadDocument())).toEqual(written(actor.getSnapshot().context.units.view()))
     actor.stop()
   })
 
@@ -161,7 +166,36 @@ describe('local cache journal', () => {
     actor.send({ type: 'document.apply', command: { type: 'document.rename', name: 'Retrouvé' } })
     await persistence.flushLocalChanges()
     expect(store.wholeImageWrites).toBe(2)
-    expect(written(await store.loadDocument())).toEqual(written(actor.getSnapshot().context.document))
+    expect(written(await store.loadDocument())).toEqual(written(actor.getSnapshot().context.units.view()))
+    persistence.detach()
+    actor.stop()
+  })
+
+  it('replaces the image when a journal write fails before an already queued write', async () => {
+    const store = new ImageJournalStore()
+    const actor = createActor(controllerMachine, { input: { documentStore: store } })
+    actor.start()
+    const persistence = await attachDocumentPersistence(actor, store, { compactionDelayMs: 60_000 })
+    actor.send({ type: 'editor.access.activate' })
+
+    let markAppendStarted!: () => void
+    let releaseAppend!: () => void
+    const appendStarted = new Promise<void>((resolve) => { markAppendStarted = resolve })
+    store.holdNextAppend = () => new Promise<void>((resolve) => {
+      markAppendStarted()
+      releaseAppend = resolve
+    })
+    store.failNextAppend = true
+    actor.send({ type: 'document.apply', command: { type: 'document.rename', name: 'Écriture échouée' } })
+    await appendStarted
+
+    actor.send({ type: 'page.create', placement: { kind: PAGE_LOCATION.SCENARIO } })
+    await flushActor()
+    releaseAppend()
+    await persistence.flushLocalChanges()
+
+    expect(store.wholeImageWrites).toBe(2)
+    expect(written(await store.loadDocument())).toEqual(written(actor.getSnapshot().context.units.view()))
     persistence.detach()
     actor.stop()
   })

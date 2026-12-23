@@ -18,6 +18,9 @@ import {
 } from '../../domain/appearance/appearance-resolver'
 import { sceneStyleClassName } from './scene-style-classes'
 
+/** Reads the page and BDC records used to resolve appearance inheritance. */
+type AppearanceDocument = Pick<ResourceDocumentData, 'id' | 'appearance' | 'pages' | 'bdcs'>
+
 export type AppearanceSurfaceRole =
   | 'project-layout'
   | 'project-content'
@@ -39,7 +42,7 @@ export type AppearanceClassNamesByTarget = Readonly<Record<string, string>>
 export type ResolveAdditionalAppearanceRole = (bdc: ResourceBdc) => AppearanceSurfaceRole | undefined
 
 /** Returns a stable CSS scope class for one document, page or BDC appearance. */
-export function appearanceScopeClassName(document: ResourceDocumentData, target: AppearanceTarget): string {
+export function appearanceScopeClassName(document: AppearanceDocument, target: AppearanceTarget): string {
   const identity = target.kind === 'document'
     ? `project-${document.id}`
     : `${target.kind}-${document.id}-${target.kind === 'page' ? target.pageId : target.bdcId}`
@@ -63,7 +66,7 @@ export function appearanceClassNameForBdc(
 }
 
 /** Creates project-root classes for its layout background and content typography. */
-export function documentAppearanceClassNames(document: ResourceDocumentData): AppearanceClassNamesByTarget {
+export function documentAppearanceClassNames(document: AppearanceDocument): AppearanceClassNamesByTarget {
   const target: AppearanceTarget = { kind: 'document' }
   return {
     'document:layout': appearanceClassNames(document, target, 'project-layout'),
@@ -73,7 +76,7 @@ export function documentAppearanceClassNames(document: ResourceDocumentData): Ap
 
 /** Creates class names for one page and its rendered BDCs. */
 export function pageAppearanceClassNames(
-  document: ResourceDocumentData,
+  document: AppearanceDocument,
   page: ContentPage,
   bdcs: readonly ResourceBdc[],
   resolveAdditionalRole?: ResolveAdditionalAppearanceRole,
@@ -101,7 +104,7 @@ export function pageAppearanceClassNames(
 
 /** Returns the same reusable appearance classes for one target outside a page projection. */
 export function appearanceClassNameForTarget(
-  document: ResourceDocumentData,
+  document: AppearanceDocument,
   target: AppearanceTarget,
   resolveAdditionalRole?: ResolveAdditionalAppearanceRole,
 ): string {
@@ -110,7 +113,7 @@ export function appearanceClassNameForTarget(
 
 /** Returns the CSS role assigned to a document, page or BDC surface. */
 export function appearanceSurfaceRoleForTarget(
-  document: ResourceDocumentData,
+  document: AppearanceDocument,
   target: AppearanceTarget,
   resolveAdditionalRole?: ResolveAdditionalAppearanceRole,
 ): AppearanceSurfaceRole {
@@ -134,7 +137,7 @@ export function appearanceSurfaceRoleForTarget(
 
 /** Resolves business choices to reusable classes owned by palette, font and density CSS. */
 function appearanceClassNames(
-  document: ResourceDocumentData,
+  document: AppearanceDocument,
   target: AppearanceTarget,
   role: AppearanceSurfaceRole,
 ): string {

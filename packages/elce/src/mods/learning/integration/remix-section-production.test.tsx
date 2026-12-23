@@ -125,7 +125,7 @@ describe('Remix production Section editor', () => {
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: () => undefined })
     await rendered.act(() => button?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     await flush()
-    const created = controller.getSnapshot().context.document
+    const created = controller.getSnapshot().context.units.view()
     expect(createTarget).toHaveBeenCalledWith('page-a')
     expect(editor.state.selection.from).toBe(text ? 7 : 1)
     expect(editor.state.selection.to).toBe(text ? 8 : 2)
@@ -144,23 +144,23 @@ describe('Remix production Section editor', () => {
     await rendered.act(() => rendered.$(`#elce-anchor-card-editor-close-${card.id}`)?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     await flush()
     expect(rendered.$(`#elce-anchor-card-editor-${card.id}`)).toBeNull()
-    expect(controller.getSnapshot().context.document).toEqual(created)
+    expect(controller.getSnapshot().context.units.view()).toEqual(created)
     await rendered.act(() => rendered.$('#elce-section-insert-image-card-bdc-section-1')?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     await flush()
-    expect(controller.getSnapshot().context.document.bdcs.filter((bdc) => bdc.type === BDC_TYPE.CARD)).toHaveLength(2)
+    expect(controller.getSnapshot().context.units.view().bdcs.filter((bdc) => bdc.type === BDC_TYPE.CARD)).toHaveLength(2)
     expect(editor.state.doc.textContent).toBe(text)
     expect(editor.state.selection.from).toBe(text ? 7 : 1)
     await rendered.act(() => controller.send({ type: 'history.undo' }))
     await flush()
-    expect(controller.getSnapshot().context.document).toEqual(created)
+    expect(controller.getSnapshot().context.units.view()).toEqual(created)
     await rendered.act(() => controller.send({ type: 'history.undo' }))
     await flush()
-    expect(controller.getSnapshot().context.document.bdcs.some((bdc) => bdc.id === card.id)).toBe(false)
+    expect(controller.getSnapshot().context.units.view().bdcs.some((bdc) => bdc.id === card.id)).toBe(false)
     expect(editor.state.doc.textContent).toBe(text)
     expect(editor.getJSON()).toEqual(initialEditorContent)
     await rendered.act(() => controller.send({ type: 'history.redo' }))
     await flush()
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === card.id)).toEqual(card)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === card.id)).toEqual(card)
     expect(editor.getJSON()).toEqual(created.bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.content)
     const decoded = learningDocumentService.readDocument(JSON.parse(JSON.stringify(learningDocumentService.writeDocument(created))))
     expect(decoded.bdcs.find((bdc) => bdc.id === card.id)).toEqual(card)
@@ -184,15 +184,15 @@ describe('Remix production Section editor', () => {
     expect(store.pending).toHaveLength(1)
     store.pending[0]!.resolve()
     await flush()
-    const imported = controller.getSnapshot().context.document
+    const imported = controller.getSnapshot().context.units.view()
     expect(imported.bdcs.filter((bdc) => bdc.type === BDC_TYPE.CARD)).toHaveLength(1)
     expect(imported.bdcs.find((bdc) => bdc.id === card.id)?.card?.mediaId).toBe(store.pending[0]!.media.id)
     await rendered.act(() => controller.send({ type: 'history.undo' }))
     await flush()
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === card.id)?.card?.mediaId).toBeNull()
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === card.id)?.card?.mediaId).toBeNull()
     await rendered.act(() => controller.send({ type: 'history.redo' }))
     await flush()
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === card.id)?.card?.mediaId).toBe(store.pending[0]!.media.id)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === card.id)?.card?.mediaId).toBe(store.pending[0]!.media.id)
   })
 
   it('persists the leader toolbar command, restores it with Undo/Redo and mounts its markup in the real player', async ({ onTestFinished }) => {
@@ -230,7 +230,7 @@ describe('Remix production Section editor', () => {
     await rendered.act(() => button?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     await flush()
 
-    const section = controller.getSnapshot().context.document.bdcs[0]?.section
+    const section = controller.getSnapshot().context.units.view().bdcs[0]?.section
     if (section === undefined || section === null) throw new Error('The leader test must retain its Section.')
     expect(section.content.content[0]?.type).toBe('dotLeaderParagraph')
     expect(section.markup).toContain('<strong>Libellé</strong>')
@@ -242,15 +242,15 @@ describe('Remix production Section editor', () => {
 
     await rendered.act(() => controller.send({ type: 'history.undo' }))
     await flush()
-    expect(controller.getSnapshot().context.document.bdcs[0]?.section?.content.content[0]?.type).toBe('paragraph')
+    expect(controller.getSnapshot().context.units.view().bdcs[0]?.section?.content.content[0]?.type).toBe('paragraph')
     expect(editor.state.doc.firstChild?.type.name).toBe('paragraph')
     expect(rendered.$('#elce-section-dot-leader-bdc-section-1')?.getAttribute('aria-pressed')).toBe('false')
     await rendered.act(() => controller.send({ type: 'history.redo' }))
     await flush()
-    expect(controller.getSnapshot().context.document.bdcs[0]?.section).toEqual(section)
+    expect(controller.getSnapshot().context.units.view().bdcs[0]?.section).toEqual(section)
     expect(editor.state.doc.firstChild?.type.name).toBe('dotLeaderParagraph')
 
-    const saved = learningDocumentService.writeDocument(controller.getSnapshot().context.document)
+    const saved = learningDocumentService.writeDocument(controller.getSnapshot().context.units.view())
     const decoded = learningDocumentService.readDocument(JSON.parse(JSON.stringify(saved)))
     expect(decoded.bdcs[0]?.section).toEqual(section)
     rendered.cleanup()
@@ -300,7 +300,7 @@ describe('Remix production Section editor', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    const page = controller.getSnapshot().context.document.pages[0]
+    const page = controller.getSnapshot().context.units.view().pages[0]
     if (page === undefined) throw new Error('La page initiale de la fixture est absente.')
     const submitSectionChange = vi.spyOn(actions, 'submitSectionChange')
     const profileProperty: ProfileProperty = {
@@ -312,18 +312,18 @@ describe('Remix production Section editor', () => {
       choices: [],
     }
     actions.updateProfileDefinition({
-      ...controller.getSnapshot().context.document.data.profile,
+      ...controller.getSnapshot().context.units.view().data.profile,
       properties: [profileProperty],
     })
     actions.createPage({ kind: PAGE_LOCATION.SCENARIO }, PAGE_TYPE.FLUX)
-    const pageB = controller.getSnapshot().context.document.pages.find((candidate) => candidate.id !== page.id)
+    const pageB = controller.getSnapshot().context.units.view().pages.find((candidate) => candidate.id !== page.id)
     if (pageB === undefined) throw new Error('La seconde page du scénario doit être créée.')
     actions.createStandaloneCard(page.id)
     actions.selectPage(page.id)
-    const card = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.type === BDC_TYPE.CARD)
+    const card = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.type === BDC_TYPE.CARD)
     if (card === undefined) throw new Error('La Carte de test doit être créée.')
-    const scenarioPages = controller.getSnapshot().context.document.scenarioPageIds.flatMap((pageId) => {
-      const scenarioPage = controller.getSnapshot().context.document.pages.find((candidate) => candidate.id === pageId)
+    const scenarioPages = controller.getSnapshot().context.units.view().scenarioPageIds.flatMap((pageId) => {
+      const scenarioPage = controller.getSnapshot().context.units.view().pages.find((candidate) => candidate.id === pageId)
       return scenarioPage === undefined ? [] : [scenarioPage]
     })
     const subscribeSpy = vi.spyOn(controller, 'subscribe')
@@ -359,7 +359,7 @@ describe('Remix production Section editor', () => {
       expect.objectContaining({ kind: 'content', title: 'Titre édité' }),
       undefined,
     )
-    expect(controller.getSnapshot().context.document.bdcs[0]?.section?.title).toBe('Titre édité')
+    expect(controller.getSnapshot().context.units.view().bdcs[0]?.section?.title).toBe('Titre édité')
     expect(getEditor(rendered.$('.ProseMirror'))).toBe(editor)
     expect(editor.view.dom).toBe(editorDom)
     const pageLinkInsert = vi.fn()
@@ -376,7 +376,7 @@ describe('Remix production Section editor', () => {
       button?.dispatchEvent(new Event('click', { bubbles: true }))
     })
     await flush()
-    const editedTextMarks = controller.getSnapshot().context.document.bdcs[0]?.section?.content.content?.[0]?.content?.[0]?.marks?.map(({ type }) => type)
+    const editedTextMarks = controller.getSnapshot().context.units.view().bdcs[0]?.section?.content.content?.[0]?.content?.[0]?.marks?.map(({ type }) => type)
     expect(editedTextMarks).toEqual(expect.arrayContaining(['italic', 'bold']))
 
     await rendered.act(() => {
@@ -388,7 +388,7 @@ describe('Remix production Section editor', () => {
       insert?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await flush()
-    const sectionAfterProfileLabel = controller.getSnapshot().context.document.bdcs[0]?.section
+    const sectionAfterProfileLabel = controller.getSnapshot().context.units.view().bdcs[0]?.section
     expect(JSON.stringify(sectionAfterProfileLabel?.content)).toContain('"profilePropertyId":"profile-audience"')
     expect(sectionAfterProfileLabel?.markup).toContain('data-elce-profile-property="profile-audience"')
 
@@ -408,7 +408,7 @@ describe('Remix production Section editor', () => {
     })
     expect(pageLinkInsert).toHaveBeenCalledWith(expect.objectContaining({ kind: 'page-link', pageId: pageB.id, presentation: 'button' }))
     await flush()
-    const sectionAfterPageLink = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section
+    const sectionAfterPageLink = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section
     expect(JSON.stringify(sectionAfterPageLink?.content)).toContain(`"pageId":"${pageB.id}"`)
     expect(JSON.stringify(sectionAfterPageLink?.content)).toContain('"presentation":"button"')
     expect(sectionAfterPageLink?.markup).toContain(`data-elce-page-id="${pageB.id}"`)
@@ -421,7 +421,7 @@ describe('Remix production Section editor', () => {
       rendered.$('#elce-card-date-tools-date-today-0')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await flush()
-    const cardMessage = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === card.id)?.card?.message
+    const cardMessage = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === card.id)?.card?.message
     expect(cardMessage).toMatchObject({
       type: 'doc',
       content: [{ type: 'paragraph', content: [{ type: 'localDateLabel', attrs: { kind: 'today', offsetDays: 0 } }] }],
@@ -443,7 +443,7 @@ describe('Remix production Section editor', () => {
     pendingMedia.resolve()
     await flush()
 
-    const document = controller.getSnapshot().context.document
+    const document = controller.getSnapshot().context.units.view()
     const anchorCard = document.bdcs.find((bdc) => bdc.type === BDC_TYPE.CARD && bdc.card?.mediaId === pendingMedia.media.id)
     if (anchorCard === undefined) throw new Error('Le média importé doit être associé à sa Carte unique.')
     expect(editor.getJSON()).toEqual(document.bdcs[0]?.section?.content)
@@ -493,7 +493,7 @@ describe('Remix production Section editor', () => {
     replacementPending.resolve()
     await flush()
 
-    const replacementDocument = controller.getSnapshot().context.document
+    const replacementDocument = controller.getSnapshot().context.units.view()
     const replacedCard = replacementDocument.bdcs.find((bdc) => bdc.id === anchorCard.id)
     expect(replacedCard?.card?.mediaId).toBe(replacementPending.media.id)
     expect(replacementDocument.bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.content.content?.[0]?.content
@@ -504,17 +504,17 @@ describe('Remix production Section editor', () => {
     replacementImageLoaded = false
     await rendered.act(() => controller.send({ type: 'history.undo' }))
     await flush()
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === anchorCard.id)?.card?.mediaId)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === anchorCard.id)?.card?.mediaId)
       .toBe(previousMediaId)
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.content)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section?.content)
       .toEqual(sectionContentBeforeReplacement)
 
     replacementImageLoaded = true
     await rendered.act(() => controller.send({ type: 'history.redo' }))
     await flush()
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === anchorCard.id)?.card?.mediaId)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === anchorCard.id)?.card?.mediaId)
       .toBe(replacementPending.media.id)
-    const sectionAfterRedo = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section
+    const sectionAfterRedo = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'bdc-section-1')?.section
     expect(sectionAfterRedo?.content.content?.[0]?.content?.find((node) => node.type === 'elceAnchor')?.attrs?.paddingBottom)
       .toBe('100%')
 
@@ -527,9 +527,9 @@ describe('Remix production Section editor', () => {
     const drop = dispatchDragEvent('drop', editor.view.dom, transfer.dataTransfer)
     expect(drop.defaultPrevented).toBe(true)
     await flush()
-    const movedInlineContent = controller.getSnapshot().context.document.bdcs[0]?.section?.content.content?.[0]?.content
+    const movedInlineContent = controller.getSnapshot().context.units.view().bdcs[0]?.section?.content.content?.[0]?.content
     expect(movedInlineContent?.at(-1)?.type).toBe('elceAnchor')
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === anchorCard.id)?.card?.mediaId)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === anchorCard.id)?.card?.mediaId)
       .toBe(replacementPending.media.id)
 
     const editButton = editor.view.dom.querySelector<HTMLButtonElement>(`#${anchorCard.id}-anchor-edit`)

@@ -1,23 +1,23 @@
 import { DocumentUnitStore } from '../../../core/units/document-unit-store'
 import type { DocumentUnitCodec } from '../../../core/units/document-unit-store'
+import { unitIdOf, unitKindOf } from '../../../core/units/unit-key'
 import type { UnitTransaction } from '../../../core/units/unit-store'
-import type { ChangeBatch, UnitDefinition, UnitReader } from '../../../core/units/unit-types'
+import type { ChangeBatch, UnitReader } from '../../../core/units/unit-types'
 import { QuizHuntDocumentService } from '../document/quiz-hunt-document-service'
 import type { QuizHuntDocument } from '../document/quiz-hunt-document-types'
-
-const DOCUMENT_UNIT_KEY = 'document'
-
-const documentDefinition: UnitDefinition<QuizHuntDocument> = { kind: DOCUMENT_UNIT_KEY, validate() {} }
+import { QUIZ_HUNT_UNIT_DEFINITIONS } from './quiz-hunt-unit-definitions'
+import { QUIZ_HUNT_UNIT_KIND } from './quiz-hunt-unit-types'
+import { QuizHuntUnitProjection } from './quiz-hunt-unit-projection'
 
 /**
- * Holds a Quiz Hunt document as one `document` unit. The plan splits it into
- * finer units when Quiz Hunt adopts the unit contracts (step 11); the shared
- * controller already works with it, batch by batch.
+ * Projects Quiz Hunt document values into the units used by history and persistence.
  */
 export class QuizHuntUnitCodec implements DocumentUnitCodec<QuizHuntDocument> {
-  /** The one unit kind of a Quiz Hunt document. */
-  public readonly definitions = [documentDefinition as UnitDefinition]
-  /** Owns the Quiz Hunt media merge rule. */
+  /** The unit kinds of a Quiz Hunt document. */
+  public readonly definitions = QUIZ_HUNT_UNIT_DEFINITIONS
+  /** Owns the mapping between the document and its unit values. */
+  private readonly projection = new QuizHuntUnitProjection()
+  /** Owns Quiz Hunt-specific media merge behavior. */
   private readonly documents: QuizHuntDocumentService
 
   /** Builds the codec around the Quiz Hunt document service. */
@@ -30,34 +30,37 @@ export class QuizHuntUnitCodec implements DocumentUnitCodec<QuizHuntDocument> {
     return DocumentUnitStore.fromDocument(new QuizHuntUnitCodec(documents), document)
   }
 
-  /** Writes the document as its one unit. */
+  /** Writes every unit of a document. */
   public writeAll(transaction: UnitTransaction, document: QuizHuntDocument): void {
-    transaction.write(DOCUMENT_UNIT_KEY, document)
+    this.projection.writeAll(transaction, document)
   }
 
-  /** Writes the document unit when the document changed. */
-  public writeDifference(transaction: UnitTransaction, before: QuizHuntDocument, after: QuizHuntDocument): void {
-    if (before !== after) transaction.write(DOCUMENT_UNIT_KEY, after)
-  }
-
-  /** Reads the document back from its one unit. */
+  /** Assembles a document from unit values. */
   public read(reader: UnitReader): QuizHuntDocument {
-    return reader.read(DOCUMENT_UNIT_KEY) as QuizHuntDocument
+    return this.projection.read(reader)
   }
 
-  /** Rewrites both values of the document change as a media merge would. */
+  /** Rewrites BDC references and removes duplicate media changes after a merge. */
   public rebaseMediaMerge(batch: ChangeBatch, canonicalMediaId: string, duplicateMediaIds: readonly string[]): ChangeBatch {
+    const duplicates = new Set(duplicateMediaIds)
     const rebase = (value: unknown): unknown => value === undefined
       ? value
-      : this.documents.mergeMedia(value as QuizHuntDocument, canonicalMediaId, duplicateMediaIds) ?? value
-    return { changes: batch.changes.map((change) => ({ key: change.key, before: rebase(change.before), after: rebase(change.after) })) }
+      : this.documents.rebaseBdcMedia(value as QuizHuntDocument['bdcs'][number], canonicalMediaId, duplicates)
+    return {
+      changes: batch.changes.flatMap((change) => {
+        const kind = unitKindOf(change.key)
+        if (kind === QUIZ_HUNT_UNIT_KIND.MEDIA && duplicates.has(unitIdOf(change.key) ?? '')) return []
+        if (kind !== QUIZ_HUNT_UNIT_KIND.BDC) return [change]
+        return [{ key: change.key, before: rebase(change.before), after: rebase(change.after) }]
+      }),
+    }
   }
 
-  /** Lists the media a batch brought into the document. */
+  /** Lists the media units a batch created. */
   public createdMediaIds(batch: ChangeBatch): readonly string[] {
-    return batch.changes.flatMap((change) => {
-      const before = new Set(((change.before as QuizHuntDocument | undefined)?.medias ?? []).map((media) => media.id))
-      return ((change.after as QuizHuntDocument | undefined)?.medias ?? []).map((media) => media.id).filter((id) => !before.has(id))
-    })
+    return batch.changes.flatMap((change) =>
+      unitKindOf(change.key) === QUIZ_HUNT_UNIT_KIND.MEDIA && change.before === undefined && change.after !== undefined
+        ? [unitIdOf(change.key) ?? '']
+        : [])
   }
 }

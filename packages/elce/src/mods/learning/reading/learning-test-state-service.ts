@@ -122,7 +122,7 @@ export class LearningTestStateService {
         ? [[pageId, answer]]
         : []
     }))
-    const evaluationStates = this.reconcileEvaluations(document, state.evaluationStates, questionDefinitions)
+    const evaluationStates = this.reconcileEvaluations((id) => document.chapters.find((entry) => entry.id === id), state.evaluationStates, questionDefinitions)
     const profileSubmitted = state.profileSubmitted && profileErrors.length === 0
     if (JSON.stringify(profileValues) === JSON.stringify(state.profileValues)
       && JSON.stringify(questionAnswers) === JSON.stringify(state.questionAnswers)
@@ -144,24 +144,56 @@ export class LearningTestStateService {
     }))
   }
 
-  /** Describes the current answer identifiers and correct choices for each Question page. */
-  private currentQuestions(document: LearningDocument): Map<string, Readonly<{
-    answerIds: readonly string[]
-    correctAnswerIds: readonly string[]
-  }>> {
-    const questions = new Map<string, Readonly<{ answerIds: readonly string[]; correctAnswerIds: readonly string[] }>>()
-    const scenarioPageIds = new Set(document.scenarioPageIds)
-    for (const page of document.pages) {
-      if (!scenarioPageIds.has(page.id)) continue
-      const bdc = page.bdcIds.flatMap((bdcId) => document.bdc(bdcId) ?? [])
-        .find((entry) => entry.type === BDC_TYPE.QUESTION && entry.question !== null)
-      if (bdc?.question == null) continue
-      questions.set(page.id, {
-        answerIds: bdc.question.answers.map((answer) => answer.id),
-        correctAnswerIds: bdc.question.answers.filter((answer) => answer.correct).map((answer) => answer.id),
-      })
+  /** Reads the answer identifiers and correction of the Question on one page. */
+  public questionDefinition(
+    page: LearningDocument['pages'][number] | undefined,
+    readBdc: LearningDocument['bdc'],
+  ): { answerIds: readonly string[]; correctAnswerIds: readonly string[] } | undefined {
+    const bdc = page?.bdcIds.flatMap((id) => readBdc(id) ?? [])
+      .find((entry) => entry.type === BDC_TYPE.QUESTION && entry.question !== null)
+    if (bdc?.question == null) return undefined
+    return {
+      answerIds: bdc.question.answers.map((answer) => answer.id),
+      correctAnswerIds: bdc.question.answers.filter((answer) => answer.correct).map((answer) => answer.id),
     }
-    return questions
+  }
+
+  /** Describes the current answer identifiers and correct choices for each Question page. */
+  private currentQuestions(document: LearningDocument) {
+    return new Map(document.scenarioPageIds.flatMap((id) => {
+      const current = this.questionDefinition(document.page(id), (bdcId) => document.bdc(bdcId))
+      return current === undefined ? [] : [[id, current] as const]
+    }))
+  }
+
+  /** Checks saved responses and attempts whose authored pages or evaluation settings changed. */
+  public acceptsUnitChanges(
+    state: ProjectTestState,
+    pageIds: ReadonlySet<string>,
+    chapterIds: ReadonlySet<string>,
+    readPage: LearningDocument['page'],
+    readBdc: LearningDocument['bdc'],
+    readChapter: (id: string) => LearningDocument['chapters'][number] | undefined,
+  ): boolean {
+    const questions = new Map<string, NonNullable<ReturnType<LearningTestStateService['questionDefinition']>>>()
+    for (const id of pageIds) {
+      const answer = state.questionAnswers[id]
+      if (answer === undefined) continue
+      const current = this.questionDefinition(readPage(id), readBdc)
+      if (current === undefined || !this.isQuestionAnswerCompatible(answer, current.answerIds, current.correctAnswerIds)) return false
+      questions.set(id, current)
+    }
+    const evaluations = Object.fromEntries([...chapterIds].flatMap((id) => {
+      const saved = state.evaluationStates[id]
+      if (saved === undefined) return []
+      for (const pageId of readChapter(id)?.pageIds ?? []) {
+        if (questions.has(pageId)) continue
+        const current = this.questionDefinition(readPage(pageId), readBdc)
+        if (current !== undefined) questions.set(pageId, current)
+      }
+      return [[id, saved]]
+    }))
+    return this.reconcileEvaluations(readChapter, evaluations, questions) === evaluations
   }
 
   /** Verifies that saved selection, choices, and correction still match the Question. */
@@ -180,15 +212,15 @@ export class LearningTestStateService {
 
   /** Reconciles Evaluation attempts while preserving every still-compatible answer. */
   private reconcileEvaluations(
-    document: LearningDocument,
+    readChapter: (id: string) => LearningDocument['chapters'][number] | undefined,
     saved: ProjectTestState['evaluationStates'],
     questions: ReadonlyMap<string, Readonly<{ answerIds: readonly string[]; correctAnswerIds: readonly string[] }>>,
   ): ProjectTestState['evaluationStates'] {
     let changed = false
     const result: Record<string, EvaluationMachineState> = {}
     for (const [chapterId, state] of Object.entries(saved)) {
-      const chapter = document.chapters.find((entry) => entry.id === chapterId && entry.type === CHAPTER_TYPE.EVALUATION)
-      if (chapter === undefined) {
+      const chapter = readChapter(chapterId)
+      if (chapter?.type !== CHAPTER_TYPE.EVALUATION) {
         changed = true
         continue
       }

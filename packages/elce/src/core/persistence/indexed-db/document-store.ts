@@ -78,20 +78,24 @@ export class IndexedDbDocumentStore<TDocument> implements DocumentStore<TDocumen
     await writeImage(transaction, documentId, this.imageOf(document), this.codec.mediaIds(document))
     transaction.objectStore(LEGACY_DOCUMENT_STORE).delete(documentId)
     for (const mediaId of mediaIds) transaction.objectStore(MEDIA_STORE).delete(mediaId)
-    await this.markPending(transaction, document, null)
+    await this.markPending(documentId, this.codec.mediaIds(document), transaction, null)
     await transactionDone
   }
 
   /** Appends the gestures to the journal and marks the document pending; the image is not touched. */
-  public async appendBatches(document: TDocument, batches: readonly ChangeBatch[], removedMediaIds: readonly MediaId[] = []): Promise<void> {
+  public async appendBatches(
+    documentId: string,
+    currentMediaIds: readonly MediaId[],
+    batches: readonly ChangeBatch[],
+    removedMediaIds: readonly MediaId[] = [],
+  ): Promise<void> {
     const database = await this.databasePromise
     const transaction = database.transaction(DOCUMENT_STORES, 'readwrite')
     const transactionDone = transactionComplete(transaction)
-    const documentId = this.codec.documentId(document)
     const records = batches.map((batch) => ({ documentId, changes: journalChangesOf(batch) }))
-    await appendJournal(transaction, documentId, records, this.codec.mediaIds(document))
+    await appendJournal(transaction, documentId, records, currentMediaIds)
     for (const mediaId of removedMediaIds) transaction.objectStore(MEDIA_STORE).delete(mediaId)
-    await this.markPending(transaction, document, batches.flatMap((batch) => batch.changes.map((change) => change.key)))
+    await this.markPending(documentId, currentMediaIds, transaction, batches.flatMap((batch) => batch.changes.map((change) => change.key)))
     await transactionDone
   }
 
@@ -184,11 +188,15 @@ export class IndexedDbDocumentStore<TDocument> implements DocumentStore<TDocumen
   }
 
   /** Marks a document pending in its checkpoint, keeping a saved conflict and the server revision. */
-  private async markPending(transaction: IDBTransaction, document: TDocument, changedKeys: readonly string[] | null): Promise<void> {
-    const documentId = this.codec.documentId(document)
+  private async markPending(
+    documentId: string,
+    mediaIds: readonly MediaId[],
+    transaction: IDBTransaction,
+    changedKeys: readonly string[] | null,
+  ): Promise<void> {
     const sync = transaction.objectStore(SYNC_STORE)
     const stored = await requestResult(sync.get(documentId)) as DocumentSyncState | undefined
-    sync.put(markedPending(stored, documentId, new Set(this.codec.mediaIds(document)), changedKeys))
+    sync.put(markedPending(stored, documentId, new Set(mediaIds), changedKeys))
   }
 
   /** Builds the image of a whole document, units numbered in creation order. */

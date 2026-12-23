@@ -34,7 +34,7 @@ describe('Remix production page editor', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    const page = controller.getSnapshot().context.document.pages[0]
+    const page = controller.getSnapshot().context.units.view().pages[0]
     if (page === undefined) throw new Error('The page editor fixture has no initial page.')
     const rendered = render(<div id="elce-summary-bdc-editor-test-host">
       <LearningEditorContextProvider controller={controller} actions={actions}>
@@ -51,7 +51,7 @@ describe('Remix production page editor', () => {
     expect(rendered.$('#elce-summary-create')?.hasAttribute('disabled')).toBe(false)
     await actOnRemix(rendered, () => rendered.$('#elce-summary-create')?.click())
 
-    const summaryBdc = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.type === BDC_TYPE.SUMMARY)
+    const summaryBdc = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.type === BDC_TYPE.SUMMARY)
     if (summaryBdc === undefined) throw new Error('The page menu did not create a Summary BDC.')
     const mode = rendered.$(`#elce-summary-bdc-editor-${summaryBdc.id}-mode`) as HTMLSelectElement
     expect(mode.value).toBe('pages')
@@ -63,7 +63,7 @@ describe('Remix production page editor', () => {
       mode.dispatchEvent(new Event('change', { bubbles: true }))
     })
 
-    expect(controller.getSnapshot().context.document.data.summary.displayMode).toBe('chapters')
+    expect(controller.getSnapshot().context.units.view().data.summary.displayMode).toBe('chapters')
   })
 
   it('renders and edits every ordered BDC in Remix through the existing XState actor', async () => {
@@ -71,25 +71,25 @@ describe('Remix production page editor', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    const documentBeforeSummarySettings = controller.getSnapshot().context.document
+    const documentBeforeSummarySettings = controller.getSnapshot().context.units.view()
     actions.updateSummarySettings({ ...documentBeforeSummarySettings.data.summary, showAtRoot: true })
-    const initialDocument = controller.getSnapshot().context.document
+    const initialDocument = controller.getSnapshot().context.units.view()
     const firstPage = initialDocument.pages[0]
     if (firstPage === undefined) throw new Error('The page editor fixture has no initial page.')
     expect(firstPage.type).toBe(PAGE_TYPE.FLUX)
 
-    actions.createEvaluationChapter(initialDocument)
-    const evaluationChapter = controller.getSnapshot().context.document.chapters.find((chapter) => chapter.type === CHAPTER_TYPE.EVALUATION)
+    actions.createEvaluationChapter()
+    const evaluationChapter = controller.getSnapshot().context.units.view().chapters.find((chapter) => chapter.type === CHAPTER_TYPE.EVALUATION)
     if (evaluationChapter === undefined) throw new Error('The page editor fixture Evaluation chapter was not created.')
     actions.movePage(firstPage.id, { kind: PAGE_LOCATION.CHAPTER, chapterId: evaluationChapter.id })
 
-    actions.createQuestion(initialDocument, firstPage.id, firstPage.bdcIds.length)
-    let documentModel = controller.getSnapshot().context.document
+    actions.createQuestion(firstPage.id, firstPage.bdcIds.length)
+    let documentModel = controller.getSnapshot().context.units.view()
     const questionId = documentModel.pages.find((page) => page.id === firstPage.id)?.bdcIds[1]
     if (questionId === undefined) throw new Error('The page editor fixture Question was not created.')
 
     actions.createEvaluationResult(firstPage.id, documentModel.pages.find((page) => page.id === firstPage.id)!.bdcIds.length)
-    documentModel = controller.getSnapshot().context.document
+    documentModel = controller.getSnapshot().context.units.view()
     const resultId = documentModel.pages.find((page) => page.id === firstPage.id)?.bdcIds[2]
     if (resultId === undefined) throw new Error('The page editor fixture Result was not created.')
     const resultContent = documentModel.bdcs.find((bdc) => bdc.id === resultId)?.evaluationResult
@@ -97,7 +97,7 @@ describe('Remix production page editor', () => {
     const successCardId = resultContent.success.cardBdcId
     const failureCardId = resultContent.failure.cardBdcId
     actions.createCarousel(firstPage.id, documentModel.pages.find((page) => page.id === firstPage.id)!.bdcIds.length)
-    documentModel = controller.getSnapshot().context.document
+    documentModel = controller.getSnapshot().context.units.view()
     const carouselId = documentModel.bdcs.find((bdc) => bdc.type === BDC_TYPE.CAROUSEL && bdc.pageId === firstPage.id)?.id
     if (carouselId === undefined) throw new Error('The page editor fixture Carousel was not created.')
     const firstPageWithBdcs = documentModel.pages.find((page) => page.id === firstPage.id)
@@ -105,7 +105,7 @@ describe('Remix production page editor', () => {
     let initialBdcOrder = [...firstPageWithBdcs.bdcIds]
 
     actions.createPage({ kind: PAGE_LOCATION.SCENARIO }, PAGE_TYPE.DIAPO)
-    const secondPage = controller.getSnapshot().context.document.pages.find((page) => page.id !== firstPage.id)
+    const secondPage = controller.getSnapshot().context.units.view().pages.find((page) => page.id !== firstPage.id)
     if (secondPage === undefined) throw new Error('The page editor fixture second page was not created.')
     controller.send({ type: 'page.select', pageId: firstPage.id })
 
@@ -149,7 +149,7 @@ describe('Remix production page editor', () => {
     expect(rendered.$('#elce-carousel-create')).not.toBeNull()
     expect(pageBdcOrder(rendered)).toEqual(initialBdcOrder)
     await actOnRemix(rendered, () => rendered.$('#elce-card-create')?.click())
-    documentModel = controller.getSnapshot().context.document
+    documentModel = controller.getSnapshot().context.units.view()
     const directCardId = documentModel.pages.find((page) => page.id === firstPage.id)?.bdcIds.at(-1)
     if (directCardId === undefined) throw new Error('The Remix Flux page did not create a standalone Card.')
     const firstPageAfterCard = documentModel.pages.find((page) => page.id === firstPage.id)
@@ -171,7 +171,7 @@ describe('Remix production page editor', () => {
       const title = rendered.$(`#elce-question-title-${questionId}`) as HTMLInputElement
       setRemixValue(title, 'Question depuis Remix')
     })
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question?.title)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question?.title)
       .toBe('Question depuis Remix')
 
     await actOnRemix(rendered, () => {
@@ -179,7 +179,7 @@ describe('Remix production page editor', () => {
       type.value = QUESTION_TYPE.CHOICE
       type.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    let question = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question
+    let question = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question
     expect(question?.type).toBe(QUESTION_TYPE.CHOICE)
     const firstAnswer = question?.answers[0]
     if (firstAnswer === undefined) throw new Error('The Remix Question fixture has no default answer.')
@@ -188,58 +188,58 @@ describe('Remix production page editor', () => {
       const label = rendered.$(`#elce-question-answer-label-${firstAnswer.id}`) as HTMLInputElement
       setRemixValue(label, '{{local-date:today}}')
     })
-    question = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question
+    question = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question
     expect(question?.answers.find((answer) => answer.id === firstAnswer.id)?.label).toBe('{{local-date:today}}')
     await actOnRemix(rendered, () => {
       const label = rendered.$(`#elce-question-answer-label-${firstAnswer.id}`) as HTMLInputElement
       setRemixValue(label, 'Réponse modifiée')
     })
-    question = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question
+    question = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question
     expect(question?.answers.find((answer) => answer.id === firstAnswer.id)?.label).toBe('Réponse modifiée')
     await actOnRemix(rendered, () => rendered.$(`#elce-question-add-answer-${questionId}`)?.click())
-    question = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question
+    question = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question
     const addedAnswer = question?.answers.at(-1)
     if (addedAnswer === undefined) throw new Error('The Remix Question did not add an answer.')
     await actOnRemix(rendered, () => rendered.$(`#elce-question-answer-correct-${addedAnswer.id}`)?.click())
-    question = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question
+    question = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question
     expect(question?.answers.find((answer) => answer.id === addedAnswer.id)?.correct).toBe(true)
     const answerTransfer = createDataTransfer()
     await actOnRemix(rendered, () => dispatchDrag(rendered.$(`#elce-question-answer-drag-${addedAnswer.id}`)!, 'dragstart', answerTransfer))
     await actOnRemix(rendered, () => dispatchDrag(rendered.$(`#elce-question-answer-row-${firstAnswer.id}`)!, 'dragover', answerTransfer))
     await actOnRemix(rendered, () => dispatchDrag(rendered.$(`#elce-question-answer-row-${firstAnswer.id}`)!, 'drop', answerTransfer))
-    question = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question
+    question = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question
     expect(question?.answers[0]?.id).toBe(addedAnswer.id)
 
     await actOnRemix(rendered, () => {
       const message = rendered.$(`#elce-evaluation-result-card-success-${resultId}-message-${successCardId}`) as HTMLTextAreaElement
       setRemixValue(message, 'Évaluation réussie')
     })
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === successCardId)?.card?.message).toBe('Évaluation réussie')
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === successCardId)?.card?.message).toBe('Évaluation réussie')
     await actOnRemix(rendered, () => {
       const action = rendered.$(`#elce-evaluation-result-action-${resultId}-success`) as HTMLSelectElement
       action.value = 'menu'
       action.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === resultId)?.evaluationResult?.success.action)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === resultId)?.evaluationResult?.success.action)
       .toEqual({ type: 'menu', label: 'Retour au menu' })
     await actOnRemix(rendered, () => {
       const message = rendered.$(`#elce-evaluation-result-card-failure-${resultId}-message-${failureCardId}`) as HTMLTextAreaElement
       setRemixValue(message, 'Évaluation à reprendre')
     })
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === failureCardId)?.card?.message).toBe('Évaluation à reprendre')
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === failureCardId)?.card?.message).toBe('Évaluation à reprendre')
     await actOnRemix(rendered, () => {
       const action = rendered.$(`#elce-evaluation-result-action-${resultId}-failure`) as HTMLSelectElement
       action.value = 'retry'
       action.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === resultId)?.evaluationResult?.failure.action)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === resultId)?.evaluationResult?.failure.action)
       .toEqual({ type: 'retry', label: 'Recommencer l’évaluation' })
 
     await actOnRemix(rendered, () => {
       const title = rendered.$(`#elce-card-title-${directCardId}`) as HTMLInputElement
       setRemixValue(title, 'Carte Flux')
     })
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === directCardId)?.card?.title).toBe('Carte Flux')
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === directCardId)?.card?.title).toBe('Carte Flux')
     await actOnRemix(rendered, () => {
       const layout = rendered.$(`#elce-card-card-layout-${directCardId}`) as HTMLSelectElement
       layout.value = DEFAULT_PRESET_ID.TEXT_IMAGE
@@ -252,22 +252,22 @@ describe('Remix production page editor', () => {
       imagePosition.value = CAROUSEL_IMAGE_POSITION.RIGHT
       imagePosition.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === directCardId)?.card?.title).toBe('Carte Flux')
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === directCardId)?.card?.imagePosition)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === directCardId)?.card?.title).toBe('Carte Flux')
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === directCardId)?.card?.imagePosition)
       .toBe(CAROUSEL_IMAGE_POSITION.RIGHT)
 
-    const initialCarousel = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === carouselId)
+    const initialCarousel = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === carouselId)
     const initialChildCardId = initialCarousel?.carousel?.cards[0]?.bdcId
     if (initialChildCardId === undefined) throw new Error('The Remix Carousel fixture has no initial Card.')
     await actOnRemix(rendered, () => rendered.$(`#elce-carousel-card-add-${carouselId}`)?.click())
-    let currentCarousel = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === carouselId)?.carousel
+    let currentCarousel = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === carouselId)?.carousel
     const addedChildCardId = currentCarousel?.cards[1]?.bdcId
     if (addedChildCardId === undefined) throw new Error('The Remix Carousel did not add a child Card.')
     await actOnRemix(rendered, () => {
       const message = rendered.$(`#elce-carousel-message-${addedChildCardId}`) as HTMLTextAreaElement
       setRemixValue(message, 'Carte enfant Remix')
     })
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === addedChildCardId)?.card?.message)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === addedChildCardId)?.card?.message)
       .toBe('Carte enfant Remix')
     await actOnRemix(rendered, () => {
       const playback = rendered.$(`#elce-carousel-playback-${carouselId}`) as HTMLSelectElement
@@ -287,7 +287,7 @@ describe('Remix production page editor', () => {
       const duration = rendered.$(`#elce-carousel-card-duration-${addedChildCardId}`) as HTMLInputElement
       setRemixValue(duration, '2.5')
     })
-    currentCarousel = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === carouselId)?.carousel
+    currentCarousel = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === carouselId)?.carousel
     expect(currentCarousel?.playbackMode).toBe('automatic')
     expect(currentCarousel?.repeatCount).toBe(3)
     expect(currentCarousel?.defaultViewDurationMs).toBe(7000)
@@ -297,7 +297,7 @@ describe('Remix production page editor', () => {
       playback.value = CAROUSEL_PLAYBACK_MODE.MANUAL
       playback.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    currentCarousel = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === carouselId)?.carousel
+    currentCarousel = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === carouselId)?.carousel
     expect(currentCarousel?.playbackMode).toBe(CAROUSEL_PLAYBACK_MODE.MANUAL)
     await actOnRemix(rendered, () => rendered.$(`#elce-carousel-card-tab-${initialChildCardId}`)?.click())
     expect(rendered.$(`#elce-carousel-card-editor-${initialChildCardId}`)).not.toBeNull()
@@ -305,7 +305,7 @@ describe('Remix production page editor', () => {
     await actOnRemix(rendered, () => dispatchDrag(rendered.$(`#elce-carousel-card-tab-${addedChildCardId}`)!, 'dragstart', carouselTransfer))
     await actOnRemix(rendered, () => dispatchDrag(rendered.$(`#elce-carousel-card-tab-${initialChildCardId}`)!, 'dragover', carouselTransfer))
     await actOnRemix(rendered, () => dispatchDrag(rendered.$(`#elce-carousel-card-tab-${initialChildCardId}`)!, 'drop', carouselTransfer))
-    currentCarousel = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === carouselId)?.carousel
+    currentCarousel = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === carouselId)?.carousel
     expect(currentCarousel?.cards.map((entry) => entry.bdcId)).toEqual([addedChildCardId, initialChildCardId])
 
     const dataTransfer = createDataTransfer()
@@ -313,7 +313,7 @@ describe('Remix production page editor', () => {
     expect(dataTransfer.getData(BDC_ORDER.MIME_TYPE)).toBe(questionId)
     await actOnRemix(rendered, () => dispatchDrag(rendered.$('#elce-page-bdc-drop-0')!, 'dragover', dataTransfer))
     await actOnRemix(rendered, () => dispatchDrag(rendered.$('#elce-page-bdc-drop-0')!, 'drop', dataTransfer))
-    const reorderedPage = controller.getSnapshot().context.document.pages.find((page) => page.id === firstPage.id)
+    const reorderedPage = controller.getSnapshot().context.units.view().pages.find((page) => page.id === firstPage.id)
     expect(reorderedPage?.bdcIds).toEqual([questionId, ...initialBdcOrder.filter((bdcId) => bdcId !== questionId)])
     expect(pageBdcOrder(rendered)).toEqual(reorderedPage?.bdcIds)
 
@@ -322,7 +322,7 @@ describe('Remix production page editor', () => {
     expect(rendered.$('#elce-remix-section-editor-host-bdc-section-1')).toBeNull()
     expect(sectionHost.isConnected).toBe(false)
     expect(rendered.$(`#elce-question-editor-${questionId}`)).toBeNull()
-    const diapoCarousel = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.type === BDC_TYPE.CAROUSEL && bdc.pageId === secondPage.id)
+    const diapoCarousel = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.type === BDC_TYPE.CAROUSEL && bdc.pageId === secondPage.id)
     if (diapoCarousel === undefined) throw new Error('The Remix Diapo fixture has no default Carousel.')
     await actOnRemix(rendered, () => controller.send({
       type: 'document.apply',
@@ -330,9 +330,9 @@ describe('Remix production page editor', () => {
     }))
     expect(rendered.$('#elce-card-create')?.hasAttribute('disabled')).toBe(false)
     await actOnRemix(rendered, () => rendered.$('#elce-card-create')?.click())
-    const directDiapoCard = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.type === BDC_TYPE.CARD && bdc.pageId === secondPage.id)
+    const directDiapoCard = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.type === BDC_TYPE.CARD && bdc.pageId === secondPage.id)
     expect(directDiapoCard?.parentBdcId).toBeNull()
-    expect(controller.getSnapshot().context.document.pages.find((page) => page.id === secondPage.id)?.bdcIds).toEqual([directDiapoCard?.id])
+    expect(controller.getSnapshot().context.units.view().pages.find((page) => page.id === secondPage.id)?.bdcIds).toEqual([directDiapoCard?.id])
     expect(rendered.$(`#elce-card-editor-${directDiapoCard?.id}`)).not.toBeNull()
 
     await actOnRemix(rendered, () => actions.selectPage(firstPage.id))
@@ -415,7 +415,7 @@ describe('Remix production page editor', () => {
     expect((rendered.$('#elce-carousel-transcript-card-two-word-2') as HTMLInputElement).value).toBe('7150')
     expect((rendered.$('#elce-carousel-transcript-card-two-word-2') as HTMLInputElement).disabled).toBe(false)
     await actOnRemix(rendered, () => rendered.$('#elce-carousel-transcript-card-two-choice-2')?.click())
-    let currentCarousel = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'carousel-test')?.carousel
+    let currentCarousel = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'carousel-test')?.carousel
     expect(currentCarousel?.cards.map((entry) => entry.durationMs)).toEqual([7150, 4400, 450])
     expect(currentCarousel?.cards[2]?.cue?.word).toBeUndefined()
 
@@ -423,7 +423,7 @@ describe('Remix production page editor', () => {
     expect((rendered.$('#elce-carousel-transcript-card-three-word-3') as HTMLInputElement).value).toBe('9000')
     expect((rendered.$('#elce-carousel-transcript-card-three-word-3') as HTMLInputElement).disabled).toBe(false)
     await actOnRemix(rendered, () => rendered.$('#elce-carousel-transcript-card-three-choice-3')?.click())
-    currentCarousel = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'carousel-test')?.carousel
+    currentCarousel = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'carousel-test')?.carousel
     expect(currentCarousel?.cards.map((entry) => entry.durationMs)).toEqual([7150, 1850, 3000])
     expect(currentCarousel?.cards[2]?.cue?.word).toEqual({ avatarBdcId: 'avatar-test', takeId: 'take-replacement', wordIndex: 3 })
 
@@ -432,13 +432,13 @@ describe('Remix production page editor', () => {
       position.value = 'bottom-right'
       position.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'avatar-test')?.avatar?.placement.position).toBe('bottom-right')
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'avatar-test')?.avatar?.placement.position).toBe('bottom-right')
     await actOnRemix(rendered, () => {
       const width = rendered.$('#elce-avatar-width-avatar-test') as HTMLInputElement
       width.value = '5'
       width.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === 'avatar-test')?.avatar?.placement.widthPercent).toBe(60)
+    expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === 'avatar-test')?.avatar?.placement.widthPercent).toBe(60)
   })
 
   it('imports Question, standalone Card, and multi-file Carousel media through the shared XState queue', async () => {
@@ -447,13 +447,13 @@ describe('Remix production page editor', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    const initial = controller.getSnapshot().context.document
+    const initial = controller.getSnapshot().context.units.view()
     const page = initial.pages[0]
     if (page === undefined) throw new Error('The media editor fixture has no page.')
 
-    actions.createQuestion(initial, page.id, page.bdcIds.length)
-    actions.createCarousel(page.id, controller.getSnapshot().context.document.pages[0]!.bdcIds.length)
-    let documentModel = controller.getSnapshot().context.document
+    actions.createQuestion(page.id, page.bdcIds.length)
+    actions.createCarousel(page.id, controller.getSnapshot().context.units.view().pages[0]!.bdcIds.length)
+    let documentModel = controller.getSnapshot().context.units.view()
     const questionId = documentModel.pages[0]?.bdcIds.find((bdcId) => documentModel.bdcs.find((bdc) => bdc.id === bdcId)?.type === BDC_TYPE.QUESTION)
     const carousel = documentModel.bdcs.find((bdc) => bdc.type === BDC_TYPE.CAROUSEL)
     const carouselCardId = carousel?.carousel?.cards[0]?.bdcId
@@ -461,7 +461,7 @@ describe('Remix production page editor', () => {
       throw new Error('The media editor fixture is missing a Question or Carousel Card.')
     }
     actions.createStandaloneCard(page.id)
-    documentModel = controller.getSnapshot().context.document
+    documentModel = controller.getSnapshot().context.units.view()
     const standaloneCardId = documentModel.pages[0]?.bdcIds.at(-1)
     if (standaloneCardId === undefined) throw new Error('The media editor fixture has no standalone Card.')
 
@@ -484,15 +484,15 @@ describe('Remix production page editor', () => {
     await rendered.act(() => rendered.$(`#elce-question-illustration-${questionId}`)?.click())
     expect(questionPickerClick).toHaveBeenCalledOnce()
     await rendered.act(() => selectFiles(questionFileInput, [questionImage]))
-    await vi.waitFor(() => expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question?.mediaId).not.toBeNull())
-    const importedQuestionMediaId = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question?.mediaId
+    await vi.waitFor(() => expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question?.mediaId).not.toBeNull())
+    const importedQuestionMediaId = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question?.mediaId
     if (importedQuestionMediaId == null) throw new Error('L’import Question doit produire une ressource média.')
     actions.createQuestionEditorActions(questionId).clearMedia()
-    await vi.waitFor(() => expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question?.mediaId).toBeNull())
+    await vi.waitFor(() => expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question?.mediaId).toBeNull())
     controller.send({ type: 'history.undo' })
-    await vi.waitFor(() => expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question?.mediaId).toBe(importedQuestionMediaId))
+    await vi.waitFor(() => expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question?.mediaId).toBe(importedQuestionMediaId))
     controller.send({ type: 'history.redo' })
-    await vi.waitFor(() => expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question?.mediaId).toBeNull())
+    await vi.waitFor(() => expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question?.mediaId).toBeNull())
 
     const droppedQuestionImage = new File(['dropped question image'], 'question-drop.png', { type: 'image/png' })
     await rendered.act(() => dispatchDrag(
@@ -500,7 +500,7 @@ describe('Remix production page editor', () => {
       'drop',
       createDataTransfer([droppedQuestionImage]),
     ))
-    await vi.waitFor(() => expect(controller.getSnapshot().context.document.medias).toHaveLength(2))
+    await vi.waitFor(() => expect(controller.getSnapshot().context.units.view().medias).toHaveLength(2))
 
     const standaloneImage = new File(['standalone image'], 'standalone.png', { type: 'image/png' })
     await rendered.act(() => {
@@ -514,7 +514,7 @@ describe('Remix production page editor', () => {
     await rendered.act(() => rendered.$(`#elce-card-media-select-${standaloneCardId}`)?.click())
     expect(standalonePickerClick).toHaveBeenCalledOnce()
     await rendered.act(() => selectFiles(standaloneFileInput, [standaloneImage]))
-    await vi.waitFor(() => expect(controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === standaloneCardId)?.card?.mediaId).not.toBeNull())
+    await vi.waitFor(() => expect(controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === standaloneCardId)?.card?.mediaId).not.toBeNull())
 
     const carouselImages = [
       new File(['carousel image one'], 'one.png', { type: 'image/png' }),
@@ -532,13 +532,13 @@ describe('Remix production page editor', () => {
     expect(carouselPickerClick).toHaveBeenCalledOnce()
     await rendered.act(() => selectFiles(carouselFileInput, carouselImages))
     await vi.waitFor(() => {
-      const currentDocument = controller.getSnapshot().context.document
+      const currentDocument = controller.getSnapshot().context.units.view()
       const currentCarousel = currentDocument.bdcs.find((bdc) => bdc.id === carousel.id)?.carousel
       expect(currentCarousel?.cards).toHaveLength(2)
       expect(currentDocument.medias).toHaveLength(5)
     })
 
-    const finalDocument = controller.getSnapshot().context.document
+    const finalDocument = controller.getSnapshot().context.units.view()
     expect(store.media.size).toBe(5)
     expect(finalDocument.bdcs.find((bdc) => bdc.id === questionId)?.question?.mediaId).toBeTruthy()
     expect(finalDocument.bdcs.find((bdc) => bdc.id === standaloneCardId)?.card?.mediaId).toBeTruthy()
@@ -593,10 +593,10 @@ describe('Remix production page editor', () => {
     await vi.waitFor(() => expect(controller.getSnapshot().context.editAccess).toBe('active'))
 
     const actions = new LearningEditorFacade(controller)
-    const page = controller.getSnapshot().context.document.pages[0]
+    const page = controller.getSnapshot().context.units.view().pages[0]
     if (page === undefined) throw new Error('The file-picker fixture has no page.')
-    actions.createQuestion(controller.getSnapshot().context.document, page.id, page.bdcIds.length)
-    const questionId = controller.getSnapshot().context.document.pages[0]?.bdcIds.at(-1)
+    actions.createQuestion(page.id, page.bdcIds.length)
+    const questionId = controller.getSnapshot().context.units.view().pages[0]?.bdcIds.at(-1)
     if (questionId === undefined) throw new Error('The file-picker fixture has no Question.')
 
     const rendered = render(<LearningEditorContextProvider controller={controller} actions={actions}>
@@ -618,7 +618,7 @@ describe('Remix production page editor', () => {
     await rendered.act(() => selectFiles(fileInput, [jpg]))
 
     await vi.waitFor(() => {
-      const question = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === questionId)?.question
+      const question = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === questionId)?.question
       expect(question?.mediaId).toBeTruthy()
     })
     expect(controller.getSnapshot().context.editAccess).toBe('active')
@@ -627,7 +627,7 @@ describe('Remix production page editor', () => {
     focused = true
     await rendered.act(() => window.dispatchEvent(new Event('focus')))
     await vi.waitFor(() => expect(controller.getSnapshot().value).toBe('ready'))
-    expect(controller.getSnapshot().context.document.medias).toHaveLength(1)
+    expect(controller.getSnapshot().context.units.view().medias).toHaveLength(1)
     expect(onAccessSuspending).not.toHaveBeenCalled()
   })
 
@@ -636,17 +636,17 @@ describe('Remix production page editor', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    const initialDocument = controller.getSnapshot().context.document
+    const initialDocument = controller.getSnapshot().context.units.view()
     const firstPage = initialDocument.pages[0]
     if (firstPage === undefined) throw new Error('The Carousel editor fixture has no initial page.')
 
     actions.createCarousel(firstPage.id, firstPage.bdcIds.length)
-    const carouselId = controller.getSnapshot().context.document.bdcs.find(
+    const carouselId = controller.getSnapshot().context.units.view().bdcs.find(
       (bdc) => bdc.type === BDC_TYPE.CAROUSEL && bdc.pageId === firstPage.id,
     )?.id
     if (carouselId === undefined) throw new Error('The Carousel editor fixture did not create a Carousel.')
     actions.createPage({ kind: PAGE_LOCATION.SCENARIO }, PAGE_TYPE.DIAPO)
-    const secondPageId = controller.getSnapshot().context.document.pages.find((page) => page.id !== firstPage.id)?.id
+    const secondPageId = controller.getSnapshot().context.units.view().pages.find((page) => page.id !== firstPage.id)?.id
     if (secondPageId === undefined) throw new Error('The Carousel editor fixture has no second page.')
     actions.selectPage(firstPage.id)
 
@@ -687,13 +687,13 @@ describe('Remix production page editor', () => {
       currentTransition.dispatchEvent(new Event('change', { bubbles: true }))
     })
 
-    let carousel = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === carouselId)?.carousel
+    let carousel = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === carouselId)?.carousel
     expect(carousel?.playbackMode).toBe(CAROUSEL_PLAYBACK_MODE.MANUAL)
     expect(carousel?.revelation).toEqual({ intro: CAROUSEL_TRANSITION.ZOOM, outro: CAROUSEL_TRANSITION.ZOOM })
     await actOnRemix(rendered, () => actions.selectPage(secondPageId))
     await actOnRemix(rendered, () => actions.selectPage(firstPage.id))
 
-    carousel = controller.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === carouselId)?.carousel
+    carousel = controller.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === carouselId)?.carousel
     expect(carousel?.playbackMode).toBe(CAROUSEL_PLAYBACK_MODE.MANUAL)
     expect(carousel?.revelation).toEqual({ intro: CAROUSEL_TRANSITION.ZOOM, outro: CAROUSEL_TRANSITION.ZOOM })
     expect((rendered.$(`#elce-carousel-playback-${carouselId}`) as HTMLSelectElement).value)

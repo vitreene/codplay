@@ -17,8 +17,8 @@ describe('Remix chapter settings', () => {
     controller.start()
     controller.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(controller)
-    actions.createEvaluationChapter(controller.getSnapshot().context.document)
-    const initialChapter = controller.getSnapshot().context.document.chapters.at(-1)
+    actions.createEvaluationChapter()
+    const initialChapter = controller.getSnapshot().context.units.view().chapters.at(-1)
     if (initialChapter === undefined) throw new Error('The Evaluation chapter was not created.')
     let chapter: LearningChapter = initialChapter
 
@@ -42,7 +42,7 @@ describe('Remix chapter settings', () => {
       name.value = 'Évaluation finale'
       name.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(controller.getSnapshot().context.document.chapters.find((entry) => entry.id === chapter.id)?.name)
+    expect(controller.getSnapshot().context.units.view().chapters.find((entry) => entry.id === chapter.id)?.name)
       .toBe('Évaluation finale')
     rendered.cleanup()
     chapter = findChapter(controller, chapter.id)
@@ -62,7 +62,7 @@ describe('Remix chapter settings', () => {
       retryScope.dispatchEvent(new Event('change', { bubbles: true }))
     })
 
-    const updatedChapter = controller.getSnapshot().context.document.chapters.find((entry) => entry.id === chapter.id)
+    const updatedChapter = controller.getSnapshot().context.units.view().chapters.find((entry) => entry.id === chapter.id)
     expect(updatedChapter).toMatchObject({
       name: 'Évaluation finale',
       evaluationAttemptLimit: 4,
@@ -82,7 +82,7 @@ describe('Remix chapter settings', () => {
 
 /** Reads the latest chapter snapshot after an XState command. */
 function findChapter(controller: ReturnType<typeof createActor<typeof controllerMachine>>, chapterId: string): LearningChapter {
-  const chapter = controller.getSnapshot().context.document.chapters.find((entry) => entry.id === chapterId)
+  const chapter = controller.getSnapshot().context.units.view().chapters.find((entry) => entry.id === chapterId)
   if (chapter === undefined) throw new Error(`Chapter introuvable : ${chapterId}`)
   return chapter
 }

@@ -107,8 +107,8 @@ la reprise des données existantes. Chantiers, dans l'ordre de la phase C :
 | C6. Synchronisation et serveur | [Enregistrement granulaire](2026-12-16-elce-enregistrement-granulaire-plan.md) | Réalisé |
 | C7. Preview par lots | Réalignement, étape 8 | Réalisé |
 | C8. Rendu par unité et façades | Réalignement, étape 9 | En cours — recadré en quatre tranches ; la région isolée actuelle ne valide pas encore la première tranche |
-| C9. Cycles de vie en machines | Réalignement, étape 10 | À faire |
-| C10. Quiz Hunt | Réalignement, étape 11 | À faire |
+| C9. Cycles de vie en machines | Réalignement, étape 10 | En cours — accès, sélecteur, import et player vérifiés ; passage `visibilitychange` `hidden`/`visible` reste à valider |
+| C10. Quiz Hunt | Réalignement, étape 11 | Fini — commandes, persistance et prévisualisation par unité |
 | C11. Frontières et tailles | Réalignement, étape 12 | À faire |
 
 Le plan de réalignement et le plan d'enregistrement granulaire restent le

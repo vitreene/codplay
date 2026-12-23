@@ -97,11 +97,11 @@ export class RuntimeCompositionManager<SceneKey extends string, SlotName extends
   ): SynchronizationResult<SceneKey, SlotName> {
     const previous = this.state.machine.composition
     if (transition.entered.length === 0 && transition.exited.length === 0) {
-      return {
-        entered: [],
-        previous,
-        next: previous,
-      }
+      // A graph mutation can replace the selected views' action scopes while keeping their occurrences.
+      const viewsChanged = [...desired].some(([address, selection]) => previous.selections.get(address)?.entry !== selection.entry)
+      const next = viewsChanged ? { ...previous, revision: previous.revision + 1, selections: desired } : previous
+      if (viewsChanged) this.state.machine.commitComposition(next)
+      return { entered: [], previous, next }
     }
 
     const desiredMap = new Map(desired)

@@ -82,19 +82,14 @@ export interface ProjectPersistence<Document> {
     grant: ProjectEditGrant,
   ): Promise<SaveProjectDocumentResult>
 
-  /**
-   * Reads the given units of a project with its summary, or null when the project does not exist.
-   * temp: optional until Quiz Hunt reads by unit (step 6 of the granular recording
-   * plan); it becomes required then.
-   */
-  readUnits?(projectId: string, keys: readonly string[]): Promise<Readonly<{ project: ProjectSummary; units: Readonly<Record<string, unknown>> }> | null>
+  /** Reads the given units of a project with its summary, or null when the project does not exist. */
+  readUnits(projectId: string, keys: readonly string[]): Promise<Readonly<{ project: ProjectSummary; units: Readonly<Record<string, unknown>> }> | null>
 
   /**
    * Writes the units of a patch atomically when the current revision matches, and
    * throws `InvalidUnitPatchError` when a unit or a rule refuses the patch.
-   * temp: same removal condition as `readUnits`.
    */
-  patchDocument?(
+  patchDocument(
     projectId: string,
     expectedRevision: number,
     patch: UnitPatch,

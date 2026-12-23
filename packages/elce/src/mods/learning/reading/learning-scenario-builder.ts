@@ -1,3 +1,4 @@
+import type { LearningReadingOrganization, LearningReadingSource } from './learning-reading-organization'
 import type {
   SightyGraphView,
   SightyScenarioDefinition,
@@ -19,7 +20,7 @@ import { BDC_TYPE } from '../learning-definition'
 import { EVALUATION_RESULT_ACTION } from '../evaluation/learning-evaluation-config'
 import type { ScenarioEntry } from '../organization/learning-scenario-entry-types'
 import { INITIAL_PROJECT_TEST_STATE } from './learning-test-state-types'
-import { findChapter, findPage } from '../../../core/document/content-placement-service'
+import { findChapter } from '../../../core/document/content-placement-service'
 import { learningProfileService } from '../profile/domain/learning-profile-service'
 import { buildProfileFormScene } from '../profile/reading/learning-profile-form-scene-builder'
 import { buildSummaryEntries, buildSummaryScene } from '../organization/reading/learning-summary-scene-builder'
@@ -107,15 +108,15 @@ export class LearningScenarioBuilder {
    * requested page when the reader's profile allows it. `build` and `viewGraph` share it.
    */
   private viewInputs(
-    document: LearningDocument,
+    document: LearningReadingSource,
     startPageId: string | undefined,
     options: ScenarioBuildOptions,
+    questionBdcByPage = this.questionBdcByPage(document),
   ): ViewInputs {
     const pageIds = this.scenarioPageIds(document)
     const requestedPageId = startPageId !== undefined && pageIds.includes(startPageId) ? startPageId : undefined
     const preferredPageId = this.resolveStartPageId(pageIds, requestedPageId)
     const testState = options.testState ?? INITIAL_PROJECT_TEST_STATE
-    const questionBdcByPage = this.questionBdcByPage(document)
     const testContext = learningTestStateService.scenarioContextFromTestState(testState)
     const includeReadingConstraints = options.previewAccessMode !== 'author'
     const firstPageId = this.resolveAccessibleStartPageId(
@@ -141,7 +142,7 @@ export class LearningScenarioBuilder {
 
   /** Builds the root view graph of the scenario from its resolved inputs and runtime data. */
   private rootViewGraph(
-    document: LearningDocument,
+    document: LearningReadingSource,
     inputs: ViewInputs,
     runtimeData: ElceRuntimeData,
     options: ScenarioBuildOptions,
@@ -178,19 +179,19 @@ export class LearningScenarioBuilder {
    * it shows. It reads the same inputs as `build`, so equal documents give equal graphs.
    */
   public viewGraph(
-    document: LearningDocument,
+    document: LearningReadingSource,
     startPageId: string | undefined,
-    options: ScenarioBuildOptions = {},
+    options: ScenarioBuildOptions,
+    runtimeData: ElceRuntimeData,
   ): SightyViewGraph<ElceSceneKey, ElceSlotName> {
-    const inputs = this.viewInputs(document, startPageId, options)
-    return this.rootViewGraph(document, inputs, this.runtimeData(document, inputs.firstPageId), options)
+    const inputs = this.viewInputs(document, startPageId, options, runtimeData.questionBdcByPage)
+    return this.rootViewGraph(document, inputs, runtimeData, options)
   }
 
   /** Maps each page holding a Question to that Question's BDC. */
-  private questionBdcByPage(document: LearningDocument): Readonly<Record<string, string>> {
-    const bdcById = new Map(document.bdcs.map((bdc) => [bdc.id, bdc]))
+  private questionBdcByPage(document: LearningReadingSource): Readonly<Record<string, string>> {
     return Object.fromEntries(document.pages.flatMap((page) => {
-      const question = page.bdcIds.map((bdcId) => bdcById.get(bdcId))
+      const question = page.bdcIds.map((bdcId) => document.bdc(bdcId))
         .find((bdc) => bdc?.type === BDC_TYPE.QUESTION)
       return question === undefined ? [] : [[page.id, question.id]]
     }))
@@ -210,7 +211,6 @@ export class LearningScenarioBuilder {
     return this.createScenarioRuntimeData({
       document,
       pageIds,
-      pagePaths: this.createPagePaths(document, pageIds),
       questionBdcByPage: this.questionBdcByPage(document),
       previewStartPageId,
       evaluationResultPageIds,
@@ -225,7 +225,7 @@ export class LearningScenarioBuilder {
 
   /** Builds the two scenes that list the document's chapters and pages: the root summary and the menu. */
   public summaryScenes(
-    document: LearningDocument,
+    document: LearningReadingOrganization,
     mediaSources: ScenarioBuildOptions['mediaSources'],
   ): Readonly<Record<typeof ELCE_SCENARIO.SUMMARY_SCENE | typeof ELCE_SCENARIO.SUMMARY_MENU_SCENE, SightySceneSourceValue>> {
     const { summaryDrawerMotion } = editorSettingsResolver.resolvePlayer().navigation
@@ -239,7 +239,6 @@ export class LearningScenarioBuilder {
   private createScenarioRuntimeData(input: Readonly<{
     document: LearningDocument
     pageIds: readonly string[]
-    pagePaths: Readonly<Record<string, string>>
     questionBdcByPage: Readonly<Record<string, string>>
     previewStartPageId: string
     evaluationResultPageIds: readonly string[]
@@ -247,14 +246,26 @@ export class LearningScenarioBuilder {
   }>): ElceRuntimeData {
     const { document } = input
     return {
-      pageIds: input.pageIds,
       earlyExitPageIds: pageIdsAllowingEarlyExit(document, new Set(input.pageIds)),
-      pageNames: Object.fromEntries(document.pages.map((page) => [page.id, authoredTextToPlainText(page.name)])),
-      pagePaths: input.pagePaths,
+      ...this.organizationData(document),
       questionBdcByPage: input.questionBdcByPage,
       previewStartPageId: input.previewStartPageId,
       evaluationResultPageIds: input.evaluationResultPageIds,
       evaluationResultActions: input.evaluationResultActions,
+      bdcTypes: Object.fromEntries(document.bdcs
+        .filter((bdc) => bdc.type === BDC_TYPE.QUESTION
+          || bdc.type === BDC_TYPE.EVALUATION_RESULT
+          || bdc.type === BDC_TYPE.SUMMARY)
+        .map((bdc) => [bdc.id, bdc.type])),
+    }
+  }
+
+  /** Computes navigation and Summary fields from scenario entries and page metadata. */
+  public organizationData(document: LearningReadingOrganization) {
+    return {
+      pageIds: document.scenarioPageIds,
+      pagePaths: this.createPagePaths(document, document.scenarioPageIds),
+      pageNames: Object.fromEntries(document.pages.map((page) => [page.id, authoredTextToPlainText(page.name)])),
       chapterIds: scenarioChapterIdsInOrder(document.data),
       scenarioEntries: document.data.scenarioEntries,
       pages: Object.fromEntries(document.pages.map((page) => [page.id, {
@@ -273,11 +284,6 @@ export class LearningScenarioBuilder {
         ...(chapter.evaluationAttemptLimit === undefined ? {} : { evaluationAttemptLimit: chapter.evaluationAttemptLimit }),
         ...(chapter.evaluationRetryScope === undefined ? {} : { evaluationRetryScope: chapter.evaluationRetryScope }),
       }])),
-      bdcTypes: Object.fromEntries(document.bdcs
-        .filter((bdc) => bdc.type === BDC_TYPE.QUESTION
-          || bdc.type === BDC_TYPE.EVALUATION_RESULT
-          || bdc.type === BDC_TYPE.SUMMARY)
-        .map((bdc) => [bdc.id, bdc.type])),
       summary: {
         title: document.data.summary.title,
         showAtRoot: document.data.summary.showAtRoot,
@@ -303,13 +309,13 @@ export class LearningScenarioBuilder {
   }
 
   /** Returns the document order consumed by the content slot and its navigation. */
-  private scenarioPageIds(document: LearningDocument): readonly string[] {
+  private scenarioPageIds(document: LearningReadingSource): readonly string[] {
     return document.scenarioPageIds
   }
 
   /** Builds the page graph plus the independent summary and profile destinations. */
   private createScenarioViews(
-    document: LearningDocument,
+    document: LearningReadingSource,
     firstPageId: string,
     requestedPageId: string | undefined,
     options: ScenarioBuildOptions,
@@ -386,7 +392,7 @@ export class LearningScenarioBuilder {
 
   /** Creates the Sighty view for one root page or non-empty chapter. */
   private scenarioEntryView(
-    document: LearningDocument,
+    document: LearningReadingSource,
     entry: ScenarioEntry,
     firstPageId: string,
     pageIds: readonly string[],
@@ -423,7 +429,7 @@ export class LearningScenarioBuilder {
 
   /** Selects the requested or first profile-unlocked page as a safe route fallback. */
   private resolveAccessibleStartPageId(
-    document: LearningDocument,
+    document: LearningReadingSource,
     pageIds: readonly string[],
     preferredPageId: string,
     questionBdcByPage: Readonly<Record<string, string>>,
@@ -447,7 +453,7 @@ export class LearningScenarioBuilder {
   }
 
   /** Builds the route table shared by menu actions and presentation refreshes. */
-  private createPagePaths(document: LearningDocument, pageIds: readonly string[]): Readonly<Record<string, string>> {
+  private createPagePaths(document: LearningReadingOrganization, pageIds: readonly string[]): Readonly<Record<string, string>> {
     return Object.fromEntries([
       ...pageIds.map((pageId) => [pageId, pagePath(document, pageId)]),
       [ELCE_SCENARIO.EMPTY_PAGE, pagePath(document, ELCE_SCENARIO.EMPTY_PAGE)],
@@ -456,13 +462,14 @@ export class LearningScenarioBuilder {
 
   /** Builds the content graph with one explicit scene view per page. */
   private createPageViews(
-    document: LearningDocument,
+    document: LearningReadingSource,
     pageIds: readonly string[],
     requestedPageId?: string,
     scenarioPageIds: readonly string[] = pageIds,
   ): SightyViewGraph<ElceSceneKey, ElceSlotName> {
     const entries: Record<string, SightyGraphView<ElceSceneKey, ElceSlotName>> = Object.fromEntries(pageIds.map((pageId) => {
-      const page = findPage(document.pages, pageId)
+      const page = document.page(pageId)
+      if (page === undefined) throw new Error(`Page introuvable : ${pageId}`)
       return [page.id, {
         view: { scene: `scene-${page.id}` as ElceSceneKey },
         actions: this.createPageNavigationActions(document, page.id, scenarioPageIds),
@@ -490,14 +497,14 @@ export class LearningScenarioBuilder {
 
   /** Computes explicit page routes so summary destinations stay outside page order. */
   private createPageNavigationActions(
-    document: LearningDocument,
+    document: LearningReadingSource,
     pageId: string,
     pageIds: readonly string[],
   ): Readonly<Record<string, SightyViewAction<ElceSceneKey, ElceSlotName>>> {
     const index = pageIds.indexOf(pageId)
     const previousPageId = index > 0 ? pageIds[index - 1] : undefined
     const nextPageId = index >= 0 ? pageIds[index + 1] : undefined
-    const page = document.pages.find((candidate) => candidate.id === pageId)
+    const page = document.page(pageId)
     const chapter = page?.chapterId === null || page?.chapterId === undefined
       ? undefined
       : document.chapters.find((candidate) => candidate.id === page.chapterId)
@@ -533,15 +540,15 @@ export class LearningScenarioBuilder {
 
   /** Routes configured Result actions: back through the Evaluation chapter's Question pages, or to the root Summary. */
   private evaluationResultActionRoutes(
-    document: LearningDocument,
+    document: LearningReadingSource,
     pageId: string,
   ): Readonly<Record<string, SightyViewAction<ElceSceneKey, ElceSlotName>>> {
-    const page = document.pages.find((candidate) => candidate.id === pageId)
+    const page = document.page(pageId)
     const chapter = page?.chapterId == null
       ? undefined
       : document.chapters.find((candidate) => candidate.id === page.chapterId)
     if (page === undefined || chapter?.type !== CHAPTER_TYPE.EVALUATION) return {}
-    const resultBdc = page.bdcIds.flatMap((bdcId) => document.bdcs.find((candidate) => candidate.id === bdcId) ?? [])
+    const resultBdc = page.bdcIds.flatMap((bdcId) => document.bdc(bdcId) ?? [])
       .find((bdc) => bdc.type === BDC_TYPE.EVALUATION_RESULT && bdc.evaluationResult !== null)
     if (resultBdc?.evaluationResult == null) return {}
     const { failure, success } = resultBdc.evaluationResult
@@ -555,8 +562,8 @@ export class LearningScenarioBuilder {
         }
       : {}
     const firstQuestionPageId = chapter.pageIds.find((chapterPageId) => {
-      const questionPage = document.pages.find((candidate) => candidate.id === chapterPageId)
-      return questionPage?.bdcIds.some((bdcId) => document.bdcs.some((bdc) => bdc.id === bdcId && bdc.type === BDC_TYPE.QUESTION))
+      const questionPage = document.page(chapterPageId)
+      return questionPage?.bdcIds.some((bdcId) => document.bdc(bdcId)?.type === BDC_TYPE.QUESTION)
     })
     if (firstQuestionPageId === undefined) return menuRoute
     const go = { path: pagePath(document, firstQuestionPageId) }

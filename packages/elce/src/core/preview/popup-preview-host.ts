@@ -14,10 +14,14 @@ import {
 
 export interface PopupPreviewHostSnapshot<Document> {
   readonly projectId: string
-  readonly document: Document
+  readonly documentIdentity: object
+  readonly documentRevision: number
+  readonly readDocument: () => Document
   readonly selectedPageId: PageId | null
   readonly stylesheet?: string
 }
+
+type PopupPreviewOpeningSnapshot<Document> = PopupPreviewHostSnapshot<Document> & Readonly<{ document: Document }>
 
 /** Connects one preview window to a document owner through encoded snapshots. */
 export class PopupPreviewHost<Document, DocumentPayload = unknown> {
@@ -26,7 +30,7 @@ export class PopupPreviewHost<Document, DocumentPayload = unknown> {
   /** Identifies the protocol session of the open reader. */
   private sessionId: string | null = null
   /** The snapshot taken when the reader opened, sent for its first `ready`. */
-  private initialSnapshot: PopupPreviewHostSnapshot<Document> | null = null
+  private initialSnapshot: PopupPreviewOpeningSnapshot<Document> | null = null
   /** Reads the owner's current snapshot. */
   private readonly readSnapshot: () => PopupPreviewHostSnapshot<Document> | null
   /** Encodes the owner's document for the message and decodes it back. */
@@ -102,7 +106,7 @@ export class PopupPreviewHost<Document, DocumentPayload = unknown> {
     }
     this.popup = popup
     this.sessionId = sessionId
-    this.initialSnapshot = snapshot
+    this.initialSnapshot = { ...snapshot, document: snapshot.readDocument() }
     this.lastSnapshot = snapshot
     this.stopWatchingChanges = this.changeSource?.subscribe((batch) => {
       if (batch === null) this.queueIncomplete = true
@@ -144,7 +148,10 @@ export class PopupPreviewHost<Document, DocumentPayload = unknown> {
       this.discardQueuedChanges()
       const currentSnapshot = this.readSnapshot()
       // The opening document only has a place in the patch sequence while it is still the owner's document.
-      const followsPatches = currentSnapshot !== null && currentSnapshot.document === snapshot.document
+      const followsPatches = currentSnapshot !== null
+        && currentSnapshot.projectId === snapshot.projectId
+        && currentSnapshot.documentIdentity === snapshot.documentIdentity
+        && currentSnapshot.documentRevision === snapshot.documentRevision
       popup.postMessage({
         type: 'snapshot',
         sessionId: event.data.sessionId,
@@ -169,7 +176,7 @@ export class PopupPreviewHost<Document, DocumentPayload = unknown> {
       type: 'snapshot',
       sessionId: event.data.sessionId,
       requestId: event.data.requestId,
-      document: this.codec.encode(snapshot.document),
+      document: this.codec.encode(snapshot.readDocument()),
       selectedPageId: snapshot.selectedPageId,
       sequence: this.unitsSequence,
       ...(snapshot.stylesheet === undefined ? {} : { stylesheet: snapshot.stylesheet }),
@@ -187,7 +194,9 @@ export class PopupPreviewHost<Document, DocumentPayload = unknown> {
     if (snapshot === null || previous === null || !this.snapshotChanged(previous, snapshot)) return
     this.lastSnapshot = snapshot
     const batches = this.queuedBatches
-    const documentChanged = previous.document !== snapshot.document
+    const documentChanged = previous.projectId !== snapshot.projectId
+      || previous.documentIdentity !== snapshot.documentIdentity
+      || previous.documentRevision !== snapshot.documentRevision
     const patchable = this.changeSource !== undefined && this.readerConnected && !this.queueIncomplete
       && previous.stylesheet === snapshot.stylesheet
       && (!documentChanged || batches.length > 0)
@@ -221,12 +230,15 @@ export class PopupPreviewHost<Document, DocumentPayload = unknown> {
     popup.postMessage({ type: 'theme-stylesheet', sessionId, cssText }, window.location.origin)
   }
 
-  /** Compares only the document and selected page observed by the preview. */
+  /** Compares the unit revision and selected page observed by the preview. */
   private snapshotChanged(
     previous: PopupPreviewHostSnapshot<Document>,
     next: PopupPreviewHostSnapshot<Document>,
   ): boolean {
-    return previous.document !== next.document || previous.selectedPageId !== next.selectedPageId
+    return previous.projectId !== next.projectId
+      || previous.documentIdentity !== next.documentIdentity
+      || previous.documentRevision !== next.documentRevision
+      || previous.selectedPageId !== next.selectedPageId
       || previous.stylesheet !== next.stylesheet
   }
 }

@@ -1,3 +1,4 @@
+import { unitReaderOf } from './fixtures/learning-unit-test-utils'
 import { createAvatarDocumentFixture } from './fixtures/avatar-document-fixture'
 import { describe, expect, it } from 'vitest'
 import { CodPlay } from 'codplay'
@@ -42,7 +43,7 @@ function buildDiapoSceneForTest(
 describe('Elcé Diapo scene builder', () => {
   it('builds a no-scroll stage and signals the visible single Carousel card', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const command = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
+    const command = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
     const document = applyDocumentCommand(initial, command)
     const page = document.pages.find((candidate) => candidate.id === command.pageId)!
     const build = buildDiapoSceneForTest(page, document.bdcs, {
@@ -98,7 +99,7 @@ describe('Elcé Diapo scene builder', () => {
 
   it('signals the last automatic view on its final pass', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const command = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
+    const command = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
     let document = applyDocumentCommand(initial, command)
     document = applyDocumentCommand(document, createCardBdcCommand(
       'bdc-diapo-card-2',
@@ -159,7 +160,7 @@ describe('Elcé Diapo scene builder', () => {
 
   it('uses the Photo wrapper as the visible view root in a Diapo Carousel', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const command = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
+    const command = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
     let document = applyDocumentCommand(initial, command)
     const carousel = document.bdcs.find((bdc) => bdc.id === command.bdcId)!
     const cardBdcId = carousel.carousel!.cards[0]!.bdcId
@@ -189,7 +190,7 @@ describe('Elcé Diapo scene builder', () => {
 
   it('projects a standalone Card through the shared Card builder and finishes when it appears', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const pageCommand = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
+    const pageCommand = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
     let document = applyDocumentCommand(initial, pageCommand)
     document = applyDocumentCommand(document, { type: 'bdc.carousel.delete', bdcId: pageCommand.bdcId })
     document = applyDocumentCommand(document, createStandaloneCardBdcCommand(
@@ -221,7 +222,7 @@ describe('Elcé Diapo scene builder', () => {
 
   it.each([MEDIA_TYPE.IMAGE, MEDIA_TYPE.VIDEO])('projects the flexible Diapo Question %s illustration', (mediaType) => {
     const initial = learningDocumentService.createInitialDocument()
-    const pageCommand = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
+    const pageCommand = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO }, undefined, PAGE_TYPE.DIAPO)
     let document = applyDocumentCommand(initial, pageCommand)
     document = applyDocumentCommand(document, { type: 'bdc.carousel.delete', bdcId: pageCommand.bdcId })
     document = applyDocumentCommand(document, createQuestionBdcCommand('bdc-diapo-question-image', pageCommand.pageId, 0))
@@ -257,14 +258,12 @@ describe('Elcé Diapo scene builder', () => {
 
   it('projects one Result BDC as the only direct Diapo content in an Evaluation chapter', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const withChapter = applyDocumentCommand(initial, createChapterCommand(
-      initial,
+    const withChapter = applyDocumentCommand(initial, createChapterCommand(unitReaderOf(initial),
       'Évaluation Diapo',
       CHAPTER_TYPE.EVALUATION,
     ))
     const chapter = withChapter.chapters.at(-1)!
-    const pageCommand = createDefaultPageCommand(
-      withChapter,
+    const pageCommand = createDefaultPageCommand(unitReaderOf(withChapter),
       { kind: PAGE_LOCATION.CHAPTER, chapterId: chapter.id },
       'Diapo Résultat',
       PAGE_TYPE.DIAPO,
@@ -300,6 +299,8 @@ describe('Elcé Diapo scene builder', () => {
       appearanceClassNamesByTarget,
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         document,
+        page,
+        document.bdcs,
         createLearningSceneBuilders().cardBdcSceneBuilder,
         appearanceClassNamesByTarget,
       ),
@@ -358,6 +359,8 @@ describe('Elcé Diapo scene builder', () => {
     expect(() => buildDiapoSceneForTest(invalidPage, invalidDocument.bdcs, {
       buildAdditionalBdc: createLearningAdditionalBdcBuilder(
         invalidDocument,
+        invalidPage,
+        invalidDocument.bdcs,
         createLearningSceneBuilders().cardBdcSceneBuilder,
       ),
     })).toThrow('ne peut être projeté que dans une Diapo d’Évaluation')

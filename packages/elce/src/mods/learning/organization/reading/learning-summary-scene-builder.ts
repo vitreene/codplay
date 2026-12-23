@@ -1,13 +1,13 @@
+import type { LearningPage } from '../../document/learning-document-types'
+import type { LearningReadingOrganization } from '../../reading/learning-reading-organization'
 import type { PersoDoc, SceneDoc, StoryDoc } from 'codplay/scene/types'
 import { ELCE_EVENTS } from '../../reading/learning-reading-events'
-import type { LearningDocument } from '../../document/learning-document'
 import type { ElceTextValue } from '../../../../resources/document/rich-text-types'
 import { plainTextFromValue } from '../../inline-text/learning-inline-text-value'
 import { createInlineTextSceneParts, wrapInlineTextSceneParts } from '../../inline-text/learning-inline-text-scene'
 import { SCENARIO_ENTRY_KIND } from '../learning-organization-config'
 import { scenarioChapterPageIds } from '../learning-scenario-tree'
 import type { ScenarioEntry } from '../learning-scenario-entry-types'
-import type { LearningPage } from '../../document/learning-document-types'
 import type { AdditionalBdcBuild } from '../../../../resources/pages/additional-bdc-types'
 
 export type SummaryScope = Readonly<{ kind: 'root' }> | Readonly<{ kind: 'chapter'; chapterId: string }>
@@ -25,7 +25,7 @@ export type SummaryTreeEntry =
 
 /** Builds the dedicated root-summary CodPlay scene. */
 export function buildSummaryScene(
-  document: LearningDocument,
+  document: LearningReadingOrganization,
   mediaSources: Readonly<Record<string, string>> = {},
 ): SceneDoc<string> {
   const summary = document.data.summary
@@ -76,7 +76,7 @@ export function buildSummaryScene(
 
 /** Builds the embedded, list-only Summary BDC through the page's existing additional-BDC slot. */
 export function buildSummaryBdcScene(
-  document: LearningDocument,
+  document: LearningReadingOrganization,
   page: LearningPage,
   bdcId: string,
   appearanceClassName: string,
@@ -134,7 +134,7 @@ export type SummaryEntry = Readonly<{
 }>
 
 /** Builds flat click targets while preserving depth-first scenario order. */
-export function buildSummaryEntries(document: LearningDocument, scope: SummaryScope = { kind: 'root' }): readonly SummaryEntry[] {
+export function buildSummaryEntries(document: LearningReadingOrganization, scope: SummaryScope = { kind: 'root' }): readonly SummaryEntry[] {
   const pages = new Map(document.pages.map((page) => [page.id, page]))
   const entries: SummaryEntry[] = []
   const chapters = new Map(document.chapters.map((chapter) => [chapter.id, chapter]))
@@ -167,7 +167,7 @@ export function buildSummaryEntries(document: LearningDocument, scope: SummarySc
 
 /** Builds the presentation tree from ordered entries and their retained click targets. */
 export function createSummaryTree(
-  document: LearningDocument,
+  document: LearningReadingOrganization,
   entries: readonly SummaryEntry[],
   scope: SummaryScope,
 ): readonly SummaryTreeEntry[] {
@@ -194,7 +194,7 @@ export function createSummaryTree(
 }
 
 /** Starts summary projection at the root or the host chapter, without including ancestors. */
-function scenarioEntriesForScope(document: LearningDocument, scope: SummaryScope): readonly ScenarioEntry[] {
+function scenarioEntriesForScope(document: LearningReadingOrganization, scope: SummaryScope): readonly ScenarioEntry[] {
   if (scope.kind === 'root') return document.data.scenarioEntries
   const chapter = document.chapters.find((candidate) => candidate.id === scope.chapterId)
   if (chapter === undefined) throw new Error(`Le chapitre de portée du Sommaire est absent : ${scope.chapterId}`)

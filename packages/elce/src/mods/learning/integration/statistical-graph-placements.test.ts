@@ -1,3 +1,4 @@
+import { unitReaderOf } from './fixtures/learning-unit-test-utils'
 import { describe, expect, it } from 'vitest'
 import { CodPlay } from 'codplay'
 import { BDC_TYPE, DEFAULT_PRESET_ID, PAGE_TYPE } from '../learning-definition'
@@ -77,7 +78,7 @@ describe('Statistical Graph placement through Elcé scene builders', () => {
     expect(fluxBuild.styleSheets.join('\n')).toContain('elce-statistical-graph__legend-mark--0 { background-color: #326c64; }')
     expect(compileScene(fluxBuild.sceneDoc).ok).toBe(true)
 
-    const diapoPage = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, 'Graphe', PAGE_TYPE.DIAPO)
+    const diapoPage = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO }, 'Graphe', PAGE_TYPE.DIAPO)
     let diapo = applyDocumentCommand(initial, diapoPage)
     diapo = applyDocumentCommand(diapo, { type: 'bdc.carousel.delete', bdcId: diapoPage.bdcId })
     diapo = applyDocumentCommand(diapo, createStatisticalGraphBdcCommand('graph-diapo', diapoPage.pageId, 0))
@@ -98,7 +99,7 @@ describe('Statistical Graph placement through Elcé scene builders', () => {
 
   it('sequences a Graph child through the existing Carousel capsule and keeps it as the completion view', () => {
     const initial = learningDocumentService.createInitialDocument()
-    const pageCommand = createDefaultPageCommand(initial, { kind: PAGE_LOCATION.SCENARIO }, 'Carousel Graphe', PAGE_TYPE.DIAPO)
+    const pageCommand = createDefaultPageCommand(unitReaderOf(initial), { kind: PAGE_LOCATION.SCENARIO }, 'Carousel Graphe', PAGE_TYPE.DIAPO)
     let document = applyDocumentCommand(initial, pageCommand)
     const firstCardId = document.bdcs.find((bdc) => bdc.id === pageCommand.bdcId)?.carousel?.cards[0]?.bdcId
     if (firstCardId === undefined) throw new Error('La Diapo de test doit commencer par une vue Carte.')

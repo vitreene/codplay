@@ -8,6 +8,9 @@ const services: ProjectDocumentServices<Notes> = {
   id: () => 'notes',
   name: () => 'Notes',
   media: () => [],
+  idFromUnits: () => 'notes',
+  nameFromUnits: () => 'Notes',
+  mediaFromUnits: () => [],
   serialize: (document) => document,
 }
 

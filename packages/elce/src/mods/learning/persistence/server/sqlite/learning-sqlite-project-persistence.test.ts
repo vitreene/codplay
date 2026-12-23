@@ -33,6 +33,7 @@ import { createStandaloneCardBdcCommand } from '../../../../../resources/bdcs/ca
 import { CARD_PRESET_ID } from '../../../../../resources/bdcs/card/card-config'
 import { ListService } from '../../../../../resources/list/domain/list-service'
 import { QuizHuntDocumentService } from '../../../../quiz-hunt/document/quiz-hunt-document-service'
+import { applyQuizHuntCommand } from '../../../../quiz-hunt/commands/quiz-hunt-command-test-utils'
 import { writeQuizHuntDocument } from '../../../../quiz-hunt/persistence/quiz-hunt-document-codec'
 
 const LEGACY_MIGRATIONS_DIRECTORY = fileURLToPath(new URL('../../../../../server/sqlite/migrations/legacy-learning/', import.meta.url))
@@ -126,7 +127,7 @@ describe('SQLite project persistence through the Remix API', () => {
     actor.start()
     actor.send({ type: 'editor.access.activate' })
     const actions = new LearningEditorFacade(actor)
-    const initialDocument = actor.getSnapshot().context.document
+    const initialDocument = actor.getSnapshot().context.units.view()
     const pageId = initialDocument.pages[0]!.id
     const created = await router.fetch(jsonRequest('POST', '/api/projects', initialDocument.toJSON()))
     expect(created.status).toBe(201)
@@ -139,7 +140,7 @@ describe('SQLite project persistence through the Remix API', () => {
 
     /** Persists the actor's current document, advances the revision, and reloads it from SQLite. */
     const saveAndReload = async (): Promise<LearningDocument> => {
-      const document = actor.getSnapshot().context.document
+      const document = actor.getSnapshot().context.units.view()
       const response = await router.fetch(jsonRequest(
         'PUT', `/api/projects/${document.id}/document`, document.toJSON(), {
           'If-Match': `"${revision}"`,
@@ -156,7 +157,7 @@ describe('SQLite project persistence through the Remix API', () => {
     }
 
     actions.createStandaloneCard(pageId)
-    const firstCardId = actor.getSnapshot().context.document.pages.find((page) => page.id === pageId)?.bdcIds.at(-1)
+    const firstCardId = actor.getSnapshot().context.units.view().pages.find((page) => page.id === pageId)?.bdcIds.at(-1)
     if (firstCardId === undefined) throw new Error('The first facade-created Card was not placed on its page.')
     const firstSaved = await saveAndReload()
     expect(firstSaved.pages.find((page) => page.id === pageId)?.bdcIds).toContain(firstCardId)
@@ -165,11 +166,11 @@ describe('SQLite project persistence through the Remix API', () => {
     const otherPageId = actor.getSnapshot().context.selection.selectedPageId
     expect(otherPageId).not.toBe(pageId)
     actions.selectPage(pageId)
-    expect(actor.getSnapshot().context.document.bdcs.find((bdc) => bdc.id === firstCardId)?.pageId).toBe(pageId)
+    expect(actor.getSnapshot().context.units.view().bdcs.find((bdc) => bdc.id === firstCardId)?.pageId).toBe(pageId)
     await saveAndReload()
 
     actions.createStandaloneCard(pageId)
-    const currentPageIds = actor.getSnapshot().context.document.pages.find((page) => page.id === pageId)?.bdcIds ?? []
+    const currentPageIds = actor.getSnapshot().context.units.view().pages.find((page) => page.id === pageId)?.bdcIds ?? []
     const secondCardId = currentPageIds.at(-1)
     if (secondCardId === undefined || secondCardId === firstCardId) {
       throw new Error('The second facade-created Card was not placed after the first one.')
@@ -809,7 +810,11 @@ describe('SQLite project persistence through the Remix API', () => {
         size: quizMediaBytes.byteLength,
         caption: '',
       }
-      const quizDocument = quizDocuments.attachQuestionMedia(initialQuizDocument, quizQuestionBdcId, quizMedia)
+      const quizDocument = applyQuizHuntCommand(initialQuizDocument, {
+        type: 'bdc.question.media.attach',
+        bdcId: quizQuestionBdcId,
+        media: quizMedia,
+      })
       const createdQuizProject = await fetch(`${origin}/api/quiz-hunt/projects`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

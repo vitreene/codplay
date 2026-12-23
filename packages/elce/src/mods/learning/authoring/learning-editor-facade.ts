@@ -12,7 +12,6 @@ import type { CatalogTabType } from './learning-authoring-config'
 import type { EvaluationRetryScope } from '../evaluation/learning-evaluation-config'
 import type { PageType } from '../learning-definition'
 import {
-  applyDocumentCommand,
   createChapterMoveCommand,
   createPageDeleteCommand,
   createPageMoveCommand,
@@ -30,7 +29,6 @@ import type { PagePlacement } from '../organization/learning-page-placement'
 import type { EvaluationResultContent, EvaluationResultEditorActions } from '../evaluation/domain/learning-evaluation-result-types'
 import { ElceEvaluationResultService } from '../evaluation/domain/learning-evaluation-result-service'
 import { createStableId } from '../../../core/document/stable-id'
-import type { LearningDocument } from '../document/learning-document'
 import { learningDocumentService } from '../document/learning-document-service'
 import { learningDocumentCommandService } from '../commands/learning-command-composition'
 import type { LearningBdc, LearningPage } from '../document/learning-document-types'
@@ -105,7 +103,7 @@ export class LearningEditorFacade {
     }
     /** Reads one Card from the controller's latest document snapshot. */
     const getCard = (bdcId: BdcId) => {
-      const bdc = this.controller.getSnapshot().context.document.bdcs.find((candidate) => candidate.id === bdcId)
+      const bdc = this.controller.getSnapshot().context.units.units.read(bdcUnitKey(bdcId)) as LearningBdc | undefined
       return bdc?.type === CARD_BDC_TYPE ? bdc.card ?? null : null
     }
 
@@ -134,7 +132,7 @@ export class LearningEditorFacade {
     this.questionFacade = new ElceQuestionFacade({
       dispatch,
       getQuestion: (bdcId) => {
-        const bdc = this.controller.getSnapshot().context.document.bdcs.find((candidate) => candidate.id === bdcId)
+        const bdc = this.controller.getSnapshot().context.units.units.read(bdcUnitKey(bdcId)) as LearningBdc | undefined
         return bdc?.type === QUESTION_BDC_TYPE ? bdc.question : null
       },
       importMedia: (bdcId, mediaImport) => this.controller.send({
@@ -171,21 +169,16 @@ export class LearningEditorFacade {
     this.controller.send({ type: 'page.create', placement, pageType })
   }
 
-  /** Creates a standard chapter using the current document command factory. */
-  public createChapter(parentChapterId?: ChapterId): void
-  public createChapter(document: LearningDocument, parentChapterId?: ChapterId): void
-  public createChapter(documentOrParent?: LearningDocument | ChapterId, requestedParentChapterId?: ChapterId): void {
-    const document = typeof documentOrParent === 'string' || documentOrParent === undefined
-      ? this.controller.getSnapshot().context.document
-      : documentOrParent
-    const parentChapterId = typeof documentOrParent === 'string' ? documentOrParent : requestedParentChapterId
-    this.apply(learningDocumentService.createChapterCommand(document, undefined, CHAPTER_TYPE.STANDARD, parentChapterId))
+  /** Creates a standard chapter using the current chapter units. */
+  public createChapter(parentChapterId?: ChapterId): void {
+    const units = this.controller.getSnapshot().context.units.units
+    this.apply(learningDocumentService.createChapterCommand(units, undefined, CHAPTER_TYPE.STANDARD, parentChapterId))
   }
 
-  /** Creates an Evaluation chapter using the current document command factory. */
-  public createEvaluationChapter(document?: LearningDocument): void {
-    document ??= this.controller.getSnapshot().context.document
-    this.apply(learningDocumentService.createChapterCommand(document, undefined, CHAPTER_TYPE.EVALUATION))
+  /** Creates an Evaluation chapter using the current chapter units. */
+  public createEvaluationChapter(): void {
+    const units = this.controller.getSnapshot().context.units.units
+    this.apply(learningDocumentService.createChapterCommand(units, undefined, CHAPTER_TYPE.EVALUATION))
   }
 
   /** Moves one page to its explicit scenario or chapter placement. */
@@ -262,7 +255,8 @@ export class LearningEditorFacade {
       }
       const inspectImport = (): void => {
         const context = this.controller.getSnapshot().context
-        const appliedTake = context.document.bdcs.find((bdc) => bdc.id === bdcId)?.avatar?.take
+        const bdc = context.units.units.read(bdcUnitKey(bdcId)) as LearningBdc | undefined
+        const appliedTake = bdc?.avatar?.take
         if (appliedTake?.id === take.id) {
           finish()
           return
@@ -299,19 +293,13 @@ export class LearningEditorFacade {
   }
 
   /** Creates the unique Question BDC under Learning's per-page rule. */
-  public createQuestion(pageId: PageId, index: number): void
-  public createQuestion(document: LearningDocument, pageId: PageId, index: number): void
-  public createQuestion(documentOrPageId: LearningDocument | PageId, pageIdOrIndex: PageId | number, requestedIndex?: number): void {
-    const pageId = typeof documentOrPageId === 'string' ? documentOrPageId : pageIdOrIndex as PageId
-    const index = typeof documentOrPageId === 'string' ? pageIdOrIndex as number : requestedIndex
-    const page = typeof documentOrPageId === 'string'
-      ? this.controller.getSnapshot().context.units.units.read(pageUnitKey(pageId)) as LearningPage | undefined
-      : documentOrPageId.pages.find((candidate) => candidate.id === pageId)
-    if (page === undefined || page.bdcIds.some((bdcId) => {
-      if (typeof documentOrPageId !== 'string') return documentOrPageId.bdcs.find((bdc) => bdc.id === bdcId)?.type === QUESTION_BDC_TYPE
-      return (this.controller.getSnapshot().context.units.units.read(bdcUnitKey(bdcId)) as LearningBdc | undefined)?.type === QUESTION_BDC_TYPE
-    })) return
-    this.apply(createQuestionBdcCommand(createStableId('bdc-question'), pageId, index as number))
+  public createQuestion(pageId: PageId, index: number): void {
+    const units = this.controller.getSnapshot().context.units.units
+    const page = units.read(pageUnitKey(pageId)) as LearningPage | undefined
+    if (page === undefined || page.bdcIds.some((bdcId) => (
+      (units.read(bdcUnitKey(bdcId)) as LearningBdc | undefined)?.type === QUESTION_BDC_TYPE
+    ))) return
+    this.apply(createQuestionBdcCommand(createStableId('bdc-question'), pageId, index))
   }
 
   /** Creates a Result BDC at the requested page position. */
@@ -394,12 +382,18 @@ export class LearningEditorFacade {
 
   /** Validates Summary settings through the same command rules before saving. */
   public validateSummarySettings(summary: SummarySettings): void {
-    applyDocumentCommand(this.controller.getSnapshot().context.document, { type: 'summary.settings.update', summary })
+    learningDocumentCommandService.validateCommand(
+      this.controller.getSnapshot().context.units.units,
+      { type: 'summary.settings.update', summary },
+    )
   }
 
   /** Validates a profile definition through the same command rules before saving. */
   public validateProfileDefinition(profile: ProfileDefinition): void {
-    applyDocumentCommand(this.controller.getSnapshot().context.document, { type: 'profile.definition.update', profile })
+    learningDocumentCommandService.validateCommand(
+      this.controller.getSnapshot().context.units.units,
+      { type: 'profile.definition.update', profile },
+    )
   }
 
   /** Reports property usage from the current units without passing a document to the profile panel. */

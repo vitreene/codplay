@@ -1,5 +1,5 @@
 import type { ElceResolvedPlayerSettings } from '../../../../../domain/editor-settings/editor-settings-types'
-import type { LearningDocument } from '../../../document/learning-document'
+import type { LearningReadingOrganization } from '../../../reading/learning-reading-organization'
 import { createRichTextDocumentFromPlainText, plainTextFromValue } from '../../../inline-text/learning-inline-text-value'
 import { inlineSegments } from '../../../inline-text/learning-inline-text-scene'
 import type { InlineSegment } from '../../../inline-text/learning-inline-text-scene'
@@ -9,7 +9,7 @@ import type { SummaryMenuEntry, SummaryMenuInlineSegment, SummaryMenuModel } fro
 
 /** Projects the existing Learning summary tree into serializable plugin options. */
 export function buildSummaryMenuModel(
-  document: LearningDocument,
+  document: LearningReadingOrganization,
   motion: ElceResolvedPlayerSettings['navigation']['summaryDrawerMotion'],
 ): SummaryMenuModel {
   const entries = buildSummaryEntries(document)
@@ -51,7 +51,7 @@ function projectEntry(entry: SummaryTreeEntry): SummaryMenuEntry {
 }
 
 /** Converts projected author text into the existing safe inline segment circuit. */
-function summaryTextSegments(value: LearningDocument['data']['summary']['title']): readonly SummaryMenuInlineSegment[] {
+function summaryTextSegments(value: LearningReadingOrganization['data']['summary']['title']): readonly SummaryMenuInlineSegment[] {
   const document = typeof value === 'string' ? createRichTextDocumentFromPlainText(value) : value
   return inlineSegments(document.content)
     .filter((segment): segment is Extract<InlineSegment, { kind: 'text' | 'link' }> => segment.kind === 'text' || segment.kind === 'link')

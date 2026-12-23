@@ -142,12 +142,18 @@ dépendent. Il remplace la signature calculée par sérialisation.
 
 ### Cycles de vie
 
-Les cycles de vie sont des machines XState nommées, coordonnées par le
-contrôleur : session de projet, verrou de fenêtre, enregistrement local,
-synchronisation, session de preview. Leurs effets sont délégués à des classes.
-Ce plan reprend le périmètre du
-[plan des machines explicites](2026-11-09-elce-explicit-state-machines-plan.md),
-complété par l'enregistrement local et la session de projet.
+Le `controllerMachine` reste l'unique propriétaire XState de la session
+documentaire et de l'accès logique : il sérialise ses opérations de projet.
+`PreviewSession`, `ProjectEditorLock`, `DocumentPersistence` et
+`ProjectSyncCoordinator` ont leurs machines internes vérifiées par les suites
+Elcé. `ProjectSessionCoordinator` raccorde ces services au contrôleur et à
+`ExclusiveSyncSession` ; il ne crée pas une seconde machine de session. Le
+transfert d'accès, le parcours `click`/`change`/`cancel` du sélecteur et le rendu
+média sont vérifiés dans Brave. L'acceptation reste ouverte pour le passage
+`visibilitychange` `hidden`/`visible` : le MCP expose `visible`/`hasFocus()` même
+quand Finder est au premier plan, et macOS refuse les saisies de `osascript`
+avec TCC 1002. Le découpage et l'acceptation sont dans le
+[plan des machines explicites](2026-11-09-elce-explicit-state-machines-plan.md).
 
 ## Réécrire, modifier, conserver
 
@@ -159,10 +165,11 @@ contre les nouveaux contrats, puis l'ancienne est supprimée dans la même
 | Partie | Sort | Ce qui change |
 | --- | --- | --- |
 | `mods/learning/commands/` (service, `operations/`, `document-invariants.ts`) | Réécrit | Traitements par propriétaire et règles d'unités (étape 4). |
-| `core/controller/controller-machine.ts` | Réécrit | Le contrôleur tient le magasin et ouvre les transactions ; la fabrique à fermetures disparaît (étapes 3 et 10). |
+| `core/controller/controller-machine.ts` | Réécrit | Le contrôleur tient le magasin et ouvre les transactions ; la fabrique à fermetures disparaît (étape 3). Il garde aussi l'unique machine de session projet (étape 10). |
 | `core/history/document-history.ts` | Réécrit | Historique par lots (étape 5). |
 | `core/persistence/document-persistence.ts` | Réécrit | Cache local en image et journal, machine et classe d'effets (étape 6). |
-| `core/sync/`, `core/projects/project-session-coordinator.ts`, sessions de projet des mods | Réécrit | Machines de cycle de vie (étapes 7 et 10). |
+| `core/sync/project-editor-lock.ts`, `core/sync/project-sync-coordinator.ts`, `core/persistence/document-persistence.ts` | Modifié | Ajouter des machines internes, en gardant leurs façades d'effet (étape 10). |
+| `core/projects/project-session-coordinator.ts`, sessions de projet des mods | Conservé | Raccordent le contrôleur XState, les machines de cycle de vie et les services propres au mod ; pas de machine de session concurrente (étape 10). |
 | Persistances SQLite de Learning et de Quiz Hunt | Réécrit | Persistance commune du noyau, par unité ([plan d'enregistrement](2026-12-16-elce-enregistrement-granulaire-plan.md)). |
 | Sessions de preview des mods, catalogues de scènes de page | Réécrit | Session commune en machine, index des dépendances de scène (étape 8). |
 | `learning-project-application.tsx`, `quiz-hunt-project-application.tsx` | Réécrit | Rendu seul ; leurs états métier passent chez leurs propriétaires (étape 9). |
@@ -216,16 +223,10 @@ concernées.
 
 ### 3. Magasin, transaction et lot
 
-Réalisé : le magasin d'unités de Learning et de Quiz Hunt, la transaction, le
-lot ; le contrôleur tient le magasin et la vue `document`.
-
-Pont `temp` : les commandes de Quiz Hunt calculent encore une valeur de
-document ; le contrôleur l'écrit dans le magasin par `moveTo` (`writeDifference`
-du codec), qui compare les unités par référence. Portée : Quiz Hunt seul
-(Learning écrit ses unités). Retrait : à l'étape 11, quand les commandes de
-Quiz Hunt écrivent leurs unités.
-
-Reste : Quiz Hunt passe de l'unité unique `document` à ses unités (étape 11).
+Réalisé : les deux mods utilisent le magasin d’unités, les transactions et
+les lots. Le contrôleur tient le magasin. Il assemble une vue complète à la
+demande pour l’ouverture, l’export ou une reprise. La
+[spécification des unités](../specs/document-units-spec.md) décrit le contrat.
 
 ### 4. Commandes par propriétaire
 
@@ -298,9 +299,9 @@ Reste :
 
 - la lecture et la suppression d’un projet reconstruisent encore le document
   entier (lecture seule, hors geste) ;
-- la persistance locale est une classe sans machine XState : ses états
-  (restauration, écoute, écriture, compaction) passent en machine avec les
-  cycles de vie (étape 10) ;
+- la persistance locale est une classe sans machine XState : ses phases de
+  restauration, d'écoute, d'écriture et de compaction passent dans sa machine
+  interne à l'étape 10, sans modifier `DocumentStore` ni le format IndexedDB ;
 - `pendingUnitKeys` n’est pas encore consommé : l’envoi par unités est
   l’étape 7 ;
 - la réécriture de l’image entière d’un document remplacé (ouverture d’un
@@ -348,14 +349,14 @@ suivant :
   incompatible ; une sélection refusée par les règles d'accès ou hors scénario.
 - **8c. Session commune.** Réalisé et vérifié. `PreviewSession` et sa machine
   XState (`core/preview`) portent le protocole ; les sessions de Learning et de
-  Quiz Hunt sont deux adaptateurs minces. Recoupe l'étape 4 du [plan des machines à états
-  explicites](2026-11-09-elce-explicit-state-machines-plan.md) (statut `A relire`) :
-  à y reporter lors de sa relecture. Aucune règle
+  Quiz Hunt sont deux adaptateurs minces. Le [plan des machines explicites](2026-11-09-elce-explicit-state-machines-plan.md)
+  classe cette tranche comme réalisée et n'ajoute pas de machine à
+  `PopupPreviewHost`. Aucune règle
   n'interdit de toucher le mod Quiz Hunt d'Elcé : l'interdiction vise les démos
   de `packages/demos`.
-- **8d. Volume.** Réalisé et mesuré (valeurs ci-dessous). Un geste ne traite
-  plus que ses unités ; ce qui reste croît linéairement avec une petite
-  constante.
+- **8d. Volume.** Mesures ci-dessous. Le transport et le remplacement de
+  scènes suivent les unités. C10 retire les traitements globaux qui
+  subsistent dans la planification de la preview.
 
 Mesures à 1500 pages (document généré, 30 chapitres de 50 pages), avant → après :
 
@@ -517,16 +518,37 @@ sert qu'aux invariants de son mécanisme.
 
 ### 10. Cycles de vie en machines
 
-Session de projet, verrou de fenêtre, enregistrement local et synchronisation
-deviennent des machines XState coordonnées par le contrôleur. La session de
-projet est découpée par responsabilité.
+Statut : **En cours**. `controllerMachine` reste le propriétaire de la session
+projet ; `ProjectSessionCoordinator` garde la frontière d'effets et ne reçoit
+pas de machine concurrente. Les machines de `PreviewSession`,
+`ProjectEditorLock`, `DocumentPersistence` et `ProjectSyncCoordinator` sont
+intégrées ; leurs contrats et suites Elcé sont alignés. Dans Brave, le sélecteur
+produit `click`/`blur`/`focus`/`change`/`cancel`, le transfert entre pages garde
+une seule page en édition et le player affiche le média. Le passage réel de
+`visibilitychange` `hidden`/`visible` reste à valider ; TCC 1002 bloque les
+saisies système nécessaires à la minimisation. Voir le
+[plan détaillé](2026-11-09-elce-explicit-state-machines-plan.md).
 
 ### 11. Quiz Hunt
 
-Quiz Hunt adopte les mêmes contrats : définitions d'unités, magasin, lots,
-persistance par unité, session de preview commune.
-Son lecteur de document contrôle la forme des identifiants avec `assertUnitId`,
-comme celui de Learning.
+**Fini (C10).** Les commandes Quiz Hunt écrivent leurs unités directement.
+Les deux mods appliquent le protocole commun de prévisualisation et la
+persistance SQLite par unité. Les contrats et les tests figurent dans les
+spécifications [Unités](../specs/document-units-spec.md),
+[Learning](../specs/player-preview-spec.md#mises-à-jour-par-unités) et
+[Quiz Hunt](../specs/quiz-hunt-mod-spec.md#prévisualisation-par-unités).
+
+L’acceptation vérifie les lots exacts, la lecture et l’écriture SQLite par
+clé, l’équivalence entre patchs et remplacement et zéro assemblage côté
+auteur et preview sur le document de 1 500 pages. Dans Brave, le renommage
+Learning garde le même titre monté. L’ajout, l’annulation et le rétablissement
+d’une page en mode Auteur transmettent seulement les lots et la sélection
+au même lecteur. Dans Quiz Hunt, une Question retouchée pendant une épreuve
+seedée s’actualise en conservant l’épreuve et le panier.
+
+Les 903 tests Elcé et les 153 tests Sighty passent avec les typechecks et
+builds. Le contrôle d’architecture conserve les écarts préexistants, suivis
+à l’étape 12.
 
 ### 12. Frontières et tailles
 
