@@ -35,11 +35,12 @@ export class WebAudioPlayback implements MediaComponentSurface {
   /** Ends the wait for the output: a context still not running then counts as blocked. */
   private graceTimer: ReturnType<typeof setTimeout> | undefined = undefined
 
-  /** Creates the playback and its gain stage, wired to the context output. */
-  constructor(context: PlaybackContext, buffer: AudioBuffer) {
+  /** Creates the playback and its gain stage at the starting volume, wired to the context output. */
+  constructor(context: PlaybackContext, buffer: AudioBuffer, volume = 1) {
     this.context = context
     this.buffer = buffer
     this.gain = context.createGain()
+    this.gain.gain.value = volume
     this.gain.connect(context.destination)
   }
 

@@ -219,6 +219,16 @@ describe('WebAudioPlayback', () => {
     expect(gain.gain.value).toBe(1)
   })
 
+  it('starts its gain at the initial volume, full by default', () => {
+    const half = fakeContext()
+    new WebAudioPlayback(half.context, buffer, 0.5)
+    expect(half.gain.gain.value).toBe(0.5)
+
+    const full = fakeContext()
+    new WebAudioPlayback(full.context, buffer)
+    expect(full.gain.gain.value).toBe(1)
+  })
+
   it('reports the duration of the decoded sound', () => {
     const { context } = fakeContext()
     expect(new WebAudioPlayback(context, buffer).getDurationMs()).toBe(10_000)

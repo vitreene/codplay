@@ -28,6 +28,13 @@ describe('sound perso: build', () => {
       .toEqual({ '/voice.mp3': 'audio-buffer', '/clip.mp3': 'audio', '/film.mp4': 'video' })
   })
 
+  it('lists the source of a sound among the resources the scene requires', () => {
+    const result = build([{ id: 'voice', type: 'sound', initial: { src: '/voice.mp3' }, actions: {} }])
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error('Sound fixture did not compile')
+    expect(result.compiledScene.requirements.resources).toEqual(['/voice.mp3'])
+  })
+
   it('gives audio-buffer to a URL shared with a media perso', () => {
     const result = build([
       { id: 'clip', type: 'media', initial: { src: '/shared.mp3', tag: 'audio' }, actions: {} },
@@ -47,6 +54,25 @@ describe('sound perso: build', () => {
   it('refuses a sound without source and an action that changes its initial configuration', () => {
     expect(errorCodes(build([{ id: 'voice', type: 'sound', initial: {} as never, actions: {} }]))).toContain('AUTHOR_SOUND_SRC_INVALID')
     expect(errorCodes(build([{ id: 'voice', type: 'sound', initial: { src: '/v.mp3' }, actions: { go: { src: '/w.mp3' } as never } }])))
+      .toContain('AUTHOR_SOUND_INITIAL_ONLY')
+  })
+})
+
+describe('sound perso: initial volume', () => {
+  it('keeps an initial volume from 0 to 1 in the compiled declaration', () => {
+    const result = build([{ id: 'music', type: 'sound', initial: { src: '/m.mp3', volume: 0.5 }, actions: {} }])
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error('Sound fixture did not compile')
+    expect(result.compiledScene.scene.stories.main!.persos[0]!.initial).toMatchObject({ volume: 0.5 })
+  })
+
+  it.each([-0.1, 1.5, '0.5'])('refuses the initial volume %s', (volume) => {
+    expect(errorCodes(build([{ id: 'music', type: 'sound', initial: { src: '/m.mp3', volume } as never, actions: {} }])))
+      .toContain('AUTHOR_SOUND_VOLUME_INVALID')
+  })
+
+  it('refuses a volume carried by an action: the volume changes by transition', () => {
+    expect(errorCodes(build([{ id: 'music', type: 'sound', initial: { src: '/m.mp3' }, actions: { go: { volume: 0.2 } as never } }])))
       .toContain('AUTHOR_SOUND_INITIAL_ONLY')
   })
 })

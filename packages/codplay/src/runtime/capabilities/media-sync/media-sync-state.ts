@@ -20,6 +20,8 @@ export function initializeMediaStates(
     if (!isSoundPerso(perso.type)) continue
     activeIds.add(perso.key)
     const sync = readInitialSync(scene.scene, perso)
+    const kind = perso.type === 'sound' ? 'sound' : 'media'
+    const baseValues = readBaseValues(scene.scene, perso)
     const trackId = resolveStoryTrackId({ id: perso.storyId })
     const trackActive = tracks.tracks[trackId]?.active ?? true
     const previous = mediaById.get(perso.key)
@@ -30,6 +32,8 @@ export function initializeMediaStates(
         trackId,
         trackActive,
         sync,
+        kind,
+        baseValues,
         logicalState: 'idle',
         sequenceStartMs: null,
         sourceStartMs: 0,
@@ -44,6 +48,8 @@ export function initializeMediaStates(
       previous.trackId = trackId
       previous.trackActive = trackActive
       previous.sync = sync
+      previous.kind = kind
+      previous.baseValues = baseValues
     }
   }
   for (const runtimeItemId of mediaById.keys()) {
@@ -53,6 +59,16 @@ export function initializeMediaStates(
 
 /** Reads the clock relationship from the immutable compiled media declaration. */
 export function readInitialSync(scene: CompiledScene, perso: SolvedPerso): MediaSync {
-  const compiledPerso = scene.scene.stories[perso.storyId]?.persos.find((candidate) => candidate.id === perso.persoId)
-  return (compiledPerso?.initial.sync as MediaSync | undefined) ?? 'auto'
+  return (readCompiledInitial(scene, perso)?.sync as MediaSync | undefined) ?? 'auto'
+}
+
+/** Value of each animatable property before any transition: the initial volume, full by default. */
+function readBaseValues(scene: CompiledScene, perso: SolvedPerso): Readonly<Record<string, number>> {
+  const volume = readCompiledInitial(scene, perso)?.volume
+  return { volume: typeof volume === 'number' ? volume : 1 }
+}
+
+/** The compiled initial declaration of one solved perso. */
+function readCompiledInitial(scene: CompiledScene, perso: SolvedPerso) {
+  return scene.scene.stories[perso.storyId]?.persos.find((candidate) => candidate.id === perso.persoId)?.initial
 }

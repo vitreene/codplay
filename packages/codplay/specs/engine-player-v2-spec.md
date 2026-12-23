@@ -66,10 +66,12 @@ horloge. Il possède le cycle de vie et le temps logique de son instance. Une
 reconstruction par Seek utilise le pipeline logique partagé.
 
 Une occurrence `sequence:end` atteinte pendant la lecture arrête la séquence et
-place le player dans son état terminal. Un Seek qui franchit cette borne
-reconstruit la position demandée sans déclencher la fin terminale. Le test de
-cycle terminal vérifie qu'un `reset()` rétablit l'état initial puis permet de
-reprendre la lecture. L'intégration d'inactivité vérifie aussi que
+place le player dans son état terminal : la séquence est terminée. Dans cet
+état, `pause()` est refusé (`PLAYER_SEQUENCE_ENDED`) et `seek()` échoue, donc
+aussi `telco.rewind()`, qui passe par le Seek. Un Seek qui franchit cette borne
+avant la fin reconstruit la position demandée sans déclencher la fin terminale.
+Le test de cycle terminal vérifie ces refus, puis qu'un `reset()` rétablit
+l'état initial et permet de reprendre la lecture. L'intégration d'inactivité vérifie aussi que
 `instance.telco.play()` après une fin `sequence:end` reprend à `0 ms`. L'effet
 complet d'un appel direct à `RuntimePlayer.play()` sur le journal, les modules
 et les callbacks est exclu du périmètre certifié de ce document.

@@ -41,4 +41,16 @@ describe('audio-buffer preload', () => {
     expect(getAudioBuffer(SOUND_URL)).toBe(decoded)
     if (result.ok) expect(result.data.metadata[SOUND_URL]).toEqual({ type: 'audio-buffer', durationMs: 2500 })
   })
+
+  it('warns in broadcast mode and fails in author mode when a sound cannot be decoded', async () => {
+    useAudioContext({ decodeAudioData: async () => { throw new Error('not a sound') } } as unknown as AudioContext)
+    const manifest = { entries: [{ url: SOUND_URL, type: 'audio-buffer', policy: { cache: 'default' } }] } as const
+
+    const broadcast = await createRuntimePreload().load({ manifest })
+    expect(broadcast).toMatchObject({ ok: true, data: { warnings: [{ details: { url: SOUND_URL, error: 'not a sound' } }] } })
+
+    const author = await createRuntimePreload().load({ manifest, options: { mode: 'author' } })
+    expect(author).toMatchObject({ ok: false, error: { code: 'RUNTIME_PRELOAD_RESOURCES_UNAVAILABLE' } })
+    expect(getAudioBuffer(SOUND_URL)).toBeUndefined()
+  })
 })

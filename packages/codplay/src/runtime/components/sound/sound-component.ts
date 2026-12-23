@@ -26,10 +26,10 @@ export class SoundComponent extends BaseComponent<SoundInitial> {
 
   private playback: WebAudioPlayback | undefined
 
-  /** Builds the playback from the preloaded buffer of the declared source. */
+  /** Builds the playback from the preloaded buffer of the declared source, at its initial volume. */
   override initialize(): void {
     const buffer = getAudioBuffer(this.perso.initial.src)
-    if (buffer !== undefined) this.playback = new WebAudioPlayback(getAudioContext(), buffer)
+    if (buffer !== undefined) this.playback = new WebAudioPlayback(getAudioContext(), buffer, this.perso.initial.volume)
   }
 
   /** A sound has no state to present: its volume and playback come from broadcasts. */

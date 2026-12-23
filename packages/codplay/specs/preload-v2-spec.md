@@ -69,7 +69,13 @@ sous son type d'extension. Il figure dans `CompiledScene.resources`.
 Sa stratégie télécharge le fichier puis le décode sur le contexte audio partagé
 de la page, une fois par URL ; le son décodé est gardé par URL pour le
 composant jusqu'à sa libération. Le résultat porte les métadonnées
-`{ type: 'audio-buffer', durationMs }`.
+`{ type: 'audio-buffer', durationMs }`. Les sources figurent aussi dans les
+ressources requises de la scène (`requirements.resources`).
+
+Un son qui ne se décode pas suit les modes d'échec communs : avertissement en
+`broadcast`, `RUNTIME_PRELOAD_RESOURCES_UNAVAILABLE` en `author`. Quand le cache
+de la façade retire une URL, le son décodé de cette URL est libéré. Une scène
+sans perso `sound` ne crée aucun contexte audio.
 
 ## Cache et transfert vidéo
 
@@ -120,11 +126,15 @@ chargement d'une ressource CSS par URL.
   handle, l'autre conserve sa propre node vidéo persistante.
 - [`audio-buffer-preload.spec.ts`](../tests/runtime/audio/audio-buffer-preload.spec.ts)
   couvre le décodage une fois par URL, la conservation pour le composant, la
-  libération et la préparation par le service depuis une entrée
-  `audio-buffer`.
+  libération, la préparation par le service depuis une entrée `audio-buffer`
+  et les modes d'échec.
 - [`sound-build.spec.ts`](../tests/scene/compiled/sound-build.spec.ts) couvre le
   type `audio-buffer` des sources `sound`, y compris pour une URL partagée avec
-  un perso `media`.
+  un perso `media`, et leur inscription dans les ressources requises.
+- [`sound-master.spec.ts`](../tests/facade/sound-master.spec.ts) couvre la
+  libération du son décodé quand le cache de la façade retire son URL ;
+  [`audio-context-creation.spec.ts`](../tests/facade/audio-context-creation.spec.ts)
+  l'absence de contexte audio pour une scène sans son.
 
 ## Limites de certification
 
@@ -136,9 +146,3 @@ l'annulation concurrente, le nettoyage des handles par
 sont exclus du contrat isolé de ce service. Le parcours intégré des médias et
 fontes de paquet possède son propre périmètre certifié dans la spécification
 du paquet de scène.
-
-Pour `audio-buffer`, le code applique aussi les modes d'échec communs, inscrit
-les sources dans les exigences de ressources de la scène, libère le son décodé
-quand le cache de la façade retire l'URL, et ne crée aucun contexte audio pour
-une scène sans perso `sound`. Aucun test ciblé ne couvre encore ces quatre
-points : ils restent hors du contrat certifié.

@@ -24,6 +24,10 @@ export type MediaRuntimeState = {
   trackId: string
   trackActive: boolean
   sync: MediaSync
+  /** Type of the perso: a `sound` reads the shared audio clock, a `media` its own element. */
+  kind: 'media' | 'sound'
+  /** Value of each animatable property before any transition, from the compiled initial. */
+  baseValues: Readonly<Record<string, number>>
   logicalState: MediaLogicalState
   sequenceStartMs: number | null
   sourceStartMs: number

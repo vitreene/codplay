@@ -9,9 +9,6 @@ import type {
 
 const MEDIA_POSITION_TOLERANCE_MS = 150
 
-/** Value of each animatable property before any transition: the sound at full volume. */
-const TRANSITION_BASE_VALUES: Readonly<Record<string, number>> = { volume: 1 }
-
 /** Applies one broadcast occurrence to the corresponding logical media state. */
 function applyBroadcastOccurrence(
   state: MediaRuntimeState | undefined,
@@ -92,7 +89,11 @@ function applyBroadcastOccurrence(
   }
 }
 
-/** Pauses every previously active master before a newly started master takes over. */
+/**
+ * Pauses the previously active masters a newly started master replaces. Sounds all read the
+ * clock of the audio context: a sound master leaves the other sound masters playing. A media
+ * master, on its own element clock, does not mix with any other master.
+ */
 function pausePreviousMasters(
   nextMaster: MediaRuntimeState,
   timelineMs: number,
@@ -101,6 +102,7 @@ function pausePreviousMasters(
 ): void {
   for (const previous of mediaById.values()) {
     if (previous === nextMaster || previous.sync !== 'master' || previous.logicalState !== 'playing') continue
+    if (previous.kind === 'sound' && nextMaster.kind === 'sound') continue
     previous.frozenMediaMs = resolveExpectedMediaMs(previous, timelineMs, getMediaComponent)
     previous.logicalState = 'paused'
     previous.needsResync = true
@@ -225,24 +227,38 @@ export function pauseActivePlayback(
   }
 }
 
-/** Selects the active master media and lets it replace the ticker when available. */
+/**
+ * Reads the logical clock from the active masters, the most recently activated first: the first
+ * one still playing within its window gives the time; without one, the ticker does.
+ */
 export function resolveTimelineFromMaster(
   fallbackTimelineMs: number,
   mediaById: ReadonlyMap<string, MediaRuntimeState>,
   getMediaComponent: MediaComponentSurfaceResolver,
 ): number {
-  const activeMaster = [...mediaById.values()]
-    .filter((state) => state.sync === 'master' && state.logicalState === 'playing')
-    .filter((state) => state.trackActive)
-    .sort((left, right) => right.activationOrder - left.activationOrder)[0]
-  if (activeMaster === undefined || activeMaster.sequenceStartMs === null) return fallbackTimelineMs
-  const component = getMediaComponent(activeMaster.runtimeItemId)
-  if (component === undefined || component.isPaused()) return fallbackTimelineMs
+  const activeMasters = [...mediaById.values()]
+    .filter((state) => state.sync === 'master' && state.logicalState === 'playing' && state.trackActive)
+    .sort((left, right) => right.activationOrder - left.activationOrder)
+  for (const master of activeMasters) {
+    const resolved = resolveMasterTimelineMs(master, getMediaComponent)
+    if (resolved !== undefined) return resolved
+  }
+  return fallbackTimelineMs
+}
+
+/** The scene time one master gives, or undefined when it does not play within its window. */
+function resolveMasterTimelineMs(
+  master: MediaRuntimeState,
+  getMediaComponent: MediaComponentSurfaceResolver,
+): number | undefined {
+  if (master.sequenceStartMs === null) return undefined
+  const component = getMediaComponent(master.runtimeItemId)
+  if (component === undefined || component.isPaused()) return undefined
   const currentMediaMs = component.getCurrentTimeMs()
-  const effectiveEndMs = resolveEffectiveEndMs(activeMaster, component)
-  if (effectiveEndMs !== null && currentMediaMs >= effectiveEndMs) return fallbackTimelineMs
-  const resolved = activeMaster.sequenceStartMs + (currentMediaMs - activeMaster.sourceStartMs)
-  return Number.isFinite(resolved) && resolved >= 0 ? resolved : fallbackTimelineMs
+  const effectiveEndMs = resolveEffectiveEndMs(master, component)
+  if (effectiveEndMs !== null && currentMediaMs >= effectiveEndMs) return undefined
+  const resolved = master.sequenceStartMs + (currentMediaMs - master.sourceStartMs)
+  return Number.isFinite(resolved) && resolved >= 0 ? resolved : undefined
 }
 
 /** Applies a complete reset for initialization, seek replay, or non-monotonic changes. */
@@ -262,7 +278,7 @@ function resetPlaybackStates(
     state.frozenMediaMs = 0
     state.activationOrder = 0
     state.needsResync = false
-    if (state.transitions.size > 0) component?.applyTransition?.(TRANSITION_BASE_VALUES)
+    if (state.transitions.size > 0) component?.applyTransition?.(state.baseValues)
     state.transitions.clear()
   }
 }
@@ -293,13 +309,14 @@ function resolveExpectedMediaMs(
 
 /**
  * Prepares the transitions of one occurrence with the common engine. A transition
- * without `from` starts from the value its property holds at that instant.
+ * without `from` starts from the value its property holds at that instant: the value
+ * of a previous transition, or the initial value of the perso.
  */
 function startTransitions(state: MediaRuntimeState, occurrence: BroadcastOccurrence): void {
   const startMs = occurrence.action.startAt
   for (const [property, spec] of Object.entries(occurrence.broadcast.transition ?? {})) {
     const previous = state.transitions.get(property)
-    const from = spec.from ?? (previous === undefined ? TRANSITION_BASE_VALUES[property] ?? 0 : resolveTransitionValue(previous, startMs))
+    const from = spec.from ?? (previous === undefined ? state.baseValues[property] ?? 0 : resolveTransitionValue(previous, startMs))
     state.transitions.set(property, {
       tween: prepareTween({ from, to: spec.to, duration: spec.duration, ease: spec.ease ?? 'none' }),
       startMs,

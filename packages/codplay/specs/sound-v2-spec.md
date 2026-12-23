@@ -16,7 +16,7 @@ transitions et Seek sont décrits par la
 
 ```ts
 { id: 'voice', type: 'sound', initial: { src: '/assets/voice.mp3', sync: 'master' } }
-{ id: 'music', type: 'sound', initial: { src: '/assets/music.mp3' },
+{ id: 'music', type: 'sound', initial: { src: '/assets/music.mp3', volume: 0.6 },
   actions: { 'voice:start': { broadcast: { transition: { volume: { to: 0.3, duration: 800 } } } } } }
 ```
 
@@ -26,8 +26,11 @@ transitions et Seek sont décrits par la
 - `initial.sync` vaut `auto`, par défaut, ou `master`. `independent` est refusé
   (`AUTHOR_SOUND_SYNC_INVALID`) : un son sans contrôles natifs n'a pas de
   lecture propre à préserver.
-- `src` et `sync` sont des configurations initiales : une action qui porte l'un
-  d'eux est refusée (`AUTHOR_SOUND_INITIAL_ONLY`).
+- `initial.volume`, facultatif, est un nombre de 0 à 1, plein par défaut, sinon
+  `AUTHOR_SOUND_VOLUME_INVALID` : c'est le gain de départ du son.
+- `src`, `sync` et `volume` sont des configurations initiales : une action qui
+  porte l'un d'eux est refusée (`AUTHOR_SOUND_INITIAL_ONLY`). Le volume change
+  ensuite par les transitions de `broadcast`.
 - Une action porte ses commandes dans `broadcast` : `type` parmi `START`,
   `PAUSE` et `STOP`, `transition`, ou les deux. `RESUME`, réservé à `media`, est
   refusé (`AUTHOR_MEDIA_BROADCAST_TYPE_INVALID`). Les autres règles de
@@ -45,12 +48,18 @@ quelle que soit leur extension, y compris pour une URL qu'un perso `media`
 déclare aussi. Le préchargement les décode une fois par URL
 ([spécification preload](./preload-v2-spec.md)).
 
-Le composant lit le son décodé de sa source à son initialisation.
+Le composant lit le son décodé de sa source à son initialisation. Une source
+que le préchargement n'a pas préparée donne une surface silencieuse : en pause,
+à la position zéro, de durée inconnue ; la scène avance alors sur son horloge.
 
 ## Contexte audio
 
 La page a un seul `AudioContext`, créé une fois, au premier besoin : le
-décodage d'une source `sound`, sur lequel le composant joue ensuite. Le module
+décodage d'une source `sound`, sur lequel le composant joue ensuite. Une scène
+sans perso `sound` n'en crée pas, le build non plus, et aucun player ne le
+ferme : un second player de la page joue sur le même contexte. Tous les sons lisent donc la même horloge,
+celle du contexte : c'est ce qui permet à plusieurs sons master de jouer
+ensemble (media-sync). Le module
 `runtime/audio` permet de fournir un contexte existant (`useAudioContext`) ; la
 façade ne l'expose pas.
 
@@ -79,8 +88,8 @@ qu'une fois : chaque départ en crée une nouvelle.
   compte pas comme une fin naturelle.
 - **Vitesse** : changer la vitesse garde la position ; la hauteur du son suit la
   vitesse.
-- **Volume** : la valeur `volume` d'une transition fixe le gain du son, bornée
-  entre 0 et 1.
+- **Volume** : le gain part du volume initial ; la valeur `volume` d'une
+  transition le fixe ensuite, bornée entre 0 et 1.
 - `isPaused` est vrai tant qu'aucune source ne joue : arrêté, en pause ou à sa
   fin.
 
@@ -109,29 +118,32 @@ attente relève de media-sync.
 - L'avertissement de sortie bloquée part sur la sortie de diagnostics du
   player ; il n'est pas relayé à l'hôte.
 
-Le code fait aussi les points suivants, qu'aucun test ciblé ne couvre encore ;
-ils restent hors du contrat certifié :
-- une source non préparée donne une surface silencieuse : en pause, à la
-  position zéro, de durée inconnue ;
-- une scène sans perso `sound` ne crée pas de contexte audio, le builder n'en
-  crée jamais, et aucun player ne le ferme ;
-- à la destruction du player, le composant arrête sa source et détache son
-  gain ; le retrait de l'URL du cache de la façade libère le son décodé.
+À la destruction du player, le composant arrête sa source et détache son gain ;
+le retrait de l'URL du cache de la façade libère le son décodé
+([spécification preload](./preload-v2-spec.md)).
+
 
 ## Preuves
 
 - [`sound-build.spec.ts`](../tests/scene/compiled/sound-build.spec.ts) couvre le
-  type `audio-buffer` des sources, l'URL partagée avec un `media`, les refus de
-  la déclaration, les formes de `broadcast` et le refus de `RESUME`.
+  type `audio-buffer` des sources, leur inscription dans les ressources requises,
+  l'URL partagée avec un `media`, les refus de la déclaration, le volume initial
+  admis et refusé, les formes de `broadcast` et le refus de `RESUME`.
 - [`web-audio-playback.spec.ts`](../tests/runtime/audio/web-audio-playback.spec.ts)
   couvre la position sur l'horloge audio, la pause, le Seek et sa tolérance, la
-  vitesse, la fenêtre, la fin naturelle, le gain, la durée, et l'attente puis
-  l'abandon de la sortie.
+  vitesse, la fenêtre, la fin naturelle, le gain et son départ au volume
+  initial, la durée, et l'attente puis l'abandon de la sortie.
 - [`audio-output.spec.ts`](../tests/runtime/audio/audio-output.spec.ts) couvre
   la création unique du contexte et sa reprise au premier geste.
 - [`audio-buffer-preload.spec.ts`](../tests/runtime/audio/audio-buffer-preload.spec.ts)
   couvre le décodage une fois par URL, la libération et le passage par le
   service de préchargement.
 - [`sound-master.spec.ts`](../tests/facade/sound-master.spec.ts) exerce le player
-  public : lecture sans élément média, voix master qui conduit l'horloge, musique
-  baissée par une transition seule, et sortie bloquée.
+  public : lecture sans élément média, voix master qui conduit l'horloge, deux
+  voix master qui se recouvrent, volume initial, musique baissée par une
+  transition seule, source non préparée silencieuse, destruction, libération à
+  l'éviction du cache, et sortie bloquée.
+- [`audio-context-creation.spec.ts`](../tests/facade/audio-context-creation.spec.ts)
+  vérifie qu'une scène sans son ne crée pas de contexte audio, ni le build d'une
+  scène avec son, qu'un son décodé en crée un pour la page, et qu'aucun player ne
+  le ferme : un second player joue sur le même.

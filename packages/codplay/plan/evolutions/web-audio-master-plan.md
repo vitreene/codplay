@@ -2,8 +2,8 @@
 
 > Statut : Fixe. Actions 1 à 10 faites ; specs : [sound](../../specs/sound-v2-spec.md),
 > [media-sync](../../specs/media-sync-v2-spec.md),
-> [preload](../../specs/preload-v2-spec.md). Restent l'action 11 (tests des
-> points hors contrat) et la phase Editor.
+> [preload](../../specs/preload-v2-spec.md). Actions 11 à 15 faites (préalable
+> du mixer de l'Editor). Reste la phase Editor (mixer).
 
 ## Objectif
 
@@ -19,9 +19,13 @@ canal, fondu enchaîné, sur 2 ou 3 pistes simultanées au plus.
 
 ## Ordre de travail
 
-1. Tout le travail CodPlay sur la branche `codplay` (ce plan).
-2. Puis sur `editor` : synchroniser avec `codplay`, puis adapter les builders de
-   l'Editor et d'Elcé, puis le mixer. Pas d'aller-retour entre les branches.
+1. Sur `codplay` : actions 1 à 10. Fait.
+2. Sur `editor` : synchronisation, master de l'Editor passé à `sound`. Fait.
+3. Sur `codplay` : actions 11 à 15, préalable du mixer. Fait.
+   ([tranche M du plan du son de l'Editor](../../../editor/plan/2026-12-09-son-minimal-plan.md)).
+4. Sur `editor` : le mixer. La story partagée de l'avatar (`authoring`) passe à
+   `sound` sur `develop`, le test d'Elcé qui en dépend sur `elce`.
+Pas d'aller-retour entre les branches.
 
 ## Décisions
 
@@ -76,6 +80,19 @@ canal, fondu enchaîné, sur 2 ou 3 pistes simultanées au plus.
   recale la surface à chaque image sur la position atteinte, et le son démarre
   à cette position dès que le contexte tourne. Un avertissement CodPlay
   `RUNTIME_SOUND_OUTPUT_BLOCKED` part alors, une fois par épisode.
+- Fixe D8 — les `sound` lisent tous l'horloge du contexte audio : plusieurs
+  `sound` master jouent ensemble, et un `sound` master qui démarre ne met pas en
+  pause les autres `sound` master. L'horloge de la scène se lit sur le master
+  actif le plus récemment activé qui joue encore ; s'il a fini ou s'il est en
+  pause, sur le précédent qui joue ; sans master qui joue, sur le ticker.
+- Fixe D9 — un `media` master ne se mêle pas aux `sound` master : quand l'un des
+  deux est un `media`, le master qui démarre met l'autre en pause (règle actuelle,
+  gardée).
+- Fixe D10 — `sound.initial.volume`, nombre de 0 à 1, plein par défaut, initial
+  seulement : gain de départ du son. Une transition sans `from` part de la valeur
+  existante : le volume initial, ou la valeur d'une transition précédente (un son
+  à 0,5 qui reçoit `{ volume: { to: 0.2, duration: 800 } }` descend de 0,5 à 0,2).
+  Un Seek revenu avant toute transition rend le volume initial.
 
 ## Hors plan
 
@@ -161,6 +178,31 @@ canal, fondu enchaîné, sur 2 ou 3 pistes simultanées au plus.
     - aucun `AudioContext` pour une scène sans perso `sound` ;
     - surface silencieuse d'une source non préparée ;
     - arrêt de la source et détachement du gain à la destruction du player.
+    Fait.
+
+12. Horloge et masters (D8, D9) — `media-sync-types.ts`, `media-sync-state.ts` :
+    l'état d'un son porte le type de son perso (`media` ou `sound`) ;
+    `media-sync-playback.ts` :
+    - `pausePreviousMasters` épargne un `sound` master quand le nouveau master est
+      un `sound` ;
+    - `resolveTimelineFromMaster` parcourt les masters actifs du plus récent au
+      plus ancien et retient le premier qui joue dans sa fenêtre.
+13. Volume initial (D10) — `sound-types.ts`, `sound-validation.ts` (volume hors 0–1
+    refusé : `AUTHOR_SOUND_VOLUME_INVALID` ; volume dans une action :
+    `AUTHOR_SOUND_INITIAL_ONLY`), `sound-component.ts` et `web-audio-playback.ts`
+    (gain de départ) ; media-sync : l'état porte la valeur de départ de chaque
+    propriété, lue sur l'initial compilé, pour les transitions sans `from` et la
+    remise à zéro du Seek.
+14. Tests (fixtures propres) : deux `sound` master qui se recouvrent (aucune pause,
+    horloge lue sur le plus récent puis sur le précédent quand il finit) ; un
+    `media` master et un `sound` master (pause gardée) ; transition sans `from`
+    depuis le volume initial et Seek revenu avant toute transition ; build et refus
+    du volume ; gain de départ de la lecture ; façade : deux voix master qui se
+    recouvrent.
+15. Démo `sound` (écriture annoncée) : la seconde partie de la musique part à un
+    volume initial de 0,25 (sous la voix) et remonte sans `from` ; une seconde voix
+    master recouvre la fin de la première.
+    Specs `sound` et media-sync après validation. Fait (12 à 15).
 
 ## Acceptation
 
@@ -176,5 +218,9 @@ canal, fondu enchaîné, sur 2 ou 3 pistes simultanées au plus.
     avance et l'avertissement paraît en console ; un geste ensuite, le son
     rejoint à la position atteinte, horloge sans recul ; Play avec geste :
     début du son entier, latence de démarrage mesurée.
+- Actions 12 à 15 : typecheck, tests, build ; Safari, démo `sound` : les deux voix
+  master se recouvrent sans coupure, l'horloge de la scène avance sans recul ni
+  saut ; la seconde partie de la musique part basse puis remonte depuis ce
+  volume ; Play, Pause, Seek dans le recouvrement.
 - Phase Editor (sur `editor`) : critères de la tranche 1 du son, puis ceux du
   mixer, définis dans le plan du son de l'Editor.

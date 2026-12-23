@@ -72,7 +72,12 @@ const scene: SceneDoc = {
 
 L'eventime de story s'applique dans cette story. Un eventime déclaré sur la
 scène est compilé comme occurrence relative commune à ses stories ; la borne
-`sequence:end` peut y être déclarée. Les spécifications du
+`sequence:end` peut y être déclarée. Seul `sequence:end` a un sens pour le
+runtime : la fin terminale de la séquence. La fin métier de la scène porte le
+nom fixé `scene:end` ; c'est un eventime ordinaire de l'auteur, sans traitement
+du runtime ; la séquence
+peut continuer après elle, par exemple sur une animation d'attente, jusqu'à
+`sequence:end`. Les spécifications du
 [pipeline événementiel](./event-pipeline-v2-spec.md) et du
 [player](./engine-player-v2-spec.md) définissent leur interprétation.
 L'[exemple des composants](../../demos/src/v2/demos/components/components-scene.ts)

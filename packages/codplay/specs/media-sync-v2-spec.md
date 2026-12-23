@@ -32,11 +32,17 @@ n'accepte que `auto` et `master` ([spécification sound](./sound-v2-spec.md)).
 ## Horloge master
 
 Le master est une propriété du son, pas une affaire de composant : le module
-`media-sync` appartient au player et résout l'horloge logique depuis le master
-actif, `media` ou `sound`. Parmi les persos `sync: 'master'` qui jouent sur une
-track active, il retient le dernier activé. Si ce master est en pause ou à la
-fin de sa fenêtre, le ticker du player fournit l'horloge. Quand un autre master
-devient actif, le précédent est mis en pause avant le démarrage du nouveau.
+`media-sync` appartient au player et résout l'horloge logique depuis les masters
+actifs, `media` ou `sound`. Parmi les persos `sync: 'master'` qui jouent sur une
+track active, il lit le temps sur le dernier activé qui joue encore dans sa
+fenêtre ; s'il est en pause ou à sa fin, sur le précédent qui joue. Sans master
+qui joue, le ticker du player fournit l'horloge.
+
+Les persos `sound` lisent tous l'horloge du contexte audio : plusieurs `sound`
+master jouent ensemble, et un `sound` master qui démarre laisse jouer les
+autres. Un `media` master, sur l'horloge de son élément, ne se mêle à aucun
+autre master : quand l'un des deux est un `media`, le master qui démarre met
+l'autre en pause.
 
 L'ajout d'une diffusion pendant qu'un master joue ne repositionne pas ce
 master.
@@ -116,9 +122,9 @@ animation du moteur commun, une entrée par propriété :
 valeurs atteintes par `applyTransition` de la surface. La transition se compte
 depuis l'instant de sa propre occurrence et tient sa valeur finale ensuite.
 Sans `from`, elle part de la valeur que sa propriété a à cet instant : la
-valeur d'une transition précédente, ou le volume plein. Un Seek la reconstruit
-par le rejeu des occurrences ; un Seek revenu avant toute transition rend le
-volume plein.
+valeur d'une transition précédente, ou la valeur initiale du perso (le volume
+initial d'un `sound`, plein sinon). Un Seek la reconstruit par le rejeu des
+occurrences ; un Seek revenu avant toute transition rend la valeur initiale.
 
 `type` et `transition` sont indépendants. Un `PAUSE` ou un `STOP` qui porte une
 transition est la forme courte de la séquence « transition, puis commande » :
@@ -191,9 +197,14 @@ persistants et préparent chacun leurs sources statiques avant un changement.
   fondu suivi du `STOP`, le volume plein après un Seek revenu avant toute
   transition, puis la sortie bloquée : scène sur son horloge, jonction du son,
   avertissement unique et nouvel avertissement après une pause.
+- [`media-sync-sound-masters.spec.ts`](../tests/runtime/capabilities/media-sync-sound-masters.spec.ts)
+  couvre deux `sound` master qui jouent ensemble, l'horloge lue sur le plus récent
+  puis sur le précédent quand il finit, la pause gardée entre un `media` master et
+  un `sound` master, et le départ d'une transition sans `from` au volume initial,
+  rendu par un Seek revenu avant toute transition.
 - [`sound-build.spec.ts`](../tests/scene/compiled/sound-build.spec.ts) vérifie
   les formes de `broadcast` admises et refusées, communes à `media` et `sound`,
   et le refus de `RESUME` sur un perso `sound`.
 - [`sound-master.spec.ts`](../tests/facade/sound-master.spec.ts) exerce par le
-  player public une voix `sound` master, une musique baissée par une transition
-  seule et une sortie bloquée.
+  player public une voix `sound` master, deux voix master qui se recouvrent, une
+  musique baissée par une transition seule et une sortie bloquée.

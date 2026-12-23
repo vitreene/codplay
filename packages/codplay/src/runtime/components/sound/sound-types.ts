@@ -7,6 +7,8 @@ export type SoundSync = Exclude<MediaSync, 'independent'>
 export type SoundInitial = Readonly<{
   src: string
   sync?: SoundSync
+  /** Starting gain, from 0 to 1, full by default; afterwards the volume changes by transitions. */
+  volume?: number
 }>
 
 /** Action patch accepted by a sound perso: its commands are carried by `broadcast`. */

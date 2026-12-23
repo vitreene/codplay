@@ -6,7 +6,7 @@ const MUSIC_SRC = '/assets/9gifwDnc_k.mp3';
 /** Moment where the music is cut in two: the first part ends here, the second one starts here. */
 const MUSIC_SPLIT_MS = 6_000;
 
-/** Declares the voice, the music and its second part on the same timeline. */
+/** Declares the voice, a second master voice over its end, the music and its second part on the same timeline. */
 export function createScene(): SceneDoc {
 	return {
 		id: 'sound-scene',
@@ -20,7 +20,7 @@ export function createScene(): SceneDoc {
 						type: 'tag',
 						initial: {
 							tag: 'p',
-							content: 'Voix master · musique baissée pendant la voix · musique scindée',
+							content: 'Voix master · seconde voix master en recouvrement · musique baissée pendant la voix · musique scindée',
 							move: '@root',
 							attr: { id: 'sound-caption' },
 						},
@@ -31,6 +31,13 @@ export function createScene(): SceneDoc {
 						type: 'sound',
 						initial: { src: VOICE_SRC, sync: 'master' },
 						actions: { 'voice:start': { broadcast: { type: 'START' } } },
+					},
+					{
+						// A second master voice over the end of the first one: both play, the clock goes on.
+						id: 'voice-reply',
+						type: 'sound',
+						initial: { src: VOICE_SRC, sync: 'master' },
+						actions: { 'voice-reply:start': { broadcast: { type: 'START', endAt: 3_000 } } },
 					},
 					{
 						id: 'music-a',
@@ -52,11 +59,11 @@ export function createScene(): SceneDoc {
 					{
 						id: 'music-b',
 						type: 'sound',
-						initial: { src: MUSIC_SRC },
+						// Under the voice, the second part starts low; the rise starts from this initial volume.
+						initial: { src: MUSIC_SRC, volume: 0.25 },
 						actions: {
 							// The same source, from the cut: the music resumes after a silence.
 							'music-b:start': { broadcast: { type: 'START', startAt: MUSIC_SPLIT_MS } },
-							'music:duck': { broadcast: { transition: { volume: { to: 0.25, duration: 500, ease: 'outQuad' } } } },
 							'music:rise': { broadcast: { transition: { volume: { to: 1, duration: 800, ease: 'inOutQuad' } } } },
 						},
 					},
@@ -67,6 +74,7 @@ export function createScene(): SceneDoc {
 					{ name: 'music:duck', startAt: 1_000 },
 					{ name: 'music-b:start', startAt: 9_000 },
 					{ name: 'music:rise', startAt: 12_000 },
+					{ name: 'voice-reply:start', startAt: 15_000 },
 				],
 			},
 		},
