@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@codplay/capsule-automation": "*",
-    "@codplay/scene-factory": "*",
     "@codplay/selection-frame": "*",
     "@codplay/story-graph": "*",
     "@codplay/takes": "*",

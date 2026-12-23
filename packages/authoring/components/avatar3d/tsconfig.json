@@ -3,8 +3,6 @@
   "compilerOptions": {
     "types": [],
     "paths": {
-      "codplay-v1": ["../../../codplay-v1/src/index.ts"],
-      "codplay-v1/*": ["../../../codplay-v1/src/*"],
       "@codplay/avatar-engine": ["../avatar-engine/src/index.ts"],
       "@codplay/avatar-engine/*": ["../avatar-engine/src/*"],
       "three": ["../../../../../timeline/node_modules/@types/three"],
@@ -12,5 +10,5 @@
       "three/*": ["../../../../../timeline/node_modules/@types/three/*"]
     }
   },
-  "include": ["src", "../../../codplay-v1/src/types/typed-om-polyfill.d.ts"]
+  "include": ["src"]
 }

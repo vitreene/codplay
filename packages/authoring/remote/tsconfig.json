@@ -1,11 +1,9 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
-    "types": [],
-    "paths": {
-      "codplay-v1": ["../../codplay-v1/src/index.ts"],
-      "codplay-v1/*": ["../../codplay-v1/src/*"]
-    }
+    "types": []
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Obsolete V1 remote, kept on disk until its removal; no longer exported nor checked.
+  "exclude": ["src/demo-remote-v1.ts"]
 }

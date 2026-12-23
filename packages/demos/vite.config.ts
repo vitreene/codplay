@@ -29,9 +29,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: resolve(__dirname, 'index.html'),
-        v1: resolve(__dirname, 'v1.html'),
         fame: resolve(__dirname, 'fame.html'),
-        'fame-v1': resolve(__dirname, 'fame-v1.html'),
         sighty: resolve(__dirname, 'sighty.html'),
         'scene-export': resolve(__dirname, 'scene-export/index.html'),
         'sighty-export': resolve(__dirname, 'sighty-export/index.html'),

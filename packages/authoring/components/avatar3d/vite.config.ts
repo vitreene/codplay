@@ -12,8 +12,6 @@ export default defineConfig({
     alias: [
       { find: /^three\/addons\/(.*)$/, replacement: resolve(THREE_ROOT, 'examples/jsm/$1') },
       { find: 'three', replacement: resolve(THREE_ROOT, 'build/three.module.js') },
-      { find: /^codplay-v1\/(.*)/, replacement: resolve(__dirname, '../../../codplay-v1/src/$1') },
-      { find: 'codplay-v1', replacement: resolve(__dirname, '../../../codplay-v1/src/index.ts') },
     ],
   },
 })

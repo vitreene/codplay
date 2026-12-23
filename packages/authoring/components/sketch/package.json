@@ -8,9 +8,6 @@
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
-    "codplay-v1": "*"
-  },
   "devDependencies": {
     "typescript": "~6.0.3"
   }
