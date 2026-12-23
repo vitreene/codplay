@@ -59,6 +59,18 @@ faire après `destroy()`.
 scène compilée, sans liste d'occurrences. Une URL distante y est refusée par
 un diagnostic, comme pour toute autre ressource.
 
+## Sons décodés `audio-buffer`
+
+`audio-buffer` est un type natif réservé aux sources des persos `sound`
+([spécification sound](./sound-v2-spec.md)) : le builder le leur donne quelle
+que soit l'extension, y compris pour une URL qu'un perso `media` déclare aussi
+sous son type d'extension. Il figure dans `CompiledScene.resources`.
+
+Sa stratégie télécharge le fichier puis le décode sur le contexte audio partagé
+de la page, une fois par URL ; le son décodé est gardé par URL pour le
+composant jusqu'à sa libération. Le résultat porte les métadonnées
+`{ type: 'audio-buffer', durationMs }`.
+
 ## Cache et transfert vidéo
 
 Deux services qui partagent explicitement un cache partagent une même opération
@@ -106,14 +118,27 @@ chargement d'une ressource CSS par URL.
 - [`player-runner.spec.ts`](../tests/runtime/runner-html/player-runner.spec.ts)
   couvre deux composants partageant une URL : une seule adopte la node du
   handle, l'autre conserve sa propre node vidéo persistante.
+- [`audio-buffer-preload.spec.ts`](../tests/runtime/audio/audio-buffer-preload.spec.ts)
+  couvre le décodage une fois par URL, la conservation pour le composant, la
+  libération et la préparation par le service depuis une entrée
+  `audio-buffer`.
+- [`sound-build.spec.ts`](../tests/scene/compiled/sound-build.spec.ts) couvre le
+  type `audio-buffer` des sources `sound`, y compris pour une URL partagée avec
+  un perso `media`.
 
 ## Limites de certification
 
-La stratégie image, le transfert vidéo et le CSS en mémoire sont les seules
-stratégies natives certifiées ici ; `registerStrategy()` n'est certifié qu'à
+La stratégie image, le transfert vidéo, le CSS en mémoire et le décodage
+`audio-buffer` sont les seules stratégies natives certifiées ici ; `registerStrategy()` n'est certifié qu'à
 travers les formats déclarés à l'engine. Le timeout, `state`, `skipped`,
 l'annulation concurrente, le nettoyage des handles par
 `CodPlay.destroy()`, ainsi que les ressources `audio`, `font` et CSS par URL
 sont exclus du contrat isolé de ce service. Le parcours intégré des médias et
 fontes de paquet possède son propre périmètre certifié dans la spécification
 du paquet de scène.
+
+Pour `audio-buffer`, le code applique aussi les modes d'échec communs, inscrit
+les sources dans les exigences de ressources de la scène, libère le son décodé
+quand le cache de la façade retire l'URL, et ne crée aucun contexte audio pour
+une scène sans perso `sound`. Aucun test ciblé ne couvre encore ces quatre
+points : ils restent hors du contrat certifié.

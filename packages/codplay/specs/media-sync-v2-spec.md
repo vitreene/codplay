@@ -1,6 +1,6 @@
 # CodPlay V2 — synchronisation des médias natifs
 
-> Version de référence : CodPlay V2 — 2026-11-10.
+> Version de référence : CodPlay V2 — 2026-12-23.
 
 ## Périmètre vérifié
 
@@ -25,16 +25,21 @@ déclaration initiale.
 Le module existant `media-sync` reste propriétaire de ces trois modes et des
 commandes broadcast. Il ne crée pas de player, d’horloge ou de journal annexe.
 
+Il pilote les persos `media` et `sound` par la même surface de lecture `media`,
+en lisant leur mode sur la déclaration initiale compilée. Un perso `sound`
+n'accepte que `auto` et `master` ([spécification sound](./sound-v2-spec.md)).
+
 ## Horloge master
 
-Le module `media-sync` appartient au player et peut résoudre l'horloge logique
-depuis un média master actif. Si ce master est en pause, le ticker du player
-fournit l'horloge. Quand un autre master devient actif, le précédent est mis en
-pause avant le démarrage du nouveau.
+Le master est une propriété du son, pas une affaire de composant : le module
+`media-sync` appartient au player et résout l'horloge logique depuis le master
+actif, `media` ou `sound`. Parmi les persos `sync: 'master'` qui jouent sur une
+track active, il retient le dernier activé. Si ce master est en pause ou à la
+fin de sa fenêtre, le ticker du player fournit l'horloge. Quand un autre master
+devient actif, le précédent est mis en pause avant le démarrage du nouveau.
 
 L'ajout d'une diffusion pendant qu'un master joue ne repositionne pas ce
-master. Une présentation temporelle transmet la progression d'une transition
-`broadcast` au composant média par le service existant.
+master.
 
 ## Seek et lecture des modes `auto` et `master`
 
@@ -54,7 +59,12 @@ Ces comportements ne spécifient pas de correction de dérive ni de fenêtre
 
 ## Commandes et lecture indépendante
 
-Les commandes explicites sont `START`, `RESUME`, `PAUSE` et `STOP`. Aucun alias
+Les commandes explicites sont `START`, `RESUME`, `PAUSE` et `STOP`, portées
+par `broadcast.type`. `RESUME` n'est accepté que par un perso `media` : c'est une
+concession à la vidéo indépendante du carrousel d'Elcé, pas un modèle pour les
+autres composants. `type` est facultatif : un `broadcast` sans `type` porte une
+transition et ne touche pas à l'état de lecture ; un `broadcast` sans `type` ni
+`transition` est refusé (`AUTHOR_MEDIA_BROADCAST_EMPTY`). Aucun alias
 `PLAY` n’est introduit. `START` démarre à `startAt`, ou zéro par défaut.
 `STOP` arrête et remet à zéro dans les trois modes ; il efface la fenêtre de
 lecture précédente, même si son début était différent de zéro. La fin native
@@ -82,6 +92,55 @@ commandes indépendantes. Une nouvelle commande explicite après reconstruction
 reste applicable. La destruction du player arrête la lecture et libère la
 représentation native. Une application qui masque une scène doit donc envoyer
 sa propre commande de transport si elle souhaite arrêter son média indépendant.
+
+## Transitions
+
+`broadcast` délimite le domaine du son : le volume s'anime par
+`broadcast.transition`, jamais par `style`. La transition s'écrit comme une
+animation du moteur commun, une entrée par propriété :
+
+```ts
+{ broadcast: { transition: { volume: { from?: number, to: number, duration: number, ease?: string } } } }
+```
+
+- `volume` est la seule propriété animable ; une autre propriété est refusée
+  (`AUTHOR_MEDIA_BROADCAST_TRANSITION_PROPERTY_INVALID`).
+- `to` est un nombre, `duration` un nombre strictement positif, `from` un nombre
+  facultatif (`AUTHOR_MEDIA_BROADCAST_TRANSITION_VALUES_INVALID`). `ease` est une
+  courbe d'ACE, linéaire par défaut ; un nom inconnu est refusé
+  (`AUTHOR_MEDIA_BROADCAST_TRANSITION_EASE_INVALID`).
+- L'ancienne forme `{ from, to, duration }` est refusée par le build.
+
+`media-sync` prépare et résout la transition avec les primitives d'ACE
+(`prepareTween`, `resolveTween`), puis transmet à chaque présentation les
+valeurs atteintes par `applyTransition` de la surface. La transition se compte
+depuis l'instant de sa propre occurrence et tient sa valeur finale ensuite.
+Sans `from`, elle part de la valeur que sa propriété a à cet instant : la
+valeur d'une transition précédente, ou le volume plein. Un Seek la reconstruit
+par le rejeu des occurrences ; un Seek revenu avant toute transition rend le
+volume plein.
+
+`type` et `transition` sont indépendants. Un `PAUSE` ou un `STOP` qui porte une
+transition est la forme courte de la séquence « transition, puis commande » :
+la transition commence à l'occurrence, et la commande s'applique à la fin de la
+plus longue de ses propriétés. Un `START` avec transition démarre aussitôt.
+Un autre ordre s'écrit par une séquence d'actions explicite.
+
+## Sortie audio bloquée
+
+Un navigateur ne démarre le son qu'après un geste de l'utilisateur. Une surface
+dont la sortie n'a pas démarré à temps le signale par `isAwaitingOutput`
+([spécification sound](./sound-v2-spec.md)). Pendant cette attente, la scène
+avance sur son horloge interne, même avec un master : la surface qui attend ne
+fournit pas d'horloge. À chaque image de lecture, `media-sync` recale la surface
+sur la position que la scène atteint et la relance, si bien que le son démarre
+à cette position dès que la sortie tourne. Une pause ou un arrêt du player
+atteint aussi une surface qui attend.
+
+`media-sync` publie alors l'avertissement `RUNTIME_SOUND_OUTPUT_BLOCKED`, une
+fois par épisode, sur la sortie de diagnostics du player, la console par
+défaut. L'épisode se termine dès qu'aucune surface n'attend plus ; une nouvelle
+attente publie de nouveau l'avertissement.
 
 ## Persistance de la représentation native
 
@@ -127,4 +186,14 @@ persistants et préparent chacun leurs sources statiques avant un changement.
   événements natifs `ended`, `error` et des rejets de `play()`.
 - [`media-sync-module.spec.ts`](../tests/runtime/capabilities/media-sync-module.spec.ts)
   vérifie que `RESUME` relance un média indépendant à sa position native sans
-  seek.
+  seek. Il couvre aussi la transition écrite comme une animation du moteur
+  commun, sa courbe, son départ sans `from`, le volume changé sans commande, le
+  fondu suivi du `STOP`, le volume plein après un Seek revenu avant toute
+  transition, puis la sortie bloquée : scène sur son horloge, jonction du son,
+  avertissement unique et nouvel avertissement après une pause.
+- [`sound-build.spec.ts`](../tests/scene/compiled/sound-build.spec.ts) vérifie
+  les formes de `broadcast` admises et refusées, communes à `media` et `sound`,
+  et le refus de `RESUME` sur un perso `sound`.
+- [`sound-master.spec.ts`](../tests/facade/sound-master.spec.ts) exerce par le
+  player public une voix `sound` master, une musique baissée par une transition
+  seule et une sortie bloquée.

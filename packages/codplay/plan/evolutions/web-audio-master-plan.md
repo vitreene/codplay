@@ -1,11 +1,9 @@
 # Composant `sound` (Web Audio)
 
-> Statut : Fixe. Actions 1 à 9 faites (code, tests de fixtures propres, démos
-> `avatar`, `rive`, `sound`), validées dans Safari y compris la sortie bloquée ;
-> restent la revue manuelle, puis l'action 10 (specs, après validation).
-> Contrats de départ : [media-sync](../../specs/media-sync-v2-spec.md),
-> [preload](../../specs/preload-v2-spec.md),
-> [actions et tweens](../../specs/action-sequence-tween-v2-spec.md).
+> Statut : Fixe. Actions 1 à 10 faites ; specs : [sound](../../specs/sound-v2-spec.md),
+> [media-sync](../../specs/media-sync-v2-spec.md),
+> [preload](../../specs/preload-v2-spec.md). Restent l'action 11 (tests des
+> points hors contrat) et la phase Editor.
 
 ## Objectif
 
@@ -155,7 +153,14 @@ canal, fondu enchaîné, sur 2 ou 3 pistes simultanées au plus.
      avertissement, son qui rejoint).
 10. Specs après validation : spec `sound` (nouvelle, aucun propriétaire
     existant), media-sync (choix du master, sortie bloquée), preload
-    (`audio-buffer`).
+    (`audio-buffer`). Fait.
+11. Tests des points implémentés mais hors contrat certifié, puis leur entrée
+    dans les specs `sound` et preload :
+    - `audio-buffer` : modes d'échec, exigences de ressources, libération à
+      l'éviction du cache de la façade ;
+    - aucun `AudioContext` pour une scène sans perso `sound` ;
+    - surface silencieuse d'une source non préparée ;
+    - arrêt de la source et détachement du gain à la destruction du player.
 
 ## Acceptation
 
